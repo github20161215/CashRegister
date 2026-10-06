@@ -267,6 +267,8 @@ export default {
           uni.showToast({ title: (res && res.message) || '下单失败', icon: 'none' })
           return
         }
+        // 下单响应刷新支付凭据（后端按订单惰性签发，同一订单 key 不变）
+        if (res.data && res.data.orderKey) this.st.orderKey = String(res.data.orderKey)
 
         // 会员余额支付：实时扣款，收清自动结账
         //   服务端首笔收款会按会员等级权威重算折扣 → 预估不符时用报错里的「剩余应收」真值重试一次
@@ -276,6 +278,7 @@ export default {
           // 纯余额支付口径（与收银机一致）：amount=现金/扫码部分(0)，balanceUsed=余额抵扣全额
           const payOnce = (amt) => payApi.orderPay({
             orderId: this.st.orderId,
+            orderKey: this.st.orderKey || '',   // 支付凭据：后端校验 orderId+orderKey 成对
             method: '会员余额',
             amount: 0,
             memberId: this.st.member.id,

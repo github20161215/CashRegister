@@ -11,7 +11,15 @@ use app\models\TblGoodsAddon;
  */
 class SpecController extends \yii\web\Controller
 {
+    use AuthGate;
+
     public $enableCsrfValidation = false;
+
+    /** L2 必须登录令牌：规格/加料写操作 */
+    protected function tokenRoutes()
+    {
+        return ['group-save', 'group-delete', 'addon-save', 'addon-delete'];
+    }
 
     /**
      * 获取全部规格组（含规格项）

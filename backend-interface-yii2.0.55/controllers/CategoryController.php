@@ -10,7 +10,15 @@ use yii\helpers\Json;
  */
 class CategoryController extends \yii\web\Controller
 {
+    use AuthGate;
+
     public $enableCsrfValidation = false;
+
+    /** L2 必须登录令牌：分类写操作 */
+    protected function tokenRoutes()
+    {
+        return ['save', 'delete', 'sort'];
+    }
 
     /**
      * 分类列表

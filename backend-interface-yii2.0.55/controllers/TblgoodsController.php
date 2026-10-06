@@ -13,8 +13,77 @@ use app\models\TblOrderItems;
 use yii\helpers\Json;
 
 class TblgoodsController extends \yii\web\Controller
-{	
+{
+	use AuthGate;
+
 	public $enableCsrfValidation = false;
+
+	/**
+	 * L0 公开白名单：无需任何凭据。
+	 * - 登录入口（login/boss-login/kds-login 自带防爆破/密码校验）
+	 * - 顾客扫码点餐 H5（顾客手机无凭据，业务上必须匿名）
+	 * - KDS 后厨屏（action 内部已做 X-Kds-Token 设备鉴权，kds-login/ping 除外）
+	 * - bind-verify：新设备绑定，凭 8 位一次性绑定码（10 分钟有效）
+	 */
+	protected function publicRoutes()
+	{
+		return [
+			'ping', 'login', 'boss-login', 'sms-login', 'sms-send', 'kds-login', 'kds-ping', 'bind-verify',
+			'shop-info', 'table-list', 'pos-menu', 'table-open', 'table-order-submit', 'table-order-detail',
+			'pos-order-pay-info', 'pos-pay-methods',
+			'h5-member-login', 'h5-member-sendcode', 'h5-claim-coupon', 'h5-promo-coupons', 'h5-order-status',
+			'kds-device-get', 'kds-device-save', 'kds-poll', 'kds-prep', 'kds-revert',
+			'kds-flag', 'kds-return-ack', 'kds-print',
+			// 资质图片上传（收银台设置页浏览器直传，不带自定义头；仅限内网 + 2MB 白名单放行）
+			'upload-image',
+		];
+	}
+
+	/**
+	 * L1.5 订单凭据路由：收款必须「登录令牌 / 绑定设备 / 订单 orderKey」三者其一。
+	 * 顾客 H5 凭下单时签发的 orderKey 支付自己的订单；
+	 * 防止局域网内任意人对任意 orderId 伪造收款 / 免密结账。
+	 */
+	protected function orderKeyRoutes()
+	{
+		return ['pos-order-pay', 'table-checkout'];
+	}
+
+	/**
+	 * L2 必须登录令牌：资金冲退 / 员工权限 / 系统配置 / 打印档口配置 / 库存写 / 会员卡务。
+	 * 收银端与点餐宝登录后自动携带 token，正常业务不受影响。
+	 * （含 ProductController 的写操作 id，两控制器共用本清单）
+	 */
+	protected function tokenRoutes()
+	{
+		return [
+			// 退款 / 退卡 / 退菜（资金冲退）
+			'pos-order-refund', 'pos-refund-approve', 'order-item-return',
+			// 员工与权限管理
+			'staff-create', 'staff-delete', 'staff-toggle', 'staff-reset-pwd', 'staff-perms-save',
+			'role-delete', 'role-save', 'level-save', 'level-reset',
+			// 系统设置
+			'settings-save', 'settings-payment-toggle', 'settings-reset', 'service-fee-save', 'oplog-clear',
+			// 打印机 / 档口配置
+			'printer-save', 'printer-delete', 'printer-toggle', 'printer-set-default',
+			'stall-save', 'stall-auto', 'stall-map-save',
+			// 库存写操作
+			'stock-count-create', 'stock-count-save', 'stock-count-submit',
+			'stock-purchase-save', 'stock-purchase-stockin', 'stock-return',
+			'stock-settings-save', 'stock-supplier-save', 'stock-supplier-toggle',
+			// 会员资金与卡务
+			'member-recharge', 'member-refund-card', 'credit-save', 'credit-settle', 'credits-settle',
+			'deposits-verify', 'member-coupon-issue',
+			// 商品写操作（ProductController）
+			'save', 'price', 'batch-price', 'toggle', 'stock',
+			'category-add', 'category-delete', 'category-rename',
+			'combo-delete', 'combo-save', 'combo-toggle', 'promo-save', 'promo-toggle', 'promo-copy',
+			// 桌台删除（TableController）
+			'delete',
+			// 规格加料写操作（SpecController）
+			'group-save', 'group-delete', 'addon-save', 'addon-delete',
+		];
+	}
 
 	/**
 	 * 跨域放行：老板助手 H5、点餐 H5 等网页端与收银服务不同源，
@@ -33,6 +102,12 @@ class TblgoodsController extends \yii\web\Controller
 			$res->data = ['code' => 200, 'message' => 'ok'];
 			return false;
 		}
+
+		// ===== 接口鉴权防火墙（三级：公开白名单 / 设备绑定 / 登录令牌） =====
+		if (!$this->authGate($action->id)) {
+			return false;
+		}
+
 		return parent::beforeAction($action);
 	}
 
@@ -6284,7 +6359,7 @@ class TblgoodsController extends \yii\web\Controller
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
-		$r = $this->tableOpenCore($this->posTableCtx($data), $data);
+		$r = $this->withOrderKey($this->tableOpenCore($this->posTableCtx($data), $data));
 		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
 	}
 
@@ -6341,11 +6416,24 @@ class TblgoodsController extends \yii\web\Controller
 	}
 
 	/** 桌台订单明细（点餐页右侧已下单区） 路由：index.php?r=tblgoods/table-order-detail */
+	/** 成功响应统一附带订单支付凭据 orderKey（优先取响应 data.orderId，兜底请求 orderId），顾客端凭它匿名支付 */
+	private function withOrderKey($r, $fallbackOrderId = 0)
+	{
+		if (!empty($r['ok'])) {
+			$oid = isset($r['data']['orderId']) ? (int)$r['data']['orderId'] : (int)$fallbackOrderId;
+			if ($oid > 0) {
+				$k = $this->orderKeyEnsure($oid);
+				if ($k !== '') $r['data']['orderKey'] = $k;
+			}
+		}
+		return $r;
+	}
+
 	public function actionTableOrderDetail()
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
-		$r = $this->tableOrderDetailCore($this->posTableCtx($data), $data);
+		$r = $this->withOrderKey($this->tableOrderDetailCore($this->posTableCtx($data), $data), (int)($data['orderId'] ?? 0));
 		return ['success' => $r['ok'], 'message' => $r['message'] ?? '', 'data' => $r['data'] ?? []];
 	}
 
@@ -6354,7 +6442,7 @@ class TblgoodsController extends \yii\web\Controller
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
-		$r = $this->tableOrderSubmitCore($this->posTableCtx($data), $data);
+		$r = $this->withOrderKey($this->tableOrderSubmitCore($this->posTableCtx($data), $data), (int)($data['orderId'] ?? 0));
 		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
 	}
 
@@ -6461,7 +6549,7 @@ class TblgoodsController extends \yii\web\Controller
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
-		$r = $this->orderPayInfoCore($this->posTableCtx($data), $data);
+		$r = $this->withOrderKey($this->orderPayInfoCore($this->posTableCtx($data), $data), (int)($data['orderId'] ?? 0));
 		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
 	}
 
@@ -8785,15 +8873,19 @@ class TblgoodsController extends \yii\web\Controller
                     'message' => "密码错误，还可尝试 {$left} 次"];
         }
 
-        // 登录成功：清零失败计数与锁定时间
+        // 登录成功：清零失败计数与锁定时间，签发会话令牌
         $cashier->fail_count = 0;
         $cashier->locked_until = null;
         $cashier->last_login_at = $now;
         $cashier->save();
 
+        // 签发 7 天有效令牌（收银端 C# 与点餐宝登录后携带，用于 L2 高危接口鉴权）
+        $token = $this->issueBossToken($cashier);
+
         return [
             'success' => true,
             'message' => '登录成功',
+            'token' => $token,
             'name' => $cashier->name,
             'role' => $cashier->role,
             'employeeNo' => $cashier->employee_no,
@@ -9451,22 +9543,10 @@ class TblgoodsController extends \yii\web\Controller
         return ['success' => true, 'message' => "角色「{$role['name']}」已删除"];
     }
 	
-	public function actionLoginResetPwd($employeeNo = 'GX1027', $newPwd = '123456')
-	{
-		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
-		
-		$cashier = \app\models\TblCashiers::findOne(['employee_no' => $employeeNo]);
-		if (!$cashier) return ['success' => false, 'message' => '工号不存在'];
-		
-		$cashier->password_hash = password_hash($newPwd, PASSWORD_DEFAULT);
-		// 重置密码即视为身份已确认，同步清零失败计数与锁定
-		$cashier->fail_count = 0;
-		$cashier->locked_until = null;
-		$cashier->save();
-		
-		return ['success' => true, 'message' => '密码已重置为 ' . $newPwd];
-	}
-	
+	// 安全修复（2026-10-06）：已删除调试遗留接口 actionLoginResetPwd ——
+	// 该接口允许匿名重置任意员工密码（还可 GET 直接调用），正式重置入口为
+	// staff-reset-pwd（已列入 L2 令牌级白名单，需登录后才能操作）。
+
     public function actionIndex()
     {
 		

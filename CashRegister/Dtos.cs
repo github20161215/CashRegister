@@ -1004,6 +1004,9 @@ namespace CashRegister
         public string Name { get; set; } = string.Empty;
         public string Role { get; set; } = string.Empty;
         public string EmployeeNo { get; set; } = string.Empty;
+        // 登录会话令牌（后端签发 7 天有效；ApiClient 自动随每个请求以 Bearer 头携带，
+        // 用于后端 L2 高危接口（退款/员工/配置等）的鉴权）
+        public string Token { get; set; } = string.Empty;
     }
     // 系统设置
     public class SettingsDataDto

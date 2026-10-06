@@ -9,7 +9,15 @@ use app\models\TblTables;
  */
 class TableController extends \yii\web\Controller
 {
+    use AuthGate;
+
     public $enableCsrfValidation = false;
+
+    /** L2 必须登录令牌：删桌台属破坏性操作（乱开台/清台/合并是收银日常，走设备级） */
+    protected function tokenRoutes()
+    {
+        return ['delete'];
+    }
 
     /**
      * 桌台列表（按区域分组）

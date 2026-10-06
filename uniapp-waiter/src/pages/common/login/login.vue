@@ -199,7 +199,8 @@ export default {
             employeeNo: res.employeeNo,
             name: res.name,
             role: res.role,
-            shopCode: res.shopCode || ''
+            shopCode: res.shopCode || '',
+            token: res.token || ''   // 会话令牌：请求层自动以 Bearer 头携带
           })
           if (this.remember) storage.set('remember_employee_no', res.employeeNo)
           else storage.remove('remember_employee_no')

@@ -12,7 +12,15 @@ use app\models\TblCredits;
  */
 class MemberController extends \yii\web\Controller
 {
+    use AuthGate;
+
     public $enableCsrfValidation = false;
+
+    /** L2 必须登录令牌：充值/退卡直接动钱，必须登录 */
+    protected function tokenRoutes()
+    {
+        return ['recharge'];
+    }
 
     /**
      * 会员列表

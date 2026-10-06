@@ -10,7 +10,15 @@ use app\models\TblOrders;
  */
 class PaymentController extends \yii\web\Controller
 {
+    use AuthGate;
+
     public $enableCsrfValidation = false;
+
+    /** L2 必须登录令牌：退款（伪造收款记录/任意退款属高危） */
+    protected function tokenRoutes()
+    {
+        return ['refund'];
+    }
 
     /**
      * 订单支付（支持组合支付）

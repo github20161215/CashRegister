@@ -696,7 +696,29 @@ namespace CashRegister
         public async Task<LoginResultDto> LoginAsync(string employeeNo, string password)
         {
             var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/login", new { employeeNo, password });
-            return await response.Content.ReadFromJsonAsync<LoginResultDto>();
+            var result = await response.Content.ReadFromJsonAsync<LoginResultDto>();
+            // 登录成功 → 记录会话令牌，后续所有请求自动携带（后端高危接口鉴权用）
+            if (result != null && result.Success && !string.IsNullOrEmpty(result.Token))
+            {
+                SetAuthToken(result.Token);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 设置会话令牌：之后所有请求自动带 Authorization: Bearer {token}。
+        /// 令牌由登录接口签发（7 天有效），进程内有效，重启后重新登录获取。
+        /// </summary>
+        public void SetAuthToken(string token)
+        {
+            _httpClient.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        }
+
+        /// <summary>清除会话令牌（登出/切换账号时调用）</summary>
+        public void ClearAuthToken()
+        {
+            _httpClient.DefaultRequestHeaders.Authorization = null;
         }
 
         // 重置员工密码

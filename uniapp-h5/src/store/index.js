@@ -37,6 +37,7 @@ export const useOrderStore = defineStore('order', {
     tablePeople: 2,
     tableState: '',       // 空闲/用餐中/...
     orderId: 0,           // 开台/续点得到的订单
+    orderKey: '',         // 订单支付凭据（后端签发，匿名支付必须携带）
     // 会员
     member: null,         // {id,cardNo,name,phone,level,balance,points}
     useBalance: true,     // 结算页「余额抵扣」开关
@@ -124,13 +125,15 @@ export const useOrderStore = defineStore('order', {
     /** 确保订单存在：桌台空闲 → 开台；已有进行中订单 → 续点。返回 {ok, orderId, message} */
     async ensureOrder() {
       if (this.orderId) {
-        // 校验订单仍在进行中
+        // 校验订单仍在进行中（响应会附带最新的支付凭据 orderKey）
         try {
           const d = await tableApi.orderDetail({ orderId: this.orderId })
           const st = d && d.data && d.data.order && d.data.order.status
+          if (d && d.data && d.data.orderKey) this.orderKey = String(d.data.orderKey)
           if (st === '进行中') return { ok: true, orderId: this.orderId, continued: true }
         } catch (e) { /* 订单已结束则重新开台 */ }
         this.orderId = 0
+        this.orderKey = ''
       }
       const res = await tableApi.open({
         tableId: this.tableId,
@@ -140,6 +143,7 @@ export const useOrderStore = defineStore('order', {
       })
       if (res && res.success && res.data && res.data.orderId) {
         this.orderId = Number(res.data.orderId)
+        this.orderKey = String(res.data.orderKey || '')
         this.tableState = 'dining'
         return { ok: true, orderId: this.orderId }
       }

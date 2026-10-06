@@ -43,6 +43,9 @@ function request(options) {
     const header = { 'Content-Type': 'application/json' }
     // 机器码头：与收银机一致，用于店铺绑定识别（PAD 绑定后生效，未绑定回落默认店）
     if (config && config.machineCode) header['X-Machine-Code'] = config.machineCode
+    // 登录会话令牌：后端高危接口（退款/改价/员工管理等）要求登录后才能操作
+    const token = uni.getStorageSync('user_info') && uni.getStorageSync('user_info').token
+    if (token) header['Authorization'] = 'Bearer ' + token
 
     uni.request({
       url: buildUrl(options.url),
