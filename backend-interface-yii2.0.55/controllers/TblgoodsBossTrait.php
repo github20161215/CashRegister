@@ -1,0 +1,3953 @@
+<?php
+
+namespace app\controllers;
+
+/**
+ * TblgoodsController 业务域拆分 — Boss
+ * 老板端（boss-*）：门店/员工/角色/权限/订单/报表/对账/菜品/分类/规格/加料/组合/活动/桌台/交接班等管理接口，以及 bossOk/bossFail 响应与老板令牌签发。
+ *
+ * 本 trait 合并进 TblgoodsController（方法间 private 交叉调用不受影响）；
+ * 路由、鉴权壳（AuthGate / publicRoutes / tokenRoutes / orderKeyRoutes）见 TblgoodsController.php。
+ * 由拆分工具按语义方法块生成，增量修改正常进行。
+ */
+trait TblgoodsBossTrait
+{
+
+
+
+	/* ===================== 老板端（老板助手 H5）=====================
+	   与收银端共用同一套后台与数据库，差异：
+	   1) 凭据用「手机号 + 密码」或「手机号 + 短信验证码」；
+	   2) 只放行店长/管理员/老板角色；
+	   3) 登录成功后签发 token，后续接口用 Authorization: Bearer <token> 鉴权；
+	   4) 返回结构统一为 { code, message, data }，与前端 request.js 的约定一致。
+	*/
+
+	/**
+	 * 老板端可登录的角色
+	 * 与 tbl_roles 对应：老板（scope=all，全部门店）/ 店长（scope=shop，本店）/ 管理员。
+	 * 「老板」角色已在 tbl_roles 中建好（is_system=1），不再是无对应记录的空角色。
+	 */
+	private function bossRoles()
+	{
+		return ['店长', '管理员', '老板'];
+	}
+
+
+	/** 老板端统一成功响应 */
+	private function bossOk($data = [], $message = '')
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		return ['code' => 200, 'message' => $message, 'data' => $data];
+	}
+
+
+	/** 老板端统一失败响应 */
+	private function bossFail($message, $code = 400, $extra = [])
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		return array_merge(['code' => $code, 'message' => $message, 'data' => null], $extra);
+	}
+
+
+	/** 按手机号查老板端账号（不限店铺：老板可能在多店都有账号，取最早注册的一条） */
+	private function findBossByPhone($phone)
+	{
+		return \app\models\TblCashiers::find()
+			->where(['phone' => $phone])
+			->andWhere(['in', 'role', $this->bossRoles()])
+			->orderBy(['id' => SORT_ASC])
+			->one();
+	}
+
+
+	/** 签发登录令牌（有效期 7 天，重新登录会顶掉旧令牌） */
+	private function issueBossToken($cashier)
+	{
+		$token = bin2hex(random_bytes(16));
+		$now = date('Y-m-d H:i:s');
+		\Yii::$app->db->createCommand()->update('tbl_cashiers', [
+			'token'            => $token,
+			'token_expires_at' => date('Y-m-d H:i:s', time() + 7 * 86400),
+			'last_login_at'    => $now,
+		], ['id' => $cashier->id])->execute();
+		return $token;
+	}
+
+
+	/** 取当前登录的老板账号（令牌无效返回 null） */
+	private function currentBoss()
+	{
+		$header = (string)\Yii::$app->request->headers->get('Authorization', '');
+		$token = trim(preg_replace('/^Bearer\s+/i', '', $header));
+		if ($token === '') {
+			$body = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+			$token = trim((string)($body['token'] ?? ''));
+		}
+		if ($token === '') {
+			return null;
+		}
+		$cashier = \app\models\TblCashiers::find()->where(['token' => $token])->one();
+		if (!$cashier) {
+			return null;
+		}
+		if (!empty($cashier->token_expires_at) && date('Y-m-d H:i:s') > $cashier->token_expires_at) {
+			return null;
+		}
+		if ($cashier->status !== '正常') {
+			return null;
+		}
+		return $cashier;
+	}
+
+
+	/** 登录成功后的会话数据（用户 + 所在门店） */
+	private function bossSessionPayload($cashier, $token)
+	{
+		$shop = \Yii::$app->db->createCommand(
+			'SELECT shop_name, shop_code, business_type, phone, address, business_hours
+			   FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+			[':c' => (string)$cashier->shop_code])->queryOne() ?: [];
+
+		return [
+			'token' => $token,
+			'user'  => [
+				'employeeNo' => $cashier->employee_no,
+				'name'       => $cashier->name,
+				'role'       => $cashier->role,
+				'phone'      => (string)$cashier->phone,
+			],
+			'shop'  => [
+				'shopCode'    => (string)$cashier->shop_code,
+				'shopName'    => $shop['shop_name'] ?? '',
+				'businessType'=> $shop['business_type'] ?? '',
+				'address'     => $shop['address'] ?? '',
+				'phone'       => $shop['phone'] ?? '',
+			],
+		];
+	}
+
+
+	/**
+	 * 老板端「手机号 + 密码」登录
+	 * POST JSON: { phone, password }
+	 * 路由：index.php?r=tblgoods/boss-login
+	 */
+	public function actionBossLogin()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$phone    = preg_replace('/\D/', '', (string)($data['phone'] ?? ''));
+		$password = (string)($data['password'] ?? '');
+
+		if (!preg_match('/^1[3-9]\d{9}$/', $phone)) {
+			return $this->bossFail('请输入正确的手机号');
+		}
+		if ($password === '') {
+			return $this->bossFail('请输入密码');
+		}
+
+		$cashier = $this->findBossByPhone($phone);
+		if (!$cashier) {
+			return $this->bossFail('该手机号未开通老板端账号');
+		}
+		if ($cashier->status !== '正常') {
+			return $this->bossFail('该账号已被停用，请联系管理员');
+		}
+
+		// 与收银端同一套连续输错锁定规则
+		$maxFail = 5;
+		$lockMinutes = 15;
+		$now = date('Y-m-d H:i:s');
+
+		if (!empty($cashier->locked_until)) {
+			if ($now < $cashier->locked_until) {
+				return $this->bossFail('连续输错次数过多，账号已临时锁定，请稍后再试', 423, ['locked' => true]);
+			}
+			$cashier->fail_count = 0;
+			$cashier->locked_until = null;
+		}
+
+		if (!password_verify($password, $cashier->password_hash)) {
+			$cashier->fail_count = (int)$cashier->fail_count + 1;
+			if ($cashier->fail_count >= $maxFail) {
+				$cashier->locked_until = date('Y-m-d H:i:s', time() + $lockMinutes * 60);
+				$cashier->save();
+				$this->writeOpLog($cashier->employee_no, '老板端登录', $cashier->employee_no,
+					"连续输错 {$maxFail} 次，账号已锁定 {$lockMinutes} 分钟", '警告', '老板助手');
+				return $this->bossFail("连续输错 {$maxFail} 次，账号已锁定 {$lockMinutes} 分钟，可联系店长解锁", 423, ['locked' => true]);
+			}
+			$cashier->save();
+			$left = $maxFail - $cashier->fail_count;
+			return $this->bossFail("密码错误，还可尝试 {$left} 次");
+		}
+
+		$cashier->fail_count = 0;
+		$cashier->locked_until = null;
+		$cashier->save();
+
+		$token = $this->issueBossToken($cashier);
+		$this->writeOpLog($cashier->employee_no, '老板端登录', $cashier->employee_no,
+			'手机号密码登录成功', '', '老板助手');
+
+		return $this->bossOk($this->bossSessionPayload($cashier, $token), '登录成功');
+	}
+
+
+	/**
+	 * 门店管理页数据（需登录）
+	 * POST JSON: { token? }  或 请求头 Authorization: Bearer <token>
+	 * 路由：index.php?r=tblgoods/boss-shop-info
+	 */
+	public function actionBossShopInfo()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+
+		$shopCode = (string)$boss->shop_code;
+		$db = \Yii::$app->db;
+		// 数据范围：老板（角色 data_scope=all）看全部门店汇总，其余角色只看本店
+		$cross = $this->isCrossShop($boss->role);
+
+		$shop = $db->createCommand(
+			'SELECT shop_name, shop_code, business_type, phone, address, business_hours
+			   FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+			[':c' => $shopCode])->queryOne() ?: [];
+
+		// 各模块真实统计（本店过滤；跨门店角色改为全量汇总）
+		if ($cross) {
+			$tableCount  = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_tables')->queryScalar();
+			$areaCount   = (int)$db->createCommand('SELECT COUNT(DISTINCT Area) FROM tbl_tables')->queryScalar();
+			$memberCount = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_members')->queryScalar();
+			$dishCount   = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_products')->queryScalar();
+			$catCount    = (int)$db->createCommand('SELECT COUNT(DISTINCT category) FROM tbl_products')->queryScalar();
+			$staffCount  = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_cashiers')->queryScalar();
+			$deviceCount = (int)$db->createCommand("SELECT COUNT(*) FROM tbl_device_binds WHERE status = '正常'")->queryScalar();
+		} else {
+			$tableCount  = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_tables WHERE shop_code = :c', [':c' => $shopCode])->queryScalar();
+			$areaCount   = (int)$db->createCommand('SELECT COUNT(DISTINCT Area) FROM tbl_tables WHERE shop_code = :c', [':c' => $shopCode])->queryScalar();
+			$memberCount = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_members WHERE shop_code = :c', [':c' => $shopCode])->queryScalar();
+			$dishCount   = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_products WHERE shop_code = :c', [':c' => $shopCode])->queryScalar();
+			$catCount    = (int)$db->createCommand('SELECT COUNT(DISTINCT category) FROM tbl_products WHERE shop_code = :c', [':c' => $shopCode])->queryScalar();
+			$staffCount  = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_cashiers WHERE shop_code = :c', [':c' => $shopCode])->queryScalar();
+			$deviceCount = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_device_binds WHERE shop_code = :c AND status = :s', [':c' => $shopCode, ':s' => '正常'])->queryScalar();
+		}
+		$payCount    = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_payment_methods')->queryScalar();
+		$addonCount  = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_goods_addon')->queryScalar();
+		$promoCount  = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_marketing_campaign')->queryScalar();
+		// 门店管理入口：门店总数 + 有收银设备在线的营业中门店数
+		$shopCount      = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_sys_shop_info')->queryScalar();
+		$openShopCount  = (int)$db->createCommand("SELECT COUNT(DISTINCT shop_code) FROM tbl_device_binds WHERE status = '正常'")->queryScalar();
+
+		$num = function ($n, $unit) {
+			return $n > 0 ? $n . $unit : '';
+		};
+
+		$groups = [
+			[
+				'title' => '门店与桌台',
+				'items' => [
+					['key' => 'shops',    'icon' => 'store',  'title' => '门店管理', 'desc' => '门店列表、营业状态、绑定码',
+					 'right' => $shopCount ? "{$shopCount} 家 · {$openShopCount} 家营业中" : '暂无门店', 'ready' => true],
+					['key' => 'tables',   'icon' => 'table',  'title' => '桌台管理', 'desc' => '区域划分、桌台增删、二维码',
+					 'right' => $tableCount ? "{$areaCount} 区 · {$tableCount} 桌" : '暂无桌台', 'ready' => true],
+					['key' => 'payments', 'icon' => 'pay',    'title' => '结账方式', 'desc' => '支付方式开关与排序',
+					 'right' => $payCount ? "{$payCount} 种" : '未配置', 'ready' => $payCount > 0],
+					['key' => 'addons',   'icon' => 'add-c',  'title' => '加料设置', 'desc' => '加料分组、加价',
+					 'right' => $addonCount ? "{$addonCount} 项" : '未配置', 'ready' => $addonCount > 0],
+				],
+			],
+			[
+				'title' => '营销',
+				'items' => [
+					['key' => 'members', 'icon' => 'member', 'title' => '会员管理', 'desc' => '会员资料、储值、等级',
+					 'right' => $memberCount ? "{$memberCount} 人" : '暂无会员', 'ready' => true],
+					['key' => 'promos',  'icon' => 'promo',  'title' => '优惠活动', 'desc' => '满减、折扣、优惠券',
+					 'right' => $promoCount ? "{$promoCount} 个进行中" : '暂无活动', 'ready' => $promoCount > 0],
+				],
+			],
+			[
+				'title' => '扫码点餐',
+				'items' => [
+					['key' => 'scan-setting', 'icon' => 'scan', 'title' => '扫码点餐设置', 'desc' => '用餐方式、支付时机',
+					 'right' => $tableCount ? '已启用' : '未启用', 'ready' => $tableCount > 0],
+					['key' => 'table-qr',     'icon' => 'qr',   'title' => '桌台二维码', 'desc' => '下载、批量打印',
+					 'right' => $tableCount ? "{$tableCount} 张" : '暂无桌台', 'ready' => $tableCount > 0],
+				],
+			],
+			[
+				'title' => '菜品与权限',
+				'items' => [
+					['key' => 'dishes', 'icon' => 'dish',  'title' => '菜品管理', 'desc' => '菜品、分类、规格、套餐',
+					 'right' => $dishCount ? "{$dishCount} 个菜品 · {$catCount} 个分类" : '暂无菜品', 'ready' => true],
+					['key' => 'staff',  'icon' => 'staff', 'title' => '员工与权限', 'desc' => '账号、角色、权限',
+					 'right' => $staffCount ? "{$staffCount} 个账号" : '暂无账号', 'ready' => true],
+				],
+			],
+		];
+
+		return $this->bossOk([
+			'shop' => [
+				'shopName'      => $shop['shop_name'] ?? '',
+				'shopCode'      => $shopCode,
+				'businessType'  => $shop['business_type'] ?? '',
+				'phone'         => $shop['phone'] ?? '',
+				'address'       => $shop['address'] ?? '',
+				'businessHours' => $shop['business_hours'] ?? '',
+				// 有收银设备在线上即视为营业中
+				'status'        => $deviceCount > 0 ? '营业中' : '待启用',
+			],
+			'user'  => [
+				'employeeNo' => $boss->employee_no,
+				'name'       => $boss->name,
+				'role'       => $boss->role,
+				'phone'      => (string)$boss->phone,
+				// all = 老板（全部门店） / shop = 店长等（仅本店）
+				'scope'      => $cross ? 'all' : 'shop',
+				'scopeText'  => $cross ? '全部门店' : '本店',
+			],
+			'stats' => [
+				'scope'         => $cross ? 'all' : 'shop',
+				'scopeText'     => $cross ? '全部门店' : '本店',
+				'shopCount'     => $shopCount,
+				'openShopCount' => $openShopCount,
+				'tableCount'  => $tableCount,
+				'tableArea'   => $areaCount,
+				'memberCount' => $memberCount,
+				'dishCount'   => $dishCount,
+				'dishCats'    => $catCount,
+				'staffCount'  => $staffCount,
+				'deviceCount' => $deviceCount,
+			],
+			'groups' => $groups,
+		]);
+	}
+
+
+	/**
+	 * 老板端「门店列表」（门店管理 → 门店管理，分页展示全部门店）
+	 * POST JSON: { page?, pageSize? }   pageSize 默认 10，最大 50
+	 * 路由：index.php?r=tblgoods/boss-shop-list
+	 * 说明：
+	 *   - 营业状态 = 该门店是否有「正常」状态的收银设备；有 → 营业中，无 → 待启用；
+	 *   - 每家门店铺带设备/桌台/员工/会员数量与最近绑定时间，供列表与详情展示。
+	 */
+	public function actionBossShopList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$page     = max(1, (int)($data['page'] ?? 1));
+		$pageSize = (int)($data['pageSize'] ?? 10);
+		if ($pageSize < 1 || $pageSize > 50) $pageSize = 10;
+
+		$db = \Yii::$app->db;
+		$total = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_sys_shop_info')->queryScalar();
+		$pages = max(1, (int)ceil($total / $pageSize));
+		if ($page > $pages) $page = $pages;
+		$offset = ($page - 1) * $pageSize;
+
+		// LIMIT/OFFSET 已强制转 int，直接内插，避免 PDO 绑定字符串导致语法问题
+		$rows = $db->createCommand(
+			"SELECT id, shop_name, shop_code, business_type, phone, address, business_hours, updated_at
+			   FROM tbl_sys_shop_info
+			  ORDER BY id ASC
+			  LIMIT $pageSize OFFSET $offset")->queryAll();
+
+		// 按本页门店批量统计，避免 N+1
+		$codes = array_values(array_filter(array_column($rows, 'shop_code')));
+		$devMap = $tableMap = $staffMap = $memberMap = $lastBindMap = [];
+		$shopCodeOfBoss = (string)$boss->shop_code;
+
+		if ($codes) {
+			// Yii2 的位置参数绑定要求键从 1 开始，这里统一改成命名参数（:c0、:c1 …），最稳妥
+			$placeholders = [];
+			$params = [];
+			foreach ($codes as $i => $c) {
+				$placeholders[] = ":c{$i}";
+				$params[":c{$i}"] = $c;
+			}
+			$ph = implode(',', $placeholders);
+
+			foreach ($db->createCommand(
+				"SELECT shop_code, COUNT(*) c FROM tbl_device_binds
+				  WHERE status = '正常' AND shop_code IN ($ph) GROUP BY shop_code", $params)->queryAll() as $r) {
+				$devMap[$r['shop_code']] = (int)$r['c'];
+			}
+			foreach ($db->createCommand(
+				"SELECT shop_code, COUNT(*) c FROM tbl_tables
+				  WHERE shop_code IN ($ph) GROUP BY shop_code", $params)->queryAll() as $r) {
+				$tableMap[$r['shop_code']] = (int)$r['c'];
+			}
+			foreach ($db->createCommand(
+				"SELECT shop_code, COUNT(*) c FROM tbl_cashiers
+				  WHERE shop_code IN ($ph) GROUP BY shop_code", $params)->queryAll() as $r) {
+				$staffMap[$r['shop_code']] = (int)$r['c'];
+			}
+			foreach ($db->createCommand(
+				"SELECT shop_code, COUNT(*) c FROM tbl_members
+				  WHERE shop_code IN ($ph) GROUP BY shop_code", $params)->queryAll() as $r) {
+				$memberMap[$r['shop_code']] = (int)$r['c'];
+			}
+			foreach ($db->createCommand(
+				"SELECT shop_code, MAX(bound_at) t FROM tbl_device_binds
+				  WHERE shop_code IN ($ph) GROUP BY shop_code", $params)->queryAll() as $r) {
+				$lastBindMap[$r['shop_code']] = (string)$r['t'];
+			}
+		}
+
+		$list = [];
+		foreach ($rows as $r) {
+			$code = (string)$r['shop_code'];
+			$dev  = $devMap[$code] ?? 0;
+			$list[] = [
+				'shopId'        => (int)$r['id'],
+				'shopCode'      => $code,
+				'shopName'      => $r['shop_name'],
+				'businessType'  => $r['business_type'] ?: '',
+				'phone'         => $r['phone'] ?: '',
+				'address'       => $r['address'] ?: '',
+				'businessHours' => $r['business_hours'] ?: '',
+				'status'        => $dev > 0 ? '营业中' : '待启用',
+				'open'          => $dev > 0,
+				'deviceCount'   => $dev,
+				'tableCount'    => $tableMap[$code] ?? 0,
+				'staffCount'    => $staffMap[$code] ?? 0,
+				'memberCount'   => $memberMap[$code] ?? 0,
+				'lastBindAt'    => $lastBindMap[$code] ?? '',
+				'isCurrent'     => $code === $shopCodeOfBoss,
+				'updatedAt'     => (string)($r['updated_at'] ?? ''),
+			];
+		}
+
+		// 全量汇总（顶部统计条用）
+		$openShopTotal  = (int)$db->createCommand("SELECT COUNT(DISTINCT shop_code) FROM tbl_device_binds WHERE status = '正常'")->queryScalar();
+		$deviceTotal    = (int)$db->createCommand("SELECT COUNT(*) FROM tbl_device_binds WHERE status = '正常'")->queryScalar();
+
+		return $this->bossOk([
+			'list'     => $list,
+			'total'    => $total,
+			'page'     => $page,
+			'pageSize' => $pageSize,
+			'pages'    => $pages,
+			'summary'  => [
+				'shopTotal'   => $total,
+				'openTotal'   => $openShopTotal,
+				'pendingTotal'=> max(0, $total - $openShopTotal),
+				'deviceTotal' => $deviceTotal,
+			],
+			'currentShopCode' => $shopCodeOfBoss,
+		]);
+	}
+
+
+	/**
+	 * 老板端「生成门店绑定码」（门店管理列表 → 每行的「绑定码」按钮）
+	 * POST JSON: { shopCode, validMinutes?, terminalNo? }
+	 * 路由：index.php?r=tblgoods/boss-bind-code
+	 * 说明：为指定门店生成 8 位绑定码，10 分钟（可配）内有效、一次性；
+	 *      生成时会把该门店尚未使用的旧码作废，避免一店多码造成混乱。
+	 */
+	public function actionBossBindCode()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$shopCode = trim((string)($data['shopCode'] ?? ''));
+		if ($shopCode === '') {
+			return $this->bossFail('请选择要生成绑定码的门店');
+		}
+
+		$shop = \Yii::$app->db->createCommand(
+			'SELECT shop_code, shop_name FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+			[':c' => $shopCode])->queryOne();
+		if (!$shop) {
+			return $this->bossFail("门店 {$shopCode} 不存在，请刷新后重试");
+		}
+
+		$minutes = (int)($data['validMinutes'] ?? 10);
+		if ($minutes < 5 || $minutes > 1440) $minutes = 10;
+
+		$row = $this->createBindCodeRow($shopCode, (string)($data['terminalNo'] ?? ''), $minutes, true);
+
+		$this->writeOpLog($boss->employee_no, '生成门店绑定码', $shopCode,
+			"为门店「{$shop['shop_name']}」生成绑定码 {$row['code']}（{$minutes} 分钟内有效）",
+			'重要', '老板助手', $boss->name);
+
+		return $this->bossOk([
+			'bindCode'     => $row['code'],
+			'shopCode'     => $shopCode,
+			'shopName'     => $shop['shop_name'],
+			'validMinutes' => $row['minutes'],
+			'createdAt'    => $row['createdAt'],
+			'expiresAt'    => $row['expiresAt'],
+		], '绑定码已生成');
+	}
+
+
+	/**
+	 * 老板端「操作日志查询」（门店管理 → 顶部「日志查询」入口）
+	 * POST JSON: { page?, pageSize?, role?, operatorNo?, keyword? }
+	 * 路由：index.php?r=tblgoods/boss-oplog-list
+	 * 说明：
+	 *   1) 范围限定为登录账号所在门店的员工操作记录（含这些员工操作其它门店时的留痕），
+	 *      以及无工号的系统日志（仅在「全部」视图下展示）；
+	 *   2) 日志表本身不落角色，这里用工号回查 tbl_cashiers.role 做映射，
+	 *      既避免跨表 JOIN 的字符集排序冲突，也省去每次查询的额外开销；
+	 *   3) 支持按「角色」「指定工号」「关键词」筛选；分页为游标式（beforeId/afterId），
+	 *      深翻页不退化；角色页签条数与顶部汇总 = 日汇总表 tbl_oplog_daily（夜间任务维护，
+	 *      见 oplog_maintenance.php）+ 当天实时补算，不再对日志全表 GROUP BY。
+	 * 注意：方法名必须写成 BossOplog（不能是 BossOpLog），否则路由会变成 boss-op-log-list 而 404。
+	 */
+	public function actionBossOplogList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$page     = max(1, (int)($data['page'] ?? 1));
+		$pageSize = (int)($data['pageSize'] ?? 10);
+		if ($pageSize < 1 || $pageSize > 50) $pageSize = 10;
+
+		$role       = trim((string)($data['role'] ?? ''));
+		$operatorNo = trim((string)($data['operatorNo'] ?? ''));
+		$keyword    = trim((string)($data['keyword'] ?? ''));
+
+		// ---- 1. 数据范围 + 员工：工号 → 姓名 / 角色 ---------------------------
+		$scope    = $this->bossLogScope($boss);
+		$db       = $scope['db'];
+		$shopCode = $scope['shopCode'];
+		$cross    = $scope['cross'];
+		$scopeTxt = $scope['scopeText'];
+		$roleOf   = $scope['roleOf'];
+		$nameOf   = $scope['nameOf'];
+		$staffNos = $scope['staffNos'];
+
+		// ---- 2. 筛选条件 ------------------------------------------------------
+		$where  = [];
+		$params = [];
+		$namedIn = function ($nos, $prefix, &$params) {
+			$ph = [];
+			foreach ($nos as $i => $no) {
+				$ph[] = ":{$prefix}{$i}";
+				$params[":{$prefix}{$i}"] = $no;
+			}
+			return implode(',', $ph);
+		};
+
+		if ($role !== '' && $role !== '全部') {
+			$nos = [];
+			foreach ($roleOf as $no => $r) {
+				if ($r === $role) $nos[] = $no;
+			}
+			if (!$nos) $nos = ['__none__'];   // 该角色没有员工 → 空结果
+			$where[] = 'operator_no IN (' . $namedIn($nos, 'r', $params) . ')';
+		} elseif ($operatorNo !== '') {
+			$where[] = 'operator_no = :on';
+			$params[':on'] = $operatorNo;
+		} else {
+			// 全部：本店员工 + 无工号的系统日志
+			$in = $staffNos ? $namedIn($staffNos, 's', $params) : "''";
+			$where[] = "(operator_no IN ({$in}) OR operator_no = '')";
+		}
+
+		if ($keyword !== '') {
+			$kw = '%' . $keyword . '%';
+			$where[] = "(action LIKE :kw1 OR target LIKE :kw2 OR detail LIKE :kw3 OR operator_name LIKE :kw4)";
+			$params[':kw1'] = $kw;
+			$params[':kw2'] = $kw;
+			$params[':kw3'] = $kw;
+			$params[':kw4'] = $kw;
+		}
+		$whereSql = $where ? (' WHERE ' . implode(' AND ', $where)) : '';
+
+		// ---- 3. 游标分页（代替 LIMIT/OFFSET，日志再翻多深都不掉速）-----------
+		// afterId：上一页（取比它新的 pageSize 条再倒序回来）；beforeId：下一页；都不传 = 第一页
+		$beforeId = (int)($data['beforeId'] ?? 0);
+		$afterId  = (int)($data['afterId'] ?? 0);
+
+		$cursorSql    = '';
+		$cursorParams = [];
+		$orderDir     = 'DESC';
+		if ($afterId > 0) {
+			$cursorSql = ' AND id > :cafter';
+			$cursorParams[':cafter'] = $afterId;
+			$orderDir = 'ASC';
+		} elseif ($beforeId > 0) {
+			$cursorSql = ' AND id < :cbefore';
+			$cursorParams[':cbefore'] = $beforeId;
+		}
+
+		// LIMIT 已强制转 int，直接内插，避免 PDO 把数字当字符串绑定
+		$rows = $db->createCommand(
+			"SELECT id, operator_no, operator_name, action, target, detail, level, device, created_at
+			   FROM tbl_op_logs{$whereSql}{$cursorSql}
+			  ORDER BY id {$orderDir}
+			  LIMIT $pageSize", $params + $cursorParams)->queryAll();
+		if ($orderDir === 'ASC') $rows = array_reverse($rows);
+
+		$list = [];
+		foreach ($rows as $r) {
+			$no    = (string)$r['operator_no'];
+			$level = (string)$r['level'];
+			$name  = (string)$r['operator_name'];
+			if ($name === '') $name = $nameOf[$no] ?? '系统';
+
+			$list[] = [
+				'id'         => (int)$r['id'],
+				'time'       => (string)$r['created_at'],
+				'operatorNo' => $no,
+				'operator'   => $no === '' ? '系统' : $name,
+				'role'       => $no === '' ? '系统' : ($roleOf[$no] ?? '其他'),
+				'action'     => (string)$r['action'],
+				'target'     => (string)$r['target'],
+				'detail'     => (string)$r['detail'],
+				'level'      => $level,
+				'levelText'  => $level === 'danger' ? '敏感' : ($level === '重要' ? '重要' : ''),
+				'device'     => (string)$r['device'],
+			];
+		}
+
+		// ---- 4. 统计：历史走日汇总表 tbl_oplog_daily，当天实时补算 ------------
+		// 开日志页不再对全表 GROUP BY / COUNT，页签和汇总秒出
+		$histSql = $cross
+			? "SELECT role, SUM(log_count) c, SUM(important_count) imp
+			     FROM tbl_oplog_daily GROUP BY role"
+			: "SELECT role, SUM(log_count) c, SUM(important_count) imp
+			     FROM tbl_oplog_daily
+			    WHERE shop_code = :hs OR role = '系统'
+			    GROUP BY role";
+		$histRole = [];
+		foreach ($db->createCommand($histSql, $cross ? [] : [':hs' => $shopCode])->queryAll() as $g) {
+			$histRole[(string)$g['role']] = ['c' => (int)$g['c'], 'imp' => (int)$g['imp']];
+		}
+
+		// 当天实时（范围口径与列表查询一致：本店员工 ∪ 无工号系统日志）
+		$scopeParams = [];
+		$scopeIn = $staffNos ? $namedIn($staffNos, 'g', $scopeParams) : "''";
+		$scopeSql = "(operator_no IN ({$scopeIn}) OR operator_no = '')";
+		$todayRole = [];
+		foreach ($db->createCommand(
+			"SELECT operator_no, COUNT(*) c, SUM(level <> '') imp FROM tbl_op_logs
+			  WHERE {$scopeSql} AND created_at >= :t0 GROUP BY operator_no",
+			$scopeParams + [':t0' => date('Y-m-d') . ' 00:00:00'])->queryAll() as $g) {
+			$no = (string)$g['operator_no'];
+			$r = $no === '' ? '系统' : ($roleOf[$no] ?? '其他');
+			if (!isset($todayRole[$r])) $todayRole[$r] = ['c' => 0, 'imp' => 0];
+			$todayRole[$r]['c']   += (int)$g['c'];
+			$todayRole[$r]['imp'] += (int)$g['imp'];
+		}
+
+		// 历史 + 当天合并 → 页签条数 / 总数 / 重要数
+		$roleCount = [];
+		$scopeTotal = 0;
+		$importantCount = 0;
+		foreach (array_unique(array_merge(array_keys($histRole), array_keys($todayRole))) as $r) {
+			$c = ($histRole[$r]['c'] ?? 0) + ($todayRole[$r]['c'] ?? 0);
+			$roleCount[$r] = $c;
+			$scopeTotal += $c;
+			$importantCount += ($histRole[$r]['imp'] ?? 0) + ($todayRole[$r]['imp'] ?? 0);
+		}
+		$todayCount = array_sum(array_column($todayRole, 'c'));
+
+		// 列表总数：带关键词/按工号筛选时实时 COUNT（idx_operator 索引，代价可控）；
+		// 按角色或全部时直接取合并统计，不再 COUNT 全表
+		if (($keyword !== '' || $operatorNo !== '') && !($role !== '' && $role !== '全部')) {
+			$listTotal = (int)$db->createCommand("SELECT COUNT(*) FROM tbl_op_logs{$whereSql}", $params)->queryScalar();
+		} elseif ($role !== '' && $role !== '全部') {
+			$listTotal = $roleCount[$role] ?? 0;
+		} else {
+			$listTotal = $scopeTotal;
+		}
+		$pages = max(1, (int)ceil($listTotal / $pageSize));
+
+		// 角色页签：常用角色在前，其余按条数追加
+		$roleTabs = [['name' => '全部', 'count' => $scopeTotal]];
+		foreach (['店长', '管理员', '老板', '经理', '收银员', '服务员', '后厨'] as $p) {
+			if (isset($roleCount[$p])) {
+				$roleTabs[] = ['name' => $p, 'count' => $roleCount[$p]];
+				unset($roleCount[$p]);
+			}
+		}
+		foreach ($roleCount as $r => $c) {
+			$roleTabs[] = ['name' => $r, 'count' => $c];
+		}
+
+		return $this->bossOk([
+			'list'     => $list,
+			'total'    => $listTotal,
+			'page'     => $page,
+			'pageSize' => $pageSize,
+			'pages'    => $pages,
+			'role'     => $role,
+			'scope'    => $cross ? 'all' : 'shop',
+			'shop'     => [
+				// 跨门店角色不指向具体门店，直接给出范围文案，前端原样展示
+				'shopCode' => $cross ? 'ALL' : $shopCode,
+				'shopName' => $cross ? '全部门店' : (string)$db->createCommand(
+					'SELECT shop_name FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+					[':c' => $shopCode])->queryScalar(),
+			],
+			'roles'    => $roleTabs,
+			'summary'  => [
+				'total'          => $scopeTotal,
+				'todayCount'     => $todayCount,
+				'importantCount' => $importantCount,
+				'staffCount'     => count($roleOf),
+				'scopeText'      => $scopeTxt,
+			],
+		]);
+	}
+
+
+	/**
+	 * 老板端日志视图上下文：数据范围（跨店 / 本店）+ 员工工号映射
+	 * 「操作日志列表」与「操作日志远程打印」共用，保证两处口径一致。
+	 */
+	private function bossLogScope($boss)
+	{
+		$db = \Yii::$app->db;
+		$shopCode = (string)$boss->shop_code;
+		// 数据范围：老板（角色 data_scope=all）覆盖全部门店，其余角色仅本店
+		$cross = $this->isCrossShop($boss->role);
+
+		$staff = $cross
+			? $db->createCommand('SELECT employee_no, name, role FROM tbl_cashiers')->queryAll()
+			: $db->createCommand('SELECT employee_no, name, role FROM tbl_cashiers WHERE shop_code = :c',
+				[':c' => $shopCode])->queryAll();
+
+		$roleOf = $nameOf = [];
+		$staffNos = [];
+		foreach ($staff as $s) {
+			$no = (string)$s['employee_no'];
+			if ($no === '') continue;
+			$staffNos[]  = $no;
+			$roleOf[$no] = (string)$s['role'];
+			$nameOf[$no] = (string)$s['name'];
+		}
+		// 当前登录人始终纳入（登录人可能不挂在本店员工表里）
+		$myNo = (string)$boss->employee_no;
+		if ($myNo !== '' && !isset($roleOf[$myNo])) {
+			$staffNos[]    = $myNo;
+			$roleOf[$myNo] = (string)$boss->role;
+			$nameOf[$myNo] = (string)$boss->name;
+		}
+
+		return [
+			'db'        => $db,
+			'shopCode'  => $shopCode,
+			'cross'     => $cross,
+			'scopeText' => $cross ? '全部门店' : '本店',
+			'roleOf'    => $roleOf,
+			'nameOf'    => $nameOf,
+			'staffNos'  => array_values(array_unique($staffNos)),
+		];
+	}
+
+
+	/**
+	 * 操作日志远程打印（打印最近 N 条，默认 5 条）
+	 * POST JSON: { limit?=5, role?, keyword?, operatorNo?, printerId?, ids? }
+	 * 路由：index.php?r=tblgoods/boss-oplog-print
+	 */
+	public function actionBossOplogPrint()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$limit = (int)($data['limit'] ?? 5);
+		if ($limit < 1) $limit = 5;
+		if ($limit > 50) $limit = 50;
+
+		$role = trim((string)($data['role'] ?? ''));
+		if ($role === '全部') $role = '';
+		$operatorNo = trim((string)($data['operatorNo'] ?? ''));
+		$keyword    = trim((string)($data['keyword'] ?? ''));
+		$ids        = array_values(array_filter(array_map('intval', (array)($data['ids'] ?? []))));
+
+		$scope = $this->bossLogScope($boss);
+		$db    = $scope['db'];
+
+		// ---- 1. 取要打印的日志（与列表同一套筛选口径）------------------------
+		if ($ids) {
+			$ph = [];
+			$params = [];
+			foreach ($ids as $i => $id) {
+				$ph[] = ":pid{$i}";
+				$params[":pid{$i}"] = $id;
+			}
+			$rows = $db->createCommand(
+				"SELECT id, operator_no, operator_name, action, target, detail, level, device, created_at
+				   FROM tbl_op_logs WHERE id IN (" . implode(',', $ph) . ")
+				  ORDER BY id DESC LIMIT " . count($ids), $params)->queryAll();
+		} else {
+			$where  = [];
+			$params = [];
+			if ($role !== '') {
+				$nos = [];
+				foreach ($scope['roleOf'] as $no => $r) {
+					if ($r === $role) $nos[] = $no;
+				}
+				if (!$nos) $nos = ['__none__'];      // 该角色没有员工 → 空结果
+				$ph = [];
+				foreach ($nos as $i => $no) {
+					$ph[] = ":r{$i}";
+					$params[":r{$i}"] = $no;
+				}
+				$where[] = 'operator_no IN (' . implode(',', $ph) . ')';
+			} elseif ($operatorNo !== '') {
+				$where[] = 'operator_no = :on';
+				$params[':on'] = $operatorNo;
+			} else {
+				// 全部：本店员工 + 无工号的系统日志
+				$list = $scope['staffNos'];
+				if ($list) {
+					$ph = [];
+					foreach ($list as $i => $no) {
+						$ph[] = ":s{$i}";
+						$params[":s{$i}"] = $no;
+					}
+					$where[] = '(operator_no IN (' . implode(',', $ph) . ") OR operator_no = '')";
+				} else {
+					$where[] = "operator_no = ''";
+				}
+			}
+			if ($keyword !== '') {
+				$kw = '%' . $keyword . '%';
+				$where[] = '(action LIKE :kw1 OR target LIKE :kw2 OR detail LIKE :kw3 OR operator_name LIKE :kw4)';
+				$params[':kw1'] = $kw;
+				$params[':kw2'] = $kw;
+				$params[':kw3'] = $kw;
+				$params[':kw4'] = $kw;
+			}
+			$whereSql = $where ? (' WHERE ' . implode(' AND ', $where)) : '';
+			$rows = $db->createCommand(
+				"SELECT id, operator_no, operator_name, action, target, detail, level, device, created_at
+				   FROM tbl_op_logs{$whereSql}
+				  ORDER BY id DESC
+				  LIMIT {$limit}", $params)->queryAll();
+		}
+
+		if (!$rows) {
+			return $this->bossFail('当前筛选下没有可打印的日志记录');
+		}
+
+		// ---- 2. 整理成票面行 ---------------------------------------------------
+		$lines = [];
+		foreach ($rows as $r) {
+			$no   = (string)$r['operator_no'];
+			$name = (string)$r['operator_name'];
+			if ($name === '') {
+				$name = $no === '' ? '系统' : ($scope['nameOf'][$no] ?? '其他');
+			}
+			$lv = (string)$r['level'];
+			$lines[] = [
+				'time'   => substr((string)$r['created_at'], 5),          // 10-02 00:36:20
+				'level'  => $lv === 'danger' ? '敏感' : ($lv === '重要' ? '重要' : ''),
+				'action' => (string)$r['action'],
+				'target' => (string)$r['target'],
+				'who'    => $no === '' ? '系统' : ($name . '（' . ($scope['roleOf'][$no] ?? '其他') . '）'),
+				'detail' => (string)$r['detail'],
+				'device' => (string)$r['device'],
+			];
+		}
+
+		// ---- 3. 解析目标打印机 -------------------------------------------------
+		$printer = $this->resolveNetPrinter($scope['shopCode'], (int)($data['printerId'] ?? 0));
+		if (!$printer) {
+			return $this->bossFail('未找到可用的网络小票机，请先在打印机配置里新增「网口 + IP:端口」');
+		}
+
+		// ---- 4. 组票 + 发送 ----------------------------------------------------
+		$filterText = $this->bossOplogFilterText($role, $keyword, $operatorNo, $ids);
+		$shopName = (string)$db->createCommand(
+			'SELECT shop_name FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+			[':c' => $scope['shopCode']])->queryScalar();
+		if ($shopName === '') $shopName = $scope['scopeText'];
+
+		$body = $this->oplogReceiptBody($shopName, $lines, $filterText, $printer['name']);
+
+		// 干跑模式：只回票面文本、不发给打印机（排查排版 / 校验编码用）
+		if (!empty($data['preview'])) {
+			return $this->bossOk([
+				'count'   => count($lines),
+				'printer' => ['name' => $printer['name'], 'address' => $printer['ip'] . ':' . $printer['port']],
+				'filter'  => $filterText,
+				'preview' => true,
+				'text'    => implode("\n", array_column($body, 't')),
+			], '票面预览（未发送）');
+		}
+
+		$payload = $this->buildOplogReceipt($body);
+		$err = '';
+		if (!$this->sendToNetPrinter($printer['ip'], $printer['port'], $payload, $err)) {
+			\Yii::warning('远程打印日志失败：' . $err . "（{$printer['ip']}:{$printer['port']}）", 'oplog');
+			return $this->bossFail('打印失败：' . $err);
+		}
+
+		// ---- 5. 审计 + 计数 ----------------------------------------------------
+		$this->writeOpLog(
+			(string)$boss->employee_no,
+			'远程打印日志',
+			$scope['scopeText'],
+			'打印最近 ' . count($lines) . ' 条 · ' . $printer['name'],
+			'',
+			'老板助手',
+			(string)$boss->name
+		);
+		if (!empty($printer['id'])) {
+			$db->createCommand('UPDATE tbl_printers SET today_prints = today_prints + 1 WHERE id = :i',
+				[':i' => (int)$printer['id']])->execute();
+		}
+
+		return $this->bossOk([
+			'count'   => count($lines),
+			'printer' => ['name' => $printer['name'], 'address' => $printer['ip'] . ':' . $printer['port']],
+			'filter'  => $filterText,
+		], '已发送到 ' . $printer['name']);
+	}
+
+
+	/** 打印范围文案（打在票面上，便于日后追溯是谁在什么筛选下打的） */
+	private function bossOplogFilterText($role, $keyword, $operatorNo, $ids = [])
+	{
+		$parts = [];
+		if ($ids) $parts[] = '指定 ' . count($ids) . ' 条';
+		if ($role !== '') $parts[] = '角色：' . $role;
+		if ($operatorNo !== '') $parts[] = '工号：' . $operatorNo;
+		if ($keyword !== '') $parts[] = '关键词：' . $keyword;
+		return $parts ? implode(' · ', $parts) : '全部记录';
+	}
+
+
+	/**
+	 * 老板账号列表（仅 scope=all 的登录人可用）
+	 * POST JSON: {}
+	 * 路由：index.php?r=tblgoods/boss-account-list
+	 * 返回 pos_visible=0 的角色账号（老板等），用于老板助手内自助管理。
+	 */
+	public function actionBossAccountList()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		if ($this->roleScope($boss->role) !== 'all') {
+			return $this->bossFail('仅老板（全部门店范围）可管理老板账号', 403);
+		}
+
+		$db = \Yii::$app->db;
+		$hiddenRoles = $db->createCommand('SELECT `name` FROM tbl_roles WHERE pos_visible = 0')->queryColumn();
+		if (!$hiddenRoles) {
+			$hiddenRoles = ['__none__'];
+		}
+		$ph = [];
+		$params = [];
+		foreach ($hiddenRoles as $i => $n) {
+			$ph[] = ':r' . $i;
+			$params[':r' . $i] = $n;
+		}
+
+		$rows = $db->createCommand(
+			'SELECT id, employee_no, name, phone, role, shop_code, status, fail_count, locked_until, last_login_at, created_at
+			   FROM tbl_cashiers WHERE role IN (' . implode(',', $ph) . ')
+			  ORDER BY id ASC', $params)->queryAll();
+
+		$shopNames = [];
+		foreach ($db->createCommand('SELECT shop_code, shop_name FROM tbl_sys_shop_info')->queryAll() as $s) {
+			$shopNames[$s['shop_code']] = $s['shop_name'];
+		}
+
+		$list = [];
+		foreach ($rows as $r) {
+			$locked = !empty($r['locked_until']) && date('Y-m-d H:i:s') < $r['locked_until'];
+			$list[] = [
+				'id'          => (int)$r['id'],
+				'employeeNo'  => $r['employee_no'],
+				'name'        => $r['name'],
+				'phone'       => (string)$r['phone'],
+				'role'        => $r['role'],
+				'shopCode'    => (string)$r['shop_code'],
+				'shopName'    => $shopNames[(string)$r['shop_code']] ?? '',
+				'status'      => $r['status'] === '正常' ? '启用' : '停用',
+				'locked'      => $locked,
+				'lastLogin'   => (string)($r['last_login_at'] ?: ''),
+			];
+		}
+
+		return $this->bossOk([
+			'list'    => $list,
+			'total'   => count($list),
+			'roles'   => $hiddenRoles,
+			'caller'  => ['employeeNo' => $boss->employee_no, 'name' => $boss->name],
+		]);
+	}
+
+
+	/**
+	 * 老板账号保存（新增 / 修改资料与密码，仅 scope=all 的登录人可用）
+	 * POST JSON: { id?, name, phone, password?, status?, role? }
+	 * 路由：index.php?r=tblgoods/boss-account-save
+	 */
+	public function actionBossAccountSave()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		if ($this->roleScope($boss->role) !== 'all') {
+			return $this->bossFail('仅老板（全部门店范围）可管理老板账号', 403);
+		}
+
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id       = (int)($data['id'] ?? 0);
+		$name     = trim((string)($data['name'] ?? ''));
+		$phone    = preg_replace('/\D/', '', (string)($data['phone'] ?? ''));
+		$password = (string)($data['password'] ?? '');
+		$status   = ($data['status'] ?? '') === '停用' ? '停用' : '正常';
+		$role     = trim((string)($data['role'] ?? '老板'));
+
+		if ($name === '' || mb_strlen($name) > 12) {
+			return $this->bossFail('请输入姓名（12 字以内）');
+		}
+		// 编辑时允许 phone 留空 = 不修改手机号
+		if ($phone !== '' && !preg_match('/^1[3-9]\d{9}$/', $phone)) {
+			return $this->bossFail('请输入正确的手机号');
+		}
+		if ($id === 0 && $phone === '') {
+			return $this->bossFail('请输入正确的手机号');
+		}
+		if ($password !== '' && strlen($password) < 6) {
+			return $this->bossFail('密码至少 6 位');
+		}
+
+		$db = \Yii::$app->db;
+
+		// 角色必须属于「收银端隐藏」角色
+		$roleOk = $db->createCommand(
+			'SELECT COUNT(*) FROM tbl_roles WHERE `name` = :n AND pos_visible = 0',
+			[':n' => $role])->queryScalar();
+		if (!$roleOk) {
+			return $this->bossFail('仅可创建收银端隐藏角色（如老板）的账号');
+		}
+
+		// 手机号全局唯一（老板端登录按手机号全局查找，避免撞号）
+		if ($phone !== '') {
+			$dup = $db->createCommand(
+				'SELECT COUNT(*) FROM tbl_cashiers WHERE phone = :p AND id <> :id',
+				[':p' => $phone, ':id' => $id])->queryScalar();
+			if ((int)$dup > 0) {
+				return $this->bossFail('该手机号已被使用');
+			}
+		}
+
+		if ($id > 0) {
+			$row = $db->createCommand(
+				'SELECT id, employee_no, name, phone FROM tbl_cashiers WHERE id = :id LIMIT 1',
+				[':id' => $id])->queryOne();
+			if (!$row) {
+				return $this->bossFail('账号不存在');
+			}
+			if ($phone === '') {
+				$phone = (string)$row['phone'];   // 留空 = 保持原手机号
+			}
+			$upd = ['name' => $name, 'phone' => $phone, 'status' => $status];
+			if ($password !== '') {
+				$upd['password_hash'] = password_hash($password, PASSWORD_DEFAULT);
+				$upd['fail_count'] = 0;
+				$upd['locked_until'] = null;
+			}
+			$db->createCommand()->update('tbl_cashiers', $upd, ['id' => $id])->execute();
+
+			$this->writeOpLog($boss->employee_no, '修改老板账号', $row['employee_no'],
+				"修改「{$name}」资料" . ($password !== '' ? '并重置密码' : ''), '重要', '老板助手');
+
+			return $this->bossOk(['id' => $id], '账号已保存');
+		}
+
+		// 新增：工号 = 现有最大 GX 编号 + 1
+		$maxNum = 1000;
+		foreach ($db->createCommand('SELECT employee_no FROM tbl_cashiers')->queryColumn() as $no) {
+			if (preg_match('/(\d{4})$/', (string)$no, $m)) {
+				$maxNum = max($maxNum, (int)$m[1]);
+			}
+		}
+		$newNo = 'GX' . ($maxNum + 1);
+
+		$db->createCommand()->insert('tbl_cashiers', [
+			'employee_no'   => $newNo,
+			'name'          => $name,
+			'phone'         => $phone,
+			'password_hash' => password_hash($password !== '' ? $password : (string)random_int(100000, 999999), PASSWORD_DEFAULT),
+			'role'          => $role,
+			'parttime'      => 0,
+			'shop_code'     => (string)$boss->shop_code,
+			'status'        => $status,
+			'permissions'   => '{}',
+			'token'         => '',
+		])->execute();
+		$newId = (int)$db->getLastInsertID();
+
+		$this->writeOpLog($boss->employee_no, '新建老板账号', $newNo,
+			"新增「{$name}」（{$role}），手机号 {$phone}", '重要', '老板助手');
+
+		return $this->bossOk(['id' => $newId, 'employeeNo' => $newNo], '账号已创建');
+	}
+
+
+	/**
+	 * 老板账号启用/停用（仅 scope=all 的登录人可用）
+	 * POST JSON: { id, status: 启用|停用 }
+	 * 路由：index.php?r=tblgoods/boss-account-toggle
+	 */
+	public function actionBossAccountToggle()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		if ($this->roleScope($boss->role) !== 'all') {
+			return $this->bossFail('仅老板（全部门店范围）可管理老板账号', 403);
+		}
+
+		$data   = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id     = (int)($data['id'] ?? 0);
+		$status = ($data['status'] ?? '') === '停用' ? '停用' : '正常';
+
+		if ($id <= 0) {
+			return $this->bossFail('缺少账号参数');
+		}
+		$row = \app\models\TblCashiers::findOne($id);
+		if (!$row) {
+			return $this->bossFail('账号不存在');
+		}
+		if ((int)$row->id === (int)$boss->id) {
+			return $this->bossFail('不能停用当前登录的账号');
+		}
+
+		$row->status = $status;
+		$row->save(false);
+
+		if ($status === '停用') {
+			// 停用即作废令牌（双保险：currentBoss 也会拦停用账号）
+			\app\models\TblCashiers::updateAll(['token' => ''], ['id' => $id]);
+		}
+		// 同时清掉锁定状态，启用后可正常尝试登录
+		\app\models\TblCashiers::updateAll(
+			['fail_count' => 0, 'locked_until' => null],
+			['id' => $id]
+		);
+
+		$this->writeOpLog($boss->employee_no, $status === '停用' ? '停用老板账号' : '启用老板账号',
+			$row->employee_no, "「{$row->name}」已{$status}", '重要', '老板助手');
+
+		return $this->bossOk(['id' => $id, 'status' => $status], "账号已{$status}");
+	}
+
+
+	/**
+	 * 员工账号列表（收银端角色账号，按登录人店铺过滤）
+	 * POST JSON: {}
+	 * 路由：index.php?r=tblgoods/boss-staff-list
+	 * 返回：{ list, total, stats{total,online,disabled}, roles, loginMethods{password,card} }
+	 */
+	public function actionBossStaffList()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		if (!$this->canManageStaff($boss)) {
+			return $this->bossFail('仅老板或店长可管理员工账号', 403);
+		}
+		$shop = $this->currentShopCode();
+
+		$roles = $this->staffRoles();
+		$ph = [];
+		$params = [':shop' => $shop];
+		foreach ($roles as $i => $n) {
+			$ph[] = ':r' . $i;
+			$params[':r' . $i] = $n;
+		}
+		$rows = \Yii::$app->db->createCommand(
+			'SELECT id, employee_no, name, phone, role, status, last_login_at, token, token_expires_at, created_at
+			   FROM tbl_cashiers
+			  WHERE role IN (' . implode(',', $ph) . ') AND shop_code = :shop
+			  ORDER BY status ASC, id ASC', $params)->queryAll();
+
+		$now = date('Y-m-d H:i:s');
+		$list = [];
+		$online = 0;
+		$disabled = 0;
+		foreach ($rows as $r) {
+			$isOn = $r['status'] === '正常' && (string)$r['token'] !== ''
+				&& !empty($r['token_expires_at']) && $r['token_expires_at'] > $now;
+			if ($isOn) $online++;
+			if ($r['status'] !== '正常') $disabled++;
+			$list[] = [
+				'id'          => (int)$r['id'],
+				'employeeNo'  => $r['employee_no'],
+				'name'        => $r['name'],
+				'phone'       => (string)$r['phone'],
+				'role'        => $r['role'],
+				'status'      => $r['status'] === '正常' ? '启用' : '停用',
+				'online'      => $isOn,
+				'lastLoginAt' => (string)($r['last_login_at'] ?: ''),
+				'createdAt'   => (string)($r['created_at'] ?: ''),
+			];
+		}
+
+		return $this->bossOk([
+			'list'     => $list,
+			'total'    => count($list),
+			'stats'    => ['total' => count($list), 'online' => $online, 'disabled' => $disabled],
+			'roles'    => $roles,
+			'loginMethods' => [
+				'password' => $this->shopSetting($shop, 'login_password', '1') === '1',
+				'card'     => $this->shopSetting($shop, 'login_card', '0') === '1',
+			],
+		]);
+	}
+
+
+	/**
+	 * 员工账号保存（新增 / 修改）
+	 * POST JSON: { id?, name, phone, password?, role, status? }
+	 * 路由：index.php?r=tblgoods/boss-staff-save
+	 */
+	public function actionBossStaffSave()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		if (!$this->canManageStaff($boss)) {
+			return $this->bossFail('仅老板或店长可管理员工账号', 403);
+		}
+
+		$data     = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id       = (int)($data['id'] ?? 0);
+		$name     = trim((string)($data['name'] ?? ''));
+		$phone    = preg_replace('/\D/', '', (string)($data['phone'] ?? ''));
+		$password = (string)($data['password'] ?? '');
+		$role     = trim((string)($data['role'] ?? ''));
+		$status   = ($data['status'] ?? '') === '停用' ? '停用' : '正常';
+
+		if ($name === '' || mb_strlen($name) > 12) {
+			return $this->bossFail('请输入姓名（12 字以内）');
+		}
+		if ($phone !== '' && !preg_match('/^1[3-9]\d{9}$/', $phone)) {
+			return $this->bossFail('请输入正确的手机号');
+		}
+		if ($id === 0 && $phone === '') {
+			return $this->bossFail('请输入正确的手机号');
+		}
+		if ($password !== '' && strlen($password) < 6) {
+			return $this->bossFail('密码至少 6 位');
+		}
+		if (!in_array($role, $this->staffRoles(), true)) {
+			return $this->bossFail('请选择正确的岗位角色');
+		}
+
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+
+		// 手机号全局唯一
+		if ($phone !== '') {
+			$dup = $db->createCommand(
+				'SELECT COUNT(*) FROM tbl_cashiers WHERE phone = :p AND id <> :id',
+				[':p' => $phone, ':id' => $id])->queryScalar();
+			if ((int)$dup > 0) {
+				return $this->bossFail('该手机号已被使用');
+			}
+		}
+
+		if ($id > 0) {
+			$row = $db->createCommand(
+				'SELECT id, employee_no, name, role, shop_code FROM tbl_cashiers WHERE id = :id LIMIT 1',
+				[':id' => $id])->queryOne();
+			if (!$row) {
+				return $this->bossFail('账号不存在');
+			}
+			if ($this->roleScope($boss->role) !== 'all' && (string)$row['shop_code'] !== $shop) {
+				return $this->bossFail('无权操作其他门店的员工', 403);
+			}
+			$oldPhone = $db->createCommand(
+				'SELECT phone FROM tbl_cashiers WHERE id = :id', [':id' => $id])->queryScalar();
+			$upd = [
+				'name'   => $name,
+				'phone'  => $phone !== '' ? $phone : (string)$oldPhone,
+				'role'   => $role,
+				'status' => $status,
+			];
+			if ($password !== '') {
+				$upd['password_hash'] = password_hash($password, PASSWORD_DEFAULT);
+				$upd['fail_count'] = 0;
+				$upd['locked_until'] = null;
+			}
+			$db->createCommand()->update('tbl_cashiers', $upd, ['id' => $id])->execute();
+			if ($status === '停用') {
+				$db->createCommand()->update('tbl_cashiers', ['token' => ''], ['id' => $id])->execute();
+			}
+
+			$this->writeOpLog($boss->employee_no, '修改员工账号', $row['employee_no'],
+				"修改「{$name}」（{$role}）" . ($password !== '' ? '并重置密码' : ''), '重要', '老板助手');
+
+			return $this->bossOk(['id' => $id], '账号已保存');
+		}
+
+		// 新增：工号 = 现有最大 GX 编号 + 1
+		$maxNum = 1000;
+		foreach ($db->createCommand('SELECT employee_no FROM tbl_cashiers')->queryColumn() as $no) {
+			if (preg_match('/(\d{4})$/', (string)$no, $m)) {
+				$maxNum = max($maxNum, (int)$m[1]);
+			}
+		}
+		$newNo = 'GX' . ($maxNum + 1);
+
+		$db->createCommand()->insert('tbl_cashiers', [
+			'employee_no'   => $newNo,
+			'name'          => $name,
+			'phone'         => $phone,
+			'password_hash' => password_hash($password !== '' ? $password : (string)random_int(100000, 999999), PASSWORD_DEFAULT),
+			'role'          => $role,
+			'parttime'      => 0,
+			'shop_code'     => $shop,
+			'status'        => $status,
+			'permissions'   => '{}',
+			'token'         => '',
+		])->execute();
+		$newId = (int)$db->getLastInsertID();
+
+		$this->writeOpLog($boss->employee_no, '新建员工账号', $newNo,
+			"新增「{$name}」（{$role}），手机号 {$phone}", '重要', '老板助手');
+
+		return $this->bossOk(['id' => $newId, 'employeeNo' => $newNo], '账号已创建');
+	}
+
+
+	/**
+	 * 员工账号启用/停用
+	 * POST JSON: { id, status: 启用|停用 }
+	 * 路由：index.php?r=tblgoods/boss-staff-toggle
+	 */
+	public function actionBossStaffToggle()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		if (!$this->canManageStaff($boss)) {
+			return $this->bossFail('仅老板或店长可管理员工账号', 403);
+		}
+
+		$data   = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id     = (int)($data['id'] ?? 0);
+		$status = ($data['status'] ?? '') === '停用' ? '停用' : '正常';
+		if ($id <= 0) {
+			return $this->bossFail('缺少账号参数');
+		}
+
+		$row = \app\models\TblCashiers::findOne($id);
+		if (!$row) {
+			return $this->bossFail('账号不存在');
+		}
+		if ($this->roleScope($boss->role) !== 'all' && (string)$row->shop_code !== $this->currentShopCode()) {
+			return $this->bossFail('无权操作其他门店的员工', 403);
+		}
+		if ((int)$row->id === (int)$boss->id) {
+			return $this->bossFail('不能停用当前登录的账号');
+		}
+
+		$row->status = $status;
+		$row->save(false);
+		\app\models\TblCashiers::updateAll(['token' => ''], ['id' => $id]);
+		\app\models\TblCashiers::updateAll(['fail_count' => 0, 'locked_until' => null], ['id' => $id]);
+
+		$this->writeOpLog($boss->employee_no, $status === '停用' ? '停用员工账号' : '启用员工账号',
+			$row->employee_no, "「{$row->name}」已{$status}", '重要', '老板助手');
+
+		return $this->bossOk(['id' => $id, 'status' => $status], "账号已{$status}");
+	}
+
+
+	/**
+	 * 角色权限读取（全部收银端角色 + 权限目录 + 各角色已勾选项）
+	 * POST JSON: {}
+	 * 路由：index.php?r=tblgoods/boss-role-perm
+	 */
+	public function actionBossRolePerm()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		if (!$this->canManageStaff($boss)) {
+			return $this->bossFail('仅老板或店长可配置角色权限', 403);
+		}
+
+		$catalog = $this->permCatalog();
+		$roles = $this->staffRoles();
+		$permRows = \Yii::$app->db->createCommand(
+			'SELECT `name`, permissions FROM tbl_roles')->queryAll();
+		$permMap = [];
+		foreach ($permRows as $r) {
+			$permMap[$r['name']] = json_decode((string)$r['permissions'], true) ?: [];
+		}
+
+		$roleList = [];
+		foreach ($roles as $name) {
+			$p = $permMap[$name] ?? [];
+			$checked = 0;
+			foreach ($catalog as $items) {
+				foreach (array_keys($items) as $k) {
+					if (!empty($p[$k])) $checked++;
+				}
+			}
+			$roleList[] = ['name' => $name, 'checked' => $checked, 'permissions' => $p];
+		}
+
+		return $this->bossOk(['catalog' => $catalog, 'roles' => $roleList]);
+	}
+
+
+	/**
+	 * 角色权限保存
+	 * POST JSON: { role, permissions: { key: 0|1, ... } }
+	 * 路由：index.php?r=tblgoods/boss-role-perm-save
+	 */
+	public function actionBossRolePermSave()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		if (!$this->canManageStaff($boss)) {
+			return $this->bossFail('仅老板或店长可配置角色权限', 403);
+		}
+
+		$data  = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$role  = trim((string)($data['role'] ?? ''));
+		$perms = (array)($data['permissions'] ?? []);
+		if (!in_array($role, $this->staffRoles(), true)) {
+			return $this->bossFail('请选择正确的岗位角色');
+		}
+
+		// 只接受目录内的键，值为 0/1
+		$clean = [];
+		foreach ($this->permCatalog() as $items) {
+			foreach (array_keys($items) as $k) {
+				$clean[$k] = empty($perms[$k]) ? 0 : 1;
+			}
+		}
+
+		$row = \Yii::$app->db->createCommand(
+			'SELECT id FROM tbl_roles WHERE `name` = :n LIMIT 1', [':n' => $role])->queryOne();
+		if (!$row) {
+			return $this->bossFail('角色不存在');
+		}
+		\Yii::$app->db->createCommand()->update('tbl_roles', [
+			'permissions' => json_encode($clean, JSON_UNESCAPED_UNICODE),
+			'updated_at'  => date('Y-m-d H:i:s'),
+		], ['id' => $row['id']])->execute();
+
+		$on = array_sum($clean);
+		$this->writeOpLog($boss->employee_no, '修改角色权限', $role,
+			"调整「{$role}」权限，开启 {$on} 项", '重要', '老板助手');
+
+		return $this->bossOk(['role' => $role, 'checked' => $on], '权限已保存');
+	}
+
+
+	/**
+	 * 登录方式开关保存（账号密码 / 刷员工卡）
+	 * POST JSON: { password: 0|1, card: 0|1 }
+	 * 路由：index.php?r=tblgoods/boss-login-method-save
+	 */
+	public function actionBossLoginMethodSave()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		if (!$this->canManageStaff($boss)) {
+			return $this->bossFail('仅老板或店长可修改登录方式', 403);
+		}
+
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$pwd  = empty($data['password']) ? '0' : '1';
+		$card = empty($data['card']) ? '0' : '1';
+		if ($pwd === '0' && $card === '0') {
+			return $this->bossFail('至少保留一种登录方式');
+		}
+
+		$shop = $this->currentShopCode();
+		$this->setShopSetting($shop, 'login_password', $pwd);
+		$this->setShopSetting($shop, 'login_card', $card);
+
+		$this->writeOpLog($boss->employee_no, '修改登录方式', $shop,
+			"账号密码登录：" . ($pwd === '1' ? '开' : '关') . "，刷员工卡登录：" . ($card === '1' ? '开' : '关'), '一般', '老板助手');
+
+		return $this->bossOk(['password' => $pwd === '1', 'card' => $card === '1'], '登录方式已保存');
+	}
+
+
+	/* ==================== 营销活动（老板助手） ==================== */
+
+	/** 老板端可管理的活动类型 */
+	private function bossPromoTypes()
+	{
+		return ['满减', '折扣', '优惠券'];
+	}
+
+
+	/**
+	 * 优惠活动列表（老板助手）
+	 * POST JSON: {}
+	 * 路由：index.php?r=tblgoods/boss-promo-list
+	 * 返回：{ stats{ongoing,ended,upcoming}, list:[{id,ptype,name,ruleText,sub,dateText,status,enabled,
+	 *        dateStart,dateEnd,timeStart,timeEnd,weekDays,scopeType,scopeValues,memberOnly,noStack,
+	 *        usedCount,benefitTotal,issued}] }
+	 */
+	public function actionBossPromoList()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$shop = $this->currentShopCode();
+		$today = date('Y-m-d');
+		$db = \Yii::$app->db;
+
+		$rows = $db->createCommand(
+			'SELECT * FROM tbl_promotions WHERE shop_code = :c ORDER BY enabled DESC, id DESC',
+			[':c' => $shop])->queryAll();
+
+		// 优惠券发放统计（一次查全店按 promo_id 汇总）
+		$issuedMap = [];
+		foreach ($db->createCommand(
+			'SELECT promo_id, COUNT(*) n FROM tbl_member_coupons
+			  WHERE shop_code = :c AND promo_id > 0 GROUP BY promo_id',
+			[':c' => $shop])->queryAll() as $r) {
+			$issuedMap[(int)$r['promo_id']] = (int)$r['n'];
+		}
+
+		$stats = ['ongoing' => 0, 'ended' => 0, 'upcoming' => 0];
+		$list = [];
+		foreach ($rows as $r) {
+			$ptype = (string)$r['ptype'];
+			// 老板端只管理三类；买赠/储值赠送/会员日/第二件半价由收银端配置
+			if (!in_array($ptype, $this->bossPromoTypes(), true)) continue;
+			$status = $this->promoStatusOf($r, $today);
+			$stats[$status === '进行中' ? 'ongoing' : ($status === '已结束' ? 'ended' : 'upcoming')]++;
+
+			$rule = json_decode((string)$r['rule_json'], true);
+			$rule = is_array($rule) ? $rule : [];
+			$scopeType = (string)($r['scope_type'] ?? '全店');
+			$scopeVals = json_decode((string)($r['scope_values'] ?? ''), true);
+			$scopeVals = is_array($scopeVals) ? $scopeVals : [];
+
+			// 副标题：适用范围 + 规则补充（不叠加/仅会员/时段/周几）
+			$subParts = [];
+			$subParts[] = $scopeType === '分类' ? ($scopeVals ? implode('、', $scopeVals) . '可用' : '全场通用') : '全场通用';
+			$t1 = (string)($r['time_start'] ?? '');
+			$t2 = (string)($r['time_end'] ?? '');
+			if ($t1 !== '' && $t2 !== '') $subParts[] = $t1 . '-' . $t2;
+			$wd = trim((string)($r['week_days'] ?? ''));
+			if ($wd !== '') {
+				$names = [1 => '周一', 2 => '周二', 3 => '周三', 4 => '周四', 5 => '周五', 6 => '周六', 7 => '周日'];
+				$days = array_values(array_filter(array_map('intval', explode(',', $wd))));
+				$subParts[] = implode('至', array_map(fn($d) => $names[$d] ?? $d, $days));
+			}
+			if ((int)($r['member_only'] ?? 0) === 1) $subParts[] = '仅会员';
+			if ((int)($r['no_member_stack'] ?? 0) === 1) $subParts[] = '不与其他活动叠加';
+
+			$issued = ($ptype === '优惠券') ? ($issuedMap[(int)$r['id']] ?? 0) : null;
+			$list[] = [
+				'id'          => (int)$r['id'],
+				'ptype'       => $ptype,
+				'name'        => (string)$r['name'],
+				'ruleText'    => $this->promoRuleText($ptype, $rule),
+				'sub'         => implode(' · ', $subParts),
+				'dateText'    => $this->promoDateText($r),
+				'status'      => $status,
+				'enabled'     => (int)$r['enabled'] === 1,
+				'dateStart'   => (string)($r['date_start'] ?? ''),
+				'dateEnd'     => (string)($r['date_end'] ?? ''),
+				'timeStart'   => $t1,
+				'timeEnd'     => $t2,
+				'weekDays'    => $wd === '' ? [] : array_map('intval', explode(',', $wd)),
+				'scopeType'   => $scopeType,
+				'scopeValues' => $scopeVals,
+				'memberOnly'  => (int)($r['member_only'] ?? 0) === 1,
+				'noStack'     => (int)($r['no_member_stack'] ?? 0) === 1,
+				'usedCount'   => (int)($r['used_count'] ?? 0),
+				'benefitTotal'=> round((float)($r['benefit_total'] ?? 0), 2),
+				'rule'        => $rule,
+				'issued'      => $issued,
+			];
+		}
+		return $this->bossOk(['stats' => $stats, 'list' => $list]);
+	}
+
+
+	/**
+	 * 优惠活动保存（新建 / 编辑）
+	 * POST JSON: { id(0=新建), ptype(满减|折扣|优惠券), name,
+	 *   threshold, offAmount,            // 满减
+	 *   discountRate,                    // 折扣（8.8 = 8.8 折）
+	 *   amount, minConsume, perLimit, validDays,  // 优惠券
+	 *   dateStart(''=当天起长期), dateEnd(''=长期), timeStart(''), timeEnd(''),
+	 *   weekDays([1-7]，空=每天), scopeType('全店'|'分类'), scopeValues([分类名...]),
+	 *   memberOnly, noStack, enabled(1=保存并启用 0=存为草稿), operatorNo }
+	 * 路由：index.php?r=tblgoods/boss-promo-save
+	 */
+	public function actionBossPromoSave()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		if (!$this->canManageStaff($boss)) return $this->bossFail('仅老板或店长可管理营销活动', 403);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = $this->requestBody();
+		$shop = $this->currentShopCode();
+		$db = \Yii::$app->db;
+
+		$id = (int)($data['id'] ?? 0);
+		$ptype = trim((string)($data['ptype'] ?? ''));
+		if (!in_array($ptype, $this->bossPromoTypes(), true)) {
+			return $this->bossFail('活动类型不合法');
+		}
+		$name = mb_substr(trim((string)($data['name'] ?? '')), 0, 50);
+		if ($name === '') return $this->bossFail('请填写活动名称');
+
+		// 规则按类型整理
+		$rule = [];
+		if ($ptype === '满减') {
+			$threshold = round((float)($data['threshold'] ?? 0), 2);
+			$off = round((float)($data['offAmount'] ?? 0), 2);
+			if ($threshold <= 0) return $this->bossFail('请填写优惠门槛');
+			if ($off <= 0) return $this->bossFail('请填写优惠金额');
+			if ($off >= $threshold) return $this->bossFail('优惠金额需小于门槛金额');
+			$rule = ['threshold' => $threshold, 'offAmount' => $off];
+		} elseif ($ptype === '折扣') {
+			$rate = round((float)($data['discountRate'] ?? 0), 2);
+			if ($rate <= 0 || $rate >= 10) return $this->bossFail('折扣需在 0-10 之间（如 8.8 表示 8.8 折）');
+			$rule = ['discountRate' => $rate];
+		} else {
+			$amount = round((float)($data['amount'] ?? 0), 2);
+			$minConsume = round(max(0, (float)($data['minConsume'] ?? 0)), 2);
+			$perLimit = max(1, (int)($data['perLimit'] ?? 1));
+			$validDays = max(0, (int)($data['validDays'] ?? 30));
+			if ($amount <= 0) return $this->bossFail('请填写券面金额');
+			$rule = ['amount' => $amount, 'minConsume' => $minConsume, 'perLimit' => $perLimit, 'validDays' => $validDays];
+		}
+
+		// 日期 / 时段 / 周几
+		$dateStart = trim((string)($data['dateStart'] ?? ''));
+		$dateEnd = trim((string)($data['dateEnd'] ?? ''));
+		$dateStart = preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateStart) ? $dateStart : '';
+		$dateEnd = preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateEnd) ? $dateEnd : '';
+		if ($dateStart !== '' && $dateEnd !== '' && $dateEnd < $dateStart) {
+			return $this->bossFail('结束日期不能早于开始日期');
+		}
+		$timeStart = preg_match('/^\d{2}:\d{2}$/', trim((string)($data['timeStart'] ?? ''))) ? trim((string)($data['timeStart'] ?? '')) : '';
+		$timeEnd = preg_match('/^\d{2}:\d{2}$/', trim((string)($data['timeEnd'] ?? ''))) ? trim((string)($data['timeEnd'] ?? '')) : '';
+		if ($timeStart !== '' && $timeEnd !== '' && $timeEnd <= $timeStart) {
+			return $this->bossFail('结束时间需晚于开始时间');
+		}
+		$weekDays = array_values(array_unique(array_filter(array_map('intval', (array)($data['weekDays'] ?? [])), fn($d) => $d >= 1 && $d <= 7)));
+		sort($weekDays);
+
+		// 适用范围
+		$scopeType = trim((string)($data['scopeType'] ?? '全店')) === '分类' ? '分类' : '全店';
+		$scopeValues = array_values(array_filter(array_map('trim', (array)($data['scopeValues'] ?? [])), fn($v) => $v !== ''));
+		if ($scopeType === '分类' && !$scopeValues) $scopeType = '全店';
+
+		$cols = [
+			'name'            => $name,
+			'ptype'           => $ptype,
+			'rule_json'       => json_encode($rule, JSON_UNESCAPED_UNICODE),
+			'date_start'      => $dateStart !== '' ? $dateStart : null,
+			'date_end'        => $dateEnd !== '' ? $dateEnd : null,
+			'time_start'      => $timeStart,
+			'time_end'        => $timeEnd,
+			'week_days'       => $weekDays ? implode(',', $weekDays) : '',
+			'scope_type'      => $scopeType,
+			'scope_values'    => $scopeType === '分类' ? json_encode($scopeValues, JSON_UNESCAPED_UNICODE) : '',
+			'member_only'     => !empty($data['memberOnly']) ? 1 : 0,
+			'no_member_stack' => !empty($data['noStack']) ? 1 : 0,
+			'enabled'         => !empty($data['enabled']) ? 1 : 0,
+			'updated_at'      => date('Y-m-d H:i:s'),
+		];
+
+		if ($id > 0) {
+			$old = $db->createCommand('SELECT id, ptype, enabled FROM tbl_promotions WHERE id = :i AND shop_code = :c',
+				[':i' => $id, ':c' => $shop])->queryOne();
+			if (!$old) return $this->bossFail('活动不存在');
+			if ((string)$old['ptype'] !== $ptype) return $this->bossFail('活动类型不可更改，请新建活动');
+			$db->createCommand()->update('tbl_promotions', $cols, ['id' => $id, 'shop_code' => $shop])->execute();
+			$verb = '编辑活动';
+		} else {
+			$cols['shop_code'] = $shop;
+			$cols['created_at'] = date('Y-m-d H:i:s');
+			$db->createCommand()->insert('tbl_promotions', $cols)->execute();
+			$id = (int)$db->getLastInsertID();
+			$verb = '新建活动';
+		}
+		$this->writeOpLog((string)($data['operatorNo'] ?? ''), $verb, $name,
+			$ptype . ' · ' . $this->promoRuleText($ptype, $rule) .
+			($cols['enabled'] ? '（启用）' : '（草稿）'), '', '老板助手', (string)$boss->name);
+		return $this->bossOk(['id' => $id], $cols['enabled'] ? '活动已保存并启用' : '已存为草稿');
+	}
+
+
+	/**
+	 * 优惠活动启用 / 停用
+	 * POST JSON: { id, enabled(bool), operatorNo }
+	 * 路由：index.php?r=tblgoods/boss-promo-toggle
+	 */
+	public function actionBossPromoToggle()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		if (!$this->canManageStaff($boss)) return $this->bossFail('仅老板或店长可管理营销活动', 403);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = $this->requestBody();
+		$id = (int)($data['id'] ?? 0);
+		$enabled = !empty($data['enabled']) ? 1 : 0;
+		if ($id <= 0) return $this->bossFail('缺少活动');
+		$shop = $this->currentShopCode();
+		$row = \Yii::$app->db->createCommand('SELECT id, name FROM tbl_promotions WHERE id = :i AND shop_code = :c',
+			[':i' => $id, ':c' => $shop])->queryOne();
+		if (!$row) return $this->bossFail('活动不存在');
+		\Yii::$app->db->createCommand()->update('tbl_promotions',
+			['enabled' => $enabled, 'updated_at' => date('Y-m-d H:i:s')], ['id' => $id, 'shop_code' => $shop])->execute();
+		$this->writeOpLog((string)($data['operatorNo'] ?? ''), $enabled ? '启用活动' : '停用活动', (string)$row['name'],
+			'', '', '老板助手', (string)$boss->name);
+		return $this->bossOk(['id' => $id, 'enabled' => $enabled], $enabled ? '活动已启用' : '活动已停用');
+	}
+
+
+	/**
+	 * 优惠活动删除（有使用记录 / 已发过券的不允许删，只能停用）
+	 * POST JSON: { id, operatorNo }
+	 * 路由：index.php?r=tblgoods/boss-promo-delete
+	 */
+	public function actionBossPromoDelete()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		if (!$this->canManageStaff($boss)) return $this->bossFail('仅老板或店长可管理营销活动', 403);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = $this->requestBody();
+		$id = (int)($data['id'] ?? 0);
+		if ($id <= 0) return $this->bossFail('缺少活动');
+		$shop = $this->currentShopCode();
+		$db = \Yii::$app->db;
+		$row = $db->createCommand('SELECT id, name, ptype, used_count, benefit_total FROM tbl_promotions WHERE id = :i AND shop_code = :c',
+			[':i' => $id, ':c' => $shop])->queryOne();
+		if (!$row) return $this->bossFail('活动不存在');
+		if ((int)$row['used_count'] > 0) {
+			return $this->bossFail('该活动已有 ' . $row['used_count'] . ' 次使用记录，不能删除，只能停用');
+		}
+		if ((string)$row['ptype'] === '优惠券') {
+			$issued = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_member_coupons WHERE shop_code = :c AND promo_id = :p',
+				[':c' => $shop, ':p' => $id])->queryScalar();
+			if ($issued > 0) return $this->bossFail('该券已发放 ' . $issued . ' 张，不能删除，只能停用');
+		}
+		$db->createCommand()->delete('tbl_promotions', ['id' => $id, 'shop_code' => $shop])->execute();
+		$this->writeOpLog((string)($data['operatorNo'] ?? ''), '删除活动', (string)$row['name'],
+			(string)$row['ptype'], '', '老板助手', (string)$boss->name);
+		return $this->bossOk(['id' => $id], '活动已删除');
+	}
+
+
+	/**
+	 * 扫码点餐设置读取
+	 * POST JSON: {}
+	 * 路由：index.php?r=tblgoods/boss-dine-setting
+	 */
+	public function actionBossDineSetting()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		$shop = $this->currentShopCode();
+
+		$modes = json_decode($this->shopSetting($shop, 'dine_modes', '["堂食"]'), true);
+		if (!is_array($modes) || !$modes) $modes = ['堂食'];
+		$modes = array_values(array_intersect($this->dineModeList(), $modes));
+
+		return $this->bossOk([
+			'dineModes'      => $modes ?: ['堂食'],
+			'payTiming'      => $this->shopSetting($shop, 'pay_timing', 'prepay') === 'postpay' ? 'postpay' : 'prepay',
+			'confirmOrder'   => $this->shopSetting($shop, 'confirm_order', '1') === '1',
+			'requireDiners'  => $this->shopSetting($shop, 'require_diners', '0') === '1',
+			'selfAdd'        => $this->shopSetting($shop, 'self_add', '1') === '1',
+			'mergeOrders'    => $this->shopSetting($shop, 'merge_orders', '0') === '1',
+			'h5Url'          => (string)$this->shopSetting($shop, 'h5_order_url', ''),
+			'shopName'       => (string)\Yii::$app->db->createCommand(
+				'SELECT shop_name FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+				[':c' => $shop])->queryScalar(),
+		]);
+	}
+
+
+	/**
+	 * 扫码点餐设置保存
+	 * POST JSON: { dineModes:[], payTiming, confirmOrder, requireDiners, selfAdd, mergeOrders, h5Url }
+	 * 路由：index.php?r=tblgoods/boss-dine-setting-save
+	 */
+	public function actionBossDineSettingSave()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		if (!$this->canManageStaff($boss)) {
+			return $this->bossFail('仅老板或店长可修改扫码点餐设置', 403);
+		}
+
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$shop = $this->currentShopCode();
+
+		$modes = array_values(array_intersect(
+			$this->dineModeList(),
+			array_map('strval', (array)($data['dineModes'] ?? []))
+		));
+		if (!$modes) {
+			return $this->bossFail('至少选择一种用餐方式');
+		}
+		$pay = ($data['payTiming'] ?? '') === 'postpay' ? 'postpay' : 'prepay';
+		$h5Url = trim((string)($data['h5Url'] ?? ''));
+		if ($h5Url !== '' && !preg_match('#^https?://#i', $h5Url)) {
+			return $this->bossFail('点餐地址需以 http:// 或 https:// 开头');
+		}
+
+		$this->setShopSetting($shop, 'dine_modes', json_encode($modes, JSON_UNESCAPED_UNICODE));
+		$this->setShopSetting($shop, 'pay_timing', $pay);
+		$this->setShopSetting($shop, 'confirm_order', empty($data['confirmOrder']) ? '0' : '1');
+		$this->setShopSetting($shop, 'require_diners', empty($data['requireDiners']) ? '0' : '1');
+		$this->setShopSetting($shop, 'self_add', empty($data['selfAdd']) ? '0' : '1');
+		$this->setShopSetting($shop, 'merge_orders', empty($data['mergeOrders']) ? '0' : '1');
+		$this->setShopSetting($shop, 'h5_order_url', $h5Url);
+
+		$this->writeOpLog($boss->employee_no, '修改扫码点餐设置', $shop,
+			'用餐方式：' . implode('、', $modes) . '；支付时机：' . ($pay === 'prepay' ? '先付后吃' : '先吃后付'), '一般', '老板助手');
+
+		return $this->bossOk(['dineModes' => $modes, 'payTiming' => $pay], '设置已保存');
+	}
+
+
+	/**
+	 * 桌台二维码数据：启用桌台按区域分组 + 二维码链接
+	 * POST JSON: {}
+	 * 路由：index.php?r=tblgoods/boss-table-qr
+	 */
+	public function actionBossTableQr()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		$shop = $this->currentShopCode();
+
+		$rows = \Yii::$app->db->createCommand(
+			'SELECT Id, TableNo, Area FROM tbl_tables
+			  WHERE shop_code = :c AND Enabled = 1
+			  ORDER BY Area ASC, TableNo ASC', [':c' => $shop])->queryAll();
+
+		$shopName = (string)\Yii::$app->db->createCommand(
+			'SELECT shop_name FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+			[':c' => $shop])->queryScalar();
+
+		$modes = json_decode($this->shopSetting($shop, 'dine_modes', '["堂食"]'), true);
+		if (!is_array($modes) || !$modes) $modes = ['堂食'];
+		$pay = $this->shopSetting($shop, 'pay_timing', 'prepay') === 'postpay' ? '先吃后付' : '先付后吃';
+
+		// 按区域分组（自然序排桌号）
+		$groups = [];
+		foreach ($rows as $r) {
+			$area = trim((string)$r['Area']) !== '' ? trim((string)$r['Area']) : '未分区';
+			$groups[$area][] = $r;
+		}
+		$base = $this->h5OrderBase($shop);
+		$areas = [];
+		$total = 0;
+		foreach ($groups as $area => $list) {
+			$nos = array_column($list, 'TableNo');
+			natsort($nos);
+			$nos = array_values($nos);
+			$tables = [];
+			foreach ($list as $r) {
+				$tables[] = [
+					'id'      => (int)$r['Id'],
+					'tableNo' => (string)$r['TableNo'],
+					'url'     => $this->tableQrUrl($base, $shop, (int)$r['Id']),
+				];
+			}
+			$total += count($tables);
+			$areas[] = [
+				'area'   => $area,
+				'count'  => count($tables),
+				'from'   => $nos[0] ?? '',
+				'to'     => $nos[count($nos) - 1] ?? '',
+				'tables' => $tables,
+			];
+		}
+
+		return $this->bossOk([
+			'shopName'   => $shopName,
+			'shopCode'   => $shop,
+			'h5Base'     => $base,
+			'dineText'   => implode(' · ', $modes),
+			'payText'    => $pay,
+			'tipText'    => '扫码即可点餐，' . $pay,
+			'areas'      => $areas,
+			'total'      => $total,
+		]);
+	}
+
+
+	/**
+	 * 桌台二维码打印（直发门店网络小票机）
+	 * POST JSON: { tableIds:[], preview?:bool }
+	 * 路由：index.php?r=tblgoods/boss-table-qr-print
+	 */
+	public function actionBossTableQrPrint()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		$shop = $this->currentShopCode();
+
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$ids = array_values(array_filter(array_map('intval', (array)($data['tableIds'] ?? []))));
+		if (!$ids) {
+			return $this->bossFail('请选择要打印的桌台');
+		}
+		if (count($ids) > 50) {
+			return $this->bossFail('单次最多打印 50 张二维码');
+		}
+
+		// 取桌台（限本店启用桌台）
+		$ph = [];
+		$params = [':c' => $shop];
+		foreach ($ids as $i => $id) {
+			$ph[] = ':t' . $i;
+			$params[':t' . $i] = $id;
+		}
+		$rows = \Yii::$app->db->createCommand(
+			'SELECT Id, TableNo, Area FROM tbl_tables
+			  WHERE shop_code = :c AND Enabled = 1 AND Id IN (' . implode(',', $ph) . ')
+			  ORDER BY Area ASC, TableNo ASC', $params)->queryAll();
+		if (!$rows) {
+			return $this->bossFail('所选桌台不存在或已停用');
+		}
+
+		$shopName = (string)\Yii::$app->db->createCommand(
+			'SELECT shop_name FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+			[':c' => $shop])->queryScalar();
+		if ($shopName === '') $shopName = '立收富';
+
+		$modes = json_decode($this->shopSetting($shop, 'dine_modes', '["堂食"]'), true);
+		if (!is_array($modes) || !$modes) $modes = ['堂食'];
+		$pay = $this->shopSetting($shop, 'pay_timing', 'prepay') === 'postpay' ? '先吃后付' : '先付后吃';
+		$base = $this->h5OrderBase($shop);
+
+		// 组票：店名 → 桌名（大字） → 区域·用餐方式 → QR → 提示
+		$bytes = "\x1b\x40\x1c\x26";
+		$bytes .= "\x1b\x61\x01" . $this->gb($shopName) . "\n";
+		foreach ($rows as $r) {
+			$area = trim((string)$r['Area']) !== '' ? trim((string)$r['Area']) : '未分区';
+			$bytes .= "\n\n";
+			$bytes .= "\x1d\x21\x11" . $this->gb((string)$r['TableNo'] . ' 桌') . "\n\x1d\x21\x00";
+			$bytes .= $this->gb($area . ' · ' . implode('/', $modes)) . "\n";
+			$bytes .= "\n";
+			$bytes .= $this->escPosQr($this->tableQrUrl($base, $shop, (int)$r['Id']));
+			$bytes .= "\n";
+			$bytes .= $this->gb('扫码即可点餐，' . $pay) . "\n";
+			$bytes .= $this->gb('如需帮助请联系店员') . "\n";
+			$bytes .= "\n\n\n\x1d\x56\x42\x00";
+		}
+
+		$printer = $this->resolveNetPrinter($shop, (int)($data['printerId'] ?? 0));
+		if (!$printer) {
+			return $this->bossFail('未找到可用的网络小票机，请先在打印机配置里新增「网口 + IP:端口」');
+		}
+
+		if (!empty($data['preview'])) {
+			return $this->bossOk([
+				'count'   => count($rows),
+				'printer' => ['name' => $printer['name'], 'address' => $printer['ip'] . ':' . $printer['port']],
+				'preview' => true,
+				'tables'  => array_map(fn($r) => [
+					'tableNo' => $r['TableNo'],
+					'url'     => $this->tableQrUrl($base, $shop, (int)$r['Id']),
+				], $rows),
+			], '票面预览（未发送）');
+		}
+
+		if (!$this->sendToNetPrinter($printer['ip'], $printer['port'], $bytes, $err)) {
+			\Yii::warning('桌台二维码打印失败：' . $err, 'print');
+			return $this->bossFail('打印失败：' . $err);
+		}
+
+		$this->writeOpLog($boss->employee_no, '打印桌台二维码', $shop,
+			'打印 ' . count($rows) . ' 张（' . implode('、', array_column($rows, 'TableNo')) . '）· ' . $printer['name'],
+			'', '老板助手');
+		if (!empty($printer['id'])) {
+			\Yii::$app->db->createCommand('UPDATE tbl_printers SET today_prints = today_prints + 1 WHERE id = :i',
+				[':i' => (int)$printer['id']])->execute();
+		}
+
+		return $this->bossOk([
+			'count'   => count($rows),
+			'printer' => ['name' => $printer['name'], 'address' => $printer['ip'] . ':' . $printer['port']],
+		], '已发送 ' . count($rows) . ' 张到 ' . $printer['name']);
+	}
+
+
+	/**
+	 * 桌台列表（按区域 + 状态 + 实时点餐进度）
+	 * 路由：index.php?r=tblgoods/boss-table-list（需 token）
+	 * 返回 areas（区域名数组）、list（桌台卡片数据）、summary（四状态计数）
+	 */
+	public function actionBossTableList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+
+		return $this->bossOk($this->tableListCore((string)$boss->shop_code));
+	}
+
+
+	/**
+	 * 添加 / 编辑桌台（桌台管理页右侧「保存设置」）
+	 * 路由：index.php?r=tblgoods/boss-table-save（需 token）
+	 * 参数：id=0 新增；tableNo / area / people / tableType(方桌|圆桌|卡座|包间) /
+	 *       bookable(0|1) / enabled(0|1) / waiterNo(开台服务员工号，可空=不改)
+	 * 规则：使用中（非空闲）桌台不能改桌号/区域、不能停用；已停用桌台可重新启用。
+	 */
+	public function actionBossTableSave()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$r = $this->tableSaveCore($this->bossTableCtx($boss), $data);
+		return $r['ok'] ? $this->bossOk($r['data'] ?? [], $r['message']) : $this->bossFail($r['message']);
+	}
+
+
+	/**
+	 * 开台：空闲桌 → 用餐中，同时生成一张进行中的订单
+	 * 路由：index.php?r=tblgoods/boss-table-open（需 token）
+	 * 参数：tableId、people（默认桌台预设人数）
+	 */
+	public function actionBossTableOpen()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$r = $this->tableOpenCore($this->bossTableCtx($boss), $data);
+		return $r['ok'] ? $this->bossOk($r['data'] ?? [], $r['message']) : $this->bossFail($r['message']);
+	}
+
+
+	/**
+	 * 清台 / 取消预订：待清台或已预订的桌恢复为空闲
+	 * 路由：index.php?r=tblgoods/boss-table-clean（需 token）
+	 * 参数：tableId
+	 */
+	public function actionBossTableClean()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$r = $this->tableCleanCore($this->bossTableCtx($boss), $data);
+		return $r['ok'] ? $this->bossOk($r['data'] ?? [], $r['message']) : $this->bossFail($r['message']);
+	}
+
+
+	/**
+	 * 新增预订：空闲桌 → 已预订
+	 * 路由：index.php?r=tblgoods/boss-table-reserve（需 token）
+	 * 参数：tableId、customerName、reservedTime(HH:MM)、deposit、depositPaid
+	 */
+	public function actionBossTableReserve()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$r = $this->tableReserveCore($this->bossTableCtx($boss), $data);
+		return $r['ok'] ? $this->bossOk($r['data'] ?? [], $r['message']) : $this->bossFail($r['message']);
+	}
+
+
+	/**
+	 * 换台：用餐中桌台整单换到空闲桌
+	 * 路由：index.php?r=tblgoods/boss-table-move（需 token）
+	 * 参数：fromId（用餐中）、toId（空闲）
+	 */
+	public function actionBossTableMove()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$r = $this->tableMoveCore($this->bossTableCtx($boss), $data);
+		return $r['ok'] ? $this->bossOk($r['data'] ?? [], $r['message']) : $this->bossFail($r['message']);
+	}
+
+
+	/**
+	 * 并台：把源桌的消费并入目标桌，源桌恢复空闲
+	 * 路由：index.php?r=tblgoods/boss-table-merge（需 token）
+	 * 参数：fromId（用餐中）、toId（用餐中）
+	 */
+	public function actionBossTableMerge()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$r = $this->tableMergeCore($this->bossTableCtx($boss), $data);
+		return $r['ok'] ? $this->bossOk($r['data'] ?? [], $r['message']) : $this->bossFail($r['message']);
+	}
+
+
+	// ==================== 交班记录（老板端查询）====================
+	// 数据来自收银端「确认交班」落库的 tbl_shifts（含明细快照），老板看全部门店、店长看本店。
+
+	/** 交班记录行统一出参 */
+	private function bossShiftRow($r)
+	{
+		return [
+			'id'            => (int)$r['id'],
+			'shiftNo'       => (string)$r['shift_no'],
+			'shopCode'      => (string)$r['shop_code'],
+			'shopName'      => (string)($r['shop_name'] ?? ''),
+			'cashierName'   => (string)$r['cashier_name'],
+			'closedByName'  => (string)$r['closed_by_name'],
+			'openedAt'      => (string)$r['opened_at'],
+			'closedAt'      => (string)($r['closed_at'] ?? ''),
+			'status'        => (string)$r['status'],
+			'openingCash'   => round((float)$r['opening_cash'], 2),
+			'cashIncome'    => round((float)$r['cash_income'], 2),
+			'cashExpense'   => round((float)$r['cash_expense'], 2),
+			'expectedCash'  => round((float)$r['expected_cash'], 2),
+			'actualCash'    => round((float)$r['actual_cash'], 2),
+			'diffCash'      => round((float)$r['diff_cash'], 2),
+			'totalAmount'   => round((float)$r['total_amount'], 2),
+			'doneCount'     => (int)$r['done_count'],
+			'pendingCount'  => (int)$r['pending_count'],
+			'discountTotal' => round((float)$r['discount_total'], 2),
+			'remark'        => (string)$r['remark'],
+		];
+	}
+
+
+	/**
+	 * 交班记录列表（分页 + 汇总）
+	 * 入参：page / pageSize / status('' | 已交班 | 进行中) / keyword(收银员·班次号) / onlyDiff(只看差额异常)
+	 */
+	public function actionBossShiftList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+
+		$data     = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$page     = max(1, (int)($data['page'] ?? 1));
+		$pageSize = (int)($data['pageSize'] ?? 10);
+		if ($pageSize < 1 || $pageSize > 50) $pageSize = 10;
+		$status   = trim((string)($data['status'] ?? ''));
+		$keyword  = trim((string)($data['keyword'] ?? ''));
+		$onlyDiff = !empty($data['onlyDiff']);
+
+		$scope  = $this->bossLogScope($boss);
+		$db     = $scope['db'];
+		$cross  = $scope['cross'];
+
+		$where = []; $params = [];
+		if (!$cross) {
+			$where[] = 's.shop_code = :c';
+			$params[':c'] = $scope['shopCode'];
+		}
+		if ($status !== '' && $status !== '全部') {
+			$where[] = 's.status = :st';
+			$params[':st'] = $status;
+		}
+		if ($keyword !== '') {
+			$where[] = '(s.cashier_name LIKE :kw OR s.shift_no LIKE :kw OR s.closed_by_name LIKE :kw)';
+			$params[':kw'] = '%' . $keyword . '%';
+		}
+		if ($onlyDiff) $where[] = 'ABS(s.diff_cash) > 0.005';
+		$w = $where ? (' WHERE ' . implode(' AND ', $where)) : '';
+
+		$total = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_shifts s' . $w, $params)->queryScalar();
+
+		$rows = $db->createCommand(
+			'SELECT s.*, i.shop_name FROM tbl_shifts s
+			 LEFT JOIN tbl_sys_shop_info i ON i.shop_code = s.shop_code' . $w . '
+			 ORDER BY s.opened_at DESC, s.id DESC
+			 LIMIT ' . (($page - 1) * $pageSize) . ', ' . $pageSize, $params)->queryAll();
+
+		$list = [];
+		foreach ($rows as $r) $list[] = $this->bossShiftRow($r);
+
+		$agg = $db->createCommand(
+			'SELECT COUNT(*) AS n,
+			        SUM(CASE WHEN DATE(s.opened_at) = CURDATE() THEN 1 ELSE 0 END) AS today,
+			        SUM(CASE WHEN ABS(s.diff_cash) > 0.005 THEN 1 ELSE 0 END) AS diffN,
+			        COALESCE(SUM(s.total_amount), 0) AS amt
+			 FROM tbl_shifts s' . $w, $params)->queryOne();
+
+		$shopName = (string)$db->createCommand('SELECT shop_name FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+			[':c' => $scope['shopCode']])->queryScalar();
+
+		return $this->bossOk([
+			'list'     => $list,
+			'total'    => $total,
+			'page'     => $page,
+			'pageSize' => $pageSize,
+			'pages'    => (int)ceil($total / max(1, $pageSize)),
+			'summary'  => [
+				'total'      => (int)($agg['n'] ?? 0),
+				'todayCount' => (int)($agg['today'] ?? 0),
+				'diffCount'  => (int)($agg['diffN'] ?? 0),
+				'amount'     => round((float)($agg['amt'] ?? 0), 2),
+			],
+			'scope'    => $cross ? 'all' : 'shop',
+			'shopName' => $shopName,
+		]);
+	}
+
+
+	/** 交班记录详情：含收款汇总、订单明细与菜品快照（交班时定格）、现金支出流水 */
+	public function actionBossShiftDetail()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id = (int)($data['id'] ?? 0);
+		if ($id <= 0) return $this->bossFail('参数错误');
+
+		$scope = $this->bossLogScope($boss);
+		$db    = $scope['db'];
+		$row = $db->createCommand('SELECT * FROM tbl_shifts WHERE id = :i', [':i' => $id])->queryOne();
+		if (!$row) return $this->bossFail('交班记录不存在');
+		if (!$scope['cross'] && (string)$row['shop_code'] !== $scope['shopCode']) {
+			return $this->bossFail('无权查看该门店交班记录');
+		}
+
+		$row['shop_name'] = (string)$db->createCommand(
+			'SELECT shop_name FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+			[':c' => (string)$row['shop_code']])->queryScalar();
+
+		$out = $this->bossShiftRow($row);
+		$out['payments'] = json_decode((string)$row['payments'], true) ?: [];
+		$snap = json_decode((string)($row['snapshot'] ?? ''), true) ?: [];
+		$out['details'] = $snap['details'] ?? [];
+		$out['sold']    = $snap['sold'] ?? [];
+
+		$out['cashouts'] = [];
+		foreach ($db->createCommand(
+			'SELECT amount, reason, operator_name, created_at FROM tbl_shift_cashouts WHERE shift_id = :i ORDER BY id ASC',
+			[':i' => $id])->queryAll() as $c) {
+			$out['cashouts'][] = [
+				'amount'       => round((float)$c['amount'], 2),
+				'reason'       => (string)$c['reason'],
+				'operatorName' => (string)$c['operator_name'],
+				'time'         => mb_substr((string)$c['created_at'], 11, 5),
+			];
+		}
+
+		return $this->bossOk($out);
+	}
+
+
+	/**
+	 * 交班单远程打印（老板助手 H5 → 门店网络小票机）
+	 * 入参：id（班次 id，必填）/ preview（true=只回票面文本不打印）/ printerId（可选，指定打印机）
+	 * 进行中班次用实时统计（shiftStatsCore），已交班用交班时定格的快照。
+	 */
+	public function actionBossShiftPrint()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id = (int)($data['id'] ?? 0);
+		if ($id <= 0) return $this->bossFail('参数错误');
+
+		$scope = $this->bossLogScope($boss);
+		$db    = $scope['db'];
+		$row = $db->createCommand('SELECT * FROM tbl_shifts WHERE id = :i', [':i' => $id])->queryOne();
+		if (!$row) return $this->bossFail('交班记录不存在');
+		if (!$scope['cross'] && (string)$row['shop_code'] !== $scope['shopCode']) {
+			return $this->bossFail('无权打印该门店交班记录');
+		}
+
+		$shopName = (string)$db->createCommand(
+			'SELECT shop_name FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+			[':c' => (string)$row['shop_code']])->queryScalar();
+		if ($shopName === '') $shopName = $scope['scopeText'];
+
+		$isOpen = (string)$row['status'] === '进行中';
+
+		// ---- 收款/订单/菜品：进行中实时统计，已交班用定格快照 ----
+		if ($isOpen) {
+			$st = $this->shiftStatsCore((string)$row['shop_code'], (string)$row['opened_at']);
+			$payments = $st['payments'];
+			$details  = $st['details'];
+			$sold     = $st['sold'];
+			$done     = (int)$st['done'];
+			$pending  = (int)$st['pending'];
+			$discount = round((float)$st['discount'], 2);
+			$total    = round((float)$st['total'], 2);
+			// 进行中班次的现金字段实时算（tbl_shifts 里这些列交班时才落库）
+			$cashIncome = round((float)$st['payments']['cash'], 2);
+			$cashOut    = $this->shiftCashOutTotal((int)$row['id']);
+			$row['cash_income']  = $cashIncome;
+			$row['cash_expense'] = $cashOut;
+			$row['expected_cash'] = round((float)$row['opening_cash'] + $cashIncome - $cashOut, 2);
+		} else {
+			$payments = json_decode((string)$row['payments'], true) ?: [];
+			$snap = json_decode((string)($row['snapshot'] ?? ''), true) ?: [];
+			$details  = $snap['details'] ?? [];
+			$sold     = $snap['sold'] ?? [];
+			$done     = (int)$row['done_count'];
+			$pending  = (int)$row['pending_count'];
+			$discount = round((float)$row['discount_total'], 2);
+			$total    = round((float)$row['total_amount'], 2);
+		}
+
+		// ---- 现金支出流水 ----
+		$cashouts = [];
+		foreach ($db->createCommand(
+			'SELECT amount, reason, operator_name, created_at FROM tbl_shift_cashouts WHERE shift_id = :i ORDER BY id ASC',
+			[':i' => $id])->queryAll() as $c) {
+			$cashouts[] = [
+				'amount' => round((float)$c['amount'], 2),
+				'reason' => (string)$c['reason'],
+				'time'   => mb_substr((string)$c['created_at'], 11, 5),
+			];
+		}
+
+		// ---- 解析打印机 + 组票 ----
+		$printer = $this->resolveNetPrinter($scope['shopCode'], (int)($data['printerId'] ?? 0));
+		if (!$printer) {
+			return $this->bossFail('未找到可用的网络小票机，请先在打印机配置里新增「网口 + IP:端口」');
+		}
+
+		$body = $this->shiftReceiptBody($row, $shopName, $payments, $details, $sold, $cashouts, [
+			'done' => $done, 'pending' => $pending, 'discount' => $discount, 'total' => $total,
+		], $printer['name']);
+
+		if (!empty($data['preview'])) {
+			return $this->bossOk([
+				'id'      => $id,
+				'printer' => ['name' => $printer['name'], 'address' => $printer['ip'] . ':' . $printer['port']],
+				'preview' => true,
+				'text'    => implode("\n", array_column($body, 't')),
+			], '票面预览（未发送）');
+		}
+
+		$payload = $this->buildEscPosReceipt($body);
+		$err = '';
+		if (!$this->sendToNetPrinter($printer['ip'], $printer['port'], $payload, $err)) {
+			\Yii::warning('远程打印交班单失败：' . $err . "（{$printer['ip']}:{$printer['port']}）", 'shift');
+			return $this->bossFail('打印失败：' . $err);
+		}
+
+		// ---- 审计 + 计数 ----
+		$this->writeOpLog(
+			(string)$boss->employee_no,
+			'远程打印交班单',
+			(string)$row['shift_no'],
+			($isOpen ? '进行中班次' : '已交班') . ' · ' . (string)$row['cashier_name'] . ' · ' . $printer['name'],
+			'',
+			'老板助手',
+			(string)$boss->name
+		);
+		if (!empty($printer['id'])) {
+			$db->createCommand('UPDATE tbl_printers SET today_prints = today_prints + 1 WHERE id = :i',
+				[':i' => (int)$printer['id']])->execute();
+		}
+
+		return $this->bossOk([
+			'id'      => $id,
+			'printed' => true,
+			'printer' => ['name' => $printer['name'], 'address' => $printer['ip'] . ':' . $printer['port']],
+		], '已发送到打印机');
+	}
+
+
+	// ==================== 桌台业务内核（老板端 / 收银端共用）====================
+	// $ctx = ['shopCode' => 店铺编号, 'opNo' => 操作人工号, 'opName' => 操作人姓名,
+	//         'source' => 日志来源（老板助手 / 收银端）, 'device' => 设备名]
+	// 内核方法统一返回 ['ok' => bool, 'message' => string, 'data' => array]
+
+	/** 老板端上下文 */
+	private function bossTableCtx($boss)
+	{
+		return [
+			'shopCode' => (string)$boss->shop_code,
+			'opNo'     => (string)$boss->employee_no,
+			'opName'   => (string)$boss->name,
+			'source'   => '老板助手',
+			'device'   => '老板助手',
+		];
+	}
+
+
+	/**
+	 * 老板端经营总览（设计稿 02-经营总览）
+	 * 路由：index.php?r=tblgoods/boss-dashboard
+	 * 返回：今日营收卡（较昨日增幅）+ 订单数/客单价/退款单 + 近7天营业额 + 今日支付构成
+	 * 口径与 reportsummary 一致：营业日起 08:00，实收 = amount - change_amount + balance_used，不含已退单
+	 */
+	public function actionBossDashboard()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$shop = $this->currentShopCode();
+		$now = time();
+		$sToday = strtotime(date('Y-m-d 08:00:00'));
+		$eToday = $now;
+
+		// —— 今日核心指标（复用 reportStats：订单数/实收/客单价）——
+		$today = $this->reportStats($sToday, $eToday);
+
+		// —— 昨日全天（08:00–23:59）用于环比 ——
+		$yest = $this->reportStats($sToday - 86400, $sToday - 1);
+		$growth = null;
+		if ($yest['revenue'] > 0.005) {
+			$growth = round(($today['revenue'] - $yest['revenue']) / $yest['revenue'] * 100, 1);
+		}
+
+		// —— 退款单：今日成功收款、订单状态为已退单的去重单数 ——
+		$refunds = (int)\Yii::$app->db->createCommand(
+			"SELECT COUNT(DISTINCT p.order_id)
+			 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
+			 WHERE p.status='success' AND p.shop_code=:shop AND o.Status='已退单'
+			   AND p.paid_at BETWEEN :s AND :e",
+			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $sToday), ':e' => date('Y-m-d H:i:s', $eToday)]
+		)->queryScalar();
+
+		// —— 近 7 天营业额（自然日聚合，今天到当前时刻）——
+		$wStart = strtotime(date('Y-m-d 00:00:00', strtotime('-6 days')));
+		$wRows = \Yii::$app->db->createCommand(
+			"SELECT DATE_FORMAT(p.paid_at, '%Y-%m-%d') d, ROUND(SUM(p.amount - p.change_amount + p.balance_used), 2) amt
+			 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
+			 WHERE p.status='success' AND p.shop_code=:shop AND o.Status<>'已退单'
+			   AND p.paid_at >= :s AND p.paid_at < :e
+			 GROUP BY d",
+			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $wStart), ':e' => date('Y-m-d H:i:s', strtotime(date('Y-m-d 00:00:00')) + 86400)]
+		)->queryAll();
+		$wMap = [];
+		foreach ($wRows as $r) $wMap[$r['d']] = (float)$r['amt'];
+		$weekNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']; // date('w') 0=周日
+		$week = [];
+		for ($i = 6; $i >= 0; $i--) {
+			$t = strtotime(date('Y-m-d 00:00:00')) - $i * 86400;
+			$key = date('Y-m-d', $t);
+			$week[] = [
+				'Date'   => date('m-d', $t),
+				'Label'  => $i === 0 ? '今天' : ($weekNames[date('w', $t)] ?? ''),
+				'Amount' => $wMap[$key] ?? 0.0,
+			];
+		}
+
+		// —— 今日支付构成（实收流水，口径同 reportsummary）——
+		$payRows = \Yii::$app->db->createCommand(
+			"SELECT p.method m, ROUND(SUM(p.amount - p.change_amount + p.balance_used), 2) amt
+			 FROM tbl_order_payment p
+			 WHERE p.status='success' AND p.shop_code=:shop AND p.paid_at BETWEEN :s AND :e
+			 GROUP BY m",
+			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $sToday), ':e' => date('Y-m-d H:i:s', $eToday)]
+		)->queryAll();
+		$payments = ['scan' => 0.0, 'cash' => 0.0, 'card' => 0.0, 'member' => 0.0, 'group' => 0.0];
+		foreach ($payRows as $r) {
+			switch (trim((string)$r['m'])) {
+				case '现金': $payments['cash'] += (float)$r['amt']; break;
+				case '银行卡': $payments['card'] += (float)$r['amt']; break;
+				case '会员余额': $payments['member'] += (float)$r['amt']; break;
+				case '团购券核销': $payments['group'] += (float)$r['amt']; break;
+				default: $payments['scan'] += (float)$r['amt'];
+			}
+		}
+
+		return ['code' => 200, 'data' => [
+			'Shop' => ['ShopCode' => $shop, 'ShopName' => $this->shopNameOf($shop)],
+			'Today' => [
+				'Revenue'     => $today['revenue'],
+				'Orders'      => $today['orders'],
+				'AvgPrice'    => $today['avg'],
+				'Refunds'     => $refunds,
+				'RevYesterday'=> $yest['revenue'],
+				'Growth'      => $growth, // 百分比数值，null=昨日无数据
+			],
+			'Week'     => $week,
+			'Payments' => $payments,
+		]];
+	}
+
+
+	// ==================== 老板端·经营总览二级页（10-05） ====================
+
+	/**
+	 * 营业额明细（今日/本周/本月/自定义）
+	 * 路由：index.php?r=tblgoods/boss-sales-detail
+	 * 入参：range=today|week|month|custom，dateFrom/dateTo（custom 用，Y-m-d）
+	 */
+	public function actionBossSalesDetail()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		if (!$this->currentBoss()) return $this->bossFail('登录已过期，请重新登录', 401);
+		$shop = $this->currentShopCode();
+		$db = \Yii::$app->db;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$range = (string)($data['range'] ?? 'today');
+
+		// —— 计算区间（口径与 reportsummary 一致：今日从 08:00 起）——
+		$today0 = strtotime(date('Y-m-d 00:00:00'));
+		if ($range === 'week') {
+			$s = strtotime(date('Y-m-d 08:00:00', strtotime('-6 days')));
+			$e = time();
+			$label = '近7天';
+		} elseif ($range === 'month') {
+			$s = strtotime(date('Y-m-01 08:00:00'));
+			$e = time();
+			$label = '本月';
+		} elseif ($range === 'custom') {
+			$from = trim((string)($data['dateFrom'] ?? ''));
+			$to = trim((string)($data['dateTo'] ?? ''));
+			if ($from === '' || $to === '' || strtotime($from) === false || strtotime($to) === false) {
+				return $this->bossFail('请选择起止日期');
+			}
+			if (strtotime($from) > strtotime($to)) list($from, $to) = [$to, $from];
+			$s = strtotime($from . ' 08:00:00');
+			$e = strtotime($to . ' 23:59:59');
+			$label = $from . ' ~ ' . $to;
+		} else {
+			$range = 'today';
+			$s = strtotime(date('Y-m-d 08:00:00'));
+			$e = time();
+			$label = '今日';
+		}
+
+		// —— 核心指标（实收流水口径）——
+		$rev = (float)$db->createCommand(
+			"SELECT COALESCE(SUM(p.amount - p.change_amount + p.balance_used),0) FROM tbl_order_payment p
+			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
+			[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryScalar();
+		$recv = (float)$db->createCommand(
+			"SELECT COALESCE(SUM(p.amount + p.balance_used),0) FROM tbl_order_payment p
+			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
+			[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryScalar();
+
+		// 订单数 / 菜品数（已结账 + 进行中，排除已退单）
+		$agg = $db->createCommand(
+			"SELECT COUNT(*) n, COALESCE(SUM(o.QtyCount),0) qty
+			 FROM tbl_orders o WHERE o.shop_code=:c AND o.Status<>'已退单'
+			   AND o.Time BETWEEN :s AND :e",
+			[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryOne();
+		$orders = (int)($agg['n'] ?? 0);
+		$qty = (float)($agg['qty'] ?? 0);
+
+		// —— 较上期增幅（等长前置区间）——
+		$prevRev = (float)$db->createCommand(
+			"SELECT COALESCE(SUM(p.amount - p.change_amount + p.balance_used),0) FROM tbl_order_payment p
+			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
+			[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s - ($e - $s)), ':e' => date('Y-m-d H:i:s', $s)])->queryScalar();
+		$growth = null;
+		if ($range === 'today') {
+			$prevRev = (float)$db->createCommand(
+				"SELECT COALESCE(SUM(p.amount - p.change_amount + p.balance_used),0) FROM tbl_order_payment p
+				 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
+				[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s - 86400), ':e' => date('Y-m-d H:i:s', $s - 86400 + ($e - $s))])->queryScalar();
+		}
+		if ($prevRev > 0.005) $growth = round(($rev - $prevRev) / $prevRev * 100, 1);
+
+		// —— 支付构成 ——
+		$payments = ['scan' => 0.0, 'cash' => 0.0, 'card' => 0.0, 'member' => 0.0, 'group' => 0.0];
+		foreach ($db->createCommand(
+			"SELECT p.method m, ROUND(SUM(p.amount - p.change_amount + p.balance_used), 2) amt
+			 FROM tbl_order_payment p
+			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e GROUP BY m",
+			[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryAll() as $r) {
+			switch (trim((string)$r['m'])) {
+				case '现金': $payments['cash'] += (float)$r['amt']; break;
+				case '银行卡': $payments['card'] += (float)$r['amt']; break;
+				case '会员余额': $payments['member'] += (float)$r['amt']; break;
+				case '团购券核销': $payments['group'] += (float)$r['amt']; break;
+				default: $payments['scan'] += (float)$r['amt'];
+			}
+		}
+
+		// —— 分布图：today 按小时（08–22），其余按日 ——
+		$dist = [];
+		if ($range === 'today') {
+			$map = [];
+			foreach ($db->createCommand(
+				"SELECT DATE_FORMAT(p.paid_at, '%H') h, ROUND(SUM(p.amount - p.change_amount + p.balance_used),2) amt
+				 FROM tbl_order_payment p
+				 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e GROUP BY h",
+				[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryAll() as $r) {
+				$map[(int)$r['h']] = (float)$r['amt'];
+			}
+			for ($h = 8; $h <= 22; $h++) {
+				$dist[] = ['Label' => $h . '时', 'Amount' => $map[$h] ?? 0.0];
+			}
+			$distLabel = '时段分布';
+		} else {
+			$map = [];
+			foreach ($db->createCommand(
+				"SELECT DATE_FORMAT(p.paid_at, '%Y-%m-%d') d, ROUND(SUM(p.amount - p.change_amount + p.balance_used),2) amt
+				 FROM tbl_order_payment p
+				 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e GROUP BY d",
+				[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryAll() as $r) {
+				$map[$r['d']] = (float)$r['amt'];
+			}
+			for ($t = strtotime(date('Y-m-d 00:00:00', $s)); $t <= $today0; $t += 86400) {
+				$key = date('Y-m-d', $t);
+				$dist[] = ['Label' => date('m-d', $t), 'Amount' => $map[$key] ?? 0.0];
+			}
+			$distLabel = '每日营业额';
+		}
+
+		return $this->bossOk([
+			'Range'    => $range,
+			'Label'    => $label,
+			'Revenue'  => round($rev, 2),
+			'Received' => round($recv, 2),
+			'Growth'   => $growth,
+			'Orders'   => $orders,
+			'AvgPrice' => $orders > 0 ? round($rev / $orders, 1) : 0,
+			'AvgDishes' => $orders > 0 ? round($qty / $orders, 1) : 0,
+			'Payments' => $payments,
+			'DistLabel' => $distLabel,
+			'Dist'     => $dist,
+		]);
+	}
+
+
+	/**
+	 * 订单列表（老板端）：来源 tab + 分页 + 当日合计
+	 * 路由：index.php?r=tblgoods/boss-order-list
+	 * 入参：tab=all|dine|scan|takeout，page，pageSize
+	 */
+	public function actionBossOrderList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		if (!$this->currentBoss()) return $this->bossFail('登录已过期，请重新登录', 401);
+		$shop = $this->currentShopCode();
+		$db = \Yii::$app->db;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$tab = (string)($data['tab'] ?? 'all');
+		$page = max(1, (int)($data['page'] ?? 1));
+		$pageSize = (int)($data['pageSize'] ?? 20);
+		if ($pageSize < 1 || $pageSize > 50) $pageSize = 20;
+
+		// 来源：POS 点餐（Cashier 非空）= 堂食；无收银员 = 扫码点餐；外卖暂无渠道
+		$tabWhere = [
+			'all'    => '1=1',
+			'dine'   => "o.Cashier <> ''",
+			'scan'   => "o.Cashier = ''",
+			'takeout'=> '1=0',
+		];
+		$tw = $tabWhere[$tab] ?? '1=1';
+
+		$base = "FROM tbl_orders o WHERE o.shop_code = :c AND $tw";
+		$params = [':c' => $shop];
+
+		$counts = [];
+		foreach ($tabWhere as $k => $w2) {
+			$counts[$k] = $k === 'takeout' ? 0 : (int)$db->createCommand(
+				"SELECT COUNT(*) FROM tbl_orders o WHERE o.shop_code = :c AND $w2", [':c' => $shop])->queryScalar();
+		}
+
+		$total = (int)$db->createCommand("SELECT COUNT(*) $base", $params)->queryScalar();
+		$sum = (float)$db->createCommand("SELECT COALESCE(SUM(o.Amount),0) $base AND o.Status <> '已退单'", $params)->queryScalar();
+
+		$rows = $db->createCommand(
+			"SELECT o.* $base ORDER BY o.Id DESC LIMIT " . (($page - 1) * $pageSize) . ', ' . $pageSize,
+			$params)->queryAll();
+		$list = [];
+		foreach ($rows as $r) {
+			// 菜品摘要：前两个菜名 × 数量
+			$dishes = json_decode((string)$r['Dishes'], true) ?: [];
+			$names = [];
+			$qty = 0;
+			foreach ($dishes as $d) { $qty += (float)($d['qty'] ?? 0); }
+			foreach (array_slice($dishes, 0, 2) as $d) {
+				$names[] = (string)($d['name'] ?? '') . '×' . rtrim(rtrim(number_format((float)($d['qty'] ?? 0), 1), '0'), '.');
+			}
+			$more = count($dishes) - 2;
+			if ($more > 0) $names[] = '等 ' . count($dishes) . ' 项';
+			$source = ((string)$r['Cashier'] !== '') ? '堂食' : '扫码点餐';
+			// 最近一次收款时间
+			$paidAt = (string)$db->createCommand(
+				"SELECT MAX(paid_at) FROM tbl_order_payment WHERE order_id = :i AND status = 'success'",
+				[':i' => (int)$r['Id']])->queryScalar();
+			$list[] = [
+				'id'        => (int)$r['Id'],
+				'orderNo'   => (string)$r['OrderNo'],
+				'tableNo'   => (string)$r['TableNo'],
+				'source'    => $source,
+				'status'    => (string)$r['Status'],
+				'summary'   => implode('，', array_filter($names)),
+				'qty'       => $qty,
+				'time'      => (string)$r['Time'],
+				'paidAt'    => $paidAt,
+				'payMethod' => (string)$r['PayMethod'],
+				'cashier'   => (string)$r['Cashier'],
+				'memberName'=> (string)$r['MemberName'],
+				'amount'    => round((float)$r['Amount'], 2),
+				'refundAmount' => round((float)$r['RefundAmount'], 2),
+			];
+		}
+		return $this->bossOk([
+			'list' => $list, 'total' => $total, 'page' => $page, 'pageSize' => $pageSize,
+			'pages' => (int)ceil($total / max(1, $pageSize)),
+			'counts' => $counts,
+			'sum' => round($sum, 2),
+			'summaryText' => date('Y-m-d') . ' 全部订单',
+		]);
+	}
+
+
+	/**
+	 * 订单详情（老板端，复用收银端逻辑 + token 鉴权）
+	 * 路由：index.php?r=tblgoods/boss-order-detail  入参：id
+	 */
+	public function actionBossOrderDetail()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		if (!$this->currentBoss()) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id = (int)($data['id'] ?? 0);
+		if ($id <= 0) return $this->bossFail('参数错误');
+
+		$row = $db->createCommand('SELECT * FROM tbl_orders WHERE Id = :i AND shop_code = :c',
+			[':i' => $id, ':c' => $this->currentShopCode()])->queryOne();
+		if (!$row) return $this->bossFail('订单不存在');
+
+		$dishes = json_decode((string)$row['Dishes'], true) ?: [];
+		$payments = [];
+		foreach ($db->createCommand(
+			"SELECT method, amount, balance_used, change_amount, payer_name, paid_at
+			   FROM tbl_order_payment WHERE order_id = :i AND status = 'success' ORDER BY id ASC",
+			[':i' => $id])->queryAll() as $p) {
+			$payments[] = [
+				'method' => (string)$p['method'],
+				'amount' => round((float)$p['amount'], 2),
+				'balanceUsed' => round((float)$p['balance_used'], 2),
+				'changeAmount' => round((float)$p['change_amount'], 2),
+				'paidAt' => (string)$p['paid_at'],
+			];
+		}
+		// 优惠明细
+		$discounts = [];
+		if ((float)$row['PromoAmount'] > 0.001) $discounts[] = ['name' => '活动 · ' . (string)$row['PromoName'], 'amount' => round((float)$row['PromoAmount'], 2)];
+		if ((float)$row['MemberDiscount'] > 0.001) $discounts[] = ['name' => '会员折扣 · ' . (string)$row['MemberLevel'], 'amount' => round((float)$row['MemberDiscount'], 2)];
+		if ((float)$row['CouponDiscount'] > 0.001) $discounts[] = ['name' => '优惠券 · ' . (string)$row['CouponName'], 'amount' => round((float)$row['CouponDiscount'], 2)];
+		if ((float)$row['Discount'] > 0.001 && !$discounts) $discounts[] = ['name' => '整单优惠', 'amount' => round((float)$row['Discount'], 2)];
+
+		$source = ((string)$row['Cashier'] !== '') ? '堂食' : '扫码点餐';
+		return $this->bossOk([
+			'id'        => (int)$row['Id'],
+			'orderNo'   => (string)$row['OrderNo'],
+			'tableNo'   => (string)$row['TableNo'],
+			'source'    => $source,
+			'status'    => (string)$row['Status'],
+			'people'    => (int)$row['People'],
+			'time'      => (string)$row['Time'],
+			'payMethod' => (string)$row['PayMethod'],
+			'cashier'   => (string)$row['Cashier'],
+			'waiter'    => (string)$row['Waiter'],
+			'memberName' => (string)$row['MemberName'],
+			'amount'    => round((float)$row['Amount'], 2),
+			'subtotal'  => round((float)$row['Subtotal'], 2),
+			'serviceFee' => round((float)$row['ServiceFee'], 2),
+			'discounts' => $discounts,
+			'dishes'    => array_map(function ($d) {
+				return [
+					'name'  => (string)($d['name'] ?? ''),
+					'spec'  => (string)($d['spec'] ?? ''),
+					'price' => round((float)($d['price'] ?? 0), 2),
+					'qty'   => round((float)($d['qty'] ?? 0), 2),
+				];
+			}, $dishes),
+			'payments'  => $payments,
+			'refundAmount' => round((float)$row['RefundAmount'], 2),
+			'remark'    => (string)$row['Remark'],
+		]);
+	}
+
+
+	/**
+	 * 对账报表（按营业日）
+	 * 路由：index.php?r=tblgoods/boss-recon  入参：date（默认今天，Y-m-d）
+	 */
+	public function actionBossRecon()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		if (!$this->currentBoss()) return $this->bossFail('登录已过期，请重新登录', 401);
+		$shop = $this->currentShopCode();
+		$db = \Yii::$app->db;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$date = trim((string)($data['date'] ?? date('Y-m-d')));
+		if (strtotime($date) === false) $date = date('Y-m-d');
+		$s = date('Y-m-d H:i:s', strtotime($date . ' 00:00:00'));
+		$e = date('Y-m-d H:i:s', strtotime($date . ' 23:59:59'));
+
+		// 营业额（应收口径：订单金额，排除已退单）
+		$revenue = (float)$db->createCommand(
+			"SELECT COALESCE(SUM(o.Amount),0) FROM tbl_orders o
+			 WHERE o.shop_code=:c AND o.Status<>'已退单' AND o.Time BETWEEN :s AND :e",
+			[':c' => $shop, ':s' => $s, ':e' => $e])->queryScalar();
+		// 实收合计（收款流水）
+		$received = (float)$db->createCommand(
+			"SELECT COALESCE(SUM(p.amount - p.change_amount + p.balance_used),0) FROM tbl_order_payment p
+			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
+			[':c' => $shop, ':s' => $s, ':e' => $e])->queryScalar();
+		// 退款
+		$refund = (float)$db->createCommand(
+			"SELECT COALESCE(SUM(p.amount - p.change_amount + p.balance_used),0) FROM tbl_order_payment p
+			 JOIN tbl_orders o ON o.Id = p.order_id
+			 WHERE p.status='success' AND p.shop_code=:c AND o.Status='已退单' AND p.paid_at BETWEEN :s AND :e",
+			[':c' => $shop, ':s' => $s, ':e' => $e])->queryScalar();
+		// 优惠让利（活动+会员折扣+优惠券）
+		$discount = (float)$db->createCommand(
+			"SELECT COALESCE(SUM(PromoAmount + MemberDiscount + CouponDiscount),0) FROM tbl_orders
+			 WHERE shop_code=:c AND Status<>'已退单' AND Time BETWEEN :s AND :e",
+			[':c' => $shop, ':s' => $s, ':e' => $e])->queryScalar();
+
+		// 支付渠道分账
+		$channels = [];
+		foreach ($db->createCommand(
+			"SELECT p.method m, COUNT(*) n, ROUND(SUM(p.amount - p.change_amount + p.balance_used),2) amt
+			 FROM tbl_order_payment p
+			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e GROUP BY m ORDER BY amt DESC",
+			[':c' => $shop, ':s' => $s, ':e' => $e])->queryAll() as $r) {
+			$channels[] = ['method' => (string)$r['m'], 'count' => (int)$r['n'], 'amount' => (float)$r['amt']];
+		}
+
+		// 当日交班（对账用）
+		$shifts = [];
+		foreach ($db->createCommand(
+			"SELECT s.* FROM tbl_shifts s WHERE s.shop_code=:c AND s.opened_at BETWEEN :s AND :e ORDER BY s.id",
+			[':c' => $shop, ':s' => $s, ':e' => $e])->queryAll() as $r) {
+			$shifts[] = [
+				'id' => (int)$r['id'],
+				'shiftNo' => (string)$r['shift_no'],
+				'cashierName' => (string)$r['cashier_name'],
+				'openedAt' => (string)$r['opened_at'],
+				'closedAt' => (string)$r['closed_at'],
+				'totalAmount' => round((float)$r['total_amount'], 2),
+				'cashAmount' => round((float)$r['cash_amount'], 2),
+				'diffCash' => round((float)$r['diff_cash'], 2),
+				'status' => (string)$r['status'],
+			];
+		}
+
+		// 菜品销售（当日，从订单 Dishes JSON 聚合）
+		$dishMap = [];
+		foreach ($db->createCommand(
+			"SELECT Dishes FROM tbl_orders WHERE shop_code=:c AND Status<>'已退单' AND Time BETWEEN :s AND :e",
+			[':c' => $shop, ':s' => $s, ':e' => $e])->queryAll() as $row) {
+			foreach (json_decode((string)$row['Dishes'], true) ?: [] as $d) {
+				$key = (string)($d['name'] ?? '');
+				if ($key === '') continue;
+				if (!isset($dishMap[$key])) $dishMap[$key] = ['name' => $key, 'qty' => 0.0, 'amount' => 0.0];
+				$dishMap[$key]['qty'] += (float)($d['qty'] ?? 0);
+				$dishMap[$key]['amount'] += (float)($d['price'] ?? 0) * (float)($d['qty'] ?? 0);
+			}
+		}
+		$dishes = array_values($dishMap);
+		usort($dishes, function ($a, $b) { return $b['amount'] <=> $a['amount']; });
+		foreach ($dishes as &$d) { $d['qty'] = round($d['qty'], 1); $d['amount'] = round($d['amount'], 2); }
+		unset($d);
+
+		return $this->bossOk([
+			'Date' => $date,
+			'Weekday' => ['周日','周一','周二','周三','周四','周五','周六'][(int)date('w', strtotime($date))],
+			'Revenue' => round($revenue, 2),
+			'Received' => round($received, 2),
+			'Refund' => round($refund, 2),
+			'Discount' => round($discount, 2),
+			'Channels' => $channels,
+			'Shifts' => $shifts,
+			'Dishes' => $dishes,
+		]);
+	}
+
+
+	/**
+	 * 会员管理列表（老板端）：搜索 + tab 筛选 + 统计
+	 * 路由：index.php?r=tblgoods/boss-member-list
+	 * 入参：keyword，tab=all|stored|new|sleep，page，pageSize
+	 */
+	public function actionBossMemberList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		if (!$this->currentBoss()) return $this->bossFail('登录已过期，请重新登录', 401);
+		$shop = $this->currentShopCode();
+		$db = \Yii::$app->db;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$keyword = trim((string)($data['keyword'] ?? ''));
+		$tab = (string)($data['tab'] ?? 'all');
+		$page = max(1, (int)($data['page'] ?? 1));
+		$pageSize = (int)($data['pageSize'] ?? 10);
+		if ($pageSize < 1 || $pageSize > 50) $pageSize = 10;
+
+		$where = ['shop_code = :c']; $params = [':c' => $shop];
+		if ($keyword !== '') {
+			$where[] = '(name LIKE :kw OR phone LIKE :kw OR card_no LIKE :kw)';
+			$params[':kw'] = '%' . $keyword . '%';
+		}
+		if ($tab === 'stored') $where[] = 'balance + gift_balance > 0.001';
+		if ($tab === 'new') $where[] = 'created_at >= ' . date('Y-m-01 00:00:00');
+		if ($tab === 'sleep') {
+			// 沉睡：90 天无消费记录（也无消费流水）
+			$where[] = "status = '正常' AND Id NOT IN (
+				SELECT DISTINCT member_id FROM tbl_member_logs WHERE type = '消费' AND created_at >= :sleepAt
+				UNION SELECT DISTINCT Id FROM tbl_orders WHERE MemberId IS NOT NULL AND MemberId > 0
+				  AND Time >= :sleepAt2)";
+			$params[':sleepAt'] = date('Y-m-d H:i:s', strtotime('-90 days'));
+			$params[':sleepAt2'] = date('Y-m-d H:i:s', strtotime('-90 days'));
+		}
+		$w = ' WHERE ' . implode(' AND ', $where);
+
+		// —— 统计 ——
+		$stat = $db->createCommand(
+			"SELECT COUNT(*) n,
+			        COALESCE(SUM(balance + gift_balance),0) bal,
+			        COALESCE(SUM(CASE WHEN created_at >= :month THEN 1 ELSE 0 END),0) newN,
+			        COALESCE(SUM(total_consume),0) consume,
+			        COALESCE(SUM(consume_count),0) consumeN
+			 FROM tbl_members WHERE shop_code = :c",
+			[':c' => $shop, ':month' => date('Y-m-01 00:00:00')])->queryOne();
+		$balTotal = (float)$stat['bal'];
+		$consumeTotal = (float)$stat['consume'];
+		$usedPct = ($consumeTotal + $balTotal) > 0.001 ? round($consumeTotal / ($consumeTotal + $balTotal) * 100) : 0;
+
+		$total = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_members' . $w, $params)->queryScalar();
+		$rows = $db->createCommand(
+			'SELECT id, card_no, name, phone, level, balance, gift_balance, points, total_consume, consume_count, status, joined_at, created_at
+			 FROM tbl_members' . $w . ' ORDER BY id DESC LIMIT ' . (($page - 1) * $pageSize) . ', ' . $pageSize,
+			$params)->queryAll();
+		$list = [];
+		foreach ($rows as $r) {
+			$lastConsume = (string)$db->createCommand(
+				"SELECT MAX(created_at) FROM tbl_member_logs WHERE member_id = :i AND type = '消费'",
+				[':i' => (int)$r['id']])->queryScalar();
+			$list[] = [
+				'id' => (int)$r['id'],
+				'cardNo' => (string)$r['card_no'],
+				'name' => (string)$r['name'],
+				'phone' => (string)$r['phone'],
+				'level' => (string)$r['level'],
+				'balance' => round((float)$r['balance'] + (float)$r['gift_balance'], 2),
+				'points' => (int)$r['points'],
+				'consumeCount' => (int)$r['consume_count'],
+				'totalConsume' => round((float)$r['total_consume'], 2),
+				'status' => (string)$r['status'],
+				'joinedAt' => (string)($r['joined_at'] ?: substr((string)$r['created_at'], 0, 10)),
+				'lastConsumeAt' => $lastConsume,
+			];
+		}
+		return $this->bossOk([
+			'list' => $list, 'total' => $total, 'page' => $page, 'pageSize' => $pageSize,
+			'pages' => (int)ceil($total / max(1, $pageSize)),
+			'stats' => [
+				'members' => (int)$stat['n'],
+				'newThisMonth' => (int)$stat['newN'],
+				'balanceTotal' => round($balTotal, 2),
+				'usedPct' => $usedPct,
+			],
+		]);
+	}
+
+
+	/**
+	 * 会员详情（老板端）：基本资料 + 统计 + 最近流水
+	 * 路由：index.php?r=tblgoods/boss-member-detail  入参：id
+	 */
+	public function actionBossMemberDetail()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		if (!$this->currentBoss()) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id = (int)($data['id'] ?? 0);
+		if ($id <= 0) return $this->bossFail('参数错误');
+		$m = $db->createCommand('SELECT * FROM tbl_members WHERE id = :i AND shop_code = :c',
+			[':i' => $id, ':c' => $this->currentShopCode()])->queryOne();
+		if (!$m) return $this->bossFail('会员不存在');
+
+		$logs = [];
+		foreach ($db->createCommand(
+			'SELECT id, type, title, amount, pay_method, points_change, status, remark, created_at
+			 FROM tbl_member_logs WHERE member_id = :i ORDER BY id DESC LIMIT 15',
+			[':i' => $id])->queryAll() as $r) {
+			$logs[] = [
+				'id' => (int)$r['id'],
+				'type' => (string)$r['type'],
+				'title' => (string)$r['title'],
+				'amount' => round((float)$r['amount'], 2),
+				'payMethod' => (string)$r['pay_method'],
+				'pointsChange' => (int)$r['points_change'],
+				'status' => (string)$r['status'],
+				'remark' => (string)$r['remark'],
+				'createdAt' => (string)$r['created_at'],
+			];
+		}
+		$levels = [];
+		foreach ($db->createCommand(
+			'SELECT name FROM tbl_member_level WHERE shop_code = :c AND status = 1 ORDER BY level',
+			[':c' => $this->currentShopCode()])->queryAll() as $r) {
+			$levels[] = (string)$r['name'];
+		}
+		if (!$levels) $levels = ['普通', '白银', '黄金', '铂金'];
+
+		return $this->bossOk([
+			'id' => (int)$m['id'],
+			'cardNo' => (string)$m['card_no'],
+			'name' => (string)$m['name'],
+			'phone' => (string)$m['phone'],
+			'gender' => (string)$m['gender'],
+			'birthday' => (string)$m['birthday'],
+			'level' => (string)$m['level'],
+			'balance' => round((float)$m['balance'] + (float)$m['gift_balance'], 2),
+			'balanceBase' => round((float)$m['balance'], 2),
+			'balanceGift' => round((float)$m['gift_balance'], 2),
+			'points' => (int)$m['points'],
+			'totalConsume' => round((float)$m['total_consume'], 2),
+			'consumeCount' => (int)$m['consume_count'],
+			'avgConsume' => (int)$m['consume_count'] > 0 ? round((float)$m['total_consume'] / (int)$m['consume_count'], 0) : 0,
+			'status' => (string)$m['status'],
+			'joinedAt' => (string)($m['joined_at'] ?: substr((string)$m['created_at'], 0, 10)),
+			'logs' => $logs,
+			'levels' => $levels,
+		]);
+	}
+
+
+	/**
+	 * 会员资料编辑 / 调整等级（老板端）
+	 * 路由：index.php?r=tblgoods/boss-member-save
+	 * 入参：id, action=profile|level, name/phone/gender/birthday 或 level
+	 */
+	public function actionBossMemberSave()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id = (int)($data['id'] ?? 0);
+		$act = (string)($data['action'] ?? 'profile');
+		if ($id <= 0) return $this->bossFail('参数错误');
+		$m = $db->createCommand('SELECT * FROM tbl_members WHERE id = :i AND shop_code = :c',
+			[':i' => $id, ':c' => $this->currentShopCode()])->queryOne();
+		if (!$m) return $this->bossFail('会员不存在');
+
+		if ($act === 'level') {
+			$level = trim((string)($data['level'] ?? ''));
+			if ($level === '') return $this->bossFail('请选择等级');
+			$levels = [];
+			foreach ($db->createCommand('SELECT name FROM tbl_member_level WHERE shop_code = :c AND status = 1 ORDER BY level',
+				[':c' => $this->currentShopCode()])->queryAll() as $r) $levels[] = (string)$r['name'];
+			if (!$levels) $levels = ['普通', '白银', '黄金', '铂金'];
+			if (!in_array($level, $levels, true)) return $this->bossFail('等级不存在');
+			$db->createCommand()->update('tbl_members', ['level' => $level, 'updated_at' => date('Y-m-d H:i:s')], ['id' => $id])->execute();
+			$this->writeOpLog($boss->employee_no, '调整会员等级', (string)$m['card_no'],
+				(string)$m['name'] . '：' . (string)$m['level'] . ' → ' . $level, '', '老板助手', (string)$boss->name);
+			return $this->bossOk(['level' => $level], '等级已调整为 ' . $level);
+		}
+
+		// profile
+		$name = trim((string)($data['name'] ?? ''));
+		$phone = trim((string)($data['phone'] ?? ''));
+		$gender = trim((string)($data['gender'] ?? ''));
+		$birthday = trim((string)($data['birthday'] ?? ''));
+		if ($name === '') return $this->bossFail('请输入姓名');
+		if ($phone !== '' && !preg_match('/^1\d{10}$/', $phone)) return $this->bossFail('手机号格式不正确');
+		if ($phone !== '') {
+			$dup = $db->createCommand('SELECT id FROM tbl_members WHERE shop_code = :c AND phone = :p AND id <> :i',
+				[':c' => $this->currentShopCode(), ':p' => $phone, ':i' => $id])->queryScalar();
+			if ($dup) return $this->bossFail('该手机号已被其它会员使用');
+		}
+		$db->createCommand()->update('tbl_members', [
+			'name' => $name, 'phone' => $phone, 'gender' => $gender, 'birthday' => $birthday,
+			'updated_at' => date('Y-m-d H:i:s'),
+		], ['id' => $id])->execute();
+		$this->writeOpLog($boss->employee_no, '编辑会员资料', (string)$m['card_no'],
+			(string)$m['name'] . ' → ' . $name, '', '老板助手', (string)$boss->name);
+		return $this->bossOk([], '资料已保存');
+	}
+
+
+	/**
+	 * 老板端：菜品列表（分类 tab 计数 / 搜索含拼音首字母 / 统计）
+	 * 路由：index.php?r=tblgoods/boss-goods-list
+	 */
+	public function actionBossGoodsList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+		$body = $this->requestBody();
+		$cat = trim((string)($body['category'] ?? ''));
+		$kw = trim((string)($body['keyword'] ?? ''));
+
+		$rows = $db->createCommand(
+			'SELECT id, code, name, category, image, description, price, orig_price, member_price,
+			        unit, tag, spec, addons, soldout, sales, use_stock, stock_qty, alert_qty, soldout_auto
+			   FROM tbl_products WHERE shop_code = :c ORDER BY category, id',
+			[':c' => $shop])->queryAll();
+
+		$cats = [];
+		$pyMap = [];
+		foreach ($rows as $r) {
+			$cats[$r['category']] = ($cats[$r['category']] ?? 0) + 1;
+			$pyMap[$r['id']] = $this->pinyinInitials($r['name']);
+		}
+
+		$list = [];
+		foreach ($rows as $r) {
+			if ($cat !== '' && $r['category'] !== $cat) continue;
+			if ($kw !== '') {
+				$hit = (mb_stripos($r['name'], $kw) !== false) || (stripos($pyMap[$r['id']] ?? '', strtoupper($kw)) === 0);
+				if (!$hit) continue;
+			}
+			$list[] = $this->goodsRowOf($r);
+		}
+
+		$tabs = [['name' => '全部', 'count' => count($rows)]];
+		foreach ($cats as $name => $n) $tabs[] = ['name' => (string)$name, 'count' => (int)$n];
+
+		$on = 0;
+		foreach ($rows as $r) if (!(int)$r['soldout']) $on++;
+
+		return $this->bossOk([
+			'tabs'    => $tabs,
+			'stats'   => ['total' => count($rows), 'onShelf' => $on],
+			'list'    => $list,
+		]);
+	}
+
+
+	/**
+	 * 老板端：菜品图片上传（base64 dataURL）
+	 * 路由：index.php?r=tblgoods/boss-goods-upload
+	 */
+	public function actionBossGoodsUpload()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$body = $this->requestBody();
+		$dataUrl = (string)($body['image'] ?? '');
+		if (!preg_match('#^data:image/(png|jpe?g);base64,#', $dataUrl, $mm)) {
+			return $this->bossFail('仅支持 png/jpg 图片');
+		}
+		$bin = base64_decode(substr($dataUrl, strlen($mm[0])), true);
+		if ($bin === false || strlen($bin) > 3 * 1024 * 1024) {
+			return $this->bossFail('图片无效或超过 3MB');
+		}
+		$info = @getimagesizefromstring($bin);
+		if (!$info || empty($info['mime']) || !in_array($info['mime'], ['image/jpeg', 'image/png'], true)) {
+			return $this->bossFail('图片内容不是有效的 JPG / PNG');
+		}
+		// 落到本店铺目录，和收银台上传保持同一套 uploads 结构，便于统一备份/清理
+		$rel = 'uploads/goods/' . $this->currentShopCode() . '/' . date('Ym');
+		$dir = \Yii::getAlias('@webroot') . '/' . $rel;
+		if (!is_dir($dir) && !@mkdir($dir, 0777, true)) {
+			return $this->bossFail('创建图片目录失败');
+		}
+		$ext = $mm[1] === 'png' ? 'png' : 'jpg';
+		$file = 'g' . date('YmdHis') . '_' . substr(md5($bin), 0, 6) . '.' . $ext;
+		if (@file_put_contents($dir . '/' . $file, $bin) === false) {
+			return $this->bossFail('图片保存失败');
+		}
+		// 只回相对路径，由老板 H5 用 imgUrl() 拼自己的后端基址
+		return $this->bossOk(['url' => $rel . '/' . $file, 'path' => $rel . '/' . $file]);
+	}
+
+
+	/**
+	 * 老板端：菜品保存（新增/编辑）与删除
+	 * 路由：index.php?r=tblgoods/boss-goods-save
+	 */
+	public function actionBossGoodsSave()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+		$body = $this->requestBody();
+		$action = (string)($body['action'] ?? 'save');
+
+		if ($action === 'delete') {
+			$id = (int)($body['id'] ?? 0);
+			$g = $db->createCommand('SELECT name FROM tbl_products WHERE shop_code = :c AND id = :i',
+				[':c' => $shop, ':i' => $id])->queryOne();
+			if (!$g) return $this->bossFail('菜品不存在');
+			$db->createCommand()->delete('tbl_products', ['id' => $id])->execute();
+			$this->writeOpLog($boss->employee_no, '删除菜品', (string)$g['name'], '', '', '老板助手', (string)$boss->name);
+			return $this->bossOk([], '已删除');
+		}
+
+		if ($action === 'batch') {
+			$ids = array_map('intval', (array)($body['ids'] ?? []));
+			$op = (string)($body['op'] ?? '');
+			if (!$ids) return $this->bossFail('请选择菜品');
+			$conds = ['shop_code' => $shop];
+			if ($op === 'on')  $db->createCommand()->update('tbl_products', ['soldout' => 0, 'soldout_at' => null], $conds)->execute();
+			if ($op === 'off') $db->createCommand()->update('tbl_products', ['soldout' => 1, 'soldout_at' => date('Y-m-d H:i:s')], $conds)->execute();
+			if ($op === 'delete') $db->createCommand()->delete('tbl_products', $conds)->execute();
+			$this->writeOpLog($boss->employee_no, '批量' . ($op === 'on' ? '上架' : ($op === 'off' ? '下架' : '删除')),
+				count($ids) . '个菜品', '', '', '老板助手', (string)$boss->name);
+			return $this->bossOk([], '批量操作成功');
+		}
+
+		if ($action === 'toggle') {
+			$id = (int)($body['id'] ?? 0);
+			$on = (int)!empty($body['on']);
+			$r = $db->createCommand('SELECT name FROM tbl_products WHERE shop_code = :c AND id = :i',
+				[':c' => $shop, ':i' => $id])->queryOne();
+			if (!$r) return $this->bossFail('菜品不存在');
+			$db->createCommand()->update('tbl_products',
+				['soldout' => $on ? 0 : 1, 'soldout_at' => $on ? null : date('Y-m-d H:i:s')],
+				['id' => $id])->execute();
+			return $this->bossOk(['soldout' => $on ? 0 : 1], $on ? '已上架' : '已下架（沽清）');
+		}
+
+		// save：新增 / 编辑
+		$id = (int)($body['id'] ?? 0);
+		$name = trim((string)($body['name'] ?? ''));
+		$category = trim((string)($body['category'] ?? ''));
+		$price = round((float)($body['price'] ?? 0), 2);
+		if ($name === '' || $category === '' || $price <= 0) {
+			return $this->bossFail('请填写菜品名称、分类与售价');
+		}
+		$data = [
+			'name'         => $name,
+			'category'     => $category,
+			'price'        => $price,
+			'orig_price'   => $body['origPrice'] !== null && $body['origPrice'] !== '' ? round((float)$body['origPrice'], 2) : null,
+			'member_price' => $body['memberPrice'] !== null && $body['memberPrice'] !== '' ? round((float)$body['memberPrice'], 2) : null,
+			'unit'         => trim((string)($body['unit'] ?? '份')) ?: '份',
+			'tag'          => trim((string)($body['tag'] ?? '')),
+			'spec'         => trim((string)($body['spec'] ?? '')),
+			'addons'       => trim((string)($body['addons'] ?? '')),
+			'description'  => trim((string)($body['description'] ?? '')),
+			'image'        => $this->imagePath($body['image'] ?? ''),
+			'use_stock'    => (int)!empty($body['useStock']),
+			'stock_qty'    => round((float)($body['stockQty'] ?? 0), 2),
+			'alert_qty'    => round((float)($body['alertQty'] ?? 0), 2),
+			'soldout_auto' => (int)!empty($body['soldoutAuto']),
+			'updated_at'   => date('Y-m-d H:i:s'),
+		];
+		if ($id > 0) {
+			$old = $db->createCommand('SELECT id, name FROM tbl_products WHERE shop_code = :c AND id = :i',
+				[':c' => $shop, ':i' => $id])->queryOne();
+			if (!$old) return $this->bossFail('菜品不存在');
+			$db->createCommand()->update('tbl_products', $data, ['id' => $id])->execute();
+			$this->writeOpLog($boss->employee_no, '编辑菜品', (string)$old['name'],
+				$old['name'] . ' → ' . $name, '', '老板助手', (string)$boss->name);
+			return $this->bossOk(['id' => $id], '菜品已保存');
+		}
+		$maxId = (int)$db->createCommand("SELECT IFNULL(MAX(CAST(SUBSTRING(code, 3) AS UNSIGNED)), 0) FROM tbl_products WHERE shop_code = :c",
+			[':c' => $shop])->queryScalar();
+		$data['shop_code'] = $shop;
+		$data['code'] = 'D-' . sprintf('%04d', $maxId + 1);
+		$data['created_at'] = date('Y-m-d H:i:s');
+		$db->createCommand()->insert('tbl_products', $data)->execute();
+		$newId = (int)$db->getLastInsertID();
+		$this->writeOpLog($boss->employee_no, '新增菜品', $data['code'] . ' ' . $name,
+			'¥' . $price, '', '老板助手', (string)$boss->name);
+		return $this->bossOk(['id' => $newId, 'code' => $data['code']], '菜品已创建');
+	}
+
+
+	/**
+	 * 老板端：分类列表（含菜品计数 / 隐藏状态 / 回收站）
+	 * 路由：index.php?r=tblgoods/boss-category-list
+	 */
+	public function actionBossCategoryList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+
+		$cats = $db->createCommand(
+			'SELECT id, name, sort, status, deleted_at FROM tbl_product_categories
+			  WHERE shop_code = :c AND deleted_at IS NULL ORDER BY sort, id',
+			[':c' => $shop])->queryAll();
+		$counts = [];
+		foreach ($db->createCommand('SELECT category, COUNT(*) n FROM tbl_products WHERE shop_code = :c GROUP BY category',
+			[':c' => $shop])->queryAll() as $r) $counts[$r['category']] = (int)$r['n'];
+		$trashCount = (int)$db->createCommand(
+			'SELECT COUNT(*) FROM tbl_product_categories WHERE shop_code = :c AND deleted_at IS NOT NULL',
+			[':c' => $shop])->queryScalar();
+
+		$list = [];
+		foreach ($cats as $c) {
+			$list[] = [
+				'id'     => (int)$c['id'],
+				'name'   => (string)$c['name'],
+				'sort'   => (int)$c['sort'],
+				'status' => (int)$c['status'],
+				'goods'  => $counts[$c['name']] ?? 0,
+			];
+		}
+		return $this->bossOk(['list' => $list, 'trashCount' => $trashCount]);
+	}
+
+
+	/**
+	 * 老板端：分类保存（新增/改名/排序/隐藏/回收站恢复/彻底删除）
+	 * 路由：index.php?r=tblgoods/boss-category-save
+	 */
+	public function actionBossCategorySave()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+		$body = $this->requestBody();
+		$action = (string)($body['action'] ?? 'save');
+
+		if ($action === 'order') {
+			$ids = array_map('intval', (array)($body['ids'] ?? []));
+			foreach ($ids as $i => $cid) {
+				$db->createCommand()->update('tbl_product_categories', ['sort' => $i + 1],
+					['id' => $cid, 'shop_code' => $shop])->execute();
+			}
+			return $this->bossOk([], '排序已保存');
+		}
+		if ($action === 'trash') {
+			// 移入回收站（30 天内可恢复）
+			$id = (int)($body['id'] ?? 0);
+			$name = (string)$db->createCommand('SELECT name FROM tbl_product_categories WHERE shop_code = :c AND id = :i',
+				[':c' => $shop, ':i' => $id])->queryScalar();
+			$db->createCommand()->update('tbl_product_categories', ['deleted_at' => date('Y-m-d H:i:s')],
+				['id' => $id, 'shop_code' => $shop])->execute();
+			$this->writeOpLog($boss->employee_no, '删除分类', (string)$name, '', '', '老板助手', (string)$boss->name);
+			return $this->bossOk([], '已移入回收站');
+		}
+		if ($action === 'restore') {
+			$id = (int)($body['id'] ?? 0);
+			$db->createCommand()->update('tbl_product_categories', ['deleted_at' => null],
+				['id' => $id, 'shop_code' => $shop])->execute();
+			return $this->bossOk([], '已恢复');
+		}
+		if ($action === 'purge') {
+			$id = (int)($body['id'] ?? 0);
+			$db->createCommand()->delete('tbl_product_categories', ['id' => $id, 'shop_code' => $shop])->execute();
+			return $this->bossOk([], '已彻底删除');
+		}
+		if ($action === 'trash-list') {
+			$rows = $db->createCommand(
+				'SELECT id, name, deleted_at FROM tbl_product_categories
+				  WHERE shop_code = :c AND deleted_at IS NOT NULL ORDER BY deleted_at DESC',
+				[':c' => $shop])->queryAll();
+			$list = [];
+			foreach ($rows as $r) $list[] = ['id' => (int)$r['id'], 'name' => (string)$r['name'], 'deletedAt' => (string)$r['deleted_at']];
+			return $this->bossOk(['list' => $list]);
+		}
+
+		$id = (int)($body['id'] ?? 0);
+		$name = trim((string)($body['name'] ?? ''));
+		if ($name === '') return $this->bossFail('请填写分类名称');
+		$dup = $db->createCommand('SELECT id FROM tbl_product_categories WHERE shop_code = :c AND name = :n AND deleted_at IS NULL AND id != :i',
+			[':c' => $shop, ':n' => $name, ':i' => $id])->queryScalar();
+		if ($dup) return $this->bossFail('分类「' . $name . '」已存在');
+
+		if ($id > 0) {
+			$oldName = $db->createCommand('SELECT name FROM tbl_product_categories WHERE shop_code = :c AND id = :i',
+				[':c' => $shop, ':i' => $id])->queryScalar();
+			$db->createCommand()->update('tbl_product_categories', ['name' => $name, 'sort' => (int)($body['sort'] ?? 0)],
+				['id' => $id, 'shop_code' => $shop])->execute();
+			$oldName = (string)$oldName;
+			if ($oldName !== $name) {
+				// 分类改名后同步商品上的分类文本
+				$db->createCommand('UPDATE tbl_products SET category = :n WHERE shop_code = :c AND category = :o',
+					[':n' => $name, ':c' => $shop, ':o' => $oldName])->execute();
+			}
+			return $this->bossOk(['id' => $id], '分类已保存');
+		}
+		$maxSort = (int)$db->createCommand('SELECT IFNULL(MAX(sort), 0) FROM tbl_product_categories WHERE shop_code = :c AND deleted_at IS NULL',
+			[':c' => $shop])->queryScalar();
+		$db->createCommand()->insert('tbl_product_categories', [
+			'shop_code' => $shop, 'name' => $name, 'sort' => $maxSort + 1,
+			'status' => (int)($body['status'] ?? 1), 'created_at' => date('Y-m-d H:i:s'),
+		])->execute();
+		return $this->bossOk(['id' => (int)$db->getLastInsertID()], '分类已创建');
+	}
+
+
+	/**
+	 * 老板端：分类显隐切换
+	 * 路由：index.php?r=tblgoods/boss-category-toggle
+	 */
+	public function actionBossCategoryToggle()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$body = $this->requestBody();
+		$id = (int)($body['id'] ?? 0);
+		$on = (int)!empty($body['on']);
+		$db->createCommand()->update('tbl_product_categories', ['status' => $on],
+			['id' => $id, 'shop_code' => $this->currentShopCode()])->execute();
+		return $this->bossOk([], $on ? '已上架' : '已隐藏');
+	}
+
+
+	/**
+	 * 老板端：规格组列表（含关联菜品数）
+	 * 路由：index.php?r=tblgoods/boss-spec-list
+	 */
+	public function actionBossSpecList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+
+		$groups = $db->createCommand(
+			'SELECT id, name, type, required, sort FROM tbl_goods_spec_group
+			  WHERE shop_code = :c AND status = 1 ORDER BY sort, id',
+			[':c' => $shop])->queryAll();
+		$list = [];
+		foreach ($groups as $g) {
+			$items = $db->createCommand(
+				'SELECT id, name, price_diff FROM tbl_goods_spec_item WHERE group_id = :g AND status = 1 ORDER BY sort, id',
+				[':g' => (int)$g['id']])->queryAll();
+			$relate = (int)$db->createCommand(
+				'SELECT COUNT(*) FROM tbl_products WHERE shop_code = :c AND spec LIKE :kw AND soldout = 0',
+				[':c' => $shop, ':kw' => '%' . $g['name'] . '%'])->queryScalar();
+			$itemsOut = [];
+			foreach ($items as $it) {
+				$itemsOut[] = ['id' => (int)$it['id'], 'name' => (string)$it['name'], 'priceDiff' => (float)$it['price_diff']];
+			}
+			$list[] = [
+				'id'       => (int)$g['id'],
+				'name'     => (string)$g['name'],
+				'required' => (int)$g['required'],
+				'multi'    => (int)$g['type'] === 2,
+				'relate'   => $relate,
+				'items'    => $itemsOut,
+			];
+		}
+		return $this->bossOk(['list' => $list]);
+	}
+
+
+	/**
+	 * 老板端：规格组保存（新增/编辑/删除）
+	 * 路由：index.php?r=tblgoods/boss-spec-save
+	 */
+	public function actionBossSpecSave()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+		$body = $this->requestBody();
+		$action = (string)($body['action'] ?? 'save');
+
+		if ($action === 'delete') {
+			$id = (int)($body['id'] ?? 0);
+			$db->createCommand()->update('tbl_goods_spec_group', ['status' => 0],
+				['id' => $id, 'shop_code' => $shop])->execute();
+			return $this->bossOk([], '规格组已删除');
+		}
+
+		$id = (int)($body['id'] ?? 0);
+		$name = trim((string)($body['name'] ?? ''));
+		$required = (int)!empty($body['required']);
+		$multi = (int)!empty($body['multi']);
+		if ($name === '') return $this->bossFail('请填写规格组名称');
+		$itemsIn = (array)($body['items'] ?? []);
+		if ($id === 0 && !$itemsIn) return $this->bossFail('请至少添加一个规格项');
+
+		$now = date('Y-m-d H:i:s');
+		if ($id > 0) {
+			$db->createCommand()->update('tbl_goods_spec_group',
+				['name' => $name, 'required' => $required, 'type' => $multi ? 2 : 1, 'updated_at' => $now],
+				['id' => $id, 'shop_code' => $shop])->execute();
+		} else {
+			$maxSort = (int)$db->createCommand('SELECT IFNULL(MAX(sort), 0) FROM tbl_goods_spec_group WHERE shop_code = :c',
+				[':c' => $shop])->queryScalar();
+			$db->createCommand()->insert('tbl_goods_spec_group', [
+				'store_id' => 0, 'shop_code' => $shop, 'name' => $name,
+				'type' => $multi ? 2 : 1, 'required' => $required,
+				'sort' => $maxSort + 1, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
+			])->execute();
+			$id = (int)$db->getLastInsertID();
+		}
+		// 重建规格项
+		$db->createCommand()->delete('tbl_goods_spec_item', ['group_id' => $id])->execute();
+		$sort = 0;
+		foreach ($itemsIn as $it) {
+			$iname = trim((string)($it['name'] ?? ''));
+			if ($iname === '') continue;
+			$db->createCommand()->insert('tbl_goods_spec_item', [
+				'group_id' => $id, 'name' => $iname,
+				'price_diff' => round((float)($it['priceDiff'] ?? 0), 2),
+				'sort' => $sort++, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
+			])->execute();
+		}
+		return $this->bossOk(['id' => $id], '规格组已保存');
+	}
+
+
+	/**
+	 * 老板端：结账方式列表
+	 * 路由：index.php?r=tblgoods/boss-pay-list
+	 */
+	public function actionBossPayList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$this->ensurePaymentMethods($this->currentShopCode());
+		$list = [];
+		foreach (\Yii::$app->db->createCommand(
+			'SELECT id, name, display_name, type, remark, enabled, sort_order, count_in_cash
+			   FROM tbl_payment_methods ORDER BY sort_order, id')->queryAll() as $r) {
+			$list[] = [
+				'id'          => (int)$r['id'],
+				'name'        => (string)$r['name'],
+				'displayName' => (string)($r['display_name'] ?? ''),
+				'type'        => (string)$r['type'],
+				'desc'        => $this->payMethodDesc($r),
+				'enabled'     => (bool)$r['enabled'],
+				'countInCash' => (bool)$r['count_in_cash'],
+			];
+		}
+		return $this->bossOk(['list' => $list]);
+	}
+
+
+	/**
+	 * 老板端：结账方式保存（启用开关 + 显示顺序 + 自定义显示名）
+	 * 路由：index.php?r=tblgoods/boss-pay-save
+	 */
+	public function actionBossPaySave()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$body = $this->requestBody();
+		$items = (array)($body['items'] ?? []);
+		if (!$items) return $this->bossFail('没有需要保存的内容');
+
+		$now = date('Y-m-d H:i:s');
+		$enabledCount = 0;
+		foreach ($items as $it) {
+			$id = (int)($it['id'] ?? 0);
+			if ($id <= 0) continue;
+			$upd = ['sort_order' => (int)($it['sort'] ?? 0)];
+			if (array_key_exists('enabled', $it)) $upd['enabled'] = (int)!empty($it['enabled']);
+			if (array_key_exists('displayName', $it)) {
+				$dn = trim((string)($it['displayName'] ?? ''));
+				$upd['display_name'] = $dn !== '' ? $dn : null;
+			}
+			$db->createCommand()->update('tbl_payment_methods', $upd, ['id' => $id])->execute();
+			if (!empty($it['enabled'])) $enabledCount++;
+		}
+		$this->writeOpLog($boss->employee_no, '结账方式设置', "启用 {$enabledCount} 种",
+			'保存启用/顺序/显示名', '', '老板助手', (string)$boss->name);
+		return $this->bossOk(['saved' => true, 'enabled' => $enabledCount], '结账方式已保存');
+	}
+
+
+	/**
+	 * 老板端：加料组列表（含关联菜品数）
+	 * 路由：index.php?r=tblgoods/boss-addon-list
+	 */
+	public function actionBossAddonList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+
+		$groups = $db->createCommand(
+			'SELECT id, name, multi, required, sort FROM tbl_addon_group
+			  WHERE shop_code = :c AND status = 1 ORDER BY sort, id',
+			[':c' => $shop])->queryAll();
+		$list = [];
+		foreach ($groups as $g) {
+			$items = $db->createCommand(
+				'SELECT id, name, price FROM tbl_addon_item WHERE group_id = :g AND status = 1 ORDER BY sort, id',
+				[':g' => (int)$g['id']])->queryAll();
+			$relate = (int)$db->createCommand(
+				'SELECT COUNT(*) FROM tbl_products WHERE shop_code = :c AND soldout = 0
+				   AND (addons = :a OR addons LIKE :l OR addons LIKE :r OR addons LIKE :b)',
+				[':c' => $shop, ':a' => $g['name'], ':l' => $g['name'] . ',%', ':r' => '%,' . $g['name'], ':b' => '%,' . $g['name'] . ',%'])->queryScalar();
+			$itemsOut = [];
+			foreach ($items as $it) {
+				$itemsOut[] = ['id' => (int)$it['id'], 'name' => (string)$it['name'], 'price' => (float)$it['price']];
+			}
+			$list[] = [
+				'id'       => (int)$g['id'],
+				'name'     => (string)$g['name'],
+				'required' => (int)$g['required'],
+				'multi'    => (int)$g['multi'] === 1,
+				'relate'   => $relate,
+				'items'    => $itemsOut,
+			];
+		}
+		return $this->bossOk(['list' => $list]);
+	}
+
+
+	/**
+	 * 老板端：加料组保存（新增/编辑/删除，重建加料项）
+	 * 路由：index.php?r=tblgoods/boss-addon-save
+	 */
+	public function actionBossAddonSave()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+		$body = $this->requestBody();
+		$action = (string)($body['action'] ?? 'save');
+
+		if ($action === 'delete') {
+			$id = (int)($body['id'] ?? 0);
+			$name = (string)$db->createCommand('SELECT name FROM tbl_addon_group WHERE shop_code = :c AND id = :i',
+				[':c' => $shop, ':i' => $id])->queryScalar();
+			$db->createCommand()->update('tbl_addon_group', ['status' => 0], ['id' => $id, 'shop_code' => $shop])->execute();
+			$this->writeOpLog($boss->employee_no, '删除加料组', $name, '', '', '老板助手', (string)$boss->name);
+			return $this->bossOk([], '加料组已删除');
+		}
+
+		$id = (int)($body['id'] ?? 0);
+		$name = trim((string)($body['name'] ?? ''));
+		$multi = (int)!empty($body['multi']);
+		$required = (int)!empty($body['required']);
+		if ($name === '') return $this->bossFail('请填写加料组名称');
+		$itemsIn = (array)($body['items'] ?? []);
+		if ($id === 0 && !$itemsIn) return $this->bossFail('请至少添加一个加料项');
+
+		$now = date('Y-m-d H:i:s');
+		if ($id > 0) {
+			$db->createCommand()->update('tbl_addon_group',
+				['name' => $name, 'multi' => $multi, 'required' => $required, 'updated_at' => $now],
+				['id' => $id, 'shop_code' => $shop])->execute();
+		} else {
+			$maxSort = (int)$db->createCommand('SELECT IFNULL(MAX(sort), 0) FROM tbl_addon_group WHERE shop_code = :c',
+				[':c' => $shop])->queryScalar();
+			$db->createCommand()->insert('tbl_addon_group', [
+				'shop_code' => $shop, 'name' => $name, 'multi' => $multi, 'required' => $required,
+				'sort' => $maxSort + 1, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
+			])->execute();
+			$id = (int)$db->getLastInsertID();
+		}
+		$db->createCommand()->delete('tbl_addon_item', ['group_id' => $id])->execute();
+		$sort = 0;
+		foreach ($itemsIn as $it) {
+			$iname = trim((string)($it['name'] ?? ''));
+			if ($iname === '') continue;
+			$db->createCommand()->insert('tbl_addon_item', [
+				'group_id' => $id, 'name' => $iname,
+				'price' => round((float)($it['price'] ?? 0), 2),
+				'sort' => $sort++, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
+			])->execute();
+		}
+		$this->writeOpLog($boss->employee_no, '保存加料组', $name, count($itemsIn) . ' 个加料项', '', '老板助手', (string)$boss->name);
+		return $this->bossOk(['id' => $id], '加料组已保存');
+	}
+
+
+	/**
+	 * 老板端：套餐列表（tab 计数 / 摘要 / 月售）
+	 * 路由：index.php?r=tblgoods/boss-combo-list
+	 */
+	public function actionBossComboList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+
+		$combos = $db->createCommand(
+			'SELECT id, name, price, time_type, time_desc, status FROM tbl_combos
+			  WHERE shop_code = :c ORDER BY sort, id',
+			[':c' => $shop])->queryAll();
+		$gRows = $db->createCommand('SELECT id, combo_id, name, pick_count FROM tbl_combo_groups ORDER BY sort, id')->queryAll();
+		$gMap = [];
+		foreach ($gRows as $g) $gMap[$g['combo_id']][] = $g;
+		$iRows = $db->createCommand('SELECT group_id, product_name, product_price, extra_price FROM tbl_combo_items ORDER BY sort, id')->queryAll();
+		$iMap = [];
+		foreach ($iRows as $i) $iMap[$i['group_id']][] = $i;
+
+		$list = [];
+		foreach ($combos as $c) {
+			$summary = [];
+			foreach ($gMap[$c['id']] ?? [] as $g) {
+				$items = $iMap[$g['id']] ?? [];
+				if ($items) {
+					$names = [];
+					foreach ($items as $it) $names[] = (string)$it['product_name'];
+					$summary[] = implode(' + ', $names);
+				} else {
+					$summary[] = $g['name'] . ($g['pick_count'] > 1 ? ' ×' . $g['pick_count'] : '');
+				}
+			}
+			$sales = (int)$db->createCommand(
+				'SELECT IFNULL(SUM(qty), 0) FROM tbl_order_items WHERE shop_code = :c AND product_name = :n AND product_id = 0',
+				[':c' => $shop, ':n' => $c['name']])->queryScalar();
+			$orig = 0.0;
+			foreach ($gMap[$c['id']] ?? [] as $g) {
+				foreach ($iMap[$g['id']] ?? [] as $it) {
+					$orig += (float)$it['product_price'] + (float)$it['extra_price'];
+				}
+			}
+			$list[] = [
+				'id'       => (int)$c['id'],
+				'name'     => (string)$c['name'],
+				'price'    => (float)$c['price'],
+				'origPrice' => $orig > 0 ? round($orig, 2) : null,
+				'save'     => $orig > 0 && $orig > (float)$c['price'] ? round($orig - (float)$c['price'], 2) : null,
+				'timeType' => (string)$c['time_type'],
+				'timeDesc' => (string)$c['time_desc'],
+				'status'   => (string)$c['status'] === '在用' ? 1 : 0,
+				'summary'  => implode(' + ', array_slice($summary, 0, 2)),
+				'summaryMore' => count($summary) > 2 ? count($summary) - 2 : 0,
+				'sales'    => $sales,
+			];
+		}
+		$on = 0;
+		foreach ($list as $c) if ($c['status']) $on++;
+		return $this->bossOk(['list' => $list, 'stats' => ['total' => count($list), 'onSale' => $on]]);
+	}
+
+
+	/**
+	 * 老板端：套餐详情（组 + 项 + 可选菜品池）
+	 * 路由：index.php?r=tblgoods/boss-combo-detail
+	 */
+	public function actionBossComboDetail()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+		$body = $this->requestBody();
+		$id = (int)($body['id'] ?? 0);
+
+		$c = $db->createCommand('SELECT * FROM tbl_combos WHERE shop_code = :c AND id = :i',
+			[':c' => $shop, ':i' => $id])->queryOne();
+		if (!$c) return $this->bossFail('套餐不存在');
+
+		$groups = [];
+		foreach ($db->createCommand('SELECT id, name, pick_count, required FROM tbl_combo_groups WHERE combo_id = :i ORDER BY sort, id',
+			[':i' => $id])->queryAll() as $g) {
+			$items = [];
+			foreach ($db->createCommand('SELECT id, product_id, product_name, product_price, extra_price FROM tbl_combo_items WHERE group_id = :g ORDER BY sort, id',
+				[':g' => (int)$g['id']])->queryAll() as $it) {
+				$items[] = [
+					'id' => (int)$it['id'], 'productId' => (int)$it['product_id'],
+					'name' => (string)$it['product_name'], 'price' => (float)$it['product_price'],
+					'extra' => (float)$it['extra_price'],
+				];
+			}
+			$groups[] = [
+				'id' => (int)$g['id'], 'name' => (string)$g['name'],
+				'pickCount' => (int)$g['pick_count'], 'required' => (int)$g['required'], 'items' => $items,
+			];
+		}
+		$pool = [];
+		foreach ($db->createCommand(
+			'SELECT id, name, price, category FROM tbl_products WHERE shop_code = :c AND soldout = 0 ORDER BY category, id',
+			[':c' => $shop])->queryAll() as $p) {
+			$pool[] = ['id' => (int)$p['id'], 'name' => (string)$p['name'], 'price' => (float)$p['price'], 'category' => (string)$p['category']];
+		}
+		return $this->bossOk([
+			'id' => $id, 'name' => (string)$c['name'], 'price' => (float)$c['price'],
+			'timeType' => (string)$c['time_type'], 'timeDesc' => (string)$c['time_desc'],
+			'status' => (string)$c['status'] === '在用' ? 1 : 0,
+			'groups' => $groups, 'pool' => $pool,
+		]);
+	}
+
+
+	/**
+	 * 老板端：套餐保存（基础信息 + 组项重选 + 上下架）
+	 * 路由：index.php?r=tblgoods/boss-combo-save
+	 */
+	public function actionBossComboSave()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+		$body = $this->requestBody();
+		$id = (int)($body['id'] ?? 0);
+
+		$c = $db->createCommand('SELECT id FROM tbl_combos WHERE shop_code = :c AND id = :i',
+			[':c' => $shop, ':i' => $id])->queryOne();
+		if (!$c) return $this->bossFail('套餐不存在');
+
+		if ((string)($body['action'] ?? '') === 'toggle') {
+			$on = (int)!empty($body['on']);
+			$db->createCommand()->update('tbl_combos', ['status' => $on ? '在用' : '停用', 'updated_at' => date('Y-m-d H:i:s')],
+				['id' => $id])->execute();
+			return $this->bossOk([], $on ? '套餐已上架' : '套餐已下架');
+		}
+
+		$name = trim((string)($body['name'] ?? ''));
+		$price = round((float)($body['price'] ?? 0), 2);
+		if ($name === '' || $price <= 0) return $this->bossFail('请填写套餐名称与售价');
+		$timeType = trim((string)($body['timeType'] ?? '全天')) ?: '全天';
+		$timeDesc = trim((string)($body['timeDesc'] ?? ''));
+
+		$txn = $db->beginTransaction();
+		try {
+			$db->createCommand()->update('tbl_combos', [
+				'name' => $name, 'price' => $price,
+				'time_type' => $timeType, 'time_desc' => $timeDesc,
+				'updated_at' => date('Y-m-d H:i:s'),
+			], ['id' => $id])->execute();
+
+			$groupsIn = (array)($body['groups'] ?? []);
+			if ($groupsIn) {
+				$oldGroupIds = [];
+				foreach ($db->createCommand('SELECT id FROM tbl_combo_groups WHERE combo_id = :i', [':i' => $id])->queryAll() as $g) {
+					$oldGroupIds[] = (int)$g['id'];
+				}
+				$db->createCommand()->delete('tbl_combo_items', ['group_id' => $oldGroupIds])->execute();
+				$db->createCommand()->delete('tbl_combo_groups', ['combo_id' => $id])->execute();
+				$sort = 0;
+				foreach ($groupsIn as $gIn) {
+					$gName = trim((string)($gIn['name'] ?? ''));
+					if ($gName === '') continue;
+					$db->createCommand()->insert('tbl_combo_groups', [
+						'combo_id' => $id, 'name' => $gName,
+						'pick_count' => max(1, (int)($gIn['pickCount'] ?? 1)),
+						'required' => (int)!empty($gIn['required']), 'sort' => $sort++,
+					])->execute();
+					$gid = (int)$db->getLastInsertID();
+					$isort = 0;
+					foreach ((array)($gIn['productIds'] ?? []) as $pid) {
+						$p = $db->createCommand('SELECT id, name, price FROM tbl_products WHERE shop_code = :c AND id = :i',
+							[':c' => $shop, ':i' => (int)$pid])->queryOne();
+						if (!$p) continue;
+						$db->createCommand()->insert('tbl_combo_items', [
+							'group_id' => $gid, 'product_id' => (int)$p['id'], 'product_name' => $p['name'],
+							'product_price' => $p['price'], 'extra_price' => 0, 'sort' => $isort++,
+						])->execute();
+					}
+				}
+			}
+			$txn->commit();
+		} catch (\Exception $e) {
+			if ($txn->isActive) $txn->rollBack();
+			return $this->bossFail('保存失败：' . $e->getMessage());
+		}
+		$this->writeOpLog($boss->employee_no, '编辑套餐', (string)$name, '¥' . $price, '', '老板助手', (string)$boss->name);
+		return $this->bossOk(['id' => $id], '套餐已保存');
+	}
+
+
+	/**
+	 * 老板端退出登录（作废令牌）
+	 * 路由：index.php?r=tblgoods/boss-logout
+	 */
+	public function actionBossLogout()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if ($boss) {
+			\Yii::$app->db->createCommand()->update('tbl_cashiers',
+				['token' => '', 'token_expires_at' => null], ['id' => $boss->id])->execute();
+			$this->writeOpLog($boss->employee_no, '老板端退出', $boss->employee_no, '退出登录', '', '老板助手');
+		}
+		return $this->bossOk(['ok' => true], '已退出登录');
+	}
+
+
+    /** 判断是否有管理权限（店长 / 管理员 / 跨门店老板） */
+    private function isBoss($employeeNo)
+    {
+        if (!$employeeNo) {
+            return false;
+        }
+        $op = $this->findCashier($employeeNo);
+        if (!$op) {
+            return false;
+        }
+        return in_array($op->role, ['店长', '管理员']) || $this->isCrossShop($op->role);
+    }}
