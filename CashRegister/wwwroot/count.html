@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>库存盘点</title>
+    <link rel="stylesheet" href="count.css">
+</head>
+<body>
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="App.back()">←</button>
+            <span class="page-title">库存盘点</span>
+            <span class="sub-info" id="subInfo">选择盘点范围开始盘点</span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost" onclick="openRecords()">▤ 盘点记录</button>
+            <button class="btn-ghost" id="pauseBtn" onclick="pauseCount()" hidden>暂存</button>
+            <button class="btn-primary" id="submitBtn" onclick="submitCount()" hidden>✓ 提交盘点单</button>
+        </div>
+    </header>
+
+    <!-- 选择盘点范围（无进行中盘点单时显示） -->
+    <main class="content" id="scopeView">
+        <section class="panel">
+            <div class="panel-head"><span class="panel-title">选择盘点范围</span></div>
+            <div class="scope-chips">
+                <button class="scope-chip active" data-scope="all" onclick="pickScope('all')">全部商品</button>
+                <button class="scope-chip" data-scope="cat" onclick="pickScope('cat')">按分类盘点</button>
+            </div>
+            <div id="catPicker" class="cat-picker" hidden>
+                <select id="catSelect"></select>
+                <button class="btn-primary" onclick="createCount()">开始盘点</button>
+            </div>
+            <div class="scope-tip">
+                <p>· 盘点期间<b>仍可正常收银</b>，收银不受影响；</p>
+                <p>· 盘点单生成时锁定「账面库存」快照，实盘数量逐项填写；</p>
+                <p>· 提交后账面库存自动调整为实盘数，并生成盘盈 / 盘亏流水。</p>
+            </div>
+        </section>
+    </main>
+
+    <!-- 盘点中（设计稿 40） -->
+    <main class="content" id="countView" hidden>
+        <div class="count-head">
+            <div class="scope-chips">
+                <button class="scope-chip active" id="scopeChipAll">全部商品</button>
+                <button class="scope-chip" id="scopeChipCat" hidden></button>
+            </div>
+            <div class="count-meta">
+                <span>🕐 开始时间 <b id="startedAt">—</b></span>
+                <span class="ok-badge">● 盘点中仍可正常收银</span>
+            </div>
+        </div>
+
+        <div class="table-container">
+            <table class="count-table">
+                <thead>
+                    <tr><th>菜品</th><th>单位</th><th>账面库存</th><th>实盘数量</th><th>盈亏</th><th>盈亏金额</th></tr>
+                </thead>
+                <tbody id="countBody"></tbody>
+            </table>
+        </div>
+
+        <!-- 汇总 -->
+        <div class="sum-panel">
+            <div class="sum-line">已盘 <b id="sumDone">0</b> / <span id="sumTotal">0</span> 种</div>
+            <div class="sum-line green">盘盈 <b id="sumPlant">0</b> 件</div>
+            <div class="sum-line red">盘亏 <b id="sumLoss">0</b> 件</div>
+            <div class="sum-line">盈亏合计 <b id="sumAmount" class="sum-amt">¥0.00</b></div>
+            <div class="sum-tip">提交后账面库存自动调整为实盘数，并生成盘点流水</div>
+            <button class="btn-primary btn-submit" onclick="submitCount()">✓ 提交盘点单</button>
+        </div>
+    </main>
+
+    <!-- ============ 盘点记录弹窗 ============ -->
+    <div class="modal-mask" id="recordsModal" hidden onclick="if(event.target===this)closeRecords()">
+        <div class="modal">
+            <div class="modal-head">
+                <span class="modal-title">▤ 盘点记录</span>
+                <button class="modal-close" onclick="closeRecords()">⊘</button>
+            </div>
+            <div class="rec-list" id="recList">
+                <div class="empty-tip">加载中…</div>
+            </div>
+            <div class="pager" id="recPager" hidden>
+                <button class="pg-btn" id="recPrev" onclick="recPage(-1)">‹</button>
+                <span class="pg-info" id="recInfo">1 / 1</span>
+                <button class="pg-btn" id="recNext" onclick="recPage(1)">›</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="count.js"></script>
+</body>
+</html>

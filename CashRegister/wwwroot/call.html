@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>叫号取餐</title>
+    <link rel="stylesheet" href="call.css">
+</head>
+<body>
+    <!-- 顶部 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <span class="page-title">叫号取餐</span>
+            <span class="summary">待取 <b id="sumWaiting">0</b> 单 · 平均等待 <b id="sumAvg">—</b></span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost" id="voiceBtn" onclick="toggleVoice()">🔊 语音播报</button>
+            <button class="btn-ghost" onclick="openSettings()">取餐设置</button>
+        </div>
+    </header>
+
+    <main class="content">
+        <!-- 左：正在叫号 + 待取餐队列 -->
+        <div class="left-panel">
+            <!-- 正在叫号 -->
+            <div class="calling-card" id="callingCard">
+                <div class="calling-label" id="callLabel">暂无叫号</div>
+                <div class="calling-number" id="callingNo">—</div>
+                <div class="calling-meta" id="callingMeta">队列空闲 · 点击下方队列卡片开始叫号</div>
+                <div class="calling-actions" id="callingActions" hidden>
+                    <button class="btn-dark" onclick="recallCurrent()">🔊 重新叫号</button>
+                    <button class="btn-dark primary" onclick="serveCurrent()">✓ 顾客已取餐</button>
+                </div>
+            </div>
+
+            <!-- 待取餐队列 -->
+            <div class="queue-header">
+                <div class="queue-title">待取餐队列 <em class="q-badge" id="qBadge">0 单</em></div>
+                <div class="queue-legend">
+                    <span class="dot blue"></span>已出餐可叫号
+                    <span class="dot orange"></span>已叫号未取（待取餐）
+                    <span class="dot gray"></span>制作中
+                </div>
+            </div>
+            <div class="queue-grid" id="queueGrid"></div>
+
+            <div class="pager" id="pager" hidden>
+                <span id="pgInfo"></span>
+                <button id="pgPrev" onclick="turnPage(-1)">‹ 上一页</button>
+                <div class="pg-nums" id="pgNums"></div>
+                <button id="pgNext" onclick="turnPage(1)">下一页 ›</button>
+            </div>
+        </div>
+
+        <!-- 右侧 -->
+        <div class="right-panel">
+            <!-- 今日取餐概况 -->
+            <div class="info-card">
+                <div class="info-title">今日取餐概况</div>
+                <div class="info-sub" id="bizHours">营业时间 —</div>
+                <div class="info-row"><span>已取餐</span><b id="todayPicked">0 单</b></div>
+                <div class="info-row"><span>待取餐</span><b class="blue" id="todayWaiting">0 单</b></div>
+                <div class="info-row"><span>平均等待时长</span><b id="todayAvg">—</b></div>
+                <div class="info-row"><span>已叫号未取</span><b class="orange" id="todayCalling">0 单</b></div>
+            </div>
+
+            <!-- 最近已取餐 -->
+            <div class="info-card">
+                <div class="info-title">最近已取餐</div>
+                <div class="recent-list" id="recentList"></div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 取餐设置弹窗 -->
+    <div class="modal-mask" id="settingsModal" hidden onclick="maskClose(event,'settingsModal')">
+        <div class="modal settings-modal">
+            <div class="modal-head">
+                <span>⚙ 取餐设置</span>
+                <button class="modal-close" onclick="closeModal('settingsModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="set-row">
+                    <div>
+                        <b>语音播报</b>
+                        <small>叫号时通过收银机音箱播报取餐号（Windows 语音）</small>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox" id="voiceSwitch" onchange="onVoiceSwitch(this.checked)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                <div class="set-row">
+                    <div>
+                        <b>播报测试</b>
+                        <small>试听语音播报效果</small>
+                    </div>
+                    <button class="btn-mini" onclick="testVoice()">🔊 试听</button>
+                </div>
+                <div class="set-row">
+                    <div>
+                        <b>营业时间</b>
+                        <small id="setHours">—</small>
+                    </div>
+                </div>
+                <div class="set-row">
+                    <div>
+                        <b>取餐号规则</b>
+                        <small>A = 堂食 · B = 外带（0000 号桌）· C = 线上，当日号段递增，下单即入队</small>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <div class="foot-btns">
+                    <button class="btn-primary" onclick="closeModal('settingsModal')">完成</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="call.js"></script>
+</body>
+</html>

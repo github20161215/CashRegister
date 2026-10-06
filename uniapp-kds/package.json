@@ -1,0 +1,36 @@
+{
+  "name": "lishoufu-kds",
+  "version": "1.0.0",
+  "description": "立收富餐饮系统 - KDS后厨显示屏",
+  "private": true,
+  "scripts": {
+    "dev:h5": "uni",
+    "build:h5": "uni build",
+    "build:app": "uni build -p app",
+    "build:app-android": "uni build -p app-android"
+  },
+  "dependencies": {
+    "@dcloudio/uni-app": "3.0.0-alpha-5020620260914001",
+    "@dcloudio/uni-app-plus": "3.0.0-alpha-5020620260914001",
+    "@dcloudio/uni-components": "3.0.0-alpha-5020620260914001",
+    "@dcloudio/uni-h5": "3.0.0-alpha-5020620260914001",
+    "@dcloudio/uni-mp-weixin": "3.0.0-alpha-5020620260914001",
+    "@vue/compiler-core": "3.4.21",
+    "@vue/compiler-dom": "3.4.21",
+    "@vue/compiler-sfc": "3.4.21",
+    "@vue/reactivity": "3.5.13",
+    "@vue/runtime-dom": "3.5.13",
+    "@vue/server-renderer": "3.5.13",
+    "@vue/shared": "3.4.21",
+    "vue": "3.5.13",
+    "vue-i18n": "^9.10.2"
+  },
+  "devDependencies": {
+    "@dcloudio/types": "^3.4.8",
+    "@dcloudio/uni-cli-shared": "3.0.0-alpha-5020620260914001",
+    "@dcloudio/uni-stacktracey": "3.0.0-alpha-5020620260914001",
+    "@dcloudio/vite-plugin-uni": "3.0.0-alpha-5020620260914001",
+    "sass": "^1.75.0",
+    "vite": "5.2.8"
+  }
+}

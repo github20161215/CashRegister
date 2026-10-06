@@ -1,0 +1,133 @@
+/* ===== 公共顶栏与按钮（与全站一致；页面专属样式在下方可覆盖） ===== */
+.topbar {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 14px 24px; background: #fff; border-bottom: 1px solid #e8e8e8;
+}
+.topbar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.top-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.btn-back {
+    width: 38px; height: 38px; border: 1px solid #e8e8e8; background: #fff;
+    border-radius: 10px; cursor: pointer; font-size: 17px; color: #666; flex: none;
+}
+.btn-back:hover { border-color: #2563eb; color: #2563eb; }
+.page-title { font-size: 19px; font-weight: 600; color: #111827; white-space: nowrap; }
+.btn-ghost {
+    padding: 9px 16px; border: 1px solid #d9d9d9; background: #fff;
+    border-radius: 8px; cursor: pointer; font-size: 13px; color: #374151; white-space: nowrap;
+}
+.btn-ghost:hover { border-color: #2563eb; color: #2563eb; }
+.btn-ghost.danger { color: #dc2626; border-color: #fecaca; }
+.btn-ghost.danger:hover { border-color: #dc2626; color: #dc2626; background: #fff; }
+.btn-primary {
+    padding: 9px 18px; background: #2563eb; color: #fff; border: none;
+    border-radius: 8px; cursor: pointer; font-size: 13px; white-space: nowrap;
+}
+.btn-primary:hover { background: #1d4ed8; }
+.btn-primary:disabled, .btn-ghost:disabled { opacity: .5; cursor: not-allowed; }
+.content { padding: 16px 24px; }
+
+/* suppliers.css — 供应商管理（设计稿 41） */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #f5f6fa; }
+
+.sub-info { color: #6b7280; font-size: 14px; margin-left: 12px; }
+
+.sup-layout {
+    display: grid;
+    grid-template-columns: 5fr 7fr;
+    gap: 14px;
+    align-items: start;
+}
+.panel {
+    background: #fff; border-radius: 12px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.05);
+    padding: 16px 18px; min-height: 62vh;
+}
+.panel-head {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 12px; gap: 10px;
+}
+.panel-title { font-size: 15px; font-weight: 700; color: #111827; }
+.panel-head input {
+    width: 200px; padding: 8px 12px; border: 1px solid #e5e7eb;
+    border-radius: 8px; font-size: 13px; outline: none;
+}
+.panel-head input:focus { border-color: #2563eb; }
+
+.sup-list { max-height: 64vh; overflow: auto; }
+.sup-card {
+    border: 1px solid #f3f4f6; border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 10px; cursor: pointer;
+}
+.sup-card:hover { border-color: #bfdbfe; }
+.sup-card.active { border-color: #2563eb; background: #eff6ff; }
+.sup-card.disabled { opacity: .6; }
+.sup-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sup-card-name { font-weight: 700; color: #111827; font-size: 14px; }
+.badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+}
+.badge-default { background: #eff6ff; color: #2563eb; }
+.badge-cat { background: #ecfdf5; color: #059669; }
+.badge-stop { background: #f3f4f6; color: #6b7280; }
+.badge-pending { background: #fef2f2; color: #dc2626; }
+.sup-card-meta { color: #6b7280; font-size: 13px; margin-top: 6px; }
+.sup-card-count { color: #9ca3af; font-size: 12px; white-space: nowrap; }
+
+/* 分页（与库存管理一致） */
+.pager {
+    display: flex; justify-content: flex-end; align-items: center; gap: 10px;
+    padding: 12px 2px 0;
+}
+.pg-btn {
+    width: 32px; height: 32px; border-radius: 8px; border: 1px solid #e5e7eb;
+    background: #fff; cursor: pointer; font-size: 16px; color: #374151;
+}
+.pg-btn:hover:not(:disabled) { border-color: #2563eb; color: #2563eb; }
+.pg-btn:disabled { opacity: .35; cursor: not-allowed; }
+.pg-info { font-size: 13px; color: #6b7280; }
+
+.empty-view {
+    text-align: center; color: #9ca3af; padding: 120px 0; font-size: 14px; line-height: 2;
+}
+.empty-icon { font-size: 42px; margin-bottom: 10px; }
+
+.detail-head {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 14px;
+}
+.sup-name { font-size: 18px; font-weight: 700; color: #111827; margin-right: 8px; }
+.badge-stop { margin-left: 6px; }
+.action-link { color: #2563eb; cursor: pointer; font-size: 14px; }
+.action-link:hover { text-decoration: underline; }
+
+.stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+.s-card { background: #f9fafb; border-radius: 10px; padding: 12px 14px; }
+.s-label { color: #6b7280; font-size: 12px; margin-bottom: 6px; }
+.s-value { font-size: 20px; font-weight: 700; color: #111827; }
+.s-value.small { font-size: 14px; line-height: 1.5; }
+
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.form-group label { display: block; font-size: 13px; color: #6b7280; margin-bottom: 6px; }
+.form-group label i { color: #dc2626; font-style: normal; }
+.form-group input {
+    width: 100%; padding: 9px 10px; border: 1px solid #e5e7eb;
+    border-radius: 8px; font-size: 14px; outline: none;
+}
+.form-group input:focus { border-color: #2563eb; }
+.form-group input[disabled] { background: #f9fafb; color: #6b7280; }
+.form-group-full { grid-column: 1 / -1; }
+.chk-line { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #374151; cursor: pointer; }
+
+.seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.seg button {
+    padding: 7px 16px; border-radius: 8px; border: 1px solid #e5e7eb;
+    background: #fff; cursor: pointer; font-size: 13px; color: #374151;
+}
+.seg button.on { background: #2563eb; border-color: #2563eb; color: #fff; }
+
+.form-foot {
+    display: flex; justify-content: flex-end; gap: 12px;
+    margin-top: 20px; padding-top: 14px; border-top: 1px solid #f3f4f6;
+}
+.btn-ghost.danger { color: #dc2626; border-color: #fecaca; }

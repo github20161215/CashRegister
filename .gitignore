@@ -1,0 +1,35 @@
+﻿# .NET
+CashRegister/.vs/
+CashRegister/bin/
+CashRegister/obj/
+*.user
+
+# Yii2
+backend-interface-yii2.0.55/vendor/
+backend-interface-yii2.0.55/runtime/
+backend-interface-yii2.0.55/web/assets/
+
+# uniapp
+**/node_modules/
+**/dist/
+**/.vite/
+**/unpackage/
+
+# 文档/临时
+文档/
+**/docs/
+temp-mock/
+*.log
+
+# 部署包
+deploy/
+CashRegister/deploy/
+
+# 数据库备份
+**/dbBAK/
+
+# 编辑器/系统
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini

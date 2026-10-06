@@ -1,0 +1,414 @@
+<template>
+  <view class="page">
+    <view class="statusbar"></view>
+    <view class="navbar">
+      <text class="back" @click="goBack">‹</text>
+      <h1>确认订单</h1>
+      <text class="rt"></text>
+    </view>
+
+    <scroll-view scroll-y class="body">
+      <!-- 桌台 -->
+      <view class="card" style="padding: 14px 16px;">
+        <view class="row" style="gap: 11px;">
+          <view class="avat">🪑</view>
+          <view class="grow">
+            <view class="tt">堂食 · {{ st.tableNo }} 桌</view>
+            <view class="dim" style="margin-top: 3px;">{{ st.tablePeople }} 人 · 下单后直接送桌</view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 菜品明细 -->
+      <view class="card mt" style="padding: 14px 16px;" @click="goCart">
+        <view class="between">
+          <text style="font-size: 14px; font-weight: 500; color: #0F172A;">菜品明细</text>
+          <text class="dim">共 {{ st.cartCount }} 件 · ¥{{ st.subtotal.toFixed(2) }} ›</text>
+        </view>
+      </view>
+
+      <!-- 优惠 -->
+      <view class="card mt">
+        <view class="kv">
+          <text class="k">菜品小计</text><text class="v">¥{{ st.subtotal.toFixed(2) }}</text>
+        </view>
+        <view class="kv" v-if="bestPromo">
+          <text class="k">{{ bestPromo.name }}</text>
+          <text class="v" style="color: #EA580C;">− ¥{{ promoDiscount.toFixed(2) }}</text>
+        </view>
+        <view class="kv" v-if="memberDiscount > 0">
+          <text class="k">{{ st.member.level }}会员 {{ (st.member.levelRate * 10).toFixed(1) }} 折</text>
+          <text class="v" style="color: #EA580C;">− ¥{{ memberDiscount.toFixed(2) }}</text>
+        </view>
+        <view class="kv" v-if="!bestPromo && memberDiscount <= 0" style="border-bottom: 0;">
+          <text class="k">优惠活动</text>
+          <text class="v dim">暂无可用优惠</text>
+        </view>
+        <view class="kv" style="border-bottom: 0; padding-bottom: 0;" v-if="bestPromo || memberDiscount > 0">
+          <text class="k">小计折让后</text>
+          <text class="v total" style="font-weight: 700;">¥{{ payable.toFixed(2) }}</text>
+        </view>
+      </view>
+
+      <!-- 会员 -->
+      <view class="card mt" v-if="!st.member" @click="goLogin">
+        <view class="row" style="gap: 11px;">
+          <view class="avat">👤</view>
+          <view class="grow">
+            <view style="font-size: 14.5px; font-weight: 500; color: #0F172A;">登录立收富会员</view>
+            <view class="dim" style="margin-top: 3px;">余额抵扣 · 积分累计 · 会员价</view>
+          </view>
+          <text class="chev">›</text>
+        </view>
+      </view>
+      <view class="card mt" v-else>
+        <view class="between">
+          <view class="row" style="gap: 11px;">
+            <view class="avat">👤</view>
+            <view>
+              <view style="font-size: 14.5px; font-weight: 500; color: #0F172A;">{{ st.member.name }} · {{ st.member.level }}</view>
+              <view class="dim" style="margin-top: 3px;">余额 ¥{{ st.member.balance.toFixed(2) }} · 积分 {{ st.member.points }}</view>
+            </view>
+          </view>
+          <view class="switch" :class="{ on: st.useBalance }" @click="toggleBalance">
+            <text class="dot"></text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 支付方式 -->
+      <view class="grp-t">支付方式</view>
+      <view class="card" style="padding: 2px 16px;">
+        <view class="li" :class="{ dis: !balanceOk }" @click="pickPay('会员余额')">
+          <view class="lic">💳</view>
+          <view class="grow">
+            <view class="lt">会员余额</view>
+            <view class="ls" v-if="st.member">余额 ¥{{ st.member.balance.toFixed(2) }}</view>
+            <view class="ls" v-else>登录会员后可用</view>
+          </view>
+          <view class="radio" :class="{ on: payMethod === '会员余额' && balanceOk }">
+            <text v-if="payMethod === '会员余额' && balanceOk" class="rdot">✓</text>
+          </view>
+        </view>
+        <view class="li" @click="pickPay('微信支付')">
+          <view class="lic green">💬</view>
+          <view class="grow">
+            <view class="lt">微信支付</view>
+            <view class="ls">在线支付通道暂未开通 · 先下单后补付</view>
+          </view>
+          <view class="radio" :class="{ on: payMethod === '微信支付' }">
+            <text v-if="payMethod === '微信支付'" class="rdot">✓</text>
+          </view>
+        </view>
+        <view class="li" style="border-bottom: 0;" @click="pickPay('支付宝')">
+          <view class="lic green">🅰</view>
+          <view class="grow">
+            <view class="lt">支付宝</view>
+            <view class="ls">在线支付通道暂未开通 · 先下单后补付</view>
+          </view>
+          <view class="radio" :class="{ on: payMethod === '支付宝' }">
+            <text v-if="payMethod === '支付宝'" class="rdot">✓</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="hint blue" style="margin: 12px 0 20px;">
+        <text class="ico">ⓘ</text>
+        <view>会员余额支付由系统实时扣款并自动结账；微信/支付宝下单后可到收银台补付，不影响后厨出餐。</view>
+      </view>
+    </scroll-view>
+
+    <view class="foot">
+      <view class="amt">
+        <view class="k">{{ payableK }}</view>
+        <view class="v orange">¥{{ payableText }}</view>
+      </view>
+      <view class="cartgo" :class="{ off: submitting }" style="width: 142px;" @click="submitOrder">
+        {{ submitting ? '提交中…' : '提交订单' }}
+      </view>
+    </view>
+  </view>
+</template>
+
+<script>
+import { useOrderStore } from '@/store/index.js'
+import { goods as goodsApi, order as orderApi, pay as payApi } from '@/api/index.js'
+
+export default {
+  data() {
+    return {
+      payMethod: '会员余额',
+      promoList: [],
+      gifts: [],
+      submitting: false
+    }
+  },
+  computed: {
+    st() { return useOrderStore() },
+    /** 最优活动让利（收款落库只取一条，与收银机口径一致） */
+    bestPromo() {
+      return this.promoList.length ? this.promoList[0] : null
+    },
+    promoDiscount() {
+      return this.bestPromo ? (Number(this.bestPromo.amount) || 0) : 0
+    },
+    /** 会员等级折扣预估（复刻服务端 computeMemberDiscount 口径） */
+    memberDiscount() {
+      if (!this.st.member || !this.st.member.levelRate || this.st.member.levelRate >= 0.9999) return 0
+      const rate = this.st.member.levelRate
+      let full = 0
+      let pay = 0
+      for (const i of this.st.cart) {
+        full += i.price * i.qty
+        if (i.mPrice != null && i.mPrice > 0 && i.mPrice < i.price) {
+          pay += i.mPrice * i.qty
+        } else if (i.mDiscount) {
+          pay += Math.round(i.price * rate * 100) / 100 * i.qty
+        } else {
+          pay += i.price * i.qty
+        }
+      }
+      return Math.max(0, Math.round((full - pay) * 100) / 100)
+    },
+    payable() {
+      return Math.max(0, Math.round((this.st.subtotal - this.promoDiscount - this.memberDiscount) * 100) / 100)
+    },
+    payableText() { return this.payable.toFixed(2) },
+    payableK() {
+      if (this.st.member && this.st.useBalance && this.payMethod === '会员余额') return '应付（余额抵扣）'
+      return '应付'
+    },
+    balanceOk() {
+      if (!this.st.member) return false
+      return this.st.member.balance >= this.payable
+    }
+  },
+  onLoad() {
+    this.refreshPromo()
+  },
+  methods: {
+    async refreshPromo() {
+      try {
+        const res = await goodsApi.promoMatch({
+          items: this.st.cart.map(i => ({
+            productId: i.productId, name: i.name, category: i.category, price: i.price, qty: i.qty
+          })),
+          memberId: this.st.member ? this.st.member.id : 0
+        })
+        if (res && res.success && res.data) {
+          // matched 已按让利额降序，取最优一条
+          this.promoList = (res.data.matched || []).filter(m => Number(m.amount) > 0)
+          this.gifts = res.data.gifts || []
+        }
+      } catch (e) { /* 优惠失败不阻塞下单 */ }
+    },
+    toggleBalance() {
+      if (!this.st.member) return
+      this.st.useBalance = !this.st.useBalance
+      if (!this.st.useBalance && this.payMethod === '会员余额') {
+        this.payMethod = '微信支付'
+      }
+    },
+    pickPay(m) {
+      if (m === '会员余额') {
+        if (!this.st.member) {
+          this.goLogin()
+          return
+        }
+        if (!this.balanceOk) {
+          uni.showToast({ title: '余额不足应付金额，请选到店补付', icon: 'none' })
+          return
+        }
+        if (!this.st.useBalance) this.st.useBalance = true
+      }
+      this.payMethod = m
+    },
+    goLogin() {
+      uni.navigateTo({ url: '/pages/common/login/login?from=' + encodeURIComponent('/pages/h5/settlement/settlement') })
+    },
+    goCart() {
+      const pages = getCurrentPages()
+      if (pages.length > 1) uni.navigateBack()
+      else uni.redirectTo({ url: '/pages/h5/cart/cart' })
+    },
+    async submitOrder() {
+      if (this.submitting) return
+      if (!this.st.isOpen) {
+        uni.navigateTo({ url: '/pages/h5/closed/closed' })
+        return
+      }
+      if (!this.st.orderId) {
+        const r = await this.st.ensureOrder()
+        if (!r.ok) {
+          uni.showToast({ title: r.message || '开台失败', icon: 'none' })
+          return
+        }
+      }
+      if (this.payMethod === '会员余额' && this.st.member && !this.balanceOk) {
+        uni.showToast({ title: '会员余额不足，请选微信/支付宝到店补付', icon: 'none' })
+        return
+      }
+      this.submitting = true
+      try {
+        // 组装菜品：已选 + 活动赠品（isGift，服务端复核数量）
+        const items = this.st.cart.map(i => ({
+          productId: i.productId, qty: i.qty, spec: i.spec || ''
+        }))
+        for (const g of this.gifts) {
+          items.push({ productId: g.productId, qty: g.giftQty, spec: '', isGift: true })
+        }
+        const res = await orderApi.submit({
+          orderId: this.st.orderId,
+          items,
+          remark: ''
+        })
+        if (!(res && res.success)) {
+          this.submitting = false
+          uni.showToast({ title: (res && res.message) || '下单失败', icon: 'none' })
+          return
+        }
+
+        // 会员余额支付：实时扣款，收清自动结账
+        //   服务端首笔收款会按会员等级权威重算折扣 → 预估不符时用报错里的「剩余应收」真值重试一次
+        let payResult = null
+        let paidAmount = this.payable
+        if (this.payMethod === '会员余额' && this.st.member && this.st.useBalance) {
+          // 纯余额支付口径（与收银机一致）：amount=现金/扫码部分(0)，balanceUsed=余额抵扣全额
+          const payOnce = (amt) => payApi.orderPay({
+            orderId: this.st.orderId,
+            method: '会员余额',
+            amount: 0,
+            memberId: this.st.member.id,
+            memberName: this.st.member.name,
+            balanceUsed: amt,
+            promoId: this.bestPromo ? this.bestPromo.id : 0,
+            promoName: this.bestPromo ? this.bestPromo.name : '',
+            promoAmount: this.promoDiscount
+          })
+          try {
+            payResult = await payOnce(this.payable)
+            if (!(payResult && payResult.success)) {
+              const m = (payResult && payResult.message) || ''
+              const hit = m.match(/剩余应收\s*¥?\s*([\d.]+)/)
+              if (hit) {
+                paidAmount = Math.round(parseFloat(hit[1]) * 100) / 100
+                payResult = await payOnce(paidAmount)
+              }
+            }
+          } catch (e) { payResult = null }
+          // 扣减本地显示的余额
+          if (payResult && payResult.success) {
+            this.st.member.balance = Math.round((this.st.member.balance - paidAmount) * 100) / 100
+            this.st.setMember(this.st.member)
+          }
+        }
+
+        this.submitting = false
+        // 清空购物车并记录本次下单
+        this.st.lastSubmit = {
+          orderId: this.st.orderId,
+          count: this.st.cartCount,
+          amount: this.payable,
+          payMethod: this.payMethod,
+          paid: !!(payResult && payResult.success)
+        }
+        this.st.clearCart()
+        this.st.refreshTable()
+        uni.redirectTo({ url: '/pages/h5/order-success/order-success?orderId=' + this.st.orderId })
+      } catch (e) {
+        this.submitting = false
+      }
+    },
+    goBack() {
+      const pages = getCurrentPages()
+      if (pages.length > 1) uni.navigateBack()
+      else uni.redirectTo({ url: '/pages/h5/menu/menu' })
+    }
+  }
+}
+</script>
+
+<style scoped>
+.page { display: flex; flex-direction: column; height: 100vh; background: #F6F7FA; }
+.statusbar { height: 24px; background: #fff; }
+.body { flex: 1; min-height: 0; padding: 14px 16px 0; box-sizing: border-box; }
+.avat {
+  width: 38px; height: 38px;
+  border-radius: 12px;
+  background: #FFF1E4;
+  color: #EA580C;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 17px;
+  flex: 0 0 auto;
+}
+.tt { font-size: 15px; font-weight: 600; color: #0F172A; }
+.chev { font-size: 18px; color: #B6C0CE; }
+.kv { display: flex; align-items: center; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid #F1F5F9; font-size: 13.5px; }
+.kv .k { color: #8A94A6; font-weight: 400; }
+.kv .v { color: #0F172A; font-variant-numeric: tabular-nums; }
+
+.switch {
+  width: 46px; height: 27px;
+  border-radius: 99px;
+  background: #DDE3EC;
+  position: relative;
+  flex: 0 0 auto;
+}
+.switch .dot {
+  position: absolute; top: 3px; left: 3px;
+  width: 21px; height: 21px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(16,24,40,0.22);
+}
+.switch.on { background: #F97316; }
+.switch.on .dot { left: 22px; }
+
+.grp-t { font-size: 12.5px; color: #8A94A6; margin: 18px 0 9px 4px; font-weight: 500; }
+.li { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid #F1F5F9; }
+.li.dis { opacity: 0.55; }
+.lic {
+  width: 36px; height: 36px;
+  border-radius: 11px;
+  background: #FFF1E4;
+  color: #EA580C;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px;
+  flex: 0 0 auto;
+}
+.lic.green { background: #E7F8F1; color: #059669; }
+.lt { font-size: 14px; color: #0F172A; }
+.ls { font-size: 12px; color: #8A94A6; margin-top: 2px; }
+.radio {
+  width: 20px; height: 20px;
+  border-radius: 50%;
+  border: 1.6px solid #CBD5E1;
+  display: flex; align-items: center; justify-content: center;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+}
+.radio.on { background: #F97316; border-color: #F97316; }
+.rdot { color: #fff; font-size: 11px; font-weight: 700; }
+
+.foot {
+  flex: 0 0 auto;
+  background: #fff;
+  border-top: 1px solid #E8EDF5;
+  padding: 11px 16px 20px;
+  display: flex; align-items: center; gap: 12px;
+}
+.amt .k { font-size: 11.5px; color: #8A94A6; }
+.amt .v { font-size: 21px; font-weight: 700; letter-spacing: -0.7px; font-variant-numeric: tabular-nums; }
+.amt .v.orange { color: #EA580C; }
+.cartgo {
+  width: 142px; height: 46px;
+  border-radius: 23px;
+  margin-left: auto;
+  background: linear-gradient(135deg, #FB923C, #EA580C);
+  color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 15.5px; font-weight: 600;
+  flex: 0 0 auto;
+}
+.cartgo.off { background: #E2E8F0; color: #94A3B8; }
+</style>

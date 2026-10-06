@@ -1,0 +1,32 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!--
+      双目标：
+        net8.0-windows —— 本地开发用。run.bat / 快速启动.bat 启动的就是
+                          bin\Debug\net8.0-windows\CashRegister.exe，
+                          本机只装了 .NET 8 / 10 运行时。
+        net6.0-windows —— Win7 收银机部署用（deploy\win7-publish 是 net6 自包含包，
+                          .NET 8 不支持 Win7）。发布时用 -f net6.0-windows 指定。
+      dotnet build 会同时产出两个目录，Bat 启动脚本无需修改。
+    -->
+    <TargetFrameworks>net6.0-windows;net8.0-windows</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.1518.46" />
+    <PackageReference Include="System.IO.Ports" Version="6.0.0" />
+    <PackageReference Include="System.Net.Http.Json" Version="6.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+	 <Content Include="wwwroot\**\*">
+		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+	 </Content>
+  </ItemGroup>
+
+</Project>

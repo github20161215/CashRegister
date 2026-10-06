@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>收银工作台</title>
+    <link rel="stylesheet" href="main.css">
+</head>
+<body>
+    <!-- 顶部状态栏 -->
+    <header class="topbar">
+        <div class="brand">
+            <div class="logo" title="立收富 LISHOUFU">
+                <svg width="30" height="30" viewBox="0 0 30 30" fill="none">
+                    <!-- 与登录页一致的品牌 logo：实心立字造型 + 右上角橙色小方块 -->
+                    <rect x="7" y="6" width="5" height="18" rx="1.5" fill="white"/>
+                    <rect x="7" y="19" width="16" height="5" rx="1.5" fill="white"/>
+                    <rect x="19" y="6" width="4" height="4" rx="1" fill="#FF6B35"/>
+                </svg>
+            </div>
+            <div class="brand-text">
+                <div class="brand-name" id="brandName">立收富</div>
+                <div class="brand-sub" id="brandSub">读取门店信息…</div>
+            </div>
+        </div>
+        <div class="status-group">
+            <div class="status-item network-status" id="netStatus" title="点击重新检测">
+                <span class="status-dot"></span><span class="status-text">检测网络中…</span>
+            </div>
+            <div class="status-item" id="printerStatus" title="小票机状态">🖨️ 检测中…</div>
+            <div class="status-item" id="topClock">🕐 --:--</div>
+        </div>
+        <div class="user-info">
+            <div class="avatar">陈</div>
+            <div class="user-text">
+                <div class="user-name">陈晓丽</div>
+                <div class="user-role">收银员 · 早班</div>
+            </div>
+            <button class="btn-logout" onclick="logout()" title="退出登录">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                    <path d="M15 12H4m0 0 3.5-3.5M4 12l3.5 3.5M10 4h7a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-7"
+                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span>退出登录</span>
+            </button>
+        </div>
+    </header>
+
+    <main class="content">
+        <!-- 今日营业数据（真实数据：homeStatusResult 回执渲染） -->
+        <section class="stats-bar">
+            <div class="stat-main">
+                <div class="stat-label">今日营业额（08:00 至今）</div>
+                <div class="stat-value-row">
+                    <span class="stat-value" id="statRevenue">¥ --</span>
+                    <span class="stat-compare" id="statCompare"></span>
+                </div>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat-item">
+                <div class="stat-label">已结订单</div>
+                <div class="stat-value-sm"><span id="statOrders">--</span> <span>单</span></div>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat-item">
+                <div class="stat-label">客单价</div>
+                <div class="stat-value-sm" id="statAvg">¥ --</div>
+            </div>
+            <div class="stat-divider"></div>
+            <button class="btn-shift" onclick="goToStaff()">👥 员工管理</button>
+            <button class="btn-shift" onclick="goToShift()">🕐 交接班</button>
+        </section>
+
+        <!-- 功能模块卡片 -->
+        <section class="module-grid">
+            <!-- 主入口：收银点单 -->
+            <div class="module-card primary" onclick="goToDiancan()">
+                <div class="card-icon">💳</div>
+                <div class="card-title">收银点单</div>
+                <div class="card-desc">开台 · 点单 · 结账 · 打印</div>
+                <div class="card-badge">3 桌待结</div>
+            </div>
+
+            <div class="module-card" onclick="goToTable()">
+                <div class="card-icon">🪑</div>
+                <div class="card-title">桌台管理</div>
+                <div class="card-desc">20 桌 · 12 桌使用中</div>
+            </div>
+
+			<!-- 首页自选卡片（设置→首页卡片 选择，最多5个）由 main.js 动态插入此处 -->
+			<div class="module-card" id="homeMoreCard" onclick="goToMore()">
+				<div class="card-icon">⋯</div>
+				<div class="card-title">更多功能</div>
+				<div class="card-desc">订单 · 报表 · 商品 · 会员 等 18 项</div>
+			</div>
+			
+			
+        </section>
+    </main>
+
+    <script src="common.js"></script>
+    <script src="main.js"></script>
+</body>
+</html>

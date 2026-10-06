@@ -1,0 +1,198 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    font-family: "PingFang SC", "微软雅黑", sans-serif;
+    background: #f0f2f5;
+    color: #333;
+    font-size: 15px;
+    overflow-x: hidden;
+}
+
+/* ===== 顶部状态栏 ===== */
+.topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #1a2332;
+    color: white;
+    padding: 14px 30px;
+}
+.brand { display: flex; align-items: center; gap: 12px; }
+.logo {
+    width: 42px; height: 42px;
+    background: linear-gradient(135deg, #1677ff, #4a9eff);  /* 与登录页 brand-logo 同款渐变 */
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+}
+.brand-name { font-size: 16px; font-weight: 600; }
+.brand-sub { font-size: 12px; color: #8899aa; margin-top: 2px; }
+
+.status-group { display: flex; gap: 20px; align-items: center; }
+.status-item {
+    font-size: 13px;
+    color: #ccd6e0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255,255,255,0.08);
+    padding: 6px 14px;
+    border-radius: 8px;
+}
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dot.green { background: #10b981; }
+
+.user-info { display: flex; align-items: center; gap: 10px; }
+.btn-logout {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 6px;
+    padding: 7px 14px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 18px;
+    color: rgba(255, 255, 255, 0.85);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+.btn-logout:hover {
+    background: #f54a45;
+    border-color: #f54a45;
+    color: #fff;
+}
+.avatar {
+    width: 40px; height: 40px;
+    background: #ff7a00;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+}
+.user-name { font-size: 14px; font-weight: 600; }
+.user-role { font-size: 12px; color: #8899aa; }
+
+/* ===== 内容区 ===== */
+.content { padding: 25px 30px; }
+
+/* 营业数据条 */
+.stats-bar {
+    display: flex;
+    align-items: center;
+    background: linear-gradient(135deg, #1a2332 0%, #2a3a52 100%);
+    color: white;
+    border-radius: 16px;
+    padding: 25px 35px;
+    margin-bottom: 25px;
+    gap: 25px;
+}
+.stat-main { flex: 1.5; }
+.stat-label { font-size: 13px; color: #8899aa; margin-bottom: 8px; }
+.stat-value-row { display: flex; align-items: baseline; gap: 15px; }
+.stat-value { font-size: 36px; font-weight: bold; }
+.stat-compare { font-size: 13px; color: #8899aa; }
+.stat-compare .up { color: #10b981; }
+
+.stat-item { flex: 0.6; }
+.stat-value-sm { font-size: 26px; font-weight: bold; }
+.stat-value-sm span { font-size: 14px; color: #8899aa; font-weight: normal; }
+
+.stat-divider { width: 1px; height: 50px; background: rgba(255,255,255,0.15); }
+
+.btn-shift {
+    padding: 12px 22px;
+    background: rgba(255,255,255,0.12);
+    color: white;
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 14px;
+    transition: all 0.2s;
+}
+.btn-shift:hover { background: rgba(255,255,255,0.2); }
+
+/* ===== 功能模块网格 ===== */
+.module-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 20px;
+}
+.module-card {
+    background: white;
+    border-radius: 16px;
+    padding: 28px 24px;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    min-height: 160px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+}
+.module-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 10px 24px rgba(0,0,0,0.1);
+}
+.module-card .card-icon {
+    width: 52px; height: 52px;
+    background: #e6f0ff;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 26px;
+    margin-bottom: 20px;
+}
+.module-card .card-title { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+.module-card .card-desc { font-size: 13px; color: #999; }
+
+.card-badge {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: #fff7e6;
+    color: #faad14;
+}
+
+/* 主入口卡片（蓝色高亮） */
+.module-card.primary {
+    background: linear-gradient(135deg, #1677ff 0%, #0e5fd8 100%);
+    color: white;
+}
+.module-card.primary .card-icon {
+    background: rgba(255,255,255,0.2);
+}
+.module-card.primary .card-desc { color: rgba(255,255,255,0.7); }
+.module-card.primary .card-badge {
+    background: rgba(255,255,255,0.2);
+    color: white;
+}
+/* ===== 顶部网络状态灯（与全站 network-status 公共规范一致） ===== */
+.network-status { cursor: pointer; user-select: none; }
+.status-dot {
+    width: 8px; height: 8px;
+    flex: none;
+    background: #10b981;
+    border-radius: 50%;
+    transition: background .25s, box-shadow .25s;
+}
+.status-text { transition: color .25s; }
+.network-status.checking .status-dot { background: #c8c9cc; animation: netPulse 1.2s ease-in-out infinite; }
+.network-status.checking .status-text { color: #8899aa; }
+.network-status.online .status-dot { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .15); }
+.network-status.offline .status-dot { background: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, .16); }
+.network-status.offline .status-text { color: #ef4444; }
+.network-status.service-offline .status-dot { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, .18); }
+.network-status.service-offline .status-text { color: #f59e0b; }
+@keyframes netPulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* 营业额同比：涨绿跌红遵循行情惯例之外的语义色（餐饮：涨=绿好、跌=红警） */
+.stat-compare .up { color: #10b981; }
+.stat-compare .down { color: #ef4444; }

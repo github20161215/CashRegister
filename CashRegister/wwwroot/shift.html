@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>交接班 · 日结</title>
+    <link rel="stylesheet" href="shift.css">
+</head>
+<body>
+    <!-- 顶部 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <span class="page-title">交接班 · 日结</span>
+            <span class="shift-info" id="shiftInfo"></span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost" id="btnCashOut" onclick="openCashOut()" hidden>💵 记一笔现金支出</button>
+            <button class="btn-ghost" onclick="printShift()">🖨️ 打印交班单</button>
+        </div>
+    </header>
+
+    <!-- ===== 未开班：开班面板 ===== -->
+    <div class="open-wrap" id="openWrap" hidden>
+        <div class="open-card">
+            <div class="open-icon">🔓</div>
+            <div class="open-title">开班</div>
+            <div class="open-sub">开始新一班营业前，请先清点钱箱并录入<b>备用金</b>（用于给顾客找零的零钞）。<br>交班时系统会用「备用金 + 现金收入 − 现金支出」与实际清点金额自动比对。</div>
+
+            <div class="open-cash">
+                <label>备用金（开班）</label>
+                <div class="open-input">
+                    <span>¥</span>
+                    <input type="number" id="openingCash" min="0" step="0.01" placeholder="0.00" oninput="onOpeningCashInput()">
+                </div>
+                <div class="open-quick">
+                    <button onclick="quickCash(0)">¥0</button>
+                    <button onclick="quickCash(200)">¥200</button>
+                    <button onclick="quickCash(500)">¥500</button>
+                    <button onclick="quickCash(1000)">¥1000</button>
+                </div>
+                <div class="open-scale">
+                    <div class="scale-title">按面额清点 <em>可选，自动累加</em></div>
+                    <div class="scale-grid" id="scaleGrid"></div>
+                    <div class="scale-sum">合计 <b id="scaleSum">¥0.00</b></div>
+                </div>
+            </div>
+
+            <div class="open-ops">
+                <div class="open-op"><span>收银员</span><b id="openOperator">—</b></div>
+                <div class="open-op"><span>开班时间</span><b id="openTime">—</b></div>
+            </div>
+
+            <button class="btn-open-go" id="btnOpenGo" onclick="confirmOpen()">✔ 开始营业</button>
+        </div>
+    </div>
+
+    <!-- ===== 已开班：班次汇总 ===== -->
+    <main class="content" id="shiftMain" hidden>
+        <!-- 左侧：收款汇总 + 订单概况 -->
+        <div class="left-panel">
+            <div class="card">
+                <div class="card-title">收款汇总</div>
+                <div class="card-sub" id="paySub">按支付方式统计本班次的实收金额</div>
+
+                <div class="pay-list" id="payList"></div>
+
+                <div class="divider"></div>
+
+                <div class="order-summary">
+                    <div class="summary-title">订单概况</div>
+                    <div class="summary-row"><span>已完成订单</span><b id="doneCount">0 单</b></div>
+                    <div class="summary-row"><span>已退款订单</span><b id="refundCount">0 单</b></div>
+                    <div class="summary-row"><span>挂单未结</span><b id="pendingCount">0 单</b></div>
+                    <div class="summary-row"><span>优惠总额（折扣 + 券）</span><b class="red" id="discountTotal">- ¥0.00</b></div>
+                </div>
+
+                <div class="total-row">
+                    <span>本班次实收合计</span>
+                    <span class="total-amount" id="totalAmount">¥0.00</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右侧：现金清点 -->
+        <div class="right-panel">
+            <div class="card">
+                <div class="card-title">现金清点</div>
+                <div class="card-sub">按面额录入实际张数，系统自动比对</div>
+
+                <div class="cash-summary" id="cashSummary"></div>
+
+                <div class="cash-inputs" id="cashInputs"></div>
+
+                <div class="cash-result">
+                    <div class="result-row"><span>实点现金</span><b id="actualCash">¥0.00</b></div>
+                    <div class="result-row"><span>差额</span><b id="diffCash">¥0.00</b></div>
+                </div>
+
+                <div class="action-buttons">
+                    <button class="btn-cancel" onclick="printShift()">打印交接单</button>
+                    <button class="btn-confirm" onclick="askConfirmShift()">确认交班</button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- ===== 现金支出弹窗 ===== -->
+    <div class="mask" id="outMask" hidden>
+        <div class="out-panel">
+            <div class="out-head">
+                <span>💵 记一笔现金支出</span>
+                <button class="out-close" onclick="closeCashOut()">✕</button>
+            </div>
+            <div class="out-body">
+                <div class="out-tip">从钱箱拿走的钱（退菜退款、临时备用等），交班时会计入「现金支出」并计入应有现金。</div>
+                <label class="out-label">支出金额</label>
+                <div class="out-input"><span>¥</span><input type="number" id="outAmount" min="0" step="0.01" placeholder="0.00"></div>
+                <label class="out-label">支出原因</label>
+                <div class="out-reasons" id="outReasons">
+                    <button class="on" data-r="退菜">退菜</button>
+                    <button data-r="备用">备用</button>
+                    <button data-r="供应商">供应商</button>
+                    <button data-r="其他">其他</button>
+                </div>
+            </div>
+            <button class="out-submit" id="outSubmit" onclick="confirmCashOut()">确认支出</button>
+        </div>
+    </div>
+
+    <!-- ===== 交班确认弹窗 ===== -->
+    <div class="mask" id="closeMask" hidden>
+        <div class="close-panel">
+            <div class="close-head">
+                <span>📋 确认交班</span>
+                <button class="close-x" onclick="closeCloseMask()">✕</button>
+            </div>
+            <div class="close-body" id="closeBody"></div>
+            <div class="close-remark">
+                <input type="text" id="closeRemark" placeholder="交班备注（可选，如交接给谁 / 特殊情况）" maxlength="100">
+            </div>
+            <div class="close-warn" id="closeWarn" hidden></div>
+            <div class="close-actions">
+                <button class="close-cancel" onclick="closeCloseMask()">再核对一下</button>
+                <button class="close-ok" id="closeOk" onclick="doConfirmShift()">确认交班并落库</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 交班完成 ===== -->
+    <div class="mask" id="doneMask" hidden>
+        <div class="close-panel">
+            <div class="close-head"><span>✅ 交班完成</span></div>
+            <div class="close-body" id="doneBody"></div>
+            <div class="close-actions">
+                <button class="close-cancel" onclick="printShift()">打印交班单</button>
+                <button class="close-ok" onclick="goHome()">返回首页</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="shift.js"></script>
+</body>
+</html>

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>桌台点餐</title>
+    <link rel="stylesheet" href="tables.css">
+</head>
+<body>
+    <!-- ===================== 顶栏 ===================== -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">‹</button>
+            <h1 class="page-title">桌台点餐</h1>
+            <span class="page-sub" id="pageSub">桌台图 · 共 <b id="totalCount">0</b> 桌</span>
+            <div class="status-chips">
+                <span class="chip idle">空闲 <b id="cIdle">0</b></span>
+                <span class="chip dining">用餐 <b id="cDining">0</b></span>
+                <span class="chip reserved">预订 <b id="cReserved">0</b></span>
+                <span class="chip cleaning">待清 <b id="cCleaning">0</b></span>
+                <span class="chip hold">挂单 <b id="cHold">0</b></span>
+            </div>
+        </div>
+        <div class="topbar-right">
+            <div class="network-status" onclick="App.checkNetwork()" title="点击重新检测">
+                <span class="status-dot"></span>
+                <span class="status-text">检测中</span>
+            </div>
+            <button class="btn-outline" onclick="goManage()">⚙ 桌台管理</button>
+            <button class="btn-outline" onclick="refresh()">↻ 刷新</button>
+        </div>
+    </header>
+
+    <!-- ===================== 操作栏 ===================== -->
+    <div class="ops">
+        <button class="btn-outline" onclick="startAdd()">＋ 添加桌台</button>
+        <button class="btn-outline" id="btnMerge" onclick="startMerge()">⇄ 并台</button>
+        <button class="btn-outline" id="btnMove" onclick="startMove()">⇆ 换台</button>
+        <button class="btn-primary" id="btnReserve" onclick="startReserve()">＋ 新增预订</button>
+    </div>
+    <div class="mode-tip" id="modeTip" hidden>
+        <span id="modeTipText"></span>
+        <span class="cancel" onclick="cancelMode()">取消</span>
+    </div>
+
+    <!-- ===================== 内容 ===================== -->
+    <main class="content">
+        <div class="tabs-row">
+            <div class="area-tabs" id="areaTabs"></div>
+            <div class="legend">
+                <span><i class="dot d-gray"></i>空闲</span>
+                <span><i class="dot d-blue"></i>用餐中</span>
+                <span><i class="dot d-orange"></i>已预订</span>
+                <span><i class="dot d-red"></i>待清台</span>
+            </div>
+        </div>
+        <div class="grid" id="tableGrid"></div>
+    </main>
+
+    <!-- ===================== 开台弹窗 ===================== -->
+    <div class="mask" id="openMask" hidden>
+        <div class="modal">
+            <h3>开台</h3>
+            <p class="sub" id="openSub">--</p>
+            <div class="form-row">
+                <label>就餐人数</label>
+                <input type="number" id="openPeople" min="1" max="99" value="4">
+            </div>
+            <div class="modal-actions">
+                <button class="btn-cancel" onclick="closeModal('openMask')">取消</button>
+                <button class="btn-ok" onclick="submitOpen()">确认开台</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== 预订弹窗 ===================== -->
+    <div class="mask" id="reserveMask" hidden>
+        <div class="modal">
+            <h3>新增预订</h3>
+            <p class="sub" id="reserveSub">--</p>
+            <div class="form-row">
+                <label>预订人</label>
+                <input type="text" id="resCustomer" placeholder="如 王女士">
+            </div>
+            <div class="form-row">
+                <label>到店时间</label>
+                <input type="time" id="resTime" value="18:30">
+            </div>
+            <div class="form-row">
+                <label>预订金<span class="hint">元，可填 0</span></label>
+                <input type="number" id="resDeposit" min="0" value="0">
+            </div>
+            <div class="form-row switch-row">
+                <label style="margin:0">预订金已付</label>
+                <label class="sw">
+                    <input type="checkbox" id="resPaid">
+                    <span class="track"></span>
+                </label>
+            </div>
+            <div class="modal-actions">
+                <button class="btn-cancel" onclick="closeModal('reserveMask')">取消</button>
+                <button class="btn-ok" onclick="submitReserve()">确认预订</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== 添加桌台弹窗 ===================== -->
+    <div class="mask" id="addMask" hidden>
+        <div class="modal">
+            <h3>添加桌台</h3>
+            <p class="sub">保存后立即同步桌台图，收银端与老板端可见</p>
+            <div class="form-row">
+                <label>所属区域</label>
+                <div class="seg" id="addAreaSeg"></div>
+            </div>
+            <div class="form-row">
+                <label>桌号 / 台号<span class="hint">同区域不可重复</span></label>
+                <input type="text" id="addTableNo" placeholder="如 A11">
+            </div>
+            <div class="form-row">
+                <label>容纳人数</label>
+                <input type="number" id="addPeople" min="1" max="99" value="4">
+            </div>
+            <div class="form-row">
+                <label>桌型</label>
+                <div class="seg" id="addTypeSeg"></div>
+            </div>
+            <div class="modal-actions">
+                <button class="btn-cancel" onclick="closeModal('addMask')">取消</button>
+                <button class="btn-ok" onclick="submitAdd()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="tables.js"></script>
+</body>
+</html>

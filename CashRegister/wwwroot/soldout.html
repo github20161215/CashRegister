@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>沽清管理</title>
+    <link rel="stylesheet" href="soldout.css">
+</head>
+<body>
+    <!-- 顶部 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <span class="page-title">沽清管理</span>
+            <span class="summary" id="subInfo">加载中…</span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost" onclick="restoreAll()">↻ 全部恢复</button>
+            <button class="btn-danger" onclick="soldoutAll()">全部沽清</button>
+        </div>
+    </header>
+
+    <!-- 筛选栏 -->
+    <div class="filter-bar">
+        <div class="category-tabs" id="categoryTabs"></div>
+        <div class="filter-right">
+            <input type="text" id="searchInput" placeholder="🔍 搜索菜品" oninput="renderGrid()">
+            <button class="btn-primary" onclick="openQtyModal()">+ 按份数沽清</button>
+        </div>
+    </div>
+
+    <!-- 菜品卡片网格 -->
+    <main class="grid" id="productGrid"></main>
+
+    <!-- 按份数沽清弹窗 -->
+    <div class="modal-mask" id="qtyMask" hidden>
+        <div class="modal">
+            <div class="modal-title">按份数沽清</div>
+            <div class="form-row">
+                <label>剩余份数 ≤</label>
+                <input type="number" id="qtyInput" min="0" value="3" oninput="refreshQtyPreview()">
+            </div>
+            <div class="form-tip" id="qtyPreview">统计中…</div>
+            <div class="modal-foot">
+                <button class="btn-ghost" onclick="closeQtyModal()">取消</button>
+                <button class="btn-primary" onclick="confirmQty()">沽清这些菜品</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="soldout.js"></script>
+</body>
+</html>

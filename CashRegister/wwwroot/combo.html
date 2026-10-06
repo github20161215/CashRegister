@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>套餐设置</title>
+    <link rel="stylesheet" href="combo.css">
+</head>
+<body>
+    <!-- 顶部 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <span class="page-title">套餐设置</span>
+            <span class="shop-chip" id="shopChip">—</span>
+            <span class="top-sub" id="topSummary">加载中…</span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost" onclick="showQrTip()">🎫 套餐二维码</button>
+            <button class="btn-primary" onclick="newCombo()">+ 新建套餐</button>
+        </div>
+    </header>
+
+    <main class="combo-layout">
+        <!-- 左：套餐列表 -->
+        <aside class="combo-side">
+            <div class="side-title">套餐列表</div>
+            <div class="combo-cards" id="comboCards"></div>
+        </aside>
+
+        <!-- 右：编辑区 -->
+        <section class="combo-main">
+            <div class="empty-tip" id="emptyTip" hidden>
+                <div class="empty-icon">🍱</div>
+                <div>暂无套餐，点右上「+ 新建套餐」创建</div>
+            </div>
+
+            <div id="editorWrap" hidden>
+                <div class="editor-head">
+                    <h3 id="editorTitle">编辑套餐</h3>
+                    <div class="editor-btns">
+                        <span class="edit-tag" id="dirtyTag" hidden>编辑中</span>
+                        <button class="btn-ghost sm" onclick="previewCombo()">预览效果</button>
+                        <button class="btn-ghost sm danger" onclick="deleteCombo()">删除</button>
+                        <button class="btn-primary sm" id="saveBtn" onclick="saveCombo()">✔ 保存发布</button>
+                    </div>
+                </div>
+
+                <div class="form-line">
+                    <div class="f-item grow2">
+                        <label>套餐名称</label>
+                        <input type="text" id="fName" maxlength="50" placeholder="如：双人欢享套餐">
+                    </div>
+                    <div class="f-item">
+                        <label>套餐价（元）</label>
+                        <input type="number" id="fPrice" step="0.01" min="0" placeholder="0.00">
+                    </div>
+                    <div class="f-item">
+                        <label>原价合计</label>
+                        <div class="f-static"><span id="fOrigTotal">0.00</span><i>自动算</i></div>
+                    </div>
+                    <div class="f-item">
+                        <label>可用时段</label>
+                        <select id="fTimeType" onchange="onTimeTypeChange()">
+                            <option value="全天">全天</option>
+                            <option value="时段">时段</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-line" id="timeDescLine" hidden>
+                    <div class="f-item grow">
+                        <label>时段描述 <i>*</i></label>
+                        <input type="text" id="fTimeDesc" maxlength="50" placeholder="如：周一至周五 11:00-14:00">
+                    </div>
+                </div>
+
+                <div class="groups" id="groupsBox"></div>
+                <button class="btn-add-group" onclick="addGroup()">＋ 添加分组</button>
+            </div>
+        </section>
+    </main>
+
+    <!-- 选菜弹窗 -->
+    <div class="modal-overlay" id="pickOverlay" hidden>
+        <div class="modal pick-modal">
+            <h3 id="pickTitle">选择菜品</h3>
+            <div class="pick-tabs" id="pickTabs"></div>
+            <input type="text" id="pickSearch" class="pick-search" placeholder="搜索菜品名称">
+            <div class="pick-list" id="pickList"></div>
+            <div class="modal-actions">
+                <button class="btn-ghost" onclick="closePick()">取消</button>
+                <button class="btn-primary" onclick="confirmPick()">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 加价弹窗 -->
+    <div class="modal-overlay" id="extraOverlay" hidden>
+        <div class="modal modal-sm">
+            <h3 id="extraTitle">设置加价</h3>
+            <div class="form-group">
+                <label id="extraDishName">菜品</label>
+                <input type="number" id="extraInput" step="0.01" min="0" placeholder="0.00">
+            </div>
+            <div class="form-tip">顾客点该菜品时需在套餐价基础上补的差价</div>
+            <div class="modal-actions">
+                <button class="btn-ghost" onclick="closeExtra()">取消</button>
+                <button class="btn-primary" onclick="confirmExtra()">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 预览弹窗 -->
+    <div class="modal-overlay" id="previewOverlay" hidden>
+        <div class="modal">
+            <h3 id="previewTitle">套餐预览</h3>
+            <div class="preview-body" id="previewBody"></div>
+            <div class="modal-actions">
+                <button class="btn-primary" onclick="closeModal('previewOverlay')">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="combo.js"></script>
+</body>
+</html>

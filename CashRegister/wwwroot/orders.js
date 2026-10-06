@@ -1,0 +1,653 @@
+/**
+ * orders.js — 收银端「订单查询」（设计稿 07 / 63 / 64）
+ *
+ * 数据通道（C# 透传 pos-order-*）：
+ *   列表   App.post({action:'ordersList',   data:{page,pageSize,status,keyword,dateFrom,dateTo,payMethod,cashier,minAmt,maxAmt}})
+ *          → ordersListResult     {success,message,data:{list,total,pages,counts,today,cashiers}}
+ *   详情   App.post({action:'ordersDetail', data:{id}})
+ *          → ordersDetailResult   {success,message,data:{...order,dishes,payments,refund}}
+ *   退单   App.post({action:'ordersRefund', data:{orderId,reason,reasonText,fundMode,remark,operatorNo}})
+ *          → ordersRefundResult   {success,message,data:{executed,amount}}  收银员 → executed:false 转审批
+ *   审批   App.post({action:'ordersRefundApprove', data:{id,approve,operatorNo}})
+ *          → ordersRefundApproveResult
+ *   挂单   App.post({action:'ordersHold',   data:{orderId,reason,note,remindMin,operatorNo}}) → ordersHoldResult
+ *   取回   App.post({action:'ordersResume', data:{orderId,operatorNo}}) → ordersResumeResult
+ *   导出   App.post({action:'ordersExport', data:{...筛选}}) → ordersExportResult → 拼 CSV →
+ *          App.post({action:'exportCsv', data:{name,csv}}) → exportCsvResult（C# 落盘 文档\立收富导出\）
+ *   补打   App.post({action:'printReceipt', data:ReceiptDto}) → printReceiptResult
+ */
+(function () {
+    'use strict';
+
+    var PAGE_SIZE = 15;
+    var PAY_NAMES = { '扫码支付': '微信/支付宝', '现金': '现金', '银行卡': '银行卡', '会员余额': '会员余额', '团购券核销': '团购券', '退款': '退款' };
+    var FUND_NAMES = { origin: '原路返回', cash: '退现金', balance: '转储值' };
+
+    var state = {
+        tab: 'all',                 // all | 已结账 | 待结账 | 已退单 | 待审批
+        page: 1, pages: 1, total: 0,
+        list: [],
+        detail: null,
+        detailId: null,
+        loading: false,
+        filters: {
+            keyword: '',
+            datePreset: 'today',    // today/yesterday/week/month/lastMonth/custom
+            dateFrom: '', dateTo: '',
+            payMethod: '', cashier: '',
+            minAmt: 0, maxAmt: 0
+        },
+        refundOrderId: 0,
+        refundAmount: 0,
+        fundMode: 'origin',
+        busy: false                 // 防重复提交
+    };
+
+    function $(id) { return document.getElementById(id); }
+    function money(n) { return '¥' + (Math.round((Number(n) || 0) * 100) / 100).toFixed(2); }
+    function esc(s) { return App.escapeHtml ? App.escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s); }
+
+    /** 当前登录角色：店长/管理员/老板 有审批与直退权限 */
+    function role() {
+        var u = App.getUser() || {};
+        return String(u.role || '收银员');
+    }
+    function canApprove() {
+        var r = role();
+        return r === '店长' || r === '管理员' || r === '老板';
+    }
+
+    // ===================== 日期预设 =====================
+    function presetRange(preset) {
+        var d = new Date();
+        function fmt(x) { return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); }
+        if (preset === 'today') return { from: fmt(d), to: fmt(d) };
+        if (preset === 'yesterday') { d.setDate(d.getDate() - 1); return { from: fmt(d), to: fmt(d) }; }
+        if (preset === 'week') { var e = new Date(); var s = new Date(); s.setDate(s.getDate() - 6); return { from: fmt(s), to: fmt(e) }; }
+        if (preset === 'month') return { from: fmt(new Date(d.getFullYear(), d.getMonth(), 1)), to: fmt(d) };
+        if (preset === 'lastMonth') {
+            var first = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+            var last = new Date(d.getFullYear(), d.getMonth(), 0);
+            return { from: fmt(first), to: fmt(last) };
+        }
+        return { from: state.filters.dateFrom, to: state.filters.dateTo };
+    }
+
+    function buildQuery(page) {
+        var f = state.filters;
+        var range = presetRange(f.datePreset);
+        return {
+            page: page || 1,
+            pageSize: PAGE_SIZE,
+            status: state.tab === 'all' ? '' : state.tab,
+            keyword: f.keyword || '',
+            dateFrom: range.from || '',
+            dateTo: range.to || '',
+            payMethod: f.payMethod || '',
+            cashier: f.cashier || '',
+            minAmt: f.minAmt || 0,
+            maxAmt: f.maxAmt || 0
+        };
+    }
+
+    function appliedText() {
+        var f = state.filters;
+        var names = { today: '今天', yesterday: '昨天', week: '近 7 天', month: '本月', lastMonth: '上月', custom: '自定义' };
+        var range = presetRange(f.datePreset);
+        var parts = [(f.datePreset === 'custom' ? (range.from + '~' + range.to) : names[f.datePreset])];
+        parts.push(state.tab === 'all' ? '全部状态' : state.tab);
+        if (f.payMethod) parts.push(PAY_NAMES[f.payMethod] || f.payMethod);
+        if (f.cashier) parts.push(f.cashier);
+        if (f.keyword) parts.push('“' + f.keyword + '”');
+        return '已选条件：' + parts.join(' · ');
+    }
+
+    // ===================== 列表加载 =====================
+    function loadList(page) {
+        if (state.loading) return;
+        state.loading = true;
+        if (page === 1) $('orderList').innerHTML = '<div class="empty-tip">加载中…</div>';
+        App.post({ action: 'ordersList', data: buildQuery(page || 1) });
+        setTimeout(function () { state.loading = false; }, 5000);   // 回执丢失兜底
+    }
+
+    // 分页：step = -1 上一页 / 1 下一页
+    window.goPage = function (step) {
+        var target = state.page + step;
+        if (target < 1 || target > state.pages) return;
+        loadList(target);
+        $('orderList').scrollTop = 0;
+    };
+
+    function renderPager() {
+        var pager = $('pager');
+        if (state.pages <= 1 && state.total <= PAGE_SIZE) { pager.hidden = true; return; }
+        pager.hidden = false;
+        $('pgInfo').textContent = state.page + ' / ' + state.pages + ' 页 · 共 ' + state.total + ' 单';
+        $('pgPrev').disabled = state.page <= 1;
+        $('pgNext').disabled = state.page >= state.pages;
+    }
+
+    function switchTab(tab) {
+        state.tab = tab;
+        document.querySelectorAll('#filterTabs .tab').forEach(function (b) {
+            b.classList.toggle('active', b.getAttribute('data-tab') === tab);
+        });
+        state.detailId = null;
+        renderDetailEmpty();
+        loadList(1);
+    }
+
+    function onSearch() {
+        state.filters.keyword = $('searchInput').value.trim();
+        loadList(1);
+    }
+
+    // ===================== 回执渲染 =====================
+    function renderListResult(data) {
+        state.page = data.page || 1;
+        state.pages = data.pages || 1;
+        state.total = data.total || 0;
+
+        var today = data.today || {};
+        $('todayCount').textContent = today.count || 0;
+        $('todayAmount').textContent = money(today.amount || 0);
+
+        var c = data.counts || {};
+        $('countAll').textContent = c.all || 0;
+        $('countDone').textContent = c.done || 0;
+        $('countPending').textContent = c.pending || 0;
+        $('countRefunded').textContent = c.refunded || 0;
+        $('countApproval').textContent = c.approval || 0;
+
+        // 收银员下拉（首次）
+        var cashiers = data.cashiers || [];
+        if (cashiers.length && $('fCashier').options.length <= 1) {
+            cashiers.forEach(function (n) {
+                var op = document.createElement('option');
+                op.value = n; op.textContent = n;
+                $('fCashier').appendChild(op);
+            });
+        }
+
+        state.list = data.list || [];
+
+        renderList();
+        renderPager();
+    }
+
+    function statusTag(s) {
+        if (s === '已结账') return '<span class="tag done">已结账</span>';
+        if (s === '待结账') return '<span class="tag pending">待结账</span>';
+        if (s === '已退单') return '<span class="tag refunded">已退单</span>';
+        return '<span class="tag">' + esc(s) + '</span>';
+    }
+
+    function renderList() {
+        var box = $('orderList');
+        if (!state.list.length) {
+            box.innerHTML = '<div class="empty-tip"><span style="font-size:28px">🗒</span><br><br>当前条件下暂无订单<br><small style="color:#b0b7c3">换个日期或清空筛选试试</small></div>';
+            return;
+        }
+        box.innerHTML = state.list.map(function (o) {
+            var isRefund = o.status === '已退单';
+            var holdBadge = o.holdFlag ? '<span class="tag hold">挂单 ' + esc(o.holdNo || '') + '</span>' : '';
+            var amountHtml = isRefund
+                ? '<div class="amt"><del>' + money(o.amount) + '</del><small class="refunded-amt">已退 ' + money(o.refundAmount || o.amount) + '</small></div>'
+                : '<div class="amt">' + money(o.amount) + '</div>';
+            return '<div class="order-item' + (o.id === state.detailId ? ' active' : '') + '" onclick="selectOrder(' + o.id + ')">' +
+                '<div class="oi-top"><span class="oi-table">' + esc(o.tableNo || '—') + ' · 堂食 ' + (o.people || 0) + ' 人</span>' +
+                statusTag(o.status) + holdBadge + amountHtml + '</div>' +
+                '<div class="oi-bottom"><span class="oi-no">#' + esc(o.orderNo) + '</span>' +
+                '<span class="oi-meta">' + esc((o.time || '').length > 16 ? (o.time || '').substring(5, 16) : (o.time || '')) +
+                (o.payMethod ? ' · ' + esc(PAY_NAMES[o.payMethod] || o.payMethod) : '') +
+                ' · ' + esc(o.cashier || '—') + '</span>' +
+                '<span class="oi-count">' + (o.itemCount || 0) + ' 项 / ' + (o.qtyCount || 0) + ' 件</span></div>' +
+                (o.status === '待审批' ? '<div class="oi-approve">退单申请 · ' + esc(o.refundReason || '') + ' ' + money(o.amount) + ' · 申请人 ' + esc(o.requestedName || '—') + '</div>' : '') +
+                '</div>';
+        }).join('');
+    }
+
+    // ===================== 详情 =====================
+    window.selectOrder = function (id) {
+        state.detailId = id;
+        renderList();
+        $('detailPanel').innerHTML = '<div class="empty-tip">加载中…</div>';
+        App.post({ action: 'ordersDetail', data: { id: id, operatorNo: App.operatorNo() } });
+    };
+
+    function renderDetailEmpty() {
+        $('detailPanel').innerHTML = '<div class="empty-tip">请从左侧选择订单</div>';
+    }
+
+    function dishRow(d) {
+        var name = esc(d.name) + (d.spec ? ' <small>（' + esc(d.spec) + '）</small>' : '');
+        return '<div class="dish-row"><span>' + name + ' × ' + d.qty + '</span><b>' + money(d.price * d.qty) + '</b></div>';
+    }
+
+    function renderDetail(d) {
+        state.detail = d;
+        var isApprovalRow = d.status === '待审批';
+        var isRefunded = d.status === '已退单';
+        var isPending = d.status === '待结账';
+
+        // ---- 头部按钮 ----
+        var headBtns = '';
+        if (!isApprovalRow) headBtns += '<button class="btn-mini" onclick="reprintReceipt()">🧾 补打小票</button>';
+        if (d.status === '已结账') headBtns += '<button class="btn-mini danger" onclick="openRefund()">⊘ 退单</button>';
+        if (isRefunded && d.refund) {
+            headBtns = '<span class="refund-badge">已退 ' + money(d.refundAmount || d.refund.amount) + ' · ' +
+                esc(FUND_NAMES[d.refund.fundMode] || d.refund.fundMode) + '</span>' + headBtns;
+        }
+
+        // ---- 基础信息 ----
+        var payText = (d.payments && d.payments.length)
+            ? d.payments.map(function (p) { return PAY_NAMES[p.method] || p.method; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(' + ')
+            : (PAY_NAMES[d.payMethod] || d.payMethod || '—');
+
+        var html =
+            '<div class="dp-head"><span class="dp-no">#' + esc(d.orderNo) + '</span><span class="dp-btns">' + headBtns + '</span></div>' +
+            '<div class="dp-info">' +
+            row('桌台 / 人数', esc(d.tableNo || '—') + ' · 堂食 ' + (d.people || 0) + ' 人') +
+            row('时间', esc(d.time || '—')) +
+            row('服务员 / 收银员', esc(d.waiter || '—') + ' / ' + esc(d.cashier || '—')) +
+            row('菜品', (d.itemCount || 0) + ' 项 / ' + (d.qtyCount || 0) + ' 件') +
+            (d.memberName ? row('会员', esc(d.memberName) + (d.memberLevel ? '（' + esc(d.memberLevel) + '）' : '')) : '') +
+            row('支付方式', esc(payText)) +
+            '</div>';
+
+        // ---- 金额 ----
+        html += '<div class="dp-amounts">';
+        html += arow('菜品小计', money(d.subtotal));
+        if (d.promoAmount > 0.005) html += arow('优惠活动（' + esc(d.promoName || '') + '）', '-' + money(d.promoAmount), 'red');
+        if (d.memberDiscount > 0.005) html += arow('会员折扣' + (d.memberLevel ? '（' + esc(d.memberLevel) + '）' : ''), '-' + money(d.memberDiscount), 'red');
+        if (d.couponDiscount > 0.005) html += arow('优惠券（' + esc(d.couponName || '券') + '）', '-' + money(d.couponDiscount), 'red');
+        html += arow('应收合计', money(d.amount), 'big blue');
+        html += '</div>';
+
+        // ---- 菜品明细 ----
+        html += '<div class="dp-card"><div class="dp-card-title">菜品明细</div>';
+        if (d.dishes && d.dishes.length) html += d.dishes.map(dishRow).join('');
+        else html += '<div class="dp-muted">（无菜品记录）</div>';
+        html += '</div>';
+
+        // ---- 收款记录 ----
+        if (d.payments && d.payments.length) {
+            html += '<div class="dp-card"><div class="dp-card-title">收款记录（' + d.payments.length + ' 笔）</div>';
+            d.payments.forEach(function (p) {
+                html += '<div class="dish-row"><span>' + esc(PAY_NAMES[p.method] || p.method) +
+                    (p.payerName ? ' · ' + esc(p.payerName) : '') + ' <small>' + esc((p.paidAt || '').substring(5, 16)) + '</small></span><b>' + money(p.amount - p.changeAmount + p.balanceUsed) + '</b></div>';
+            });
+            html += '</div>';
+        }
+
+        // ---- 挂单信息 ----
+        if (d.holdFlag) {
+            html += '<div class="hold-strip">🕐 挂单 ' + esc(d.holdNo || '') + ' · ' + esc(d.holdReason || '') +
+                (d.holdNote ? ' · ' + esc(d.holdNote) : '') + '</div>';
+        }
+
+        // ---- 退单信息 ----
+        if (isRefunded && d.refund) {
+            html += '<div class="refund-strip">已退单：' + money(d.refund.amount) + ' · ' + esc(d.refund.reason) +
+                (d.refund.reasonText ? '（' + esc(d.refund.reasonText) + '）' : '') + ' · ' + esc(FUND_NAMES[d.refund.fundMode] || d.refund.fundMode) +
+                ' · 申请人 ' + esc(d.refund.requestedName || '—') + ' · 审批 ' + esc(d.refund.approvedName || '—') + '</div>';
+        }
+        if (d.remark && !isApprovalRow) html += '<div class="dp-remark">备注：' + esc(d.remark) + '</div>';
+
+        // ---- 底部动作 ----
+        if (isApprovalRow) {
+            var rid = d.refundId;
+            if (canApprove()) {
+                html += '<div class="dp-actions two">' +
+                    '<button class="btn-ghost-big" onclick="approveRefund(' + rid + ', false)">驳回申请</button>' +
+                    '<button class="btn-primary-big" onclick="approveRefund(' + rid + ', true)">✓ 批准退款 ' + money(d.amount) + '</button></div>';
+            } else {
+                html += '<div class="hold-strip">⏳ 退单申请待店长审批（申请人 ' + esc(d.requestedName || '—') + '）</div>';
+            }
+        } else if (isPending) {
+            if (d.holdFlag) {
+                html += '<div class="dp-actions"><button class="btn-hold-big" onclick="resumeHold(' + d.id + ')">🕐 取回挂单 · 继续点餐 / 收银</button></div>';
+            }
+            html += '<div class="dp-actions"><button class="btn-primary-big" onclick="continuePay(' + d.id + ')">继续收银 · 去结账</button></div>';
+        }
+
+        $('detailPanel').innerHTML = html;
+        $('detailPanel').scrollTop = 0;
+    }
+
+    function row(k, v) { return '<div class="i-row"><span>' + k + '</span><b>' + v + '</b></div>'; }
+    function arow(k, v, cls) { return '<div class="a-row ' + (cls || '') + '"><span>' + k + '</span><b>' + v + '</b></div>'; }
+
+    // ===================== 详情动作 =====================
+    /** 继续收银：组装 checkoutData 跳结账页 */
+    window.continuePay = function (id) {
+        var d = state.detail;
+        if (!d || d.id !== id) return;
+        var data = {
+            items: (d.dishes || []).map(function (x) { return { name: x.name, spec: x.spec, price: x.price, qty: x.qty }; }),
+            totalAmount: d.amount,
+            orderId: d.id,
+            orderNo: d.orderNo,
+            tableNo: d.tableNo,
+            people: d.people,
+            waiter: d.waiter,
+            openTime: d.time,
+            remark: d.remark || '',
+            dishCount: d.qtyCount || 0
+        };
+        try { sessionStorage.setItem('checkoutData', JSON.stringify(data)); } catch (e) { /* 忽略 */ }
+        App.navTo('pay');
+    };
+
+    /** 取回挂单 */
+    window.resumeHold = function (id) {
+        App.post({ action: 'ordersResume', data: { orderId: id, operatorNo: App.operatorNo() } });
+    };
+
+    /** 补打小票：由订单详情组装 ReceiptDto（与 pay.js buildReceipt 字段对齐） */
+    window.reprintReceipt = function () {
+        var d = state.detail;
+        if (!d) return;
+        var shop = {};
+        try { shop = JSON.parse(localStorage.getItem('shopInfo') || '{}'); } catch (e) { /* 忽略 */ }
+        var payments = (d.payments || []).map(function (p) {
+            return { method: p.method, amount: p.amount, balanceUsed: p.balanceUsed, changeAmount: p.changeAmount, payerName: p.payerName };
+        });
+        var received = (d.payments || []).reduce(function (s, p) { return s + (Number(p.amount) - Number(p.changeAmount || 0) + Number(p.balanceUsed || 0)); }, 0);
+        var opName = App.operatorName ? App.operatorName() : '';
+        var opNo = App.operatorNo ? App.operatorNo() : '';
+        var receipt = {
+            shopName: shop.shopName || '立收富',
+            title: d.status === '已结账' ? '结账清单（补打）' : '预结单（补打）',
+            address: shop.address || '',
+            phone: shop.phone || '',
+            orderNo: String(d.orderNo || ''),
+            tableNo: String(d.tableNo || ''),
+            people: Number(d.people) || 0,
+            waiter: d.waiter || '',
+            operator: opName + (opNo ? '（' + opNo + '）' : ''),
+            openTime: d.time || '',
+            remark: d.remark || '',
+            items: (d.dishes || []).map(function (x) { return { name: x.name, spec: x.spec, price: x.price, qty: x.qty }; }),
+            payments: payments,
+            totalAmount: Number(d.amount) || 0,
+            promoName: d.promoName || '',
+            promoAmount: Number(d.promoAmount) || 0,
+            memberLevel: d.memberLevel || '',
+            memberDiscount: Number(d.memberDiscount) || 0,
+            couponName: d.couponName || '',
+            couponDiscount: Number(d.couponDiscount) || 0,
+            received: received,
+            balanceUsed: (d.payments || []).reduce(function (s, p) { return s + Number(p.balanceUsed || 0); }, 0),
+            change: (d.payments || []).reduce(function (s, p) { return s + Number(p.changeAmount || 0); }, 0),
+            remain: 0,
+            payMethod: (PAY_NAMES[d.payMethod] || d.payMethod || ''),
+            memberName: d.memberName || '',
+            settled: d.status === '已结账'
+        };
+        App.toast('正在发送补打…', 'info');
+        App.post({ action: 'printReceipt', data: receipt });
+    };
+
+    // ===================== 退单弹窗（64） =====================
+    window.openRefund = function () {
+        var d = state.detail;
+        if (!d) return;
+        if (d.status !== '已结账') { App.toast('仅已结账订单可以退单', 'warn'); return; }
+        state.refundOrderId = d.id;
+        state.refundAmount = (d.payments && d.payments.length)
+            ? d.payments.reduce(function (s, p) { return s + p.amount - p.changeAmount + p.balanceUsed; }, 0)
+            : d.amount;
+        $('rfOrderNo').textContent = '#' + d.orderNo;
+        $('rfTable').textContent = (d.tableNo || '—') + ' · ' + (d.people || 0) + ' 人';
+        $('rfAmount').textContent = money(state.refundAmount);
+        $('rfRemark').value = '';
+        state.fundMode = 'origin';
+        document.querySelectorAll('#fundTabs .chip').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-fund') === 'origin'); });
+        // 权限提示：店长及以上直接退款，收银员走审批
+        var tip = $('rfPermTip'), bottom = $('rfBottomTip');
+        if (canApprove()) {
+            tip.textContent = '🔐 当前账号（' + role() + '）有退单权限，确定后立即执行退款';
+            tip.classList.remove('warn-tip'); tip.classList.add('ok-tip');
+            bottom.textContent = '有权限 · 确定后立即执行退款';
+        } else {
+            tip.textContent = '🔐 退单需要店长及以上权限：当前账号为' + role() + '，提交后将进入「待审批」，店长批准后自动执行退款';
+            tip.classList.add('warn-tip'); tip.classList.remove('ok-tip');
+            bottom.textContent = '退单需店长审批，提交后自动发起退款';
+        }
+        $('refundModal').hidden = false;
+    };
+
+    window.closeRefund = function () { $('refundModal').hidden = true; };
+
+    window.submitRefund = function () {
+        if (state.busy) return;
+        var reasonEl = document.querySelector('input[name="rfReason"]:checked');
+        var reason = reasonEl ? reasonEl.value : '';
+        var reasonText = '';
+        if (reason === '上错菜') reason = '上错菜';
+        if (reason === '其它') {
+            reasonText = ($('rfRemark').value || '').trim();
+            if (!reasonText) { App.toast('选择「其它」时请在备注中说明原因', 'warn'); return; }
+        }
+        if (!reason) { App.toast('请选择退单原因', 'warn'); return; }
+        state.busy = true;
+        App.post({
+            action: 'ordersRefund',
+            data: {
+                orderId: state.refundOrderId,
+                reason: reason,
+                reasonText: reasonText,
+                fundMode: state.fundMode,
+                remark: ($('rfRemark').value || '').trim(),
+                operatorNo: App.operatorNo()
+            }
+        });
+        setTimeout(function () { state.busy = false; }, 5000);
+    };
+
+    window.approveRefund = function (refundId, approve) {
+        if (state.busy) return;
+        if (!approve && !confirm('确定驳回该退单申请？')) return;
+        if (approve && !confirm('确定批准退款？批准后立即执行退款，不可撤销。')) return;
+        state.busy = true;
+        App.post({ action: 'ordersRefundApprove', data: { id: refundId, approve: approve, operatorNo: App.operatorNo() } });
+        setTimeout(function () { state.busy = false; }, 5000);
+    };
+
+    // ===================== 筛选弹窗（63） =====================
+    window.openFilter = function () {
+        var f = state.filters;
+        document.querySelectorAll('#dateChips .chip').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-preset') === f.datePreset); });
+        $('dateRange').hidden = f.datePreset !== 'custom';
+        var range = presetRange(f.datePreset);
+        $('dateFrom').value = range.from || '';
+        $('dateTo').value = range.to || '';
+        document.querySelectorAll('#statusChips .chip').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-status') === (state.tab === 'all' ? '' : state.tab)); });
+        document.querySelectorAll('#payChips .chip').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-pay') === f.payMethod); });
+        $('fCashier').value = f.cashier || '';
+        $('fMinAmt').value = f.minAmt || '';
+        $('fMaxAmt').value = f.maxAmt || '';
+        $('fKeyword').value = f.keyword || '';
+        $('filterModal').hidden = false;
+    };
+
+    window.closeFilter = function () { $('filterModal').hidden = true; };
+
+    window.applyFilter = function () {
+        var on = function (sel, attr) {
+            var el = document.querySelector(sel + ' .chip.on');
+            return el ? el.getAttribute(attr) : '';
+        };
+        state.filters.datePreset = on('#dateChips', 'data-preset') || 'today';
+        state.filters.payMethod = on('#payChips', 'data-pay');
+        state.filters.cashier = $('fCashier').value;
+        state.filters.minAmt = Number($('fMinAmt').value) || 0;
+        state.filters.maxAmt = Number($('fMaxAmt').value) || 0;
+        state.filters.keyword = ($('fKeyword').value || '').trim();
+        $('searchInput').value = state.filters.keyword;
+        if (state.filters.datePreset === 'custom') {
+            state.filters.dateFrom = $('dateFrom').value;
+            state.filters.dateTo = $('dateTo').value;
+            if (!state.filters.dateFrom || !state.filters.dateTo) { App.toast('请选择自定义日期区间', 'warn'); return; }
+        }
+        // 弹窗内状态与左侧 tab 联动
+        var st = on('#statusChips', 'data-status');
+        var tab = st === '' ? 'all' : st;
+        document.querySelectorAll('#filterTabs .tab').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-tab') === tab); });
+        state.tab = tab;
+        $('filterDot').hidden = false;
+        $('appliedText').textContent = appliedText();
+        closeFilter();
+        state.detailId = null;
+        renderDetailEmpty();
+        loadList(1);
+    };
+
+    // chips 单选样式（事件委托）
+    document.addEventListener('click', function (ev) {
+        var chip = ev.target.closest('.chip');
+        if (!chip) return;
+        var group = chip.parentElement;
+        if (group && group.classList.contains('chips')) {
+            group.querySelectorAll('.chip').forEach(function (b) { b.classList.remove('on'); });
+            chip.classList.add('on');
+            if (chip.getAttribute('data-preset')) {
+                $('dateRange').hidden = chip.getAttribute('data-preset') !== 'custom';
+                if (chip.getAttribute('data-preset') !== 'custom') {
+                    var r = presetRange(chip.getAttribute('data-preset'));
+                    $('dateFrom').value = r.from || '';
+                    $('dateTo').value = r.to || '';
+                }
+            }
+            if (chip.getAttribute('data-fund')) state.fundMode = chip.getAttribute('data-fund');
+            if (chip.closest('#reasonGrid') === null && chip.getAttribute('data-status')) {
+                $('appliedText').textContent = appliedText();
+            }
+        }
+        // 退单原因卡片
+        var reason = ev.target.closest('.reason');
+        if (reason) {
+            document.querySelectorAll('#reasonGrid .reason').forEach(function (b) { b.classList.remove('on'); });
+            reason.classList.add('on');
+            var input = reason.querySelector('input');
+            if (input) input.checked = true;
+        }
+    });
+
+    // ===================== 导出 =====================
+    window.exportOrders = function () {
+        if (state.busy) return;
+        state.busy = true;
+        var q = buildQuery(1);
+        q.pageSize = 2000;
+        App.post({ action: 'ordersExport', data: q });
+        setTimeout(function () { state.busy = false; }, 8000);
+    };
+
+    function exportCsv(rows) {
+        var head = ['订单号', '桌台', '人数', '状态', '时间', '金额', '已退金额', '支付方式', '会员', '收银员', '服务员', '菜品项数', '件数', '挂单号'];
+        var lines = [head.join(',')];
+        (rows || []).forEach(function (o) {
+            lines.push([
+                o.orderNo, o.tableNo, o.people, o.status, o.time,
+                (Number(o.amount) || 0).toFixed(2), (Number(o.refundAmount) || 0).toFixed(2),
+                (PAY_NAMES[o.payMethod] || o.payMethod || ''), o.memberName || '', o.cashier || '', o.waiter || '',
+                o.itemCount || 0, o.qtyCount || 0, o.holdNo || ''
+            ].map(function (v) {
+                v = String(v == null ? '' : v);
+                return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+            }).join(','));
+        });
+        App.post({ action: 'exportCsv', data: { name: '订单导出', csv: lines.join('\r\n') } });
+    }
+
+    // ===================== 消息回执 =====================
+    App.onMessage(function (event) {
+        var msg = event.data;
+        if (!msg || !msg.action) return;
+        var ok = msg.data && msg.data.success;
+        var message = (msg.data && msg.data.message) || '';
+        var data = (msg.data && msg.data.data) || null;
+
+        switch (msg.action) {
+            case 'ordersListResult':
+                state.loading = false;
+                if (ok) renderListResult(data);
+                else { $('orderList').innerHTML = '<div class="empty-tip">⚠ ' + esc(message || '加载失败') + '</div>'; }
+                break;
+
+            case 'ordersDetailResult':
+                if (ok) renderDetail(data);
+                else { $('detailPanel').innerHTML = '<div class="empty-tip">⚠ ' + esc(message || '加载失败') + '</div>'; App.toast(message || '加载订单详情失败', 'error'); }
+                break;
+
+            case 'ordersRefundResult':
+                state.busy = false;
+                closeRefund();
+                if (ok) {
+                    App.toast(message || '退单成功', 'success', 3000);
+                    loadList(1);
+                    if (state.detailId === (data && data.orderId)) state.detailId = null;
+                    renderDetailEmpty();
+                } else {
+                    App.toast(message || '退单失败', 'error', 3000);
+                }
+                break;
+
+            case 'ordersRefundApproveResult':
+                state.busy = false;
+                if (ok) {
+                    App.toast(message || '已处理', 'success', 3000);
+                    state.detailId = null;
+                    renderDetailEmpty();
+                    loadList(1);
+                } else {
+                    App.toast(message || '审批失败', 'error', 3000);
+                }
+                break;
+
+            case 'ordersHoldResult':
+                if (ok) App.toast(message || '已挂单', 'success', 3000);
+                break;
+
+            case 'ordersResumeResult':
+                if (ok) {
+                    App.toast(message || '已取回挂单', 'success', 3000);
+                    if (state.detailId) selectOrder(state.detailId);
+                    loadList(state.page);
+                } else {
+                    App.toast(message || '取回失败', 'error', 3000);
+                }
+                break;
+
+            case 'ordersExportResult':
+                state.busy = false;
+                if (ok && data && data.rows) {
+                    if (!data.rows.length) { App.toast('当前条件下没有可导出的订单', 'warn'); return; }
+                    App.toast('正在导出 ' + data.count + ' 条订单…', 'info');
+                    exportCsv(data.rows);
+                } else {
+                    App.toast(message || '导出失败', 'error');
+                }
+                break;
+
+            case 'exportCsvResult':
+                if (ok) App.toast('已导出，文件位置见弹出的文件夹', 'success', 4000);
+                else App.toast(message || '导出失败', 'error', 3000);
+                break;
+
+            case 'printReceiptResult':
+                if (ok) App.toast('小票已发送到打印机' + (data && data.printer ? '：' + data.printer : ''), 'success', 3000);
+                else App.toast(message || '打印失败', 'error', 3000);
+                break;
+        }
+    });
+
+    // ===================== 启动 =====================
+    window.addEventListener('DOMContentLoaded', function () {
+        $('appliedText').textContent = appliedText();
+        loadList(1);
+    });
+})();

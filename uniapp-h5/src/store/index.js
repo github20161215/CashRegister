@@ -1,0 +1,222 @@
+/**
+ * H5 扫码点餐全局状态（Pinia）
+ * shop      店铺信息 + 营业状态（business_hours 实时判定）
+ * tableCtx  扫码桌台上下文（tableId/tableNo/orderId/人数）
+ * member    登录会员（同步 localStorage）
+ * cart      购物车
+ * menu      菜单缓存
+ */
+import { defineStore } from 'pinia'
+import { shop as shopApi, table as tableApi, goods as goodsApi, imgUrl } from '@/api/index.js'
+
+/** 解析营业时间 "10:00-22:00" / "10:00~22:00" → 今天是否营业中 + 展示文本 */
+export function parseHours(text) {
+  const raw = (text || '').trim()
+  const m = raw.match(/(\d{1,2}:\d{2})\s*[-~至到]\s*(\d{1,2}:\d{2})/)
+  if (!m) return { open: true, text: raw || '10:00-22:00', start: '', end: '', known: false }
+  const toMin = (s) => { const [h, mi] = s.split(':').map(Number); return h * 60 + mi }
+  const start = toMin(m[1]), end = toMin(m[2])
+  const now = new Date()
+  const cur = now.getHours() * 60 + now.getMinutes()
+  const open = start <= end ? (cur >= start && cur < end) : (cur >= start || cur < end) // 支持跨午夜
+  return { open, text: m[1] + ' – ' + m[2], start: m[1], end: m[2], known: true }
+}
+
+export const useOrderStore = defineStore('order', {
+  state: () => ({
+    // 店铺
+    shopName: '',
+    shopCode: '',
+    businessHours: '',
+    address: '',
+    phone: '',
+    // 桌台上下文（扫码得到）
+    tableId: 0,
+    tableNo: '',
+    tableArea: '',
+    tablePeople: 2,
+    tableState: '',       // 空闲/用餐中/...
+    orderId: 0,           // 开台/续点得到的订单
+    // 会员
+    member: null,         // {id,cardNo,name,phone,level,balance,points}
+    useBalance: true,     // 结算页「余额抵扣」开关
+    // 菜单
+    menu: [],
+    menuLoaded: false,
+    // 购物车 [{productId,name,category,price,qty,spec,remark}]
+    cart: [],
+    // 最近一次下单结果（下单成功页用）
+    lastSubmit: null
+  }),
+
+  getters: {
+    /** 是否营业中 */
+    isOpen(state) {
+      return parseHours(state.businessHours).open
+    },
+    hoursText(state) {
+      const p = parseHours(state.businessHours)
+      return p.text
+    },
+    /** 菜单按分类分组（保持接口顺序） */
+    categories(state) {
+      const map = new Map()
+      for (const g of state.menu) {
+        const key = g.category || '其他'
+        if (!map.has(key)) map.set(key, [])
+        map.get(key).push(g)
+      }
+      return Array.from(map.entries()).map(([name, list]) => ({ name, list }))
+    },
+    cartCount(state) {
+      return state.cart.reduce((s, i) => s + i.qty, 0)
+    },
+    /** 菜品小计（不含优惠） */
+    subtotal(state) {
+      return Math.round(state.cart.reduce((s, i) => s + i.price * i.qty, 0) * 100) / 100
+    }
+  },
+
+  actions: {
+    /** 拉店铺信息（二维码带 shopCode；不带则走后端默认店） */
+    async loadShop(shopCode) {
+      const res = await shopApi.info(shopCode ? { shopCode } : {})
+      if (res && res.success && res.shopName) {
+        this.shopName = res.shopName
+        this.shopCode = res.shopCode || ''
+        this.businessHours = res.businessHours || ''
+        this.address = res.address || ''
+        this.phone = res.phone || ''
+      }
+      return res
+    },
+
+    /** 校验扫码桌台（table-list 里找），返回桌台行或 null */
+    async loadTable(tableId) {
+      const res = await tableApi.list()
+      if (!(res && res.success)) return null
+      const list = (res.data && res.data.list) || []
+      let hit = null
+      if (tableId) {
+        hit = list.find(t => Number(t.id) === Number(tableId)) || null
+      }
+      // 没带 tableId（演示场景）：取第一张空闲桌
+      if (!hit) {
+        hit = list.find(t => t.state === 'idle') || list[0] || null
+      }
+      if (hit) {
+        this.tableId = Number(hit.id)
+        this.tableNo = String(hit.tableNo || '')
+        this.tableArea = String(hit.area || '')
+        this.tablePeople = Number(hit.people) || 2
+        this.tableState = String(hit.state || '')
+        this.orderId = Number(hit.orderId) || 0
+      }
+      return hit
+    },
+
+    /** 刷新桌台行（下单后状态会变） */
+    async refreshTable() {
+      if (!this.tableId) return
+      await this.loadTable(this.tableId)
+    },
+
+    /** 确保订单存在：桌台空闲 → 开台；已有进行中订单 → 续点。返回 {ok, orderId, message} */
+    async ensureOrder() {
+      if (this.orderId) {
+        // 校验订单仍在进行中
+        try {
+          const d = await tableApi.orderDetail({ orderId: this.orderId })
+          const st = d && d.data && d.data.order && d.data.order.status
+          if (st === '进行中') return { ok: true, orderId: this.orderId, continued: true }
+        } catch (e) { /* 订单已结束则重新开台 */ }
+        this.orderId = 0
+      }
+      const res = await tableApi.open({
+        tableId: this.tableId,
+        people: this.tablePeople,
+        operatorNo: '',
+        device: 'H5扫码点餐'
+      })
+      if (res && res.success && res.data && res.data.orderId) {
+        this.orderId = Number(res.data.orderId)
+        this.tableState = 'dining'
+        return { ok: true, orderId: this.orderId }
+      }
+      return { ok: false, message: (res && res.message) || '开台失败，请联系服务员' }
+    },
+
+    /** 拉菜单 */
+    async loadMenu(force) {
+      if (this.menuLoaded && !force) return
+      const res = await goodsApi.posMenu()
+      if (res && res.success) {
+        this.menu = (res.data || []).map(g => ({
+          id: Number(g.id),
+          name: String(g.name || ''),
+          category: String(g.category || '其他'),
+          price: Number(g.price) || 0,
+          origPrice: g.origPrice != null ? Number(g.origPrice) : null,
+          stockQty: Number(g.stockQty) || 0,
+          sales: Number(g.sales) || 0,
+          soldout: !!g.soldout,
+          useStock: !!g.useStock,
+          lowStock: !!g.lowStock,
+          memberPrice: g.memberPrice != null ? Number(g.memberPrice) : null,
+          memberDiscount: !!g.memberDiscount,
+          promoDiscount: !!g.promoDiscount,
+          // 后端只回相对路径（uploads/products/...），这里一次性补成绝对地址，
+          // 菜单/详情/首页三处模板都直接用 g.image 即可
+          image: imgUrl(g.image)
+        }))
+        this.menuLoaded = true
+      }
+    },
+
+    /** 加购物车（同名同规格同备注合并；统一存标准价，会员折扣在结算页按服务端口径预估） */
+    addCart(item, qty = 1) {
+      const hit = this.cart.find(i =>
+        i.productId === item.id && (i.spec || '') === (item.spec || '') && (i.remark || '') === (item.remark || ''))
+      if (hit) hit.qty += qty
+      else this.cart.push({
+        productId: item.id,
+        name: item.name,
+        category: item.category,
+        price: item.price,
+        qty,
+        spec: item.spec || '',
+        remark: item.remark || '',
+        mPrice: item.memberPrice != null ? item.memberPrice : null,
+        mDiscount: !!item.memberDiscount
+      })
+    },
+    changeQty(index, delta) {
+      const it = this.cart[index]
+      if (!it) return
+      it.qty += delta
+      if (it.qty <= 0) this.cart.splice(index, 1)
+    },
+    clearCart() {
+      this.cart = []
+    },
+    removeAt(index) {
+      this.cart.splice(index, 1)
+    },
+
+    /** 会员登录/退出 */
+    setMember(m) {
+      this.member = m
+      this.useBalance = true
+      try {
+        if (m) uni.setStorageSync('lsf_h5_member', JSON.stringify(m))
+        else uni.removeStorageSync('lsf_h5_member')
+      } catch (e) { /* ignore */ }
+    },
+    restoreMember() {
+      try {
+        const raw = uni.getStorageSync('lsf_h5_member')
+        if (raw) this.member = JSON.parse(raw)
+      } catch (e) { /* ignore */ }
+    }
+  }
+})

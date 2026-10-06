@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>收银员登录</title>
+    <link rel="stylesheet" href="login.css">
+</head>
+<body>
+    <div class="login-container">
+        <!-- 左侧品牌区 -->
+        <div class="brand-panel">
+            <div class="brand-header">
+                <div class="brand-logo">
+                    <svg width="30" height="30" viewBox="0 0 30 30" fill="none">
+                        <!-- 实心立字造型：粗竖线+粗横线 -->
+                        <rect x="7" y="6" width="5" height="18" rx="1.5" fill="white"/>
+                        <rect x="7" y="19" width="16" height="5" rx="1.5" fill="white"/>
+                        <!-- 右上角橙色小方块 -->
+                        <rect x="19" y="6" width="4" height="4" rx="1" fill="#FF6B35"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="brand-name">立收富</div>
+                    <div class="brand-sub">LISHOUFU · 餐饮收银系统</div>
+                </div>
+            </div>
+
+            <div class="brand-slogan">
+                <div class="slogan-line">收银 · 会员 · 报表</div>
+                <div class="slogan-line">一套系统管到底</div>
+            </div>
+            <div class="brand-desc">
+                覆盖点单、结账、会员储值与营业日结，前台收银与后台数据实时同步。
+            </div>
+
+            <div class="feature-grid">
+                <div class="feature-item">
+                    <div class="feature-no">01</div>
+                    <div class="feature-title">3 秒开台点单</div>
+                    <div class="feature-desc">菜品宫格直达，不用翻页</div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-no">02</div>
+                    <div class="feature-title">断网可用</div>
+                    <div class="feature-desc">离线收银，联网自动补传</div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-no">03</div>
+                    <div class="feature-title">多端支付</div>
+                    <div class="feature-desc">扫码 · 刷卡 · 现金 · 挂账</div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-no">04</div>
+                    <div class="feature-title">交班自动对账</div>
+                    <div class="feature-desc">账实差异当场标出</div>
+                </div>
+            </div>
+
+            <div class="brand-footer">
+                <span>v3.2.1</span>
+                <span>设备 SN-A2F9 · 收银台 02</span>
+            </div>
+        </div>
+
+        <!-- 右侧登录区 -->
+        <div class="form-panel">
+            <!-- 顶部状态栏 -->
+            <div class="top-bar">
+                <h2 class="form-title">收银员登录</h2>
+                <div class="network-status checking" id="networkStatus" title="点击重新检测">
+                    <span class="status-dot"></span>
+                    <span class="status-text">检测网络中…</span>
+                </div>
+                <button class="btn-lang" onclick="switchLanguage()">切换</button>
+                <div class="datetime-wrap">
+                    <span class="datetime" id="datetime">--:--</span>
+                    <span class="date" id="date">----</span>
+                </div>
+            </div>
+
+            <div class="form-wrapper">
+                <div class="form-sub">请使用本人账号登录，当班的收银记录与交班数据将归属到个人。</div>
+
+                <!-- 门店信息 -->
+                <div class="shop-card">
+                    <div class="shop-icon">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                            <path d="M3 9l1.5-5h15L21 9M3 9v11a1 1 0 001 1h16a1 1 0 001-1V9M3 9h18M9 21V13h6v8" stroke="#1677ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </div>
+                    <div class="shop-info">
+                        <div class="shop-name">望京小腰 · 中关村店</div>
+                        <div class="shop-meta">门店编号 SH-1027 · 本机为 02 号收银台</div>
+                    </div>
+                    <button class="btn-switch-shop" onclick="switchShop()">切换门店</button>
+                </div>
+
+                <!-- 工号 -->
+                <div class="form-group">
+                    <label>工号 / 手机号</label>
+                    <div class="input-wrapper" id="empInput">
+                        <span class="input-icon">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                                <circle cx="12" cy="8" r="4" stroke="#999" stroke-width="2"/>
+                                <path d="M4 21c0-4 4-7 8-7s8 3 8 7" stroke="#999" stroke-width="2" stroke-linecap="round"/>
+                            </svg>
+                        </span>
+                        <input type="text" id="employeeNo" placeholder="请输入工号或手机号" autocomplete="off">
+                    </div>
+                </div>
+
+                <!-- 密码 -->
+                <div class="form-group">
+                    <label>登录密码</label>
+                    <div class="input-wrapper" id="pwdInput">
+                        <span class="input-icon">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                                <rect x="5" y="11" width="14" height="10" rx="2" stroke="#999" stroke-width="2"/>
+                                <path d="M8 11V7a4 4 0 018 0v4" stroke="#999" stroke-width="2"/>
+                            </svg>
+                        </span>
+                        <input type="password" id="password" placeholder="请输入密码" autocomplete="off">
+                        <button class="btn-toggle-pwd" onclick="togglePassword(this)">显示</button>
+                    </div>
+                </div>
+
+                <!-- 记住工号 + 忘记密码 -->
+                <div class="form-row">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="rememberMe" checked>
+                        <span>记住工号</span>
+                    </label>
+                    <a href="javascript:void(0)" class="link" onclick="forgotPassword()">忘记密码？请店长在后台重置</a>
+                </div>
+
+                <!-- 登录按钮 -->
+                <button class="btn-login" id="loginBtn" onclick="doLogin()">
+                    <span class="btn-text">登 录</span>
+                    <span class="btn-loading" style="display:none">
+                        <svg class="spinner" width="18" height="18" viewBox="0 0 24 24">
+                            <circle cx="12" cy="12" r="10" stroke="white" stroke-width="3" fill="none" stroke-dasharray="60" stroke-dashoffset="20" stroke-linecap="round">
+                                <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="1s" repeatCount="indefinite"/>
+                            </circle>
+                        </svg>
+                        登录中...
+                    </span>
+                </button>
+
+                <div class="divider">或</div>
+
+                <!-- 其他登录方式 -->
+                <div class="alt-login">
+                    <button class="btn-alt" onclick="switchLanguage()">
+                        <span class="icon">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                                <circle cx="12" cy="12" r="9" stroke="#1677ff" stroke-width="1.8"/>
+                                <path d="M3 12h18M12 3c2.5 2.4 3.8 5.6 3.8 9s-1.3 6.6-3.8 9c-2.5-2.4-3.8-5.6-3.8-9S9.5 5.4 12 3z" stroke="#1677ff" stroke-width="1.8"/>
+                            </svg>
+                        </span>
+                        <span>切换语言</span>
+                    </button>
+                    <button class="btn-alt" onclick="loginByScan()">
+                        <span class="icon">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                                <rect x="4" y="4" width="6" height="6" rx="1.2" stroke="#1677ff" stroke-width="1.8"/>
+                                <rect x="14" y="4" width="6" height="6" rx="1.2" stroke="#1677ff" stroke-width="1.8"/>
+                                <rect x="4" y="14" width="6" height="6" rx="1.2" stroke="#1677ff" stroke-width="1.8"/>
+                                <path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5z" fill="#1677ff"/>
+                            </svg>
+                        </span>
+                        <span>扫码登录</span>
+                    </button>
+                </div>
+
+                <!-- 新设备绑定提示 -->
+                <div class="bind-tip">
+                    <div class="bind-info">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <rect x="3" y="5" width="18" height="12" rx="2" stroke="#1677ff" stroke-width="1.8"/>
+                            <path d="M8 21h8M12 17v4" stroke="#1677ff" stroke-width="1.8" stroke-linecap="round"/>
+                        </svg>
+                        <span>新设备首次使用？先<a href="javascript:void(0)" class="bind-link-inline" onclick="bindShop()">绑定店铺</a>才能登录</span>
+                    </div>
+                    <a href="javascript:void(0)" class="bind-link" onclick="bindShop()">绑定店铺</a>
+                </div>
+
+                <!-- 底部说明 -->
+                <div class="form-tip">
+                    首次登录请使用店长下发的初始密码，登录后请立即修改。扫码登录请打开「老板助手APP」扫一扫。
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 绑定店铺弹窗 -->
+    <div class="bind-mask" id="bindMask" hidden>
+        <div class="bind-dialog">
+            <div class="bind-head">
+                <div class="bind-title">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                        <path d="M3 9l1.5-5h15L21 9M3 9v11a1 1 0 001 1h16a1 1 0 001-1V9M3 9h18M9 21V13h6v8" stroke="#1677ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    绑定店铺
+                    <span class="bind-tag">新设备首次使用</span>
+                </div>
+                <button class="bind-close" onclick="closeBindDialog()" title="关闭">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                        <path d="M6 6l12 12M18 6L6 18" stroke="#999" stroke-width="2" stroke-linecap="round"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="bind-body">
+                <label class="bind-label">门店绑定码 <i>*</i></label>
+                <input class="bind-code-input" id="bindCodeInput" type="text" maxlength="9"
+                       placeholder="____ ____" autocomplete="off" spellcheck="false">
+                <div class="bind-machine">本机机器码：<span id="bindMachineCode">获取中…</span></div>
+                <div class="bind-hint">绑定码由店长在「老板助手APP → 我的门店 → 设备管理」生成，10 分钟内有效，只能用一次。没有绑定码？切换到「扫码绑定」，用老板助手APP 扫一扫。</div>
+
+                <div class="bind-terminal">
+                    <span>本收银台号</span>
+                    <input id="bindTerminalNo" type="text" maxlength="4" value="01">
+                    <em>台号可在绑定页修改</em>
+                </div>
+
+                <div class="bind-info">
+                    <div class="bind-info-title">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                            <path d="M5 13l4 4L19 7" stroke="#1677ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        绑定成功后自动带出
+                    </div>
+                    <div class="bind-info-row" id="bindInfoRow">输入绑定码确认后，将自动带出门店名称、门店编号与本机收银台号。</div>
+                </div>
+
+                <div class="bind-error" id="bindError" hidden></div>
+            </div>
+
+            <div class="bind-foot">
+                <div class="bind-note">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+                        <rect x="5" y="11" width="14" height="10" rx="2" stroke="#999" stroke-width="2"/>
+                        <path d="M8 11V7a4 4 0 018 0v4" stroke="#999" stroke-width="2"/>
+                    </svg>
+                    换绑 / 解绑需店长在老板助手APP 里验证，收银员无权操作
+                </div>
+                <div class="bind-btns">
+                    <button class="bind-btn ghost" onclick="closeBindDialog()">取 消</button>
+                    <button class="bind-btn primary" id="bindConfirmBtn" onclick="confirmBind()">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                            <path d="M5 13l4 4L19 7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        确认绑定
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast提示 -->
+    <div class="toast" id="toast"></div>
+
+    <script src="common.js"></script>
+    <script src="login.js"></script>
+</body>
+</html>

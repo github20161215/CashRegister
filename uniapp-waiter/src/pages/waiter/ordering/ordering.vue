@@ -1,0 +1,326 @@
+<template>
+  <view class="page">
+    <!-- 顶部 -->
+    <view class="topbar">
+      <view class="back" @click="goBack">‹</view>
+      <view class="col">
+        <text class="title">{{ tableNo }} 桌 · {{ people }}人</text>
+        <text class="sub">已点 {{ orderQty }} 件 ¥{{ money(orderAmount) }} · {{ durationMin }} 分钟</text>
+      </view>
+      <view class="row right">
+        <view class="tag tag-green big">就餐中</view>
+        <view class="transfer-btn" @click="goOrderDetail">已点单</view>
+        <view class="transfer-btn" @click="goTransfer">转台</view>
+      </view>
+    </view>
+
+    <view class="main">
+      <!-- 左：分类 -->
+      <scroll-view scroll-y class="cats">
+        <view v-for="c in categories" :key="c.name"
+              class="cat" :class="{ active: currentCat === c.name }"
+              @click="currentCat = c.name">
+          <text class="cat-name">{{ c.name }}</text>
+          <text class="cat-cnt">{{ c.count }}</text>
+        </view>
+      </scroll-view>
+
+      <!-- 中：菜品列表 -->
+      <scroll-view scroll-y class="goods">
+        <view v-for="g in filteredGoods" :key="g.id"
+              class="gcard" :class="{ soldout: g.soldout }"
+              @click="openDetail(g)">
+          <view class="gicon" :style="{ background: iconBg(g.name) }">
+            <view class="gicon-ball" :style="{ background: iconColor(g.name) }"></view>
+          </view>
+          <view class="ginfo">
+            <view class="row">
+              <text class="gname ellipsis">{{ g.name }}</text>
+              <view v-if="g.name.indexOf('招牌') > -1" class="tag tag-orange">招牌</view>
+              <view v-if="g.soldout" class="tag tag-gray">已沽清</view>
+            </view>
+            <text class="gdesc ellipsis">{{ goodsDesc(g) }}</text>
+            <view class="row" v-if="!g.soldout">
+              <text class="gprice">¥{{ money(g.price) }}</text>
+              <view class="gadd" @click.stop="quickAdd(g)">＋</view>
+            </view>
+            <text v-else class="gsoldout-tip">今日售完，明日恢复</text>
+          </view>
+        </view>
+        <view v-if="!filteredGoods.length" class="empty"><text>该分类暂无菜品</text></view>
+      </scroll-view>
+
+      <!-- 右：已点菜品 -->
+      <view class="ordered">
+        <view class="row od-head">
+          <text class="od-title">已点菜品</text>
+          <text class="od-clear" @click="clearCart">清空</text>
+        </view>
+        <text class="od-sub">共 {{ cartQty }} 件 · 点右上角清空</text>
+        <scroll-view scroll-y class="od-list">
+          <view v-for="(c, i) in cart" :key="i" class="od-item">
+            <text class="od-name ellipsis">{{ c.name }}</text>
+            <text class="od-spec ellipsis" v-if="c.spec">{{ c.spec }}</text>
+            <view class="od-ctrl">
+              <view class="od-btn" @click="cartMinus(i)">−</view>
+              <text class="od-qty">{{ c.qty }}</text>
+              <view class="od-btn plus" @click="cartPlus(i)">＋</view>
+            </view>
+          </view>
+          <view v-if="!cart.length" class="od-empty"><text>还没加菜\n点击中间菜品的 ＋ 添加</text></view>
+        </scroll-view>
+        <view class="od-foot">
+          <view class="col">
+            <text class="od-total-label">已点合计</text>
+            <text class="od-total">¥{{ money(cartTotal) }}</text>
+          </view>
+          <view class="od-submit" :class="{ disabled: !cart.length }" @click="goConfirm">
+            <text>下单</text>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script>
+import { goods, table } from '@/api/index.js'
+import { formatMoney } from '@/utils/money.js'
+
+export default {
+  data() {
+    return {
+      tableId: 0, tableNo: '', orderId: 0, area: '', people: 1,
+      categories: [],
+      currentCat: '',
+      goodsList: [],
+      cart: [],
+      orderQty: 0, orderAmount: 0, durationMin: 0,
+      orderRemark: ''
+    }
+  },
+  computed: {
+    filteredGoods() {
+      if (!this.currentCat) return this.goodsList
+      return this.goodsList.filter(g => g.category === this.currentCat)
+    },
+    cartQty() { return this.cart.reduce((s, c) => s + c.qty, 0) },
+    cartTotal() { return this.cart.reduce((s, c) => s + c.price * c.qty, 0) }
+  },
+  onLoad(options) {
+    this.tableId = parseInt(options.tableId) || 0
+    this.tableNo = options.tableNo || ''
+    this.orderId = parseInt(options.orderId) || 0
+    this.area = decodeURIComponent(options.area || '')
+    this.people = parseInt(options.people) || 1
+    this.loadMenu()
+    this.loadOrder()
+  },
+  onShow() {
+    // 从确认页/详情页回来后刷新已点
+    if (this.orderId) this.loadOrder()
+  },
+  methods: {
+    money: formatMoney,
+    async loadMenu() {
+      try {
+        const res = await goods.posMenu()
+        this.goodsList = (res && res.data) || []
+        // 分类聚合
+        const map = {}
+        this.goodsList.forEach(g => {
+          const cat = g.category || '未分类'
+          map[cat] = (map[cat] || 0) + 1
+        })
+        this.categories = Object.keys(map).map(name => ({ name, count: map[name] }))
+        if (this.categories.length) this.currentCat = this.categories[0].name
+      } catch (e) { console.error(e) }
+    },
+    async loadOrder() {
+      if (!this.orderId) return
+      try {
+        const res = await table.orderDetail({ tableId: this.tableId, orderId: this.orderId })
+        if (res && res.success) {
+          const d = res.data || {}
+          this.orderQty = (d.order && d.order.qtyCount) || 0
+          this.orderAmount = (d.order && d.order.orderedAmount) || 0
+          this.durationMin = (d.order && d.order.durationMin) || 0
+          this.orderRemark = (d.order && d.order.remark) || ''
+        }
+      } catch (e) { console.error(e) }
+    },
+    goodsDesc(g) {
+      const parts = []
+      if (g.lowStock) parts.push('库存紧张')
+      if (g.useStock) parts.push('库存 ' + g.stockQty)
+      parts.push('月售 ' + (g.sales || 0))
+      return parts.join(' · ')
+    },
+    iconBg(name) {
+      const bgs = ['#FEF3E2', '#FDE8E8', '#E8F5EE', '#EEF2FF', '#F3E8FF']
+      return bgs[(name || '?').charCodeAt(0) % bgs.length]
+    },
+    iconColor(name) {
+      const cs = ['#F59E0B', '#EF4444', '#10B981', '#6366F1', '#A855F7']
+      return cs[(name || '?').charCodeAt(0) % cs.length]
+    },
+    quickAdd(g) {
+      const hit = this.cart.find(c => c.id === g.id && !c.spec)
+      if (hit) hit.qty += 1
+      else this.cart.push({ id: g.id, name: g.name, price: g.price, qty: 1, spec: '', category: g.category })
+    },
+    // 菜品详情页（规格/口味/备注）回填购物车
+    quickAddSpec(item) {
+      const hit = this.cart.find(c => c.id === item.id && (c.spec || '') === (item.spec || ''))
+      if (hit) hit.qty += item.qty
+      else this.cart.push(item)
+    },
+    cartPlus(i) { this.cart[i].qty += 1 },
+    cartMinus(i) {
+      this.cart[i].qty -= 1
+      if (this.cart[i].qty <= 0) this.cart.splice(i, 1)
+    },
+    clearCart() {
+      if (!this.cart.length) return
+      uni.showModal({
+        title: '清空',
+        content: '确定清空本次新加的菜品吗？',
+        success: (res) => { if (res.confirm) this.cart = [] }
+      })
+    },
+    openDetail(g) {
+      if (g.soldout) {
+        uni.showToast({ title: '「' + g.name + '」已估清', icon: 'none' })
+        return
+      }
+      uni.navigateTo({
+        url: `/pages/waiter/goods-detail/goods-detail?goods=${encodeURIComponent(JSON.stringify(g))}`
+      })
+    },
+    goTransfer() {
+      uni.navigateTo({
+        url: `/pages/waiter/transfer/transfer?tableId=${this.tableId}&tableNo=${this.tableNo}&orderId=${this.orderId}&amount=${this.orderAmount}&duration=${this.durationMin}&people=${this.people}&area=${encodeURIComponent(this.area)}`
+      })
+    },
+    goOrderDetail() {
+      if (!this.orderId) {
+        uni.showToast({ title: '还没有下单记录', icon: 'none' })
+        return
+      }
+      uni.navigateTo({
+        url: `/pages/waiter/order-detail/order-detail?tableId=${this.tableId}&tableNo=${this.tableNo}&orderId=${this.orderId}`
+      })
+    },
+    goBack() { uni.navigateBack() },
+    goConfirm() {
+      if (!this.cart.length) return
+      uni.setStorageSync('order_confirm_payload', {
+        tableId: this.tableId, tableNo: this.tableNo, orderId: this.orderId,
+        area: this.area, people: this.people,
+        items: JSON.parse(JSON.stringify(this.cart)),
+        remark: ''
+      })
+      uni.navigateTo({ url: '/pages/waiter/order-confirm/order-confirm' })
+    }
+  }
+}
+</script>
+
+<style scoped>
+.page { width: 100vw; height: 100vh; display: flex; flex-direction: column; background: #F4F6FA; }
+
+.topbar {
+  background: #fff; padding: 12px 20px;
+  display: flex; align-items: center; gap: 14px;
+}
+.back {
+  width: 34px; height: 34px; border-radius: 50%;
+  background: #F4F6FA; color: #475569;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px; font-weight: 600;
+}
+.col { display: flex; flex-direction: column; }
+.title { font-size: 18px; font-weight: 700; color: #111827; }
+.sub { font-size: 12px; color: #8A94A6; margin-top: 2px; }
+.right { margin-left: auto; gap: 12px; }
+.tag.big { font-size: 13px; padding: 5px 12px; }
+.transfer-btn {
+  padding: 8px 16px; border: 1.5px solid #E1E6EF; border-radius: 10px;
+  font-size: 14px; color: #2563EB; background: #fff;
+}
+
+.main { flex: 1; display: flex; overflow: hidden; }
+
+/* 左分类 */
+.cats { width: 130px; background: #F7F9FC; flex: none; }
+.cat {
+  padding: 18px 16px; display: flex; flex-direction: column;
+  border-left: 3px solid transparent;
+}
+.cat.active { background: #fff; border-left-color: #2563EB; }
+.cat-name { font-size: 15px; color: #475569; font-weight: 600; }
+.cat.active .cat-name { color: #2563EB; }
+.cat-cnt { font-size: 12px; color: #B0BAC9; margin-top: 4px; }
+
+/* 中菜品 */
+.goods { flex: 1; background: #fff; padding: 10px 18px; box-sizing: border-box; }
+.gcard {
+  display: flex; gap: 14px; padding: 14px 0;
+  border-bottom: 1px solid #F1F4F9;
+}
+.gcard.soldout { opacity: 0.55; }
+.gicon {
+  width: 52px; height: 52px; border-radius: 50%; flex: none;
+  display: flex; align-items: center; justify-content: center;
+}
+.gicon-ball { width: 22px; height: 22px; border-radius: 50%; }
+.ginfo { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gname { font-size: 15px; font-weight: 600; color: #111827; margin-right: 8px; }
+.gdesc { font-size: 12px; color: #8A94A6; }
+.gprice { font-size: 16px; font-weight: 700; color: #DC2626; margin-right: auto; }
+.gadd {
+  width: 26px; height: 26px; border-radius: 50%;
+  background: #2563EB; color: #fff; font-size: 16px;
+  display: flex; align-items: center; justify-content: center;
+}
+.gsoldout-tip { font-size: 12px; color: #B0BAC9; }
+.empty { padding: 60px 0; text-align: center; color: #8A94A6; font-size: 14px; }
+
+/* 右已点 */
+.ordered {
+  width: 280px; flex: none; background: #F7F9FC;
+  display: flex; flex-direction: column; padding: 16px;
+  box-sizing: border-box;
+}
+.od-head { justify-content: space-between; }
+.od-title { font-size: 16px; font-weight: 700; color: #111827; }
+.od-clear { font-size: 13px; color: #8A94A6; }
+.od-sub { font-size: 12px; color: #B0BAC9; margin-top: 4px; }
+.od-list { flex: 1; margin-top: 10px; }
+.od-item {
+  background: #fff; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px;
+  display: flex; flex-direction: column;
+}
+.od-name { font-size: 14px; font-weight: 600; color: #1F2937; }
+.od-spec { font-size: 12px; color: #8A94A6; margin-top: 2px; }
+.od-ctrl { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.od-btn {
+  width: 24px; height: 24px; border-radius: 50%;
+  border: 1.5px solid #CBD5E1; color: #64748B; font-size: 14px;
+  display: flex; align-items: center; justify-content: center;
+}
+.od-btn.plus { background: #2563EB; border-color: #2563EB; color: #fff; }
+.od-qty { font-size: 14px; font-weight: 600; min-width: 20px; text-align: center; }
+.od-empty { padding: 50px 0; text-align: center; color: #B0BAC9; font-size: 13px; white-space: pre-line; line-height: 1.8; }
+.od-foot {
+  border-top: 1px solid #E9EEF5; padding-top: 12px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.od-total-label { font-size: 12px; color: #8A94A6; }
+.od-total { font-size: 20px; font-weight: 700; color: #111827; }
+.od-submit {
+  background: linear-gradient(135deg, #2563EB, #1D4ED8); color: #fff;
+  border-radius: 12px; padding: 12px 34px; font-size: 16px; font-weight: 600;
+}
+.od-submit.disabled { opacity: 0.45; }
+</style>

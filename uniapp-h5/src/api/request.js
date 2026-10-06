@@ -1,0 +1,95 @@
+/**
+ * API请求封装（对接 Yii2 后端，与收银机/点餐宝同一套接口）
+ * 后端响应格式：{ success: true|false, message: '', data: ... }
+ * 统一约定：resolve 整个响应体；网络/HTTP 错误 reject + toast
+ * H5 特殊点：顾客手机无机器码，店铺由二维码里的 shopCode 识别
+ */
+
+export function baseUrl() {
+  const config = uni.getStorageSync('app_config')
+  if (config && config.api_base) return config.api_base
+  // 生产部署：H5 与后端同域时直接用当前来源；开发态回落本机 8081
+  // #ifdef H5
+  if (typeof location !== 'undefined') {
+    const { protocol, hostname } = location
+    // vite dev 端口或其它静态预览端口 → 后端是独立服务
+    if (location.port !== '8081' && location.port !== '80') {
+      return protocol + '//' + (hostname || '127.0.0.1') + ':8081'
+    }
+    return protocol + '//' + location.host
+  }
+  // #endif
+  return 'http://127.0.0.1:8081'
+}
+
+function buildUrl(path) {
+  let url = path
+  if (url.indexOf('http') !== 0) {
+    url = baseUrl() + '/index.php?' + path.replace(/^\//, '')
+  }
+  return url
+}
+export { buildUrl }
+
+/**
+ * 图片相对路径 → 可直接用于 <image> / background-image 的绝对地址。
+ *
+ * 后端统一只存「相对路径」（uploads/products/SH-1027/202610/xxx.jpg），
+ * 由各端拼自己的后端基址：否则收银台/老板 H5 在别的机器上传的图，
+ * 到了顾客手机上会被解析成 H5 自己的域，直接 404（图裂）。
+ *
+ * @param {string} p 相对路径；已是绝对地址或 base64 时原样返回
+ * @returns {string} 可直接使用的图片地址（'' = 无图）
+ */
+export function imgUrl(p) {
+  p = String(p == null ? '' : p).trim()
+  if (!p) return ''
+  if (/^https?:\/\//i.test(p) || p.indexOf('data:image/') === 0) return p
+  return baseUrl() + '/' + p.replace(/^\/+/, '')
+}
+
+const TIMEOUT = 15000
+
+function request(options) {
+  return new Promise((resolve, reject) => {
+    const config = uni.getStorageSync('app_config')
+    const header = { 'Content-Type': 'application/json' }
+    // 收银机/点餐宝的机器码头（H5 顾客端没有，保留配置能力）
+    if (config && config.machineCode) header['X-Machine-Code'] = config.machineCode
+
+    uni.request({
+      url: buildUrl(options.url),
+      method: options.method || 'POST',
+      data: options.data || {},
+      header,
+      timeout: TIMEOUT,
+      success: (res) => {
+        if (res.statusCode >= 200 && res.statusCode < 400) {
+          resolve(res.data)
+        } else {
+          uni.showToast({ title: '请求失败(' + res.statusCode + ')', icon: 'none' })
+          reject(res)
+        }
+      },
+      fail: (err) => {
+        const msg = (err.errMsg || '').indexOf('timeout') > -1 ? '请求超时，请检查网络' : '无法连接点餐服务'
+        uni.showToast({ title: msg, icon: 'none' })
+        reject(err)
+      }
+    })
+  })
+}
+
+// POST JSON（后端接口绝大多数是 POST + JSON body）
+export function post(path, data = {}) {
+  const payload = Object.assign({
+    device: 'H5扫码点餐'
+  }, data)
+  return request({ url: path, method: 'POST', data: payload })
+}
+
+export function get(path, data = {}) {
+  return request({ url: path, method: 'POST', data })
+}
+
+export default { post, get, baseUrl, buildUrl, imgUrl }

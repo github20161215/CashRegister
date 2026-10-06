@@ -1,0 +1,577 @@
+<template>
+  <view class="dashboard">
+    <!-- 顶部栏 -->
+    <view class="topbar">
+      <view class="shop" @click="goShops">
+        <view class="shop-badge">
+          <lsf-icon name="store" :size="17" />
+        </view>
+        <text class="shop-name">{{ shopName }}</text>
+        <lsf-icon name="chev-d" :size="13" class="shop-chev" />
+      </view>
+      <view class="bell" @click="goLogs">
+        <lsf-icon name="bell" :size="20" />
+      </view>
+    </view>
+
+    <!-- 今日营收卡（深色渐变） -->
+    <view class="revenue-card">
+      <view class="rev-glow"></view>
+      <text class="rev-label">今日营业额（元）</text>
+      <view class="rev-row">
+        <view class="rev-amount">
+          <text class="rmb">¥</text>
+          <text class="num">{{ fmtMain(today.revenue) }}</text>
+        </view>
+        <text class="rev-orders">{{ today.orders }} 单</text>
+      </view>
+      <view class="rev-cmp" v-if="today.growth !== null">
+        <text class="cmp-label">较昨日</text>
+        <text class="cmp-val" :class="today.growth >= 0 ? 'up' : 'down'">
+          {{ today.growth >= 0 ? '↑' : '↓' }} {{ Math.abs(today.growth).toFixed(1) }}%
+        </text>
+      </view>
+      <view class="rev-cmp" v-else>
+        <text class="cmp-label">昨日营业 ¥{{ fmtMain(today.revYesterday) }}</text>
+      </view>
+    </view>
+
+    <!-- 三统计卡 -->
+    <view class="stat-row">
+      <view class="stat-card">
+        <text class="v">{{ today.orders }}</text>
+        <text class="l">订单数</text>
+      </view>
+      <view class="stat-card">
+        <text class="v">{{ fmtAvg(today.avgPrice) }}</text>
+        <text class="l">客单价</text>
+      </view>
+      <view class="stat-card">
+        <text class="v">{{ today.refunds }}</text>
+        <text class="l">退款单</text>
+      </view>
+    </view>
+
+    <!-- 近 7 天营业额 -->
+    <view class="card">
+      <view class="card-head">
+        <text class="card-title">近 7 天营业额</text>
+        <view class="detail" @click="goReports">
+          <text class="detail-txt">明细</text>
+          <lsf-icon name="chev" :size="11" />
+        </view>
+      </view>
+      <view class="week-chart">
+        <view class="bar-col" v-for="(d, i) in week" :key="d.date">
+          <view class="bar-wrap">
+            <view class="bar" :class="{ today: i === week.length - 1 }" :style="{ height: barH(d.amount) }"></view>
+          </view>
+          <text class="bar-label" :class="{ today: i === week.length - 1 }">{{ d.label }}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 今日支付构成 -->
+    <view class="card">
+      <text class="card-title">今日支付构成</text>
+      <view class="pay-bar" v-if="payList.length">
+        <view
+          class="seg"
+          v-for="p in payList"
+          :key="p.key"
+          :style="{ width: p.pct + '%', background: p.color }"
+        ></view>
+      </view>
+      <view class="pay-empty" v-else>
+        <text>今日暂无收款</text>
+      </view>
+      <view class="pay-legend" v-if="payList.length">
+        <view class="pl-item" v-for="p in payList" :key="p.key">
+          <view class="dot" :style="{ background: p.color }"></view>
+          <text class="pl-name">{{ p.name }}</text>
+          <text class="pl-amt">{{ fmtInt(p.amount) }}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 常用功能 -->
+    <view class="card">
+      <text class="card-title">常用功能</text>
+      <view class="quick-grid">
+        <view class="q-item" v-for="m in quickMenus" :key="m.name" @click="nav(m.path)">
+          <view class="q-icon">
+            <lsf-icon :name="m.icon" :size="22" />
+          </view>
+          <text class="q-name">{{ m.name }}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="tab-space"></view>
+  </view>
+</template>
+
+<script>
+import { boss } from '@/api/boss.js'
+import storage from '@/utils/storage.js'
+
+export default {
+  data() {
+    return {
+      shopName: '加载中…',
+      today: { revenue: 0, orders: 0, avgPrice: 0, refunds: 0, revYesterday: 0, growth: null },
+      week: [],
+      payments: {},
+      payMeta: [
+        { key: 'scan',   name: '扫码支付', color: '#2563EB' },
+        { key: 'cash',   name: '现金',     color: '#10B981' },
+        { key: 'card',   name: '银行卡',   color: '#F59E0B' },
+        { key: 'member', name: '会员余额', color: '#8B5CF6' },
+        { key: 'group',  name: '团购券',   color: '#EF4444' }
+      ],
+      quickMenus: [
+        { name: '营业额',   icon: 'chart',  path: '/pages/boss/sales/sales' },
+        { name: '订单',     icon: 'doc',    path: '/pages/boss/orders/orders' },
+        { name: '对账报表', icon: 'book',   path: '/pages/boss/recon/recon' },
+        { name: '会员',     icon: 'member', path: '/pages/boss/members/members' }
+      ]
+    }
+  },
+  computed: {
+    /** 支付构成（过滤 0 项并算占比；全 0 则空数组显示占位） */
+    payList() {
+      const items = this.payMeta
+        .map(m => ({ ...m, amount: Number(this.payments[m.key] || 0) }))
+        .filter(m => m.amount > 0.004)
+      const total = items.reduce((s, m) => s + m.amount, 0)
+      if (!items.length) return []
+      return items.map(m => ({ ...m, pct: Math.max(8, Math.round(m.amount / total * 100)) }))
+    }
+  },
+  onLoad() {
+    if (!storage.token.get()) {
+      uni.reLaunch({ url: '/pages/common/login/login' })
+      return
+    }
+    const shop = storage.get('shop_info')
+    if (shop && shop.shopName) this.shopName = shop.shopName
+    this.loadData()
+  },
+  onShow() {
+    if (storage.token.get()) this.loadData()
+  },
+  methods: {
+    /** 千分位 + 2 位小数（12,846.50） */
+    fmtMain(n) {
+      const v = Number(n || 0)
+      const [i, d] = v.toFixed(2).split('.')
+      return i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + d
+    },
+    /** 千分位整数（5,395） */
+    fmtInt(n) {
+      const v = Math.round(Number(n || 0))
+      return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+    },
+    /** 客单价：69.1 风格（最多 1 位小数） */
+    fmtAvg(n) {
+      const v = Number(n || 0)
+      return v % 1 === 0 ? String(v) : v.toFixed(1)
+    },
+    /** 柱高：最大值 104px，零值 8px */
+    barH(amount) {
+      const max = Math.max(...this.week.map(d => d.amount), 1)
+      if (amount <= 0.004) return '8px'
+      return Math.max(14, Math.round(amount / max * 104)) + 'px'
+    },
+    async loadData() {
+      try {
+        // request.js 已解包：resolve 的是响应体里的 data（{Shop,Today,Week,Payments}）
+        const d = (await boss.dashboard()) || {}
+        if (d.Shop && d.Shop.ShopName) {
+          this.shopName = d.Shop.ShopName
+          storage.set('shop_info', d.Shop)
+        }
+        if (d.Today) {
+          this.today = {
+            revenue: Number(d.Today.Revenue || 0),
+            orders: Number(d.Today.Orders || 0),
+            avgPrice: Number(d.Today.AvgPrice || 0),
+            refunds: Number(d.Today.Refunds || 0),
+            revYesterday: Number(d.Today.RevYesterday || 0),
+            growth: d.Today.Growth === null ? null : Number(d.Today.Growth)
+          }
+        }
+        this.week = (d.Week || []).map(w => ({ date: w.Date, label: w.Label, amount: Number(w.Amount || 0) }))
+        this.payments = d.Payments || {}
+      } catch (e) {
+        console.error('经营总览加载失败:', e)
+        uni.showToast({ title: '数据加载失败', icon: 'none' })
+      }
+    },
+    nav(path) {
+      if (!path) {
+        uni.showToast({ title: '功能开发中', icon: 'none' })
+        return
+      }
+      uni.navigateTo({ url: path, fail: () => uni.switchTab({ url: path }) })
+    },
+    goReports() {
+      uni.navigateTo({ url: '/pages/boss/reports/reports' })
+    },
+    goShops() {
+      uni.navigateTo({ url: '/pages/boss/shops/shops' })
+    },
+    goLogs() {
+      uni.navigateTo({ url: '/pages/boss/logs/logs' })
+    }
+  }
+}
+</script>
+
+<style scoped>
+.dashboard {
+  min-height: 100vh;
+  background: #F4F6FA;
+}
+
+/* ===== 顶部栏 ===== */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 46px 16px 10px;
+  background: #fff;
+}
+
+.shop {
+  display: flex;
+  align-items: center;
+  max-width: 80%;
+}
+
+.shop-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: #EFF5FF;
+  color: #2563EB;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.shop-name {
+  font-size: 17px;
+  font-weight: 600;
+  color: #1F2937;
+  margin-left: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shop-chev {
+  color: #8A94A6;
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+
+.bell {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #1F2937;
+}
+
+.bell:active {
+  background: #F1F4F9;
+}
+
+/* ===== 营收卡 ===== */
+.revenue-card {
+  position: relative;
+  margin: 8px 16px 0;
+  padding: 22px 20px 20px;
+  border-radius: 18px;
+  background: linear-gradient(118deg, #0B1739 0%, #10214D 55%, #142A66 100%);
+  overflow: hidden;
+}
+
+.rev-glow {
+  position: absolute;
+  right: -46px;
+  top: -46px;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.55) 0%, rgba(37, 99, 235, 0) 68%);
+}
+
+.rev-label {
+  font-size: 13px;
+  color: #93A4C8;
+  position: relative;
+}
+
+.rev-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-top: 10px;
+  position: relative;
+}
+
+.rev-amount {
+  display: flex;
+  align-items: baseline;
+  color: #fff;
+}
+
+.rmb {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.num {
+  font-size: 40px;
+  font-weight: 700;
+  margin-left: 4px;
+  letter-spacing: 0.5px;
+}
+
+.rev-orders {
+  font-size: 13px;
+  color: #C4CFE8;
+  padding-bottom: 7px;
+}
+
+.rev-cmp {
+  display: flex;
+  align-items: center;
+  margin-top: 12px;
+  position: relative;
+}
+
+.cmp-label {
+  font-size: 12px;
+  color: #93A4C8;
+}
+
+.cmp-val {
+  font-size: 13px;
+  font-weight: 600;
+  margin-left: 8px;
+}
+
+.cmp-val.up {
+  color: #34D399;
+}
+
+.cmp-val.down {
+  color: #F87171;
+}
+
+/* ===== 三统计卡 ===== */
+.stat-row {
+  display: flex;
+  gap: 10px;
+  margin: 12px 16px 0;
+}
+
+.stat-card {
+  flex: 1;
+  background: #fff;
+  border-radius: 14px;
+  padding: 16px 0 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.stat-card .v {
+  font-size: 21px;
+  font-weight: 700;
+  color: #1F2937;
+}
+
+.stat-card .l {
+  font-size: 12px;
+  color: #8A94A6;
+  margin-top: 6px;
+}
+
+/* ===== 通用卡片 ===== */
+.card {
+  background: #fff;
+  margin: 12px 16px 0;
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.card-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1F2937;
+}
+
+.detail {
+  display: flex;
+  align-items: center;
+  color: #8A94A6;
+}
+
+.detail-txt {
+  font-size: 13px;
+  margin-right: 2px;
+}
+
+/* ===== 近 7 天柱状图 ===== */
+.week-chart {
+  display: flex;
+  align-items: flex-end;
+  margin-top: 18px;
+}
+
+.bar-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.bar-wrap {
+  height: 112px;
+  display: flex;
+  align-items: flex-end;
+}
+
+.bar {
+  width: 26px;
+  border-radius: 8px 8px 4px 4px;
+  background: #DBEAFE;
+  transition: height 0.3s ease;
+}
+
+.bar.today {
+  background: #2563EB;
+}
+
+.bar-label {
+  font-size: 12px;
+  color: #8A94A6;
+  margin-top: 10px;
+}
+
+.bar-label.today {
+  color: #2563EB;
+  font-weight: 600;
+}
+
+/* ===== 支付构成 ===== */
+.pay-bar {
+  display: flex;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  margin-top: 16px;
+  gap: 3px;
+}
+
+.seg {
+  height: 100%;
+  border-radius: 6px;
+}
+
+.pay-empty {
+  margin-top: 16px;
+  padding: 18px 0;
+  text-align: center;
+  font-size: 13px;
+  color: #B0B9C8;
+  background: #F7F9FC;
+  border-radius: 10px;
+}
+
+.pay-legend {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  row-gap: 10px;
+}
+
+.pl-item {
+  width: 33.3%;
+  display: flex;
+  align-items: center;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.pl-name {
+  font-size: 12px;
+  color: #64748B;
+  margin-left: 6px;
+}
+
+.pl-amt {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1F2937;
+  margin-left: 5px;
+}
+
+/* ===== 常用功能 ===== */
+.quick-grid {
+  display: flex;
+  margin-top: 8px;
+}
+
+.q-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 0 4px;
+}
+
+.q-item:active .q-icon {
+  background: #DBEAFE;
+}
+
+.q-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: #EFF5FF;
+  color: #2563EB;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.q-name {
+  font-size: 12px;
+  color: #475569;
+  margin-top: 9px;
+}
+
+.tab-space {
+  height: calc(24px + constant(safe-area-inset-bottom));
+  height: calc(24px + env(safe-area-inset-bottom));
+}
+</style>

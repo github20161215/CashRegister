@@ -1,0 +1,45 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>更多</title>
+    <link rel="stylesheet" href="more.css">
+</head>
+<body>
+    <!-- 顶部 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <span class="page-title">更多</span>
+        </div>
+        <div class="top-actions">
+            <span class="status-item"><i class="dot green"></i>网络正常</span>
+            <span class="status-item">🕐 16:13</span>
+        </div>
+    </header>
+
+    <main class="content">
+        <div class="card">
+            <!-- 门店信息 -->
+            <div class="store-header">
+                <div class="store-name">望京小腰 · 中关村店</div>
+                <div class="store-code"><span class="code-icon">🏪</span>门店编号：SH-1027</div>
+                <div class="store-count">共 16 项功能 · 点击进入</div>
+            </div>
+
+            <!-- 功能网格 -->
+            <div class="grid" id="moreGrid"></div>
+
+            <!-- 底部提示 -->
+            <div class="footer-tip">
+                <span class="tip-icon">⚙️</span>
+                灰色图标为当前门店未开通的模块，可在「云店后台」开通；
+            </div>
+        </div>
+    </main>
+
+    <script src="common.js"></script>
+    <script src="more.js"></script>
+</body>
+</html>

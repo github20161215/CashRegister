@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>会员管理</title>
+    <link rel="stylesheet" href="member.css">
+</head>
+<body>
+    <!-- 顶部 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <span class="page-title">会员管理</span>
+            <span class="summary">今日新增 <b id="sumToday">0</b> 位 · 会员消费占比 <b>42%</b></span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost" onclick="sendCoupon()">🎫 发券</button>
+            <button class="btn-ghost" onclick="openLevelPage()">🏆 等级设置</button>
+            <button class="btn-primary" onclick="openCreate()">+ 快速开卡</button>
+        </div>
+    </header>
+
+    <main class="content">
+        <!-- 左侧会员列表 -->
+        <div class="list-panel">
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="手机号 / 姓名 / 卡号">
+            </div>
+            <div class="filter-tabs">
+                <button class="tab active" data-filter="all">全部</button>
+                <button class="tab" data-filter="储值卡">储值卡</button>
+                <button class="tab" data-filter="次卡">次卡</button>
+                <button class="tab" data-filter="积分">积分</button>
+            </div>
+            <div id="memberList" class="member-list"></div>
+        </div>
+
+        <!-- 右侧会员详情 -->
+        <div class="detail-panel" id="detailPanel">
+            <div class="empty-tip">请从左侧选择会员</div>
+        </div>
+    </main>
+
+    <!-- 快速开卡弹窗 -->
+    <div class="mask" id="createMask" hidden>
+        <div class="create-panel">
+            <div class="cp-head">
+                <span class="cp-title">🧾 新建会员</span>
+                <span class="cp-sub">开卡后同步到 <b>扫码点餐</b> 与 <b>老板助手</b></span>
+                <button class="rp-close" onclick="closeCreate()">✕</button>
+            </div>
+            <div class="cp-body">
+                <div class="cp-form">
+                    <div class="cp-section">会员资料 <em>仅手机号与姓名为必填，其余可留空后补</em></div>
+                    <div class="cp-row">
+                        <label><i>*</i>手机号</label>
+                        <div class="phone-wrap">
+                            <input type="tel" id="cPhone" maxlength="11" placeholder="会员唯一标识，也是查询凭据">
+                        </div>
+                    </div>
+                    <div class="cp-row">
+                        <label><i>*</i>姓名</label>
+                        <input type="text" id="cName" maxlength="20" placeholder="会员姓名">
+                    </div>
+                    <div class="cp-row">
+                        <label>性别</label>
+                        <div class="cp-seg" id="cGender">
+                            <button data-g="女" class="on">女</button>
+                            <button data-g="男">男</button>
+                            <button data-g="保密">保密</button>
+                        </div>
+                    </div>
+                    <div class="cp-row">
+                        <label>生日 <em>用于生日自动发券</em></label>
+                        <input type="date" id="cBirthday">
+                    </div>
+                    <div class="cp-row">
+                        <label>会员等级 <em>等级决定折扣与升级门槛</em></label>
+                        <select id="cLevel"></select>
+                    </div>
+                    <div class="cp-row">
+                        <label>推荐人 <em>用于老带新奖励</em></label>
+                        <input type="text" id="cRecommender" maxlength="30" placeholder="手机号或会员卡号，可留空">
+                    </div>
+                    <div class="cp-row switch-row">
+                        <label>同步到扫码点餐 <em>顾客扫桌码即可识别为会员</em></label>
+                        <div class="switch"><input type="checkbox" id="cSync" checked><i></i></div>
+                    </div>
+                    <div class="cp-row switch-row">
+                        <label>短信通知开卡成功 <em>发送卡号、等级与新人券到账提醒</em></label>
+                        <div class="switch"><input type="checkbox" id="cSms" checked><i></i></div>
+                    </div>
+                </div>
+                <div class="cp-preview">
+                    <div class="cp-preview-title">开卡预览 <em>收银员可把这张卡展示给顾客看</em></div>
+                    <div class="member-card-face" id="cardFace">
+                        <div class="mcf-brand">LISHOUFU MEMBER</div>
+                        <div class="mcf-name" id="mcfName">—</div>
+                        <div class="mcf-meta" id="mcfMeta">待填写手机号 · 普通会员</div>
+                        <div class="mcf-nums">
+                            <div><span>储值余额</span><b id="mcfBalance">¥0.00</b></div>
+                            <div><span>赠送金额</span><b id="mcfGift">¥0.00</b></div>
+                        </div>
+                        <div class="mcf-foot" id="mcfFoot"></div>
+                    </div>
+                    <div class="cp-get-title">开卡可领</div>
+                    <div class="cp-get-list" id="cGetList">
+                        <div class="cp-get-item"><span class="cpi-icon">🎟️</span><div><b>加载中…</b><em>正在获取本店开卡权益</em></div></div>
+                    </div>
+                    <button class="rp-submit" id="cSubmit" onclick="confirmCreate()">✔ 保存并开卡</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 会员储值弹窗（宽版） -->
+    <div class="mask" id="rechargeMask" hidden>
+        <div class="recharge-panel wide">
+            <div class="rp-head">
+                <span class="rp-title">💳 会员储值</span>
+                <span class="rp-member" id="rpMember">—</span>
+                <button class="rp-close" onclick="closeRecharge()">✕</button>
+            </div>
+            <div class="rp-stats">
+                <div class="rp-stat dark"><span>当前余额</span><b id="rsBalance">¥0.00</b><em id="rsGiftIn">含赠送 ¥0.00</em></div>
+                <div class="rp-stat"><span>累计充值</span><b id="rsRecharge">¥0.00</b></div>
+                <div class="rp-stat"><span>累计赠送</span><b id="rsGiftTotal">¥0.00</b></div>
+            </div>
+            <div class="rp-body2">
+                <div class="rp-left">
+                    <div class="rp-label">选择储值档位 <em>档位与赠送比例由店长在「优惠活动」里配置，这里只做选择</em></div>
+                    <div class="rp-plans2" id="rpPlans">
+                        <div class="rp-loading">正在获取储值活动…</div>
+                    </div>
+                    <div class="rp-row">
+                        <label>自定义金额</label>
+                        <input type="number" id="rpAmount" min="1" max="100000" step="0.01" placeholder="输入充值金额">
+                        <button class="rp-clear" onclick="clearAmount()">清零</button>
+                    </div>
+                    <div class="rp-label" style="margin-top:14px">收款方式</div>
+                    <div class="rp-pays2" id="rpPays">
+                        <button class="rp-pay on" data-pm="扫码支付"><b>📱</b><span>扫码支付</span><em>微信 / 支付宝</em></button>
+                        <button class="rp-pay" data-pm="现金"><b>💵</b><span>现金</span><em>开箱找零</em></button>
+                        <button class="rp-pay" data-pm="银行卡"><b>💳</b><span>银行卡</span><em>刷卡收单</em></button>
+                    </div>
+                    <div class="rp-total"><span>实收</span><b id="rpTotal">¥0.00</b></div>
+                </div>
+                <div class="rp-right">
+                    <div class="rp-after">
+                        <div class="rp-after-label">储值后余额 <em>赠送金额与本金同账户，退卡时只退未消费本金</em></div>
+                        <div class="rp-after-card">
+                            <span>储值后余额</span>
+                            <b id="rsAfter">¥0.00</b>
+                            <div class="rp-after-nums">
+                                <div>本次实存 <em id="rsThisPay">¥0.00</em></div>
+                                <div>本次赠送 <em id="rsThisGift">+¥0.00</em></div>
+                                <div>原余额 <em id="rsOld">¥0.00</em></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="rp-label">赠送规则 <em>阶梯</em></div>
+                    <table class="rp-rules" id="rpRules">
+                        <tr><th>充值金额</th><th>赠送</th><th>到账</th></tr>
+                    </table>
+                    <div class="rp-sms">
+                        <span>储值短信通知顾客 <em>发送充值金额、赠送金额与最新余额</em></span>
+                        <div class="switch"><input type="checkbox" id="rpSms" checked><i></i></div>
+                    </div>
+                    <div class="rp-note2">赠送金额不可提现、不可退卡折现；储值当笔消费不再参与与赠送部分的三倍优惠。</div>
+                </div>
+            </div>
+            <button class="rp-submit wide" id="rpSubmit" onclick="confirmRecharge()">🧾 确认储值并打印凭证</button>
+        </div>
+    </div>
+
+    <!-- 退卡确认弹窗 -->
+    <div class="mask" id="refundMask" hidden>
+        <div class="refund-panel">
+            <div class="rp-head"><span class="rp-title">🔄 会员退卡</span>
+                <button class="rp-close" onclick="closeRefund()">✕</button></div>
+            <div class="refund-body" id="refundBody"></div>
+            <button class="rp-refund-btn" id="refundBtn" onclick="confirmRefund()">确认退卡并退款</button>
+        </div>
+    </div>
+
+    <!-- 手动发券弹窗 -->
+    <div class="mask" id="couponMask" hidden>
+        <div class="coupon-panel">
+            <div class="rp-head">
+                <span class="rp-title">🎫 发券</span>
+                <span class="rp-member" id="cpTarget">选择会员后发放</span>
+                <button class="rp-close" onclick="closeCoupon()">✕</button>
+            </div>
+            <div class="cp-form" style="padding:16px 22px 0">
+                <div class="cp-row">
+                    <label><i>*</i>会员</label>
+                    <input type="text" id="cpSearch" maxlength="30" placeholder="手机号 / 姓名 / 卡号">
+                </div>
+                <div class="cp-pick-list" id="cpPickList"></div>
+                <div class="cp-row">
+                    <label><i>*</i>券面额</label>
+                    <input type="number" id="cpAmount" min="1" max="10000" step="0.01" placeholder="抵扣金额，如 20">
+                </div>
+                <div class="cp-row">
+                    <label>使用门槛</label>
+                    <input type="number" id="cpMin" min="0" step="0.01" placeholder="0 = 无门槛">
+                </div>
+                <div class="cp-row">
+                    <label>有效期</label>
+                    <input type="number" id="cpDays" min="0" max="3650" step="1" value="30" placeholder="天数，0 = 永久">
+                </div>
+                <div class="cp-row">
+                    <label>券名</label>
+                    <input type="text" id="cpTitle" maxlength="20" placeholder="默认「专项代金券」">
+                </div>
+            </div>
+            <button class="rp-refund-btn" id="cpSubmit" onclick="confirmIssue()">确认发券</button>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="member.js"></script>
+</body>
+</html>

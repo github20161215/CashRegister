@@ -1,0 +1,91 @@
+/**
+ * API请求封装（对接 Yii2 后端，与收银机同一套接口）
+ * 后端响应格式：{ success: true|false, message: '', data: ... }
+ * 统一约定：resolve 整个响应体；网络/HTTP 错误 reject + toast
+ */
+
+// 后端地址：app_config.api_base（设置页可改），默认本机 8081
+export function baseUrl() {
+  const config = uni.getStorageSync('app_config')
+  return (config && config.api_base) || 'http://192.168.1.10:8081'
+}
+
+function buildUrl(path) {
+  let url = path
+  if (url.indexOf('http') !== 0) {
+    url = baseUrl() + '/index.php?' + path.replace(/^\//, '')
+  }
+  return url
+}
+export { buildUrl }
+
+/**
+ * 图片相对路径 → 可直接用于 <image> 的绝对地址。
+ *
+ * 后端统一只存「相对路径」（uploads/products/SH-1027/202610/xxx.jpg），
+ * 各端拼自己的后端基址，否则收银台上传的菜品图在点餐宝上会 404（图裂）。
+ *
+ * @param {string} p 相对路径；已是绝对地址或 base64 时原样返回
+ * @returns {string}
+ */
+export function imgUrl(p) {
+  p = String(p == null ? '' : p).trim()
+  if (!p) return ''
+  if (/^https?:\/\//i.test(p) || p.indexOf('data:image/') === 0) return p
+  return baseUrl() + '/' + p.replace(/^\/+/, '')
+}
+
+const TIMEOUT = 15000
+
+function request(options) {
+  return new Promise((resolve, reject) => {
+    const config = uni.getStorageSync('app_config')
+    const header = { 'Content-Type': 'application/json' }
+    // 机器码头：与收银机一致，用于店铺绑定识别（PAD 绑定后生效，未绑定回落默认店）
+    if (config && config.machineCode) header['X-Machine-Code'] = config.machineCode
+
+    uni.request({
+      url: buildUrl(options.url),
+      method: options.method || 'POST',
+      data: options.data || {},
+      header,
+      timeout: TIMEOUT,
+      success: (res) => {
+        if (res.statusCode >= 200 && res.statusCode < 400) {
+          resolve(res.data)
+        } else if (res.statusCode === 401 || res.statusCode === 403) {
+          uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
+          uni.removeStorageSync('user_info')
+          setTimeout(() => uni.reLaunch({ url: '/pages/common/login/login' }), 1200)
+          reject(res)
+        } else {
+          uni.showToast({ title: '请求失败(' + res.statusCode + ')', icon: 'none' })
+          reject(res)
+        }
+      },
+      fail: (err) => {
+        const msg = (err.errMsg || '').indexOf('timeout') > -1 ? '请求超时，请检查网络' : '无法连接收银服务'
+        uni.showToast({ title: msg, icon: 'none' })
+        reject(err)
+      }
+    })
+  })
+}
+
+// POST JSON（后端接口绝大多数是 POST + JSON body）
+export function post(path, data = {}) {
+  // 统一带上操作人，供服务端 writeOpLog / posTableCtx 使用
+  const user = uni.getStorageSync('user_info')
+  const config = uni.getStorageSync('app_config')
+  const payload = Object.assign({
+    operatorNo: (user && user.employeeNo) || '',
+    device: (config && config.deviceName) || '点餐宝'
+  }, data)
+  return request({ url: path, method: 'POST', data: payload })
+}
+
+export function get(path, data = {}) {
+  return request({ url: path, method: 'POST', data })
+}
+
+export default { post, get, baseUrl, buildUrl, imgUrl }

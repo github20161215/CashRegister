@@ -1,0 +1,372 @@
+<template>
+  <view class="perm-page">
+    <!-- ============ 导航栏 ============ -->
+    <view class="nb">
+      <view class="nb-btn" @click="goBack">
+        <lsf-icon name="back" :size="22" />
+      </view>
+      <view class="nb-title-wrap">
+        <text class="nb-title">角色权限</text>
+      </view>
+      <view class="nb-right" @click="save">
+        <text class="save-btn" :class="{ dim: saving }">保存</text>
+      </view>
+    </view>
+
+    <scroll-view class="body" scroll-y>
+      <!-- 骨架屏 -->
+      <view v-if="loading && !loaded" class="skeleton">
+        <view class="sk-block sk-chips"></view>
+        <view class="sk-block sk-card"></view>
+        <view class="sk-block sk-card"></view>
+      </view>
+
+      <!-- 加载失败 -->
+      <view v-else-if="error && !loaded" class="empty">
+        <view class="empty-ic"><lsf-icon name="warn" :size="26" /></view>
+        <view class="empty-title">权限配置加载失败</view>
+        <view class="empty-sub">{{ error }}</view>
+        <view class="empty-btn" @click="load"><text>重新加载</text></view>
+      </view>
+
+      <template v-else>
+        <!-- ============ 角色 tabs ============ -->
+        <scroll-view class="chips" scroll-x :show-scrollbar="false">
+          <view
+            v-for="r in roleNames"
+            :key="r"
+            class="chip"
+            :class="{ on: cur === r }"
+            @click="switchRole(r)"
+          >{{ r }}</view>
+        </scroll-view>
+
+        <!-- ============ 计数 + 全选 ============ -->
+        <view class="count-line">
+          <text class="count">共 {{ totalItems }} 项权限 · 已勾选 {{ checkedCount }} 项</text>
+          <text class="all-btn" @click="toggleAll">全选</text>
+        </view>
+
+        <!-- ============ 权限分组 ============ -->
+        <view v-for="(items, group) in catalog" :key="group" class="group-sec">
+          <view class="group-title">{{ group }}</view>
+          <view class="card">
+            <view
+              v-for="(label, key) in items"
+              :key="key"
+              class="p-row"
+              :class="{ split: !isFirst(items, key) }"
+              @click="flip(key)"
+            >
+              <view class="cb" :class="{ on: checked[key] }">
+                <lsf-icon v-if="checked[key]" name="check" :size="13" />
+              </view>
+              <text class="p-label">{{ label }}</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="tip">
+          <lsf-icon name="shield" :size="13" />
+          <text>权限按角色生效，保存后该岗位所有员工在收银机上的可用功能同步更新</text>
+        </view>
+      </template>
+    </scroll-view>
+  </view>
+</template>
+
+<script>
+import boss from '@/api/boss.js'
+import storage from '@/utils/storage.js'
+import LsfIcon from '@/components/lsf-icon/lsf-icon.vue'
+import { goBackOr } from '@/utils/nav.js'
+
+export default {
+  components: { LsfIcon },
+  data() {
+    return {
+      loading: false,
+      loaded: false,
+      error: '',
+      saving: false,
+      roleNames: [],
+      catalog: {},
+      // 每个角色的勾选状态：{ 角色名: { key: 0|1 } }
+      permMap: {},
+      cur: '',
+      dirty: false
+    }
+  },
+  computed: {
+    checked() {
+      return this.permMap[this.cur] || {}
+    },
+    totalItems() {
+      let n = 0
+      Object.values(this.catalog).forEach(items => { n += Object.keys(items).length })
+      return n
+    },
+    checkedCount() {
+      return Object.values(this.checked).filter(v => v).length
+    }
+  },
+  onLoad(query) {
+    if (!storage.token.get()) {
+      uni.reLaunch({ url: '/pages/common/login/login' })
+      return
+    }
+    this.presetRole = query && query.role ? decodeURIComponent(query.role) : ''
+  },
+  onShow() {
+    if (storage.token.get() && !this.loaded) this.load()
+  },
+  methods: {
+    goBack() { goBackOr('/pages/boss/staff/staff') },
+
+    async load() {
+      if (this.loading) return
+      this.loading = true
+      this.error = ''
+      try {
+        const data = await boss.rolePerm()
+        this.catalog = data.catalog || {}
+        const map = {}
+        const names = []
+        ;(data.roles || []).forEach(r => {
+          names.push(r.name)
+          map[r.name] = Object.assign({}, r.permissions || {})
+        })
+        this.roleNames = names
+        this.permMap = map
+        this.cur = (this.presetRole && names.indexOf(this.presetRole) >= 0)
+          ? this.presetRole
+          : (names[0] || '')
+        this.loaded = true
+      } catch (e) {
+        if (e && e.code === 401) return
+        this.error = (e && (e.message || e.errMsg)) || '网络异常，请稍后重试'
+      } finally {
+        this.loading = false
+      }
+    },
+
+    isFirst(items, key) {
+      return Object.keys(items)[0] === key
+    },
+
+    switchRole(r) {
+      if (this.cur === r) return
+      if (this.dirty) {
+        uni.showToast({ title: '有未保存的修改，请先保存', icon: 'none' })
+        return
+      }
+      this.cur = r
+    },
+
+    flip(key) {
+      const m = this.permMap[this.cur] || {}
+      this.$set(this.permMap, this.cur, Object.assign({}, m, { [key]: m[key] ? 0 : 1 }))
+      this.dirty = true
+    },
+
+    toggleAll() {
+      const all = this.checkedCount === this.totalItems
+      const next = {}
+      Object.values(this.catalog).forEach(items => {
+        Object.keys(items).forEach(k => { next[k] = all ? 0 : 1 })
+      })
+      this.$set(this.permMap, this.cur, next)
+      this.dirty = true
+    },
+
+    async save() {
+      if (this.saving || !this.cur) return
+      this.saving = true
+      try {
+        await boss.rolePermSave(this.cur, this.permMap[this.cur] || {})
+        this.dirty = false
+        uni.showToast({ title: '权限已保存', icon: 'success' })
+      } catch (e) {
+        if (e && e.code === 401) return
+        uni.showToast({ title: (e && (e.message || e.errMsg)) || '保存失败', icon: 'none' })
+      } finally {
+        this.saving = false
+      }
+    }
+  }
+}
+</script>
+
+<style scoped>
+.perm-page {
+  min-height: 100vh;
+  background: #F4F6FA;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ===================== 导航栏 ===================== */
+.nb {
+  display: flex;
+  align-items: center;
+  padding: 10px 14px;
+  padding-top: calc(10px + env(safe-area-inset-top));
+  background: #fff;
+  border-bottom: 1px solid #EEF2F8;
+}
+.nb-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #0F172A;
+  flex: 0 0 auto;
+}
+.nb-title-wrap { flex: 1; text-align: center; }
+.nb-title { font-size: 16px; font-weight: 600; color: #0F172A; }
+.nb-right { min-width: 34px; display: flex; justify-content: flex-end; }
+.save-btn {
+  font-size: 14.5px;
+  color: #2563EB;
+  font-weight: 500;
+  padding: 6px 2px;
+}
+.save-btn.dim { opacity: 0.5; }
+
+/* ===================== 内容 ===================== */
+.body {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 16px 34px;
+  box-sizing: border-box;
+}
+
+/* 骨架屏 */
+.skeleton { margin-top: 2px; }
+.sk-block {
+  border-radius: 14px;
+  background: linear-gradient(90deg, #EDF1F7 25%, #F6F8FB 40%, #EDF1F7 55%);
+  background-size: 400% 100%;
+  animation: shine 1.3s infinite;
+}
+.sk-chips { height: 34px; margin-bottom: 14px; border-radius: 10px; }
+.sk-card { height: 150px; margin-bottom: 12px; }
+@keyframes shine {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+
+/* 角色 chips */
+.chips { white-space: nowrap; width: 100%; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 17px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid #E8EDF5;
+  font-size: 13px;
+  color: #475569;
+  margin-right: 8px;
+}
+.chip.on {
+  background: #2563EB;
+  border-color: #2563EB;
+  color: #fff;
+  font-weight: 500;
+}
+
+/* 计数行 */
+.count-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 14px 2px 0;
+}
+.count { font-size: 12px; color: #8A94A6; }
+.all-btn { font-size: 12.5px; color: #2563EB; font-weight: 500; }
+
+/* 分组 */
+.group-sec { margin-top: 4px; }
+.group-title {
+  font-size: 12.5px;
+  color: #8A94A6;
+  margin: 13px 2px 7px;
+}
+.card {
+  background: #fff;
+  border: 1px solid #E8EDF5;
+  border-radius: 14px;
+  padding: 2px 15px;
+}
+.p-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 14px 0;
+}
+.p-row.split { border-top: 1px solid #F1F5F9; }
+
+.cb {
+  width: 21px;
+  height: 21px;
+  border-radius: 7px;
+  border: 1.5px solid #CBD5E1;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+}
+.cb.on {
+  background: #2563EB;
+  border-color: #2563EB;
+  color: #fff;
+}
+.p-label { font-size: 14.5px; color: #0F172A; }
+
+/* 提示 */
+.tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  background: #EFF6FF;
+  border: 1px solid #D7E8FF;
+  border-radius: 11px;
+  padding: 10px 13px;
+  margin-top: 16px;
+  font-size: 12px;
+  color: #1D4ED8;
+  line-height: 1.55;
+}
+.tip .lsf-icon { margin-top: 1.5px; flex: 0 0 auto; }
+
+/* 空态 */
+.empty { text-align: center; padding: 60px 20px 0; }
+.empty-ic {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 14px;
+  border-radius: 18px;
+  background: #F1F5F9;
+  color: #B6C0CE;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.empty-title { font-size: 15px; color: #0F172A; font-weight: 500; }
+.empty-sub { font-size: 12.5px; color: #8A94A6; margin-top: 6px; }
+.empty-btn {
+  display: inline-block;
+  margin-top: 18px;
+  padding: 9px 26px;
+  border-radius: 11px;
+  background: #2563EB;
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+</style>

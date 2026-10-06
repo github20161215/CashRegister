@@ -1,0 +1,305 @@
+<template>
+  <view class="orders-page">
+    <!-- 顶部导航 -->
+    <view class="navbar">
+      <view class="nav-back" @click="goBack">
+        <lsf-icon name="back" :size="18" />
+      </view>
+      <text class="nav-title">订单</text>
+      <view class="nav-right">
+        <view class="nav-ico" @click="onSearchTap"><lsf-icon name="search" :size="19" /></view>
+      </view>
+    </view>
+
+    <!-- 搜索框（点搜索图标展开） -->
+    <view class="search-wrap" v-if="showSearch">
+      <view class="search-box">
+        <lsf-icon name="search" :size="15" />
+        <input
+          class="search-ipt"
+          v-model="keyword"
+          placeholder="搜索单号 / 桌号 / 会员"
+          confirm-type="search"
+          @confirm="reload"
+        />
+        <lsf-icon v-if="keyword" name="close" :size="14" @click="clearKeyword" />
+      </view>
+    </view>
+
+    <!-- 来源 tab -->
+    <scroll-view class="tabs" scroll-x>
+      <view class="tabs-inner">
+        <view
+          v-for="t in tabs" :key="t.key"
+          class="t-item" :class="{ active: tab === t.key }"
+          @click="switchTab(t.key)"
+        >
+          <text>{{ t.name }} {{ counts[t.key] || 0 }}</text>
+        </view>
+      </view>
+    </scroll-view>
+
+    <!-- 合计行 -->
+    <view class="sum-row">
+      <text class="sum-date">{{ summaryText }}</text>
+      <view class="sum-right">
+        <text class="sum-label">合计</text>
+        <text class="sum-val">¥{{ fmt(sum) }}</text>
+      </view>
+    </view>
+
+    <!-- 订单列表 -->
+    <scroll-view class="list" scroll-y @scrolltolower="loadMore">
+      <view class="order-card" v-for="o in list" :key="o.id" @click="goDetail(o)">
+        <view class="oc-head">
+          <view class="oc-left">
+            <text class="oc-no">#{{ shortNo(o.orderNo) }}</text>
+            <text class="oc-src">· {{ o.source }} {{ o.tableNo ? o.tableNo : '' }}</text>
+          </view>
+          <view class="oc-status" :class="statusCls(o.status)">{{ statusText(o.status) }}</view>
+        </view>
+        <text class="oc-summary">{{ o.summary || '—' }}</text>
+        <view class="oc-foot">
+          <text class="oc-time">{{ shortTime(o.time) }} 下单<template v-if="o.paidAt"> · {{ shortTime(o.paidAt) }} 结账</template><template v-if="o.payMethod"> · {{ o.payMethod }}</template><template v-if="o.memberName"> · {{ o.memberName }}</template></text>
+          <text class="oc-amount" :class="{ refunded: o.status === '已退单' }">¥{{ fmt(o.amount) }}</text>
+        </view>
+      </view>
+
+      <view class="empty" v-if="!loading && list.length === 0">
+        <lsf-icon name="doc" :size="42" />
+        <text class="empty-text">暂无订单</text>
+      </view>
+      <view class="load-more" v-if="loading"><text>加载中…</text></view>
+      <view class="load-more" v-else-if="!hasMore && list.length > 0"><text>没有更多了</text></view>
+      <view class="bottom-pad"></view>
+    </scroll-view>
+  </view>
+</template>
+
+<script>
+import { boss } from '@/api/boss.js'
+import { goBackOr } from '@/utils/nav.js'
+
+export default {
+  data() {
+    return {
+      tab: 'all',
+      tabs: [
+        { key: 'all', name: '全部' },
+        { key: 'dine', name: '堂食' },
+        { key: 'scan', name: '扫码' },
+        { key: 'takeout', name: '外卖' }
+      ],
+      counts: {},
+      keyword: '',
+      showSearch: false,
+      list: [],
+      sum: 0,
+      summaryText: '',
+      page: 1,
+      pages: 1,
+      hasMore: false,
+      loading: false
+    }
+  },
+  onLoad() {
+    this.reload()
+  },
+  onShow() {
+    // 从详情返回时若有状态变化则刷新
+    if (this._dirty) {
+      this._dirty = false
+      this.reload()
+    }
+  },
+  methods: {
+    goBack() { goBackOr('/pages/boss/dashboard/dashboard') },
+    onSearchTap() {
+      this.showSearch = !this.showSearch
+      if (!this.showSearch && this.keyword) {
+        this.keyword = ''
+        this.reload()
+      }
+    },
+    clearKeyword() {
+      this.keyword = ''
+      this.reload()
+    },
+    switchTab(k) {
+      if (this.tab === k) return
+      this.tab = k
+      this.reload()
+    },
+    statusText(s) {
+      return s === '已结账' ? '已结账' : (s === '已退单' ? '已退款' : '进行中')
+    },
+    statusCls(s) {
+      return s === '已结账' ? 'done' : (s === '已退单' ? 'refunded' : 'doing')
+    },
+    shortNo(no) {
+      const s = String(no || '')
+      return s.length > 8 ? s.slice(-6) : s
+    },
+    shortTime(t) {
+      const s = String(t || '')
+      return s.length >= 16 ? s.slice(11, 16) : s
+    },
+    fmt(n) {
+      return Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    },
+    async reload() {
+      this.page = 1
+      this.list = []
+      await this.fetchPage()
+    },
+    async loadMore() {
+      if (this.loading || !this.hasMore) return
+      this.page += 1
+      await this.fetchPage()
+    },
+    async fetchPage() {
+      this.loading = true
+      try {
+        const res = await boss.orderList({ tab: this.tab, keyword: this.keyword, page: this.page, pageSize: 20 })
+        this.counts = res.counts || {}
+        this.sum = res.sum || 0
+        this.summaryText = res.summaryText || ''
+        this.pages = res.pages || 1
+        this.hasMore = this.page < this.pages
+        this.list = this.page === 1 ? (res.list || []) : this.list.concat(res.list || [])
+      } catch (e) { /* request 层已 toast */ }
+      this.loading = false
+    },
+    goDetail(o) {
+      uni.navigateTo({ url: '/pages/boss/order-detail/order-detail?id=' + o.id })
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+.orders-page {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: #F1F5F9;
+}
+
+.navbar {
+  display: flex;
+  align-items: center;
+  padding: calc(env(safe-area-inset-top) + 14px) 16px 12px;
+  background: #fff;
+  .nav-back { width: 34px; height: 34px; display: flex; align-items: center; }
+  .nav-title { flex: 1; font-size: 17px; font-weight: 600; color: #0F172A; }
+  .nav-right { display: flex; gap: 16px; }
+  .nav-ico { width: 32px; height: 32px; display: flex; align-items: center; justify-content: flex-end; color: #334155; }
+}
+
+.search-wrap {
+  background: #fff;
+  padding: 0 16px 10px;
+  .search-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #F1F5F9;
+    border-radius: 10px;
+    padding: 8px 12px;
+    color: #94A3B8;
+    .search-ipt { flex: 1; font-size: 13px; color: #0F172A; }
+  }
+}
+
+.tabs {
+  background: #fff;
+  padding: 4px 16px 12px;
+  white-space: nowrap;
+  .tabs-inner { display: inline-flex; gap: 8px; }
+  .t-item {
+    display: inline-block;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: #fff;
+    border: 1px solid #E2E8F0;
+    font-size: 13px;
+    color: #475569;
+    &.active {
+      background: #2563EB;
+      border-color: #2563EB;
+      color: #fff;
+      font-weight: 500;
+    }
+  }
+}
+
+.sum-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px 4px;
+  .sum-date { font-size: 12px; color: #94A3B8; }
+  .sum-right {
+    display: flex; align-items: baseline; gap: 6px;
+    .sum-label { font-size: 12px; color: #64748B; }
+    .sum-val { font-size: 16px; font-weight: 700; color: #0F172A; }
+  }
+}
+
+.list { flex: 1; height: 0; }
+
+.order-card {
+  margin: 10px 16px 0;
+  background: #fff;
+  border-radius: 14px;
+  padding: 14px 16px;
+  .oc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    .oc-left { display: flex; align-items: baseline; gap: 4px; }
+    .oc-no { font-size: 15px; font-weight: 700; color: #0F172A; }
+    .oc-src { font-size: 12px; color: #94A3B8; }
+    .oc-status {
+      font-size: 11px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      &.done { background: #ECFDF5; color: #059669; }
+      &.doing { background: #EFF6FF; color: #2563EB; }
+      &.refunded { background: #FEF2F2; color: #DC2626; }
+    }
+  }
+  .oc-summary {
+    display: block;
+    margin-top: 10px;
+    font-size: 14px;
+    color: #0F172A;
+    font-weight: 500;
+  }
+  .oc-foot {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-top: 10px;
+    .oc-time { font-size: 11px; color: #94A3B8; flex: 1; margin-right: 8px; }
+    .oc-amount {
+      font-size: 16px;
+      font-weight: 700;
+      color: #0F172A;
+      &.refunded { color: #CBD5E1; text-decoration: line-through; }
+    }
+  }
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 70px 0;
+  color: #CBD5E1;
+  .empty-text { margin-top: 12px; font-size: 13px; color: #94A3B8; }
+}
+
+.load-more { text-align: center; padding: 14px 0 4px; font-size: 12px; color: #94A3B8; }
+.bottom-pad { height: calc(env(safe-area-inset-bottom) + 20px); }
+</style>
