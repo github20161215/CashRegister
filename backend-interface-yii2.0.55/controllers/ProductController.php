@@ -29,6 +29,7 @@ class ProductController extends TblgoodsController
     private const TAX_TYPES = ['价内含税', '价外加税', '固定金额'];
     private const TAGS = ['', '招牌', '新品'];
 
+    // 纯无状态 API（Bearer / 机器码 / KDS 自定义 header 鉴权，无 cookie/session），CSRF 不适用；决策依据见 controllers/AuthGate.php 头注
     public $enableCsrfValidation = false;
 
     // ==================== 辅助 ====================

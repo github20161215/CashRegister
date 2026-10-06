@@ -140,6 +140,7 @@ if (!$model->save()) {
 use Yii;
 class HaircutController extends \yii\web\Controller
 {
+	// 纯无状态 API（Bearer / 机器码 / KDS 自定义 header 鉴权，无 cookie/session），CSRF 不适用；决策依据见 controllers/AuthGate.php 头注
 	public $enableCsrfValidation = false;
 	
 	

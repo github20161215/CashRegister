@@ -17,6 +17,18 @@ namespace app\controllers;
  *
  * 拒绝响应统一 HTTP 200 + { success:false, code:401, message }，
  * 各端 request 层按业务码/ success 字段展示提示。
+ *
+ * ── 为什么不开 CSRF（enableCsrfValidation=false）─────────────────────────────
+ * 本服务是纯无状态 API：凭据只经 Bearer / X-Machine-Code / X-Kds-Token 自定义
+ * header 与 JSON body 传递，浏览器从不获得可自动附带的 cookie/session
+ * （config/web.php 已设 user.enableSession=false，实测响应无 Set-Cookie）。
+ * 经典 CSRF 依赖浏览器自动附带的跨站凭据：
+ *   - 自定义 header 跨站页面无法伪造（同源策略）→ Bearer/机器码/KDS 凭据免疫；
+ *   - 跨站可发 simple 表单 POST，但本接口全部 json_decode(raw body)，
+ *     form 编码解析不出 JSON → 无效。
+ * 因此当前无需 CSRF token。若未来引入 cookie/session 鉴权（如后台网页直接
+ * 挂 session），必须同步开启 CSRF 校验——这是本注释存在的意义。
+ * ────────────────────────────────────────────────────────────────────────────
  */
 trait AuthGate
 {

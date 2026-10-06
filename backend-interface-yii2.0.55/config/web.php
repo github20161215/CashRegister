@@ -31,7 +31,12 @@ $config = [
         ],
         'user' => [
             'identityClass' => \app\models\User::class,
-            'enableAutoLogin' => true,
+            // 纯无状态 API 模式（2026-10-06 安全修复固化）：
+            // 鉴权全部走 AuthGate trait（Bearer header / X-Machine-Code / X-Kds-Token / JSON body orderKey），
+            // 不使用 cookie/session。enableSession=false 禁止 Yii 启动会话下发 PHPSESSID，
+            // 否则浏览器获得自动携带的凭据后，跨站表单 POST 即构成 CSRF 面（那时必须同步开 CSRF）。
+            'enableSession' => false,
+            'loginUrl' => null,
         ],
         'errorHandler' => [
             'errorAction' => 'site/error',

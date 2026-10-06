@@ -12,6 +12,7 @@ class PaymentController extends \yii\web\Controller
 {
     use AuthGate;
 
+    // 纯无状态 API（Bearer / 机器码 / KDS 自定义 header 鉴权，无 cookie/session），CSRF 不适用；决策依据见 controllers/AuthGate.php 头注
     public $enableCsrfValidation = false;
 
     /** L2 必须登录令牌：退款（伪造收款记录/任意退款属高危） */
