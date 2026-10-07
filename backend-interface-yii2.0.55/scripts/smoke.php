@@ -42,6 +42,19 @@ const SMOKE    = 'SMOKE冒烟测试';            // 造单标记（remark / 退�
 
 $KEEP = in_array('--keep', $argv, true);
 
+/** 本机机器码绑定的店铺码（与后端 currentShopCode() 同口径：status='正常' 的最后一条绑定） */
+function shopCode(): string
+{
+    static $s = null;
+    if ($s !== null) return $s;
+    $st = db()->prepare("SELECT shop_code FROM tbl_device_binds
+                          WHERE REPLACE(machine_code, '-', '') = REPLACE(?, '-', '') AND status = '正常'
+                          ORDER BY id DESC LIMIT 1");
+    $st->execute([MC]);
+    $s = (string)($st->fetchColumn() ?: 'SH-1027');
+    return $s;
+}
+
 /* ============================================================
  * 基础设施：数据库 / HTTP / 内建服务器
  * ========================================================== */
@@ -493,6 +506,47 @@ try {
     chk('会员查询放行（业务结果不锁定）',
         $r['status'] === 200 && ($r['body']['code'] ?? 0) !== 401 && isset($r['body']['success']),
         json_encode($r['body'], JSON_UNESCAPED_UNICODE));
+
+    /* ---------- G6 订单列表口径一致性 ---------- */
+    section('G6 订单列表口径一致性');
+
+    // a) 收银端列表的 all 计数必须等于库内本店订单总数（店铺隔离 / 过滤条件回归）
+    $r = req('tblgoods/pos-order-list', ['page' => 1, 'pageSize' => 5], ['X-Machine-Code' => MC]);
+    $dbAll = (int)db()->query("SELECT COUNT(*) FROM tbl_orders WHERE shop_code = " . db()->quote(shopCode()))->fetchColumn();
+    chk('收银端订单列表 all 计数 = 库内本店订单数',
+        (int)($r['body']['data']['counts']['all'] ?? -1) === $dbAll,
+        'api=' . json_encode($r['body']['data']['counts'] ?? null, JSON_UNESCAPED_UNICODE) . ' db=' . $dbAll);
+
+    // b) 老板端来源分组的 SQL 不变量：Cashier 可能为 NULL，必须 COALESCE 归一后比较，
+    //    否则这些单既不在堂食也不在自助里（counts 加不齐、tab 里丢单）。表达式须与
+    //    TblgoodsBossTrait::actionBossOrderList 的 $tabWhere 保持一致。
+    $g = db()->query("SELECT COUNT(*) a,
+                             SUM(COALESCE(Cashier, '') <> '') d,
+                             SUM(COALESCE(Cashier, '') = '') s
+                        FROM tbl_orders WHERE shop_code = " . db()->quote(shopCode()))->fetch();
+    chk('老板端来源分组可加齐（NULL 收银员不漏单）',
+        (int)$g['a'] === (int)$g['d'] + (int)$g['s'] + 0, json_encode($g, JSON_UNESCAPED_UNICODE));
+
+    // c) 桌台幽灵占用自愈：桌台 OrderId 指向已不存在的订单时，table-list 必须就地把桌台复位为空闲，
+    //    否则前端会显示「用餐中 + 幽灵金额」、点进去查不到单。
+    $ghostNo = 'SMOKE-GH';
+    db()->prepare("DELETE FROM tbl_tables WHERE shop_code = ? AND TableNo = ?")->execute([shopCode(), $ghostNo]);
+    db()->prepare("INSERT INTO tbl_tables (shop_code, TableNo, Area, People, TableType, Bookable, Enabled, Status, Amount, OrderId, OrderedCount)
+                   VALUES (?, ?, '测试', 2, '方桌', 0, 1, '用餐中', 88.88, 999999999, 3)")
+        ->execute([shopCode(), $ghostNo]);
+    $r = req('tblgoods/table-list');
+    $ghost = null;
+    foreach ((array)($r['body']['data']['list'] ?? []) as $t) {
+        if ((string)$t['tableNo'] === $ghostNo) { $ghost = $t; break; }
+    }
+    $grow = db()->prepare("SELECT Status, Amount, OrderId FROM tbl_tables WHERE shop_code = ? AND TableNo = ?");
+    $grow->execute([shopCode(), $ghostNo]);
+    $gdb = $grow->fetch();
+    chk('桌台幽灵占用被自愈为空闲（接口 + 库内同时复位）',
+        $ghost !== null && ($ghost['state'] ?? '') === 'idle'
+        && (string)($gdb['Status'] ?? '') === '空闲' && (int)($gdb['OrderId'] ?? -1) === 0,
+        'api=' . json_encode($ghost, JSON_UNESCAPED_UNICODE) . ' db=' . json_encode($gdb, JSON_UNESCAPED_UNICODE));
+    db()->prepare("DELETE FROM tbl_tables WHERE shop_code = ? AND TableNo = ?")->execute([shopCode(), $ghostNo]);
 
 } catch (Throwable $e) {
     $FAIL++;

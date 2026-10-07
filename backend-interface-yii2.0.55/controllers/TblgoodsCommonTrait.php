@@ -924,6 +924,39 @@ trait TblgoodsCommonTrait
 			   FROM tbl_tables WHERE shop_code = :c ORDER BY Id ASC',
 			[':c' => $shopCode])->queryAll();
 
+		// 自愈：桌台 OrderId 指向的订单已不存在（订单被删但桌台未复位的历史脏数据）→
+		// 否则桌台会成「幽灵占用」（显示用餐中 + 金额，点进去却查不到单）。直接复位为空闲。
+		$refIds = [];
+		foreach ($rows as $r) {
+			$oid = (int)$r['OrderId'];
+			if ($oid > 0) $refIds[$oid] = true;
+		}
+		if ($refIds) {
+			$ids = array_keys($refIds);
+			$ph = [];
+			$b = [':c' => $shopCode];
+			foreach ($ids as $i => $oid) { $ph[] = ':o' . $i; $b[':o' . $i] = $oid; }
+			$alive = $db->createCommand(
+				'SELECT Id FROM tbl_orders WHERE shop_code = :c AND Id IN (' . implode(',', $ph) . ')', $b
+			)->queryColumn();
+			$alive = array_map('intval', $alive);
+			foreach ($rows as $i => $r) {
+				$oid = (int)$r['OrderId'];
+				if ($oid > 0 && !in_array($oid, $alive, true)) {
+					$db->createCommand()->update('tbl_tables', [
+						'Status' => '空闲', 'OrderedCount' => 0, 'ServedCount' => 0,
+						'Amount' => 0, 'Duration' => 0, 'OrderId' => 0,
+					], ['Id' => (int)$r['Id']])->execute();
+					$rows[$i]['Status'] = '空闲';
+					$rows[$i]['OrderedCount'] = 0;
+					$rows[$i]['ServedCount'] = 0;
+					$rows[$i]['Amount'] = 0;
+					$rows[$i]['Duration'] = 0;
+					$rows[$i]['OrderId'] = 0;
+				}
+			}
+		}
+
 		// 本店在职员工（开台服务员下拉）
 		$staff = [];
 		foreach ($db->createCommand(

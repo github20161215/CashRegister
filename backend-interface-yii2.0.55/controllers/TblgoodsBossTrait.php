@@ -2694,11 +2694,14 @@ trait TblgoodsBossTrait
 		$pageSize = (int)($data['pageSize'] ?? 20);
 		if ($pageSize < 1 || $pageSize > 50) $pageSize = 20;
 
-		// 来源：POS 点餐（Cashier 非空）= 堂食；无收银员 = 扫码点餐；外卖暂无渠道
+		// 来源：POS 点餐（有收银员）= 堂食；无收银员 = 无收银员渠道（扫码点餐/点餐宝自助）；外卖暂无渠道
+		// 注意：Cashier 可能为 NULL（开台占位单多为 NULL），直接 `= ''` / `<> ''` 会让这些单
+		// 既不在堂食也不在自助里 —— counts 加不齐、且被行上标为「扫码点餐」却在 tab 里找不到。
+		// 故统一用 COALESCE 归一化后再比较。
 		$tabWhere = [
 			'all'    => '1=1',
-			'dine'   => "o.Cashier <> ''",
-			'scan'   => "o.Cashier = ''",
+			'dine'   => "COALESCE(o.Cashier, '') <> ''",
+			'scan'   => "COALESCE(o.Cashier, '') = ''",
 			'takeout'=> '1=0',
 		];
 		$tw = $tabWhere[$tab] ?? '1=1';
