@@ -8,6 +8,13 @@
       }
     },
     {
+      "path": "pages/server-addr/server-addr",
+      "style": {
+        "navigationBarTitleText": "收银服务地址",
+        "navigationStyle": "custom"
+      }
+    },
+    {
       "path": "pages/boss/store/store",
       "style": {
         "navigationBarTitleText": "门店管理",

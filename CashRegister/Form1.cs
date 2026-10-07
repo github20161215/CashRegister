@@ -3,6 +3,7 @@ using System;
 using System.Drawing.Printing;
 using System.IO;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -284,6 +285,331 @@ namespace CashRegister
                 webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(msg, JsonOpts));
             }
             catch (Exception ex) { Log("推送网络状态失败: " + ex.Message); }
+
+            // 连不上后端 → 尝试候选地址自愈（内部有 60s 节流与并发保护）
+            if (state == "service-offline") _ = TrySelfHealAsync();
+            // 首次连通时把「当前地址 + 店铺」记入候选簿，供以后自愈使用
+            if (serviceOk && !_bootRemembered) { _bootRemembered = true; _ = RememberCurrentAsync(); }
+        }
+
+        // ===================== 服务器地址自愈（应急改址） =====================
+        // 为什么做成本地能力：后端地址变化时收银端连不上后端、登录页同样连不上，
+        // 根本没法走后端鉴权 → 所以「改地址」这一步必须不依赖后端。
+        // 鉴权如何绕开死结：新地址 ping 通之后，拿店长账号去【新地址】登录校验，
+        // 不依赖旧后端，也就不存在「要先连上才能鉴权」的循环。
+
+        private const int ApiPort = 8081;
+        private static readonly string ServerCfgPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "server.json");
+        private static readonly string CandidateCfgPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "api_candidates.json");
+        private static readonly string[] ManagerRoles = { "店长", "老板", "管理员" };
+        private static readonly HttpClient ProbeHttp = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        private bool _healing = false;
+        private bool _bootRemembered = false;
+        private DateTime _lastHealAt = DateTime.MinValue;
+
+        private class ApiCandidate
+        {
+            public string url { get; set; } = "";
+            public string shop { get; set; } = "";
+            public string shopCode { get; set; } = "";
+            public bool ok { get; set; } = true;
+        }
+
+        private class ApiAddressBook
+        {
+            public string lastShopCode { get; set; } = "";
+            public string lastShopName { get; set; } = "";
+            public List<ApiCandidate> items { get; set; } = new List<ApiCandidate>();
+        }
+
+        /// <summary>规范化基址：补协议 + 去尾斜杠；空串原样返回</summary>
+        private static string NormalizeBase(string url)
+        {
+            var u = (url ?? "").Trim();
+            if (u.Length == 0) return "";
+            if (!u.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !u.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) u = "http://" + u;
+            return u.TrimEnd('/');
+        }
+
+        /// <summary>去重比较用键</summary>
+        private static string BaseKey(string url) { return NormalizeBase(url).ToLowerInvariant(); }
+
+        /// <summary>本机全部 IPv4（用于展示本机 IP、推导扫描网段、生成二维码）</summary>
+        private static List<string> LocalIPv4()
+        {
+            var list = new List<string>();
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        var s = ua.Address.ToString();
+                        if (!list.Contains(s)) list.Add(s);
+                    }
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        /// <summary>"192.168.1.23" / "192.168.1" / "192.168.1.0/24" → "192.168.1"；非法返回空串</summary>
+        private static string NormalizePrefix(string s)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match((s ?? "").Trim(), @"^(\d{1,3})\.(\d{1,3})\.(\d{1,3})");
+            if (!m.Success) return "";
+            for (int i = 1; i <= 3; i++)
+            {
+                int v;
+                if (!int.TryParse(m.Groups[i].Value, out v) || v < 0 || v > 255) return "";
+            }
+            return m.Groups[1].Value + "." + m.Groups[2].Value + "." + m.Groups[3].Value;
+        }
+
+        private static string? ReadServerUrl()
+        {
+            try
+            {
+                if (File.Exists(ServerCfgPath))
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(ServerCfgPath));
+                    if (doc.RootElement.TryGetProperty("url", out var u))
+                    {
+                        var s = u.GetString();
+                        if (!string.IsNullOrWhiteSpace(s)) return NormalizeBase(s!);
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static void WriteServerUrl(string url)
+        {
+            try
+            {
+                File.WriteAllText(ServerCfgPath, JsonSerializer.Serialize(
+                    new Dictionary<string, string> { { "url", NormalizeBase(url) + "/" } },
+                    new JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch { }
+        }
+
+        private static ApiAddressBook LoadAddressBook()
+        {
+            try
+            {
+                if (File.Exists(CandidateCfgPath))
+                {
+                    var bk = JsonSerializer.Deserialize<ApiAddressBook>(File.ReadAllText(CandidateCfgPath));
+                    if (bk != null)
+                    {
+                        if (bk.items == null) bk.items = new List<ApiCandidate>();
+                        return bk;
+                    }
+                }
+            }
+            catch { }
+            return new ApiAddressBook();
+        }
+
+        private static void SaveAddressBook(ApiAddressBook bk)
+        {
+            try { File.WriteAllText(CandidateCfgPath, JsonSerializer.Serialize(bk, new JsonSerializerOptions { WriteIndented = true })); }
+            catch { }
+        }
+
+        /// <summary>把一次成功连接记入候选簿（最近成功的排最前，最多留 8 条）</summary>
+        private void RememberCandidate(string url, string shop, string shopCode)
+        {
+            var bk = LoadAddressBook();
+            var key = BaseKey(url);
+            bk.items.RemoveAll(c => BaseKey(c.url) == key);
+            bk.items.Insert(0, new ApiCandidate { url = NormalizeBase(url), shop = shop, shopCode = shopCode, ok = true });
+            if (bk.items.Count > 8) bk.items.RemoveRange(8, bk.items.Count - 8);
+            if (!string.IsNullOrEmpty(shopCode)) { bk.lastShopCode = shopCode; bk.lastShopName = shop; }
+            SaveAddressBook(bk);
+        }
+
+        /// <summary>启动后首次连通：把当前地址与店铺记入候选簿（自愈的种子数据）</summary>
+        private async Task RememberCurrentAsync()
+        {
+            try
+            {
+                var pr = await ProbeAsync(api.BaseUrl, 2500);
+                if (pr.ok) RememberCandidate(api.BaseUrl, pr.shop, pr.shopCode);
+            }
+            catch { }
+        }
+
+        /// <summary>探测某基址是不是本项目的后端（免鉴权 kds-ping，返回店铺名便于核对）</summary>
+        private static async Task<(bool ok, string shop, string shopCode, long ms, string msg)> ProbeAsync(string url, int timeoutMs = 2500)
+        {
+            var baseUrl = NormalizeBase(url);
+            if (baseUrl.Length == 0) return (false, "", "", 0, "地址为空");
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                using var cts = new System.Threading.CancellationTokenSource(timeoutMs);
+                using var resp = await ProbeHttp.GetAsync(baseUrl + "/index.php?r=tblgoods/kds-ping", cts.Token);
+                var body = await resp.Content.ReadAsStringAsync(cts.Token);
+                sw.Stop();
+                if (!resp.IsSuccessStatusCode) return (false, "", "", sw.ElapsedMilliseconds, "HTTP " + (int)resp.StatusCode);
+                using var doc = JsonDocument.Parse(body);
+                var r = doc.RootElement;
+                if (!(r.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.True))
+                    return (false, "", "", sw.ElapsedMilliseconds, "该地址不是收银后端");
+                var shop = r.TryGetProperty("shop", out var s) ? (s.GetString() ?? "") : "";
+                var code = r.TryGetProperty("shopCode", out var sc) ? (sc.GetString() ?? "") : "";
+                return (true, shop, code, sw.ElapsedMilliseconds, "OK");
+            }
+            catch (OperationCanceledException) { sw.Stop(); return (false, "", "", sw.ElapsedMilliseconds, "连接超时"); }
+            catch (Exception ex) { sw.Stop(); return (false, "", "", sw.ElapsedMilliseconds, ex.Message); }
+        }
+
+        /// <summary>TCP 端口是否可连通（扫网段第一步，比 HTTP 快得多）</summary>
+        private static async Task<bool> TcpOpenAsync(string host, int port, int timeoutMs)
+        {
+            try
+            {
+                using var c = new TcpClient();
+                var t = c.ConnectAsync(host, port);
+                if (await Task.WhenAny(t, Task.Delay(timeoutMs)) != t) return false;
+                await t;
+                return c.Connected;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>扫网段找后端：本机网段优先，再补常见网段；先 TCP 探 8081，再 kds-ping 确认</summary>
+        private async Task<List<ApiCandidate>> ScanLanAsync(List<string> prefixes)
+        {
+            var result = new List<ApiCandidate>();
+            var pres = new List<string>();
+            foreach (var ip in LocalIPv4())
+            {
+                var s = NormalizePrefix(ip);
+                if (s != "" && !pres.Contains(s)) pres.Add(s);   // 本机所在网段优先
+            }
+            foreach (var p in prefixes)
+            {
+                var s = NormalizePrefix(p);
+                if (s != "" && !pres.Contains(s)) pres.Add(s);
+            }
+            foreach (var d in new[] { "192.168.1", "192.168.0", "192.168.2" })
+                if (!pres.Contains(d)) pres.Add(d);
+
+            var hosts = new List<string> { "127.0.0.1" };
+            foreach (var pre in pres)
+                for (int i = 1; i <= 254; i++) hosts.Add(pre + "." + i);
+            foreach (var ip in LocalIPv4()) hosts.Remove(ip);   // 本机自身无需探测
+
+            var hits = new System.Collections.Concurrent.ConcurrentBag<string>();
+            using (var sem = new SemaphoreSlim(64))
+            {
+                var tasks = hosts.Select(async h =>
+                {
+                    await sem.WaitAsync();
+                    try { if (await TcpOpenAsync(h, ApiPort, 260)) hits.Add(h); }
+                    finally { sem.Release(); }
+                }).ToList();
+                await Task.WhenAll(tasks);
+            }
+
+            foreach (var h in hits)
+            {
+                var u = "http://" + h + ":" + ApiPort;
+                var pr = await ProbeAsync(u, 2000);
+                if (pr.ok) result.Add(new ApiCandidate { url = u, shop = pr.shop, shopCode = pr.shopCode, ok = true });
+            }
+            Log($"网段扫描完成：探测 {hosts.Count} 个地址，确认后端 {result.Count} 个");
+            return result;
+        }
+
+        /// <summary>切换后端基址：写 server.json → 重建 ApiClient → 重注入页面基址 → 重推网络状态</summary>
+        private async Task ApplyApiBaseAsync(string url, string? token)
+        {
+            var baseUrl = NormalizeBase(url);
+            if (baseUrl.Length == 0) throw new InvalidOperationException("请填写服务器地址");
+
+            var pr = await ProbeAsync(baseUrl, 2500);
+            if (!pr.ok) throw new InvalidOperationException("无法连接该地址：" + pr.msg);
+
+            // HttpClient.BaseAddress 首次请求后不可修改 → 必须整体重建，不能改字符串
+            var oldUrl = api.BaseUrl;
+            api = new ApiClient(baseUrl + "/");
+            if (!string.IsNullOrEmpty(token)) api.SetAuthToken(token!);
+            WriteServerUrl(baseUrl);
+            RememberCandidate(baseUrl, pr.shop, pr.shopCode);
+
+            try
+            {
+                if (webView?.CoreWebView2 != null)
+                {
+                    // 页面侧拼图片等静态资源地址用（后端只存相对路径）
+                    await webView.CoreWebView2.ExecuteScriptAsync(
+                        "window.__LSF_API_BASE__ = " + JsonSerializer.Serialize(api.BaseUrl) + ";");
+                }
+            }
+            catch (Exception ex) { Log("重新注入后端基址失败: " + ex.Message); }
+
+            _lastNetState = null;          // 强制重推网络状态，让指示灯立刻刷新
+            _bootRemembered = true;
+            await CheckNetworkAsync();
+            Log($"后端地址已切换：{oldUrl} → {baseUrl}（{pr.shop}）");
+        }
+
+        /// <summary>候选地址自愈：连不上时并发探测候选择优，命中即自动切换</summary>
+        private async Task TrySelfHealAsync()
+        {
+            if (_healing) return;
+            if ((DateTime.Now - _lastHealAt).TotalSeconds < 60) return;
+            _healing = true; _lastHealAt = DateTime.Now;
+            try
+            {
+                var bk = LoadAddressBook();
+                var curKey = BaseKey(api.BaseUrl);
+                var cands = new List<string>();
+                foreach (var c in bk.items)
+                    if (BaseKey(c.url) != curKey && !cands.Contains(c.url)) cands.Add(c.url);
+                if (cands.Count == 0) { Log("后端不可达，且无历史候选地址可尝试"); return; }
+
+                foreach (var u in cands)
+                {
+                    var pr = await ProbeAsync(u, 2000);
+                    if (!pr.ok) continue;
+
+                    bool sameShop = string.IsNullOrEmpty(bk.lastShopCode) ||
+                                    string.IsNullOrEmpty(pr.shopCode) ||
+                                    pr.shopCode == bk.lastShopCode;
+                    if (sameShop)
+                    {
+                        Log($"自愈：候选地址可用，自动切换 → {u}（{pr.shop}）");
+                        await ApplyApiBaseAsync(u, null);
+                        PushToPage("apiBaseChanged", new { from = curKey, to = u, shop = pr.shop, auto = true });
+                    }
+                    else
+                    {
+                        // 店铺对不上（可能连到了隔壁门店的后端）→ 不自动切，只提示
+                        Log($"自愈：{u} 可连通但店铺不符（{pr.shopCode} ≠ {bk.lastShopCode}），不自动切换");
+                        PushToPage("apiBaseSuggest", new { url = u, shop = pr.shop, shopCode = pr.shopCode, reason = "店铺不一致" });
+                    }
+                    return;
+                }
+                Log("自愈：全部历史候选地址均不可达");
+            }
+            catch (Exception ex) { Log("自愈异常: " + ex.Message); }
+            finally { _healing = false; }
+        }
+
+        private void PushToPage(string action, object data)
+        {
+            try { webView?.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { action, data }, JsonOpts)); }
+            catch { }
         }
 
         /// <summary>F11 切换 全屏 ↔ 普通窗口（调试时方便看到任务栏/其它窗口）</summary>
@@ -2036,6 +2362,139 @@ namespace CashRegister
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "apiBaseResult", data = new { baseUrl = api.BaseUrl } }, JsonOpts));
                     break;
+
+                // ===== 服务器地址自愈（应急改址）=====
+                // 弹窗数据：当前地址 / 候选簿 / 本机 IP（拼二维码与推导扫描网段）
+                case "apiBaseInfo":
+                    {
+                        var bk = LoadAddressBook();
+                        webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+                        {
+                            action = "apiBaseInfoResult",
+                            data = new
+                            {
+                                baseUrl = api.BaseUrl,
+                                port = ApiPort,
+                                defaultUrl = "http://localhost:" + ApiPort,
+                                lanIps = LocalIPv4(),
+                                lastShopName = bk.lastShopName,
+                                candidates = bk.items.Select(c => new { c.url, c.shop, c.shopCode }).ToList(),
+                            }
+                        }, JsonOpts));
+                        break;
+                    }
+
+                // 测试连接（免鉴权 kds-ping，返回店铺名供人工核对）
+                case "testApiBase":
+                    {
+                        var tUrl = NormalizeBase(root.GetProperty("url").GetString() ?? "");
+                        var pr = await ProbeAsync(tUrl);
+                        webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+                        {
+                            action = "testApiBaseResult",
+                            data = new { url = tUrl, ok = pr.ok, shop = pr.shop, shopCode = pr.shopCode, ms = pr.ms, message = pr.msg }
+                        }, JsonOpts));
+                        break;
+                    }
+
+                // 扫网段找后端（原生 TCP 并发探测，不走浏览器，更快也不受同源限制）
+                case "scanApiBase":
+                    {
+                        var prefixes = new List<string>();
+                        if (root.TryGetProperty("prefixes", out var pfx) && pfx.ValueKind == JsonValueKind.Array)
+                            foreach (var p in pfx.EnumerateArray())
+                            {
+                                var s = (p.GetString() ?? "").Trim();
+                                if (s.Length > 0) prefixes.Add(s);
+                            }
+                        var found = await ScanLanAsync(prefixes);
+                        webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+                        {
+                            action = "scanApiBaseResult",
+                            data = new
+                            {
+                                found = found.Select(c => new { c.url, c.shop, c.shopCode }).ToList(),
+                                count = found.Count,
+                                lanIps = LocalIPv4()
+                            }
+                        }, JsonOpts));
+                        break;
+                    }
+
+                // 应用新地址。requireAuth=true 时先在【新地址】上用店长账号登录校验：
+                // 新地址已 ping 通，所以鉴权能正常走，不依赖旧后端（绕开鸡生蛋）
+                case "applyApiBase":
+                    {
+                        var aUrl = NormalizeBase(root.GetProperty("url").GetString() ?? "");
+                        bool requireAuth = root.TryGetProperty("requireAuth", out var ra) && ra.ValueKind == JsonValueKind.True;
+                        string emp = "", pwd = "";
+                        if (root.TryGetProperty("employeeNo", out var e1)) emp = e1.GetString() ?? "";
+                        if (root.TryGetProperty("password", out var p1)) pwd = p1.GetString() ?? "";
+
+                        bool ok = false; string message = "", shop = "", role = "", name = "", token = ""; bool loggedIn = false;
+                        try
+                        {
+                            if (aUrl.Length == 0) throw new InvalidOperationException("请填写服务器地址");
+
+                            var pr = await ProbeAsync(aUrl);
+                            if (!pr.ok) throw new InvalidOperationException("无法连接该地址：" + pr.msg);
+                            shop = pr.shop;
+
+                            if (requireAuth)
+                            {
+                                if (emp.Trim().Length == 0 || pwd.Length == 0)
+                                    throw new InvalidOperationException("请填写店长工号与密码");
+                                var tmp = new ApiClient(aUrl + "/");
+                                var lr = await tmp.LoginAsync(emp.Trim(), pwd);
+                                if (lr == null || !lr.Success) throw new InvalidOperationException(lr?.Message ?? "账号或密码错误");
+                                if (Array.IndexOf(ManagerRoles, lr.Role) < 0)
+                                    throw new InvalidOperationException("当前账号角色为「" + lr.Role + "」，仅店长/老板可修改服务器地址");
+                                role = lr.Role; name = lr.Name; token = lr.Token ?? ""; loggedIn = true;
+                            }
+
+                            await ApplyApiBaseAsync(aUrl, loggedIn ? token : null);
+                            ok = true; message = "服务器地址已更新";
+                        }
+                        catch (Exception ex) { ok = false; message = ex.Message; }
+
+                        webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+                        {
+                            action = "applyApiBaseResult",
+                            data = new { ok, baseUrl = api.BaseUrl, shop, role, name, loggedIn, message }
+                        }, JsonOpts));
+                        break;
+                    }
+
+                // 恢复默认：按候选簿顺序回退到第一个可连通的地址（无则 localhost）
+                case "restoreApiBase":
+                    {
+                        bool ok = false; string message = "", url = "";
+                        try
+                        {
+                            var bk = LoadAddressBook();
+                            var curKey = BaseKey(api.BaseUrl);
+                            var cands = new List<string>();
+                            foreach (var c in bk.items)
+                                if (BaseKey(c.url) != curKey && !cands.Contains(c.url)) cands.Add(c.url);
+                            cands.Add("http://localhost:" + ApiPort);
+
+                            foreach (var u in cands)
+                            {
+                                var pr = await ProbeAsync(u, 2000);
+                                if (!pr.ok) continue;
+                                await ApplyApiBaseAsync(u, null);
+                                url = u; ok = true; message = "已恢复到 " + u; break;
+                            }
+                            if (!ok) message = "候选地址均不可达，请手动填写";
+                        }
+                        catch (Exception ex) { message = ex.Message; }
+                        webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+                        {
+                            action = "restoreApiBaseResult",
+                            data = new { ok, baseUrl = api.BaseUrl, url, message }
+                        }, JsonOpts));
+                        break;
+                    }
 
             }
         }

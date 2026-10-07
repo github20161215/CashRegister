@@ -62,6 +62,10 @@
         <text class="warn-ico">⚠️</text>
         <text>若 KDS 始终无法连接主收银，请关闭主收银机的<text class="strong">局域网防火墙</text>，再回到本页输入 IP 重新尝试连接。</text>
       </view>
+
+      <view class="adv-link" @click="goAdvanced">
+        <text>找不到主收银？用「扫描局域网 + 服务器地址」自动查找 →</text>
+      </view>
     </scroll-view>
   </view>
 </template>
@@ -89,6 +93,7 @@ export default {
   },
   methods: {
     goBack() { uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/login/login' }) }) },
+    goAdvanced() { uni.navigateTo({ url: '/pages/server-addr/server-addr' }) },
     async doConnect() {
       if (this.connecting) return
       const ip = String(this.ip).trim()
@@ -184,6 +189,8 @@ export default {
 }
 .warn-tip { background: #FEF7E0; color: #92700B; border: 1px solid #F5E4A8; }
 .danger-tip { background: #FDECEC; color: #B42318; border: 1px solid #F5C6C6; margin-bottom: 0; }
+.adv-link { margin-top: 16px; padding: 14px; border-radius: 12px; background: #EEF4FE;
+  color: #1D4ED8; font-size: 13px; text-align: center; line-height: 1.6; }
 .strong { font-weight: 700; }
 .ph { color: #B4BCC9; }
 </style>

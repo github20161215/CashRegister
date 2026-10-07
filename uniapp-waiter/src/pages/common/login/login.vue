@@ -84,6 +84,11 @@
             <text>{{ loading ? '登录中…' : '开始接单' }}</text>
           </view>
         </view>
+
+        <!-- 连不上收银服务时的应急入口：改后端地址 / 扫局域网找后端 -->
+        <view class="server-link" @click="goServerAddr">
+          <text>连不上收银服务？修改服务器地址 →</text>
+        </view>
       </view>
     </view>
   </view>
@@ -171,6 +176,10 @@ export default {
       const colors = ['#2563EB', '#0D9488', '#EA580C', '#7C3AED', '#DC2626', '#0891B2']
       const i = (name || '?').charCodeAt(0) % colors.length
       return colors[i]
+    },
+    // 连不上收银服务时的应急入口：改后端地址 / 扫局域网找后端
+    goServerAddr() {
+      uni.navigateTo({ url: '/pages/server-addr/server-addr' })
     },
     async handleLogin() {
       if (this.loading) return
@@ -354,6 +363,7 @@ export default {
 .remember-text { font-size: 14px; color: #64748B; }
 
 .login-actions { display: flex; gap: 14px; margin-top: 32px; }
+.server-link { margin-top: 22px; text-align: center; font-size: 13px; color: #1D4ED8; }
 .btn-card {
   flex: 1; height: 56px; background: #F4F6FA; border-radius: 12px;
   display: flex; align-items: center; justify-content: center;

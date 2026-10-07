@@ -121,6 +121,10 @@
         <view class="foot-link" @click="switchMode(mode === 'pwd' ? 'sms' : 'pwd')">
           <text>{{ mode === 'pwd' ? '用验证码登录' : '用账号密码登录' }}</text>
         </view>
+        <!-- 连不上收银服务时的应急入口：改后端地址 / 扫局域网找后端 -->
+        <view class="foot-link" @click="goServerAddr">
+          <text>连不上？修改服务器地址</text>
+        </view>
         <view class="ver">立收富 v3.2.1 · 郑州立收网络科技</view>
       </view>
     </view>
@@ -165,6 +169,10 @@ export default {
     this.clearTimer()
   },
   methods: {
+    // 连不上收银服务时的应急入口：改后端地址 / 扫局域网找后端
+    goServerAddr() {
+      uni.navigateTo({ url: '/pages/server-addr/server-addr' })
+    },
     switchMode(m) {
       if (this.mode === m) return
       this.mode = m

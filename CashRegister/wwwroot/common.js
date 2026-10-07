@@ -471,3 +471,291 @@ window.addEventListener('load', function () {
         }, 500);
     });
 })();
+
+/* ===================== 服务器地址自愈弹窗（应急改址） =====================
+ * 为什么做成本地能力：后端地址一变，收银端连不上后端、登录页同样连不上，
+ * 所以「改地址」必须是不依赖后端、且免登录也能打开的操作。
+ * 鉴权怎么绕开死结：新地址 ping 通之后，拿店长账号去【新地址】登录校验
+ * —— 校验针对新地址而不是旧后端，就不存在「要先连上才能鉴权」的循环。
+ * 三层策略：① 候选地址自动自愈（C# 侧，无感）② 扫局域网发现（需确认门店）
+ *          ③ 手动填写（需店长工号+密码）
+ */
+(function (W) {
+    'use strict';
+    const App = W.App = W.App || {};
+    if (App.openServerDialog) return;   // 防重复注入
+
+    const S = { baseUrl: '', lanIps: [], cands: [], found: [], testUrl: '', testOk: false, lastShop: '' };
+    let qrLoaded = false, qrLoading = null;
+
+    const $ = id => document.getElementById(id);
+    const esc = s => App.escapeHtml(s == null ? '' : s);
+    const val = id => { const el = $(id); return el ? String(el.value || '').trim() : ''; };
+
+    function ensureStyles() {
+        if ($('srvDlgStyle')) return;
+        const style = document.createElement('style');
+        style.id = 'srvDlgStyle';
+        style.textContent = [
+            '#srvDlgMask{position:fixed;inset:0;background:rgba(17,24,39,.45);display:none;align-items:center;justify-content:center;z-index:9999}',
+            '#srvDlgMask.show{display:flex}',
+            '.srv-dlg{width:560px;max-height:86vh;overflow:auto;background:#fff;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.22);font-size:14px;color:#1F2937}',
+            '.srv-head{display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid #EEF0F3}',
+            '.srv-title{font-size:16px;font-weight:600}',
+            '.srv-x{border:0;background:transparent;font-size:18px;color:#9AA3AF;cursor:pointer;line-height:1}',
+            '.srv-body{padding:16px 18px 20px}',
+            '.srv-cur{background:#F6F7FA;border-radius:10px;padding:12px 14px;line-height:1.8;word-break:break-all}',
+            '.srv-sec{margin:18px 0 6px;font-size:13px;color:#6B7280;font-weight:600}',
+            '.srv-body > .srv-sec:first-child{margin-top:0}',
+            '.srv-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}',
+            '.srv-btn{border:1px solid #D0D5DD;background:#fff;border-radius:8px;padding:8px 14px;font-size:13px;cursor:pointer;color:#344054}',
+            '.srv-btn:hover{background:#F9FAFB}',
+            '.srv-btn.primary{background:#2563EB;border-color:#2563EB;color:#fff}',
+            '.srv-btn.primary:hover{background:#1D4ED8}',
+            '.srv-btn:disabled{opacity:.5;cursor:not-allowed}',
+            '.srv-item{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid #EEF0F3;border-radius:10px;padding:10px 12px;margin-top:8px}',
+            '.srv-item.now{border-color:#2563EB;background:#F5F9FF}',
+            '.srv-item .m{min-width:0}',
+            '.srv-item .u{font-family:Consolas,monospace;font-size:13px;word-break:break-all}',
+            '.srv-item .s{font-size:12px;color:#6B7280;margin-top:2px}',
+            '.srv-in{width:100%;box-sizing:border-box;border:1px solid #D0D5DD;border-radius:8px;padding:9px 12px;font-size:13px;margin-top:8px;outline:none}',
+            '.srv-in:focus{border-color:#2563EB}',
+            '.srv-2{display:flex;gap:10px}',
+            '.srv-tip{font-size:12px;color:#6B7280;margin-top:8px;line-height:1.7}',
+            '.srv-tip.ok{color:#15803D}',
+            '.srv-tip.err{color:#B91C1C}',
+            '.srv-actions{display:flex;gap:10px;margin-top:18px}',
+            '.srv-qr{display:flex;gap:14px;align-items:center}',
+            '.srv-qr img,.srv-qr canvas{border:1px solid #EEF0F3;border-radius:8px;display:block}'
+        ].join('');
+        document.head.appendChild(style);
+    }
+
+    function buildDom() {
+        if ($('srvDlgMask')) return;
+        const mask = document.createElement('div');
+        mask.id = 'srvDlgMask';
+        mask.innerHTML =
+            '<div class="srv-dlg" role="dialog">' +
+              '<div class="srv-head"><div class="srv-title">收银服务地址</div>' +
+                '<button class="srv-x" id="srvX" type="button">&#10005;</button></div>' +
+              '<div class="srv-body">' +
+                '<div class="srv-cur" id="srvCur">读取中…</div>' +
+                '<div class="srv-sec">① 局域网内找到的主收银</div>' +
+                '<div class="srv-row"><button class="srv-btn" id="srvScan" type="button">扫描局域网</button>' +
+                  '<span class="srv-tip" id="srvScanTip" style="margin-top:0">在本机所在网段内查找收银后端</span></div>' +
+                '<div id="srvFound"></div>' +
+                '<div class="srv-sec">② 历史可用地址</div><div id="srvCands"></div>' +
+                '<div class="srv-sec">③ 手动填写（完整地址，可含端口）</div>' +
+                '<input class="srv-in" id="srvUrl" placeholder="例如 http://192.168.1.10:8081">' +
+                '<div class="srv-row" style="margin-top:8px"><button class="srv-btn" id="srvTest" type="button">测试连接</button>' +
+                  '<span class="srv-tip" id="srvTestTip" style="margin-top:0"></span></div>' +
+                '<div class="srv-sec">店长校验（修改地址需要）</div>' +
+                '<div class="srv-2"><input class="srv-in" id="srvEmp" placeholder="店长工号">' +
+                  '<input class="srv-in" id="srvPwd" type="password" placeholder="密码"></div>' +
+                '<div class="srv-actions">' +
+                  '<button class="srv-btn primary" id="srvApply" type="button">应用并连接</button>' +
+                  '<button class="srv-btn" id="srvRestore" type="button">恢复默认</button></div>' +
+                '<div class="srv-tip" id="srvMsg"></div>' +
+                '<div class="srv-sec">本机地址（其他设备可扫码或手填）</div>' +
+                '<div class="srv-qr"><div id="srvQrBox"></div><div class="srv-tip" id="srvLan" style="margin-top:0"></div></div>' +
+              '</div>' +
+            '</div>';
+        document.body.appendChild(mask);
+
+        $('srvX').addEventListener('click', close);
+        mask.addEventListener('click', e => { if (e.target === mask) close(); });
+        $('srvScan').addEventListener('click', doScan);
+        $('srvTest').addEventListener('click', doTest);
+        $('srvApply').addEventListener('click', () => doApply(S.testOk ? S.testUrl : val('srvUrl')));
+        $('srvRestore').addEventListener('click', doRestore);
+    }
+
+    function msg(t, cls) { const el = $('srvMsg'); if (el) { el.textContent = t || ''; el.className = 'srv-tip ' + (cls || ''); } }
+    function testTip(t, cls) { const el = $('srvTestTip'); if (el) { el.textContent = t || ''; el.className = 'srv-tip ' + (cls || ''); } }
+
+    function open() {
+        ensureStyles(); buildDom();
+        if (!App.isWebView) {
+            App.toast('浏览器调试模式：修改服务器地址需在收银机上操作', 'warn', 3000);
+        }
+        $('srvDlgMask').classList.add('show');
+        msg('');
+        if (!val('srvUrl') && S.baseUrl) $('srvUrl').value = S.baseUrl;
+        App.checkNetwork();      // 打开弹窗顺手重测一次（保留原「点击指示灯重新检测」的行为）
+        App.post('apiBaseInfo');
+    }
+    function close() { const m = $('srvDlgMask'); if (m) m.classList.remove('show'); }
+
+    function render() {
+        const cur = $('srvCur');
+        if (cur) {
+            const lan = (S.lanIps || []).join('、') || '未检测到局域网地址';
+            const shop = S.lastShop ? '（' + esc(S.lastShop) + '）' : '';
+            cur.innerHTML = '当前地址：<b>' + esc(S.baseUrl || '未设置') + '</b>' + shop +
+                            '<br>本机 IP：' + esc(lan);
+        }
+
+        const f = $('srvFound');
+        if (f) {
+            f.innerHTML = !S.found.length
+                ? '<div class="srv-tip">尚未扫描，或该网段内没有其它收银后端</div>'
+                : S.found.map(it =>
+                    '<div class="srv-item"><div class="m"><div class="u">' + esc(it.url) + '</div>' +
+                    '<div class="s">门店：' + esc(it.shop || '未知') + '</div></div>' +
+                    '<button class="srv-btn" data-apply="' + esc(it.url) + '" type="button">使用</button></div>').join('');
+        }
+
+        const c = $('srvCands');
+        if (c) {
+            const k = u => String(u || '').replace(/\/+$/, '').toLowerCase();
+            c.innerHTML = !S.cands.length
+                ? '<div class="srv-tip">暂无历史记录（成功连接一次后会自动记住）</div>'
+                : S.cands.map(it => {
+                    const now = k(it.url) === k(S.baseUrl);
+                    return '<div class="srv-item' + (now ? ' now' : '') + '"><div class="m">' +
+                           '<div class="u">' + esc(it.url) + '</div>' +
+                           '<div class="s">' + esc(it.shop || '') + (now ? ' · 当前使用中' : '') + '</div></div>' +
+                           (now ? '' : '<button class="srv-btn" data-apply="' + esc(it.url) + '" type="button">切换</button>') +
+                           '</div>';
+                }).join('');
+        }
+
+        // 每个「使用 / 切换」都要店长校验（节点每次 render 都是新建的，直接绑即可）
+        const box = $('srvDlgMask');
+        if (box) box.querySelectorAll('[data-apply]').forEach(b => {
+            b.addEventListener('click', () => doApply(b.getAttribute('data-apply')));
+        });
+
+        const tip = $('srvLan');
+        if (tip) {
+            const first = (S.lanIps || [])[0];
+            tip.innerHTML = first
+                ? '局域网地址：<b>http://' + esc(first) + ':8081</b><br>点餐宝 / KDS / 老板端可直接填这个地址。'
+                : '未检测到局域网 IP，请检查网线 / WiFi。';
+        }
+        renderQr();
+    }
+
+    function loadQr() {
+        if (qrLoaded) return Promise.resolve(true);
+        if (qrLoading) return qrLoading;
+        qrLoading = new Promise(res => {
+            const s = document.createElement('script');
+            s.src = 'js/qrcode.min.js';
+            s.onload = () => { qrLoaded = true; res(true); };
+            s.onerror = () => res(false);
+            document.head.appendChild(s);
+        });
+        return qrLoading;
+    }
+
+    function renderQr() {
+        const box = $('srvQrBox');
+        if (!box) return;
+        const first = (S.lanIps || [])[0];
+        if (!first) { box.innerHTML = ''; return; }
+        const text = 'http://' + first + ':8081';
+        loadQr().then(ok => {
+            if (!ok || typeof W.QRCode === 'undefined') { box.innerHTML = '<div class="srv-tip">二维码组件未加载</div>'; return; }
+            box.innerHTML = '';
+            new W.QRCode(box, { text, width: 120, height: 120, correctLevel: W.QRCode.CorrectLevel.M });
+        });
+    }
+
+    function doScan() {
+        const b = $('srvScan'); if (b) b.disabled = true;
+        const t = $('srvScanTip');
+        if (t) { t.className = 'srv-tip'; t.textContent = '扫描中…（约 2~8 秒）'; }
+        App.post('scanApiBase', { prefixes: [] });
+    }
+
+    function doTest() {
+        const url = val('srvUrl');
+        if (!url) { testTip('请先填写地址', 'err'); return; }
+        S.testOk = false; S.testUrl = '';
+        testTip('测试中…');
+        App.post('testApiBase', { url });
+    }
+
+    function doApply(url) {
+        url = String(url || '').trim();
+        if (!url) { msg('请先填写或选择一个地址', 'err'); return; }
+        if (!val('srvEmp') || !val('srvPwd')) { msg('修改服务器地址需要店长工号与密码', 'err'); return; }
+        const b = $('srvApply'); if (b) b.disabled = true;
+        msg('正在校验并切换…');
+        App.post('applyApiBase', { url, requireAuth: true, employeeNo: val('srvEmp'), password: val('srvPwd') });
+    }
+
+    function doRestore() { msg('正在恢复…'); App.post('restoreApiBase', {}); }
+
+    App.onMessage(ev => {
+        const m = ev.data;
+        if (!m || !m.action) return;
+        const d = m.data || {};
+        switch (m.action) {
+            case 'apiBaseInfoResult':
+                S.baseUrl = d.baseUrl || ''; S.lanIps = d.lanIps || [];
+                S.cands = d.candidates || []; S.lastShop = d.lastShopName || '';
+                render();
+                break;
+            case 'testApiBaseResult':
+                S.testOk = !!d.ok; S.testUrl = d.ok ? (d.url || '') : '';
+                testTip(d.ok ? ('连接成功 · ' + (d.shop || '门店') + '（' + (d.ms || 0) + 'ms）')
+                             : ('失败：' + (d.message || '无法连接')),
+                        d.ok ? 'ok' : 'err');
+                break;
+            case 'scanApiBaseResult': {
+                const b = $('srvScan'); if (b) b.disabled = false;
+                S.found = d.found || [];
+                if (d.lanIps) S.lanIps = d.lanIps;
+                const t = $('srvScanTip');
+                if (t) {
+                    t.className = 'srv-tip';
+                    t.textContent = S.found.length ? ('找到 ' + S.found.length + ' 个收银后端，请核对门店后使用')
+                                                   : '该网段内未找到收银后端';
+                }
+                render();
+                break;
+            }
+            case 'applyApiBaseResult':
+                if (d.ok) {
+                    S.baseUrl = d.baseUrl || '';
+                    App.toast('服务器地址已更新，正在重新加载…', 'success', 2000);
+                    setTimeout(() => W.location.reload(), 1000);
+                } else {
+                    const b = $('srvApply'); if (b) b.disabled = false;
+                    msg('失败：' + (d.message || ''), 'err');
+                }
+                break;
+            case 'restoreApiBaseResult':
+                if (d.ok) {
+                    App.toast('已恢复：' + (d.url || d.baseUrl || ''), 'success', 2000);
+                    setTimeout(() => W.location.reload(), 1000);
+                } else msg(d.message || '恢复失败', 'err');
+                break;
+            case 'apiBaseChanged':
+                App.toast('已自动切换到可用地址：' + (d.to || ''), 'success', 3000);
+                break;
+            case 'apiBaseSuggest':
+                App.toast('发现可用地址 ' + (d.url || '') + '（' + (d.shop || '') + '），请在服务器地址中确认', 'warn', 4500);
+                break;
+        }
+    });
+
+    App.openServerDialog = open;
+    App.closeServerDialog = close;
+
+    // 点击网络指示灯 → 打开「服务器地址」弹窗。
+    // 用捕获阶段 + stopPropagation，统一接管各页原有的「点击重新检测」行为
+    // （login.js / main.js / tables.html 的监听与内联 onclick 都不必改动）。
+    document.addEventListener('click', function (e) {
+        const t = e.target;
+        if (t && t.closest && t.closest('.network-status')) {
+            e.preventDefault();
+            e.stopPropagation();
+            open();
+        }
+    }, true);
+
+})(window);

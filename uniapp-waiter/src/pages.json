@@ -9,6 +9,14 @@
       }
     },
     {
+      "path": "pages/server-addr/server-addr",
+      "style": {
+        "navigationBarTitleText": "收银服务地址",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    },
+    {
       "path": "pages/waiter/table-overview/table-overview",
       "style": {
         "navigationBarTitleText": "桌台总览",
