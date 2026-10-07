@@ -135,10 +135,20 @@ function ensureBackend(): string
     exit(1);
 }
 
+/** KDS 轮询：取某订单的票行（需同时带 X-Kds-Token 与 device_code，见 KdsTrait::kdsDevice） */
+function kdsTickets(array $hKds, int $orderId): array
+{
+    $r = req('tblgoods/kds-poll', [], $hKds);
+    $list = [];
+    foreach ((array)($r['body']['data']['tickets'] ?? []) as $t) {
+        if ((int)($t['orderId'] ?? 0) === $orderId) $list[] = $t;
+    }
+    return $list;
+}
+
 /* ============================================================
  * 断言器
  * ========================================================== */
-
 $PASS = 0; $FAIL = 0; $FAILNAMES = [];
 
 function section(string $t): void { echo "\n== {$t} ==\n"; }
@@ -174,6 +184,7 @@ function cleanup(): void
         $pdo = db();
         $n = 0;
         foreach (['tbl_order_payment' => 'order_id', 'tbl_order_refunds' => 'order_id',
+                  'tbl_kds_tickets' => 'order_id',
                   'tbl_order_items' => 'order_id', 'tbl_orders' => 'Id'] as $t => $col) {
             $st = $pdo->prepare("DELETE FROM {$t} WHERE {$col} = ?");
             $st->execute([$CL['orderId']]);
@@ -363,6 +374,48 @@ try {
         $amount = round((float)($r['body']['data']['orderedAmount'] ?? 0), 2);
         chk('下单成功（服务端权威计价）', $r['body']['success'] === true && $amount > 0,
             json_encode($r['body'], JSON_UNESCAPED_UNICODE));
+
+        // 2b) KDS 出票链路：下单即出票；老桌（开台时间超出 range_hours）加菜也必须出票
+        //     历史 bug：票的时间窗锚在开台时间，桌台开得久 → 整单被排除 → 加菜永远进不了后厨屏
+        section('G4b KDS 出票链路（含老桌加菜的时间窗兜底）');
+        $kdev = db()->query(
+            "SELECT device_code, login_token FROM tbl_kds_devices
+              WHERE status = 1 AND login_token <> ''
+                AND shop_code = (SELECT shop_code FROM tbl_device_binds
+                                  WHERE REPLACE(machine_code, '-', '') = REPLACE(" . db()->quote(MC) . ", '-', '') LIMIT 1)
+              ORDER BY (stalls = '') DESC, id DESC LIMIT 1")->fetch();
+        if (!$kdev) {
+            echo "  [SKIP] KDS 出票链路：本店没有已登录的 KDS 设备\n";
+        } else {
+            $hKds = ['X-Kds-Token' => (string)$kdev['login_token'], 'X-Machine-Code' => (string)$kdev['device_code']];
+            $tk1 = kdsTickets($hKds, $orderId);
+            chk('KDS：下单即出票', count($tk1) === 1 && (string)($tk1[0]['name'] ?? '') !== '',
+                json_encode($tk1, JSON_UNESCAPED_UNICODE));
+
+            // 模拟「桌台已开 3 小时」：订单与其已有票一起回拨到时间窗外
+            $back = date('Y-m-d H:i:s', time() - 3 * 3600);
+            db()->prepare('UPDATE tbl_orders SET Time = ? WHERE Id = ?')->execute([$back, $orderId]);
+            db()->prepare('UPDATE tbl_kds_tickets SET order_time = ? WHERE order_id = ?')->execute([$back, $orderId]);
+            chk('KDS：老桌原有票已滑出时间窗（前置条件）', count(kdsTickets($hKds, $orderId)) === 0, '');
+
+            // 老桌加菜 1 份 → 必须重新出票且落在窗口内
+            $r = req('tblgoods/table-order-submit',
+                ['orderId' => $orderId, 'items' => [['productId' => $pid, 'qty' => 1]], 'operatorNo' => EMP, 'device' => SMOKE],
+                $hMC);
+            $amount = round((float)($r['body']['data']['orderedAmount'] ?? 0), 2);   // 加菜后金额变化，后续收款按新金额
+            chk('KDS：老桌加菜成功', $r['body']['success'] === true && $amount > 0,
+                json_encode($r['body'], JSON_UNESCAPED_UNICODE));
+            $tk2 = kdsTickets($hKds, $orderId);
+            chk('KDS：老桌加菜仍能出票（时间窗兜底）',
+                count($tk2) === 1 && (int)($tk2[0]['waitMin'] ?? 99) <= 1,
+                json_encode($tk2, JSON_UNESCAPED_UNICODE));
+            $st = db()->prepare('SELECT (SELECT COUNT(*) FROM tbl_order_items WHERE order_id = ?) AS items,
+                                        (SELECT COUNT(*) FROM tbl_kds_tickets WHERE order_id = ?) AS tickets');
+            $st->execute([$orderId, $orderId]);
+            $cnt = $st->fetch();
+            chk('KDS：明细与票行一一对应', (int)$cnt['items'] === 2 && (int)$cnt['tickets'] === 2,
+                json_encode($cnt, JSON_UNESCAPED_UNICODE));
+        }
 
         // 3) 顾客 H5 凭 orderKey 匿名收款（不带 token、不带机器码 —— L1.5 关键路径）
         $r = req('tblgoods/pos-order-pay',

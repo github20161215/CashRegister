@@ -349,13 +349,22 @@ trait TblgoodsKdsTrait
 		$firstState = $this->kdsFirstState($modes);
 
 		// 1) 时间范围内订单（排除作废/取消；Time 为 varchar，仅取标准 'Y-m-d H:i:s' 格式，跳过历史脏数据）
+		// 注意：时间窗锚在「订单开台时间」，而加菜是后发生的事 —— 桌台开得久（超过 range_hours）时
+		// 整单会滑出窗口，加菜的明细就永远不建票、后厨屏看不到。故额外兜一层：
+		// 进行中订单只要有「尚未建票的明细」，无论开台多早都纳入本次处理（后厨确实还没看到这张单）。
 		$orders = $db->createCommand(
-			"SELECT Id, OrderNo, TableNo, Status, Time, Remark, Dishes
-			   FROM tbl_orders
-			  WHERE shop_code = :c AND Time >= :s AND Status NOT IN ('已作废', '已取消', '已退款')
-			    AND Time REGEXP '^20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$'
-			  ORDER BY Time ASC",
-			[':c' => $shop, ':s' => $since])->queryAll();
+			"SELECT o.Id, o.OrderNo, o.TableNo, o.Status, o.Time, o.Remark, o.Dishes
+			   FROM tbl_orders o
+			  WHERE o.shop_code = :c
+			    AND o.Status NOT IN ('已作废', '已取消', '已退款')
+			    AND o.Time REGEXP '^20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$'
+			    AND ( o.Time >= :s
+			          OR ( o.Status = '进行中'
+			               AND EXISTS (SELECT 1 FROM tbl_order_items oi
+			                            LEFT JOIN tbl_kds_tickets t ON t.item_id = oi.id
+			                           WHERE oi.order_id = o.Id AND oi.shop_code = :c2 AND t.id IS NULL) ) )
+			  ORDER BY o.Time ASC",
+			[':c' => $shop, ':s' => $since, ':c2' => $shop])->queryAll();
 		if (!$orders) {
 			return $this->bossOk(['counts' => [], 'tickets' => [], 'returns' => [], 'serverTime' => date('Y-m-d H:i:s')]);
 		}
@@ -417,6 +426,9 @@ trait TblgoodsKdsTrait
 						break;
 					}
 				}
+				// 票的时间 = 「进入后厨的时刻」：老订单（开台已超窗口）的加菜/补票用当前时间，
+				// 否则票一出生就落在窗口外，后厨屏照样看不到。
+				$tOrderTime = ((string)$o['Time'] >= $since) ? (string)$o['Time'] : date('Y-m-d H:i:s');
 				$db->createCommand()->insert('tbl_kds_tickets', [
 					'shop_code' => $shop, 'order_id' => $oid, 'order_no' => (string)$o['OrderNo'],
 					'item_id' => $itemId, 'product_id' => $pid, 'product_name' => (string)$it['product_name'],
@@ -424,7 +436,7 @@ trait TblgoodsKdsTrait
 					'spec' => (string)$it['spec'], 'order_remark' => mb_substr((string)$o['Remark'], 0, 200),
 					'table_no' => $tableNo, 'order_type' => $orderType, 'source' => $src,
 					'stall_id' => $stallCache[$pid], 'state' => $firstState,
-					'order_time' => (string)$o['Time'],
+					'order_time' => $tOrderTime,
 				])->execute();
 			} else {
 				$rq = (int)$it['return_qty'];
