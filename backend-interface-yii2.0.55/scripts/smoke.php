@@ -409,6 +409,11 @@ try {
             chk('KDS：老桌加菜仍能出票（时间窗兜底）',
                 count($tk2) === 1 && (int)($tk2[0]['waitMin'] ?? 99) <= 1,
                 json_encode($tk2, JSON_UNESCAPED_UNICODE));
+            // 二次轮询必须仍然看得到票：老订单在「票已建完」后不再满足「有未建票明细」，
+            // 若因此掉出订单列表、进而空列表提前返回，刚显示的票会被抹掉（实测过该回归）。
+            $tk2b = kdsTickets($hKds, $orderId);
+            chk('KDS：老桌票在后续轮询中不消失', count($tk2b) === 1,
+                json_encode($tk2b, JSON_UNESCAPED_UNICODE));
             $st = db()->prepare('SELECT (SELECT COUNT(*) FROM tbl_order_items WHERE order_id = ?) AS items,
                                         (SELECT COUNT(*) FROM tbl_kds_tickets WHERE order_id = ?) AS tickets');
             $st->execute([$orderId, $orderId]);

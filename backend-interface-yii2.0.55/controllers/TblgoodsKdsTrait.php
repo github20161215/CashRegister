@@ -367,8 +367,11 @@ trait TblgoodsKdsTrait
 
 		// 1) 时间范围内订单（排除作废/取消；Time 为 varchar，仅取标准 'Y-m-d H:i:s' 格式，跳过历史脏数据）
 		// 注意：时间窗锚在「订单开台时间」，而加菜是后发生的事 —— 桌台开得久（超过 range_hours）时
-		// 整单会滑出窗口，加菜的明细就永远不建票、后厨屏看不到。故额外兜一层：
-		// 进行中订单只要有「尚未建票的明细」，无论开台多早都纳入本次处理（后厨确实还没看到这张单）。
+		// 整单会滑出窗口，加菜的明细就永远不建票、后厨屏看不到。故额外兜两层：
+		// ① 进行中订单只要有「尚未建票的明细」，无论开台多早都纳入（后厨确实还没看到这张单）；
+		// ② 老订单只要有「窗口内的票」（即刚补建的加菜票），也必须留在列表里 —— 否则票建好后
+		//    本条件①立即失效、订单掉出列表，下面的空列表提前返回会把刚显示的票全部抹掉
+		//    （实测现象：加菜出票 → 刷新后消失）。
 		$orders = $db->createCommand(
 			"SELECT o.Id, o.OrderNo, o.TableNo, o.Status, o.Time, o.Remark, o.Dishes
 			   FROM tbl_orders o
@@ -379,9 +382,12 @@ trait TblgoodsKdsTrait
 			          OR ( o.Status = '进行中'
 			               AND EXISTS (SELECT 1 FROM tbl_order_items oi
 			                            LEFT JOIN tbl_kds_tickets t ON t.item_id = oi.id
-			                           WHERE oi.order_id = o.Id AND oi.shop_code = :c2 AND t.id IS NULL) ) )
+			                           WHERE oi.order_id = o.Id AND oi.shop_code = :c2 AND t.id IS NULL) )
+			          OR EXISTS (SELECT 1 FROM tbl_order_items oi2
+			                       JOIN tbl_kds_tickets t2 ON t2.item_id = oi2.id
+			                      WHERE oi2.order_id = o.Id AND t2.shop_code = :c3 AND t2.order_time >= :s2) )
 			  ORDER BY o.Time ASC",
-			[':c' => $shop, ':s' => $since, ':c2' => $shop])->queryAll();
+			[':c' => $shop, ':s' => $since, ':c2' => $shop, ':c3' => $shop, ':s2' => $since])->queryAll();
 		if (!$orders) {
 			return $this->bossOk(['counts' => [], 'tickets' => [], 'returns' => [], 'serverTime' => date('Y-m-d H:i:s')]);
 		}
