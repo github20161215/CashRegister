@@ -39,7 +39,7 @@
               v-for="s in staffList"
               :key="s.employeeNo"
               class="staff-card"
-              :class="{ active: isSelected(s), disabled: s.status !== '启用' }"
+              :class="{ active: isSelected(s) }"
               @click="selectStaff(s)"
             >
               <view v-if="isSelected(s)" class="staff-check"><text>✓</text></view>
@@ -134,7 +134,8 @@ export default {
       try {
         const res = await auth.staffList()
         const list = (res && res.data) || []
-        this.staffList = list.filter(s => s.status === '启用')
+        // staff-roster 已只含「正常」状态员工，无需再按 status 过滤
+        this.staffList = list
         // 恢复上次工号（不自动聚焦，避免一进页面就弹键盘）
         const no = savedNo || (user && user.employeeNo) || ''
         if (no) {

@@ -20,6 +20,7 @@ class TblgoodsController extends \yii\web\Controller
 	use TblgoodsKdsTrait;
 	use TblgoodsH5Trait;
 	use TblgoodsPrinterTrait;
+	use TblgoodsWaiterTrait;
 // 纯无状态 API（Bearer / 机器码 / KDS 自定义 header 鉴权，无 cookie/session），CSRF 不适用；决策依据见 controllers/AuthGate.php 头注
 	public $enableCsrfValidation = false;
 
@@ -87,6 +88,7 @@ class TblgoodsController extends \yii\web\Controller
 	{
 		return [
 			'ping', 'login', 'boss-login', 'sms-login', 'sms-send', 'kds-login', 'kds-ping', 'bind-verify',
+			'staff-roster',   // 点餐宝登录页员工名册（只含工号/姓名/角色，TblgoodsWaiterTrait）
 			'shop-info', 'table-list', 'pos-menu', 'table-open', 'table-order-submit', 'table-order-detail',
 			'pos-order-pay-info', 'pos-pay-methods',
 			'h5-member-login', 'h5-member-sendcode', 'h5-claim-coupon', 'h5-promo-coupons', 'h5-order-status',

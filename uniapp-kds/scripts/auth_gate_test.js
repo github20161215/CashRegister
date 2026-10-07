@@ -46,6 +46,11 @@ function chk(name, cond, extra) {
   chk('table-list 顾客扫码', r.status === 200 && r.body.success === true, JSON.stringify(r.body).slice(0, 80))
   r = await post('product/upload-image', {})
   chk('upload-image 白名单', !(r.body && r.body.code === 401), JSON.stringify(r.body).slice(0, 80))
+  r = await post('tblgoods/staff-roster', {})
+  chk('staff-roster 点餐宝名册放行', r.body.code === 200 && Array.isArray(r.body.data) && r.body.data.length > 0
+    && r.body.data.every(s => s.employeeNo && s.name && !s.phone && !s.permissions), JSON.stringify(r.body).slice(0, 120))
+  r = await post('tblgoods/staff-list', {})
+  chk('staff-list 匿名拒绝（员工管理数据源不得公开）', r.body.code === 401, JSON.stringify(r.body).slice(0, 80))
 
   console.log('== L2 令牌级（匿名必须拒绝）==')
   r = await post('payment/refund', { orderId: 1 })

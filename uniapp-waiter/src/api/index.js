@@ -10,9 +10,10 @@ export const auth = {
   login(data) {
     return post('r=tblgoods/login', data)
   },
-  // 本店在职员工列表（登录页工号卡片）→ {code:200, data:[{employeeNo,name,role,status}]}
+  // 本店在职员工名册（登录页工号卡片）→ {code:200, data:[{employeeNo,name,role}]}
+  // 走公开的 staff-roster：登录前无 token 也无机器码，staff-list(L1) 会 401
   staffList() {
-    return post('r=tblgoods/staff-list', {})
+    return post('r=tblgoods/staff-roster', {})
   }
 }
 
