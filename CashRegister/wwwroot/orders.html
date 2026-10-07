@@ -29,6 +29,7 @@
         <div class="list-panel">
             <div class="filter-tabs" id="filterTabs">
                 <button class="tab active" data-tab="all" onclick="switchTab('all')">全部 <span id="countAll">0</span></button>
+                <button class="tab" data-tab="进行中" onclick="switchTab('进行中')">进行中 <span id="countOngoing">0</span></button>
                 <button class="tab" data-tab="已结账" onclick="switchTab('已结账')">已结账 <span id="countDone">0</span></button>
                 <button class="tab" data-tab="待结账" onclick="switchTab('待结账')">待结账 <span id="countPending">0</span></button>
                 <button class="tab" data-tab="已退单" onclick="switchTab('已退单')">已退单 <span id="countRefunded">0</span></button>
@@ -78,6 +79,7 @@
                         <div class="f-label">订单状态</div>
                         <div class="chips" id="statusChips">
                             <button class="chip on" data-status="">全部</button>
+                            <button class="chip" data-status="进行中">进行中</button>
                             <button class="chip" data-status="已结账">已结账</button>
                             <button class="chip" data-status="待结账">待结账</button>
                             <button class="chip" data-status="已退单">已退单</button>

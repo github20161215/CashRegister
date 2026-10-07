@@ -75,6 +75,7 @@ body {
     background: #f1f4f9; color: #64748b;
 }
 .tag.done { background: #e8f7ef; color: #16a34a; }
+.tag.ongoing { background: #e8f0fe; color: #2563eb; }
 .tag.pending { background: #fff4e5; color: #d97706; }
 .tag.refunded { background: #fdeaea; color: #dc2626; }
 .tag.hold { background: #eef2ff; color: #4f6ef7; }

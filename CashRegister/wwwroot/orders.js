@@ -24,7 +24,7 @@
     var FUND_NAMES = { origin: '原路返回', cash: '退现金', balance: '转储值' };
 
     var state = {
-        tab: 'all',                 // all | 已结账 | 待结账 | 已退单 | 待审批
+        tab: 'all',                 // all | 进行中 | 已结账 | 待结账 | 已退单 | 待审批
         page: 1, pages: 1, total: 0,
         list: [],
         detail: null,
@@ -155,6 +155,7 @@
 
         var c = data.counts || {};
         $('countAll').textContent = c.all || 0;
+        $('countOngoing').textContent = c.ongoing || 0;
         $('countDone').textContent = c.done || 0;
         $('countPending').textContent = c.pending || 0;
         $('countRefunded').textContent = c.refunded || 0;
@@ -177,6 +178,7 @@
     }
 
     function statusTag(s) {
+        if (s === '进行中') return '<span class="tag ongoing">进行中</span>';
         if (s === '已结账') return '<span class="tag done">已结账</span>';
         if (s === '待结账') return '<span class="tag pending">待结账</span>';
         if (s === '已退单') return '<span class="tag refunded">已退单</span>';
@@ -305,11 +307,15 @@
             } else {
                 html += '<div class="hold-strip">⏳ 退单申请待店长审批（申请人 ' + esc(d.requestedName || '—') + '）</div>';
             }
-        } else if (isPending) {
+        } else if (isPending || d.status === '进行中') {
+            // 挂单中的单必须先取回（取回后状态回到进行中），否则收款会被后端拒；
+            // 进行中 / 非挂单的待结账单可直接进结账页（收款内核只接受「进行中」状态）
             if (d.holdFlag) {
-                html += '<div class="dp-actions"><button class="btn-hold-big" onclick="resumeHold(' + d.id + ')">🕐 取回挂单 · 继续点餐 / 收银</button></div>';
+                html += '<div class="dp-actions"><button class="btn-hold-big" onclick="resumeHold(' + d.id + ')">🕐 取回挂单 · 继续点餐 / 收银</button></div>' +
+                    '<div class="hold-strip">挂单中的订单需先取回，取回后即可继续收银结账</div>';
+            } else {
+                html += '<div class="dp-actions"><button class="btn-primary-big" onclick="continuePay(' + d.id + ')">继续收银 · 去结账</button></div>';
             }
-            html += '<div class="dp-actions"><button class="btn-primary-big" onclick="continuePay(' + d.id + ')">继续收银 · 去结账</button></div>';
         }
 
         $('detailPanel').innerHTML = html;

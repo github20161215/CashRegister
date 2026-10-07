@@ -3621,8 +3621,8 @@ trait TblgoodsCommonTrait
 		$rawBody = \Yii::$app->request->getRawBody();
         $post = \Yii::$app->request->post();
         $get = \Yii::$app->request->getQueryParams();
-		// 写入日志 @runtime/logs/app.log   
-		if( 1 == 2 ){		
+		// 写入日志 @runtime/logs/app.log
+		if( 1 == 2 ){
 			\Yii::info([
 				'action' => 'action-index',
 				'GET参数' => $get,
@@ -3630,17 +3630,7 @@ trait TblgoodsCommonTrait
 				'原始body' => $rawBody,
 			], 'request-log');
 		}
-		if( 1 == 2 ){		
-			$cashier = new \app\models\TblCashiers();
-			$cashier = $cashier::findOne(1);
-			if(!$cashier) return ['code'=>404,'msg'=>'不存在'];
-			$cashier->employee_no = 'GX1027';
-			$cashier->password_hash = password_hash('123456', PASSWORD_DEFAULT);
-			if(!$cashier->save()){
-				var_dump($cashier->getErrors());//打印验证错误
-			}
-		}
-		
+
 		//return;
         $data = json_decode(\Yii::$app->request->getRawBody(), true);
 
@@ -5732,6 +5722,7 @@ trait TblgoodsCommonTrait
 				'list' => $list, 'total' => $pendingCount, 'page' => 1, 'pageSize' => $pageSize,
 				'pages' => 1,
 				'counts' => ['all' => (int)$db->createCommand('SELECT COUNT(*) FROM tbl_orders WHERE shop_code = :c', [':c' => $shopCode])->queryScalar(),
+					'ongoing' => (int)$db->createCommand("SELECT COUNT(*) FROM tbl_orders WHERE shop_code = :c AND Status = '进行中'", [':c' => $shopCode])->queryScalar(),
 					'done' => 0, 'pending' => 0, 'refunded' => 0, 'approval' => $pendingCount],
 				'today' => ['count' => (int)$st['done'], 'amount' => round((float)$st['total'], 2)],
 				'cashiers' => $this->posOrderCashiers($db, $shopCode),
@@ -5754,9 +5745,11 @@ trait TblgoodsCommonTrait
 		foreach ($rows as $r) $list[] = $this->posOrderRow($r);
 
 		// tab 计数（同筛选、不含状态）
+		// 键名映射：进行中→ongoing / 已结账→done / 待结账→pending / 已退单→refunded
+		$countKey = ['进行中' => 'ongoing', '已结账' => 'done', '待结账' => 'pending', '已退单' => 'refunded'];
 		$counts = [];
 		foreach (self::POS_ORDER_STATUSES as $s) {
-			$counts[$s === '已结账' ? 'done' : ($s === '待结账' ? 'pending' : 'refunded')]
+			$counts[$countKey[$s] ?? 'refunded']
 				= (int)$db->createCommand('SELECT COUNT(*) FROM tbl_orders o' . $w . ' AND o.Status = :st',
 					array_merge($params, [':st' => $s]))->queryScalar();
 		}
@@ -6129,7 +6122,13 @@ trait TblgoodsCommonTrait
 		if (!$order) return $this->bossFail('订单不存在');
 		if ((int)$order['HoldFlag'] !== 1) return $this->bossFail('该订单不在挂单中');
 
-		$db->createCommand()->update('tbl_orders', ['HoldFlag' => 0], 'Id = :i', [':i' => $orderId])->execute();
+		// 挂单靠 Status='待结账' 表达「未结账但已挂起」，而收款内核（recordPaymentCore）只接受
+		// Status='进行中'。取回挂单意味着这单重新回到正常就餐流程 → 状态一并改回「进行中」，
+		// 否则取回后仍无法收款（会报「订单已结束（待结账），无需重复收款」）。
+		$db->createCommand()->update('tbl_orders', [
+			'HoldFlag' => 0,
+			'Status'   => '进行中',
+		], 'Id = :i AND Status = :st', [':i' => $orderId, ':st' => '待结账'])->execute();
 		$db->createCommand("UPDATE tbl_tables SET Status = '就餐中' WHERE shop_code = :c AND OrderId = :i AND Status = '挂单中'",
 			[':c' => $this->currentShopCode(), ':i' => $orderId])->execute();
 
