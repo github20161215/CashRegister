@@ -92,7 +92,13 @@ export default {
     }
   },
   methods: {
-    goBack() { uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/login/login' }) }) },
+    goBack() {
+      if (getCurrentPages().length > 1) {
+        uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/login/login' }) })
+      } else {
+        uni.reLaunch({ url: '/pages/login/login' })
+      }
+    },
     goAdvanced() { uni.navigateTo({ url: '/pages/server-addr/server-addr' }) },
     async doConnect() {
       if (this.connecting) return

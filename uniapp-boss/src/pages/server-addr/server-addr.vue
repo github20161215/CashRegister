@@ -106,7 +106,12 @@ export default {
   },
   methods: {
     goBack() {
-      uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/login/login' }) })
+      // H5 刷新后页面栈只剩当前页，navigateBack 静默无效且 fail 不触发 → 先查栈深度
+      if (getCurrentPages().length > 1) {
+        uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/login/login' }) })
+      } else {
+        uni.reLaunch({ url: '/pages/login/login' })
+      }
     },
     refresh() {
       this.base = nr.currentBase()

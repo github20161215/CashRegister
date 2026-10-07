@@ -725,7 +725,14 @@ export default {
     } catch (e) { /* ignore */ }
   },
   methods: {
-    goBack() { uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/work/work' }) }) },
+    goBack() {
+      // H5 刷新后页面栈只剩当前页，navigateBack 静默无效且 fail 不触发 → 先查栈深度
+      if (getCurrentPages().length > 1) {
+        uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/work/work' }) })
+      } else {
+        uni.reLaunch({ url: '/pages/work/work' })
+      }
+    },
     /** 退出登录 */
     logout() {
       uni.showModal({
