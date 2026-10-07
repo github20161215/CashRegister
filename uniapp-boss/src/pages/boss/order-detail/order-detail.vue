@@ -56,7 +56,7 @@
           <text class="k">{{ p.method }}<template v-if="p.balanceUsed > 0">（余额抵扣 ¥{{ fmt(p.balanceUsed) }}）</template></text>
           <text class="v">¥{{ fmt(p.amount + p.balanceUsed) }}</text>
         </view>
-        <view class="kv"><text class="k">支付时间</text><text class="v">{{ lastPaidAt || o.time }}</text></view>
+        <view class="kv" v-if="lastPaidAt"><text class="k">支付时间</text><text class="v">{{ lastPaidAt }}</text></view>
         <view class="kv"><text class="k">下单时间</text><text class="v">{{ o.time }}</text></view>
         <view class="kv"><text class="k">收银员</text><text class="v">{{ o.cashier || '扫码点餐' }}</text></view>
         <view class="kv" v-if="o.memberName"><text class="k">会员</text><text class="v">{{ o.memberName }}</text></view>
@@ -91,8 +91,18 @@ export default {
   },
   methods: {
     goBack() { goBackOr('/pages/boss/orders/orders') },
-    statusText(s) { return s === '已结账' ? '已结账' : (s === '已退单' ? '已退款' : '进行中') },
-    statusCls(s) { return s === '已结账' ? 'done' : (s === '已退单' ? 'refunded' : 'doing') },
+    statusText(s) {
+      if (s === '已结账') return '已结账'
+      if (s === '已退单') return '已退款'
+      if (s === '已作废' || s === '已取消') return '已作废'
+      return '进行中'
+    },
+    statusCls(s) {
+      if (s === '已结账') return 'done'
+      if (s === '已退单') return 'refunded'
+      if (s === '已作废' || s === '已取消') return 'void'
+      return 'doing'
+    },
     shortNo(no) {
       const s = String(no || '')
       return s.length > 8 ? s.slice(-6) : s
@@ -167,6 +177,7 @@ export default {
   &.done { background: rgba(16, 185, 129, .18); color: #34D399; }
   &.doing { background: rgba(37, 99, 235, .22); color: #93C5FD; }
   &.refunded { background: rgba(239, 68, 68, .18); color: #FCA5A5; }
+  &.void { background: rgba(148, 163, 184, .22); color: #CBD5E1; }
 }
 
 /* ===== 通用卡片 ===== */

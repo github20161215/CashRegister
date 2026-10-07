@@ -61,7 +61,7 @@
         <text class="oc-summary">{{ o.summary || '—' }}</text>
         <view class="oc-foot">
           <text class="oc-time">{{ shortTime(o.time) }} 下单<template v-if="o.paidAt"> · {{ shortTime(o.paidAt) }} 结账</template><template v-if="o.payMethod"> · {{ o.payMethod }}</template><template v-if="o.memberName"> · {{ o.memberName }}</template></text>
-          <text class="oc-amount" :class="{ refunded: o.status === '已退单' }">¥{{ fmt(o.amount) }}</text>
+          <text class="oc-amount" :class="{ refunded: o.status === '已退单', void: o.status === '已作废' || o.status === '已取消' }">¥{{ fmt(o.amount) }}</text>
         </view>
       </view>
 
@@ -131,10 +131,16 @@ export default {
       this.reload()
     },
     statusText(s) {
-      return s === '已结账' ? '已结账' : (s === '已退单' ? '已退款' : '进行中')
+      if (s === '已结账') return '已结账'
+      if (s === '已退单') return '已退款'
+      if (s === '已作废' || s === '已取消') return '已作废'
+      return '进行中'
     },
     statusCls(s) {
-      return s === '已结账' ? 'done' : (s === '已退单' ? 'refunded' : 'doing')
+      if (s === '已结账') return 'done'
+      if (s === '已退单') return 'refunded'
+      if (s === '已作废' || s === '已取消') return 'void'
+      return 'doing'
     },
     shortNo(no) {
       const s = String(no || '')
@@ -267,6 +273,7 @@ export default {
       &.done { background: #ECFDF5; color: #059669; }
       &.doing { background: #EFF6FF; color: #2563EB; }
       &.refunded { background: #FEF2F2; color: #DC2626; }
+      &.void { background: #F1F5F9; color: #94A3B8; }
     }
   }
   .oc-summary {
@@ -287,6 +294,7 @@ export default {
       font-weight: 700;
       color: #0F172A;
       &.refunded { color: #CBD5E1; text-decoration: line-through; }
+      &.void { color: #CBD5E1; }
     }
   }
 }
