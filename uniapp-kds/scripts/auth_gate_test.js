@@ -132,6 +132,22 @@ function chk(name, cond, extra) {
   if (ktk) {
     r = await post('tblgoods/kds-poll', {}, { 'X-Kds-Token': ktk, 'X-Machine-Code': 'KDS-TEST-GATE' })
     chk('kds-poll 放行', r.body.code === 200, JSON.stringify(r.body).slice(0, 100))
+    // KDS 设备级：设置页的打印机/档口管理接口凭设备令牌放行
+    r = await post('tblgoods/stall-list', {}, { 'X-Kds-Token': ktk, 'X-Machine-Code': 'KDS-TEST-GATE' })
+    chk('kds 令牌调 stall-list 放行', r.body.code === 200, JSON.stringify(r.body).slice(0, 100))
+    r = await post('tblgoods/printerslist', {}, { 'X-Kds-Token': ktk, 'X-Machine-Code': 'KDS-TEST-GATE' })
+    chk('kds 令牌调 printerslist 放行', !(r.body && r.body.code === 401), JSON.stringify(r.body).slice(0, 100))
+    r = await post('tblgoods/kds-goods-names', {}, { 'X-Kds-Token': ktk, 'X-Machine-Code': 'KDS-TEST-GATE' })
+    chk('kds-goods-names 放行', r.body.code === 200 && Array.isArray(r.body.data && r.body.data.names),
+      JSON.stringify(r.body).slice(0, 120))
+    chk('kds-goods-names 脱敏（不含 price/phone）', !JSON.stringify(r.body).match(/price|phone|cost/),
+      JSON.stringify(r.body).slice(0, 120))
+    // 老板端数据接口对 KDS 设备令牌必须仍然拒绝（防止跨端越权）
+    r = await post('tblgoods/boss-goods-list', { page: 1, pageSize: 10 }, { 'X-Kds-Token': ktk, 'X-Machine-Code': 'KDS-TEST-GATE' })
+    chk('boss-goods-list 对 kds 令牌拒绝', r.body.code === 401, JSON.stringify(r.body).slice(0, 120))
+    // 无凭据一律拒绝
+    r = await post('tblgoods/stall-list', {})
+    chk('stall-list 无凭据拒绝', r.body.code === 401, JSON.stringify(r.body).slice(0, 120))
   }
 
   console.log('\n结果: PASS=' + pass + ' FAIL=' + fail)

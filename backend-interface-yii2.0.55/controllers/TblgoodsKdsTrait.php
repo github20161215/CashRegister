@@ -332,6 +332,23 @@ trait TblgoodsKdsTrait
 
 
 	/**
+	 * KDS：本店菜品名列表（设置页「不合并菜品」等选项用）。
+	 * 脱敏：只回 name，不含价格/图片/成本——设置页此前误调 boss-goods-list 被鉴权拒绝。
+	 * 路由：index.php?r=tblgoods/kds-goods-names
+	 */
+	public function actionKdsGoodsNames()
+	{
+		$device = $this->kdsDevice();
+		if (!$device) return $this->bossFail('设备未登录或登录已过期', 401);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$rows = \Yii::$app->db->createCommand(
+			'SELECT name FROM tbl_products WHERE shop_code = :c ORDER BY category, id',
+			[':c' => (string)$device['shop_code']])->queryAll();
+		return $this->bossOk(['names' => array_values(array_filter(array_column($rows, 'name'), 'strlen'))]);
+	}
+
+
+	/**
 	 * KDS：轮询拉单（惰性建票 + 退菜同步 + 各环节计数）
 	 * 路由：index.php?r=tblgoods/kds-poll
 	 */

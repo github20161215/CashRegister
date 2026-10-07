@@ -54,6 +54,16 @@ trait AuthGate
 		return [];
 	}
 
+	/**
+	 * KDS 设备级路由：后厨屏凭「X-Kds-Token + X-Machine-Code(设备码)」访问，
+	 * 收银端的登录令牌 / 绑定设备照常可用（见 authGate 判定顺序）。
+	 * 只放打印机/档口配置这类本店设备管理接口——不放员工/资金等 L2 高危操作。
+	 */
+	protected function kdsDeviceRoutes()
+	{
+		return [];
+	}
+
 	public function beforeAction($action)
 	{
 		$res = \Yii::$app->response;
@@ -88,6 +98,12 @@ trait AuthGate
 			if ($tokenOk) return true;
 			$this->deny('该操作需要登录后才能执行，请重新登录');
 			return false;
+		}
+
+		// KDS 设备级：后厨屏设备令牌 / 登录令牌均可；都不满足时继续走 L1
+		// （绑定设备的收银端保持原有放行路径，不因本层收窄）
+		if (in_array($routeId, $this->kdsDeviceRoutes(), true)) {
+			if ($tokenOk || $this->hasValidKdsDevice()) return true;
 		}
 
 		// L1.5 订单凭据：登录令牌 / 绑定设备 / 订单 orderKey（orderId+orderKey 必须成对匹配）
@@ -145,6 +161,18 @@ trait AuthGate
 		if (!$row) return false;
 		if (!empty($row['token_expires_at']) && date('Y-m-d H:i:s') > $row['token_expires_at']) return false;
 		return ($row['status'] === '正常');
+	}
+
+	/** 是否携带有效 KDS 设备令牌（X-Kds-Token + X-Machine-Code=tbl_kds_devices.device_code） */
+	protected function hasValidKdsDevice()
+	{
+		$token = trim((string)\Yii::$app->request->headers->get('X-Kds-Token', ''));
+		$code = trim((string)\Yii::$app->request->headers->get('X-Machine-Code', ''));
+		if ($token === '' || $code === '') return false;
+		$row = \Yii::$app->db->createCommand(
+			'SELECT id FROM tbl_kds_devices WHERE device_code = :d AND login_token = :t AND status = 1 LIMIT 1',
+			[':d' => $code, ':t' => $token])->queryOne();
+		return !empty($row);
 	}
 
 	/** 订单支付凭据校验：orderKey 必须与 orderId 成对存在 */

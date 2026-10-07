@@ -93,7 +93,7 @@ class TblgoodsController extends \yii\web\Controller
 			'pos-order-pay-info', 'pos-pay-methods',
 			'h5-member-login', 'h5-member-sendcode', 'h5-claim-coupon', 'h5-promo-coupons', 'h5-order-status',
 			'kds-device-get', 'kds-device-save', 'kds-poll', 'kds-prep', 'kds-revert',
-			'kds-flag', 'kds-return-ack', 'kds-print',
+			'kds-flag', 'kds-return-ack', 'kds-print', 'kds-goods-names',
 			// 资质图片上传（收银台设置页浏览器直传，不带自定义头；仅限内网 + 2MB 白名单放行）
 			'upload-image',
 		];
@@ -112,6 +112,21 @@ class TblgoodsController extends \yii\web\Controller
 
 
 	/**
+	 * KDS 设备级：后厨屏设置页要用的本店打印机/档口管理接口。
+	 * 凭 X-Kds-Token 设备令牌放行（收银端令牌/绑定设备照常可用，见 AuthGate）。
+	 * 这些 action 的店铺归属走 currentShopCode()；菜品数据走脱敏的 kds-goods-names。
+	 */
+	protected function kdsDeviceRoutes()
+	{
+		return [
+			'printerslist', 'printer-detect', 'printer-test', 'printer-save',
+			'printer-delete', 'printer-toggle', 'printer-set-default',
+			'stall-list', 'stall-save', 'stall-auto',
+		];
+	}
+
+
+	/**
 	 * L2 必须登录令牌：资金冲退 / 员工权限 / 系统配置 / 打印档口配置 / 库存写 / 会员卡务。
 	 * 收银端与点餐宝登录后自动携带 token，正常业务不受影响。
 	 * （含 ProductController 的写操作 id，两控制器共用本清单）
@@ -126,9 +141,8 @@ class TblgoodsController extends \yii\web\Controller
 			'role-delete', 'role-save', 'level-save', 'level-reset',
 			// 系统设置
 			'settings-save', 'settings-payment-toggle', 'settings-reset', 'service-fee-save', 'oplog-clear',
-			// 打印机 / 档口配置
-			'printer-save', 'printer-delete', 'printer-toggle', 'printer-set-default',
-			'stall-save', 'stall-auto', 'stall-map-save',
+			// 打印机 / 档口配置中 KDS 也要用的部分 → kdsDeviceRoutes（后厨屏设置页管理本店设备）
+			'stall-map-save',
 			// 库存写操作
 			'stock-count-create', 'stock-count-save', 'stock-count-submit',
 			'stock-purchase-save', 'stock-purchase-stockin', 'stock-return',

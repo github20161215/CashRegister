@@ -17,6 +17,9 @@ export default {
   /** 设备配置 + 档口列表 */
   deviceGet() { return api.request('tblgoods/kds-device-get', {}) },
 
+  /** 本店菜品名（设置页「不合并菜品」选项，脱敏只回名字） */
+  goodsNames() { return api.request('tblgoods/kds-goods-names', {}) },
+
   /** 保存设备配置 */
   deviceSave(patch) { return api.request('tblgoods/kds-device-save', patch) },
 

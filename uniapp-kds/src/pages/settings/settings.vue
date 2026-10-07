@@ -748,8 +748,8 @@ export default {
     modeName(k) { const m = MODE_LIST.find((x) => x.key === k); return m ? m.name : k },
     async loadProducts() {
       try {
-        const res = await api.request('tblgoods/boss-goods-list', { page: 1, pageSize: 200 })
-        this._productNames = (res.list || []).map((g) => g.name)
+        const res = await api.goodsNames()
+        this._productNames = res.names || []
       } catch (e) {
         this._productNames = []
       }
