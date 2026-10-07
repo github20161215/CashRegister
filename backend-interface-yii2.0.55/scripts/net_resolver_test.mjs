@@ -91,6 +91,26 @@ const heal = await nr.selfHeal()
 chk('自愈找到可用地址', !!(heal && heal.ok && heal.url === BACKEND), heal)
 chk('同门店不需人工确认', !!(heal && heal.needConfirm === false), heal)
 
+console.log('== 3b. 自愈兜底：候选簿为空时回退运行时推导地址 ==')
+// 让 detectBase() 在 Node 里指向 127.0.0.1:8081（H5 条件编译块在纯 Node 下照常执行，只看 location 是否存在；
+// detectBase 的口径是「页面主机名 + 8081」，与页面自身端口无关）
+globalThis.location = { protocol: 'http:', host: '127.0.0.1:8083', hostname: '127.0.0.1', port: '8083' }
+const DETECTED = nr.detectBase()
+chk('detectBase = hostname+8081', DETECTED === 'http://127.0.0.1:8081', DETECTED)
+// 在 8081 起一个假后端，让「运行时推导地址」真实可连通（若本机 8081 已有真后端则直接复用）
+const httpMod = await import('node:http')
+const fakeSrv = httpMod.createServer((req, res) => {
+  res.setHeader('Content-Type', 'application/json')
+  res.end(JSON.stringify({ ok: true, shop: '兜底测试店', shopCode: 'SH-1027' }))
+})
+let fakeUp = true
+fakeSrv.on('error', () => { fakeUp = false })   // 端口被占（如本机真后端）就复用它
+await new Promise(r => fakeSrv.listen(8081, '127.0.0.1', r))
+uni.removeStorageSync('srv_candidates')   // KEY_CANDS（未导出，写死需与 netResolver.js 同步）
+const heal2 = await nr.selfHeal()
+chk('无候选时自愈找到运行时地址', !!(heal2 && heal2.ok && heal2.url === DETECTED), heal2)
+fakeSrv.close()
+
 console.log('== 4. 店长校验（针对新地址，绕开旧后端） ==')
 const okMgr = await nr.managerCheck(BACKEND, process.env.MGR_NO, process.env.MGR_PWD)
 chk('店长校验通过', okMgr.ok === true, okMgr)

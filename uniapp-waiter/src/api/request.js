@@ -6,10 +6,10 @@
 
 import nr from '@/utils/netResolver.js'
 
-// 后端地址：app_config.api_base（设置页 / 服务器地址页可改），默认本机 8081
+// 后端地址：统一走 netResolver（手动指定 > 本地配置 > 运行时探测），
+// 勿在此写死 IP —— 写死会让旧地址永远优先于自愈（2026-10-07 修复）。
 export function baseUrl() {
-  const config = uni.getStorageSync('app_config')
-  return (config && config.api_base) || 'http://192.168.1.10:8081'
+  return nr.currentBase()
 }
 
 function buildUrl(path) {
@@ -39,6 +39,15 @@ export function imgUrl(p) {
 
 const TIMEOUT = 15000
 
+// 首连成功后把当前地址记入候选簿（对齐收银端 RememberCurrentAsync），
+// 否则断连时自愈没有候选可试（手动应用过「服务器地址」页的除外）。
+let _remembered = false
+function rememberCandidate() {
+  if (_remembered) return
+  _remembered = true
+  try { nr.addCandidate(nr.currentBase()) } catch (e) { /* 记账失败不影响请求 */ }
+}
+
 function request(options) {
   return new Promise((resolve, reject) => {
     const config = uni.getStorageSync('app_config')
@@ -57,6 +66,7 @@ function request(options) {
       timeout: TIMEOUT,
       success: (res) => {
         if (res.statusCode >= 200 && res.statusCode < 400) {
+          rememberCandidate()
           resolve(res.data)
         } else if (res.statusCode === 401 || res.statusCode === 403) {
           uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })

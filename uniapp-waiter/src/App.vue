@@ -1,14 +1,21 @@
 <script>
+import nr from '@/utils/netResolver.js'
+
+// 旧版本把收银机 IP 硬编码进了首启配置（api_base 永远有值 → 运行时探测/自愈全被短路）。
+// 迁移：种子地址降级为「候选」（断连时自愈会探测它），配置本身交还给运行时探测。
+const LEGACY_SEED = 'http://192.168.1.10:8081'
+
 export default {
   onLaunch() {
-    // 初始化全局配置（后端地址 / 机器码 / 设备名）
-    const config = uni.getStorageSync('app_config')
+    let config = uni.getStorageSync('app_config')
     if (!config) {
-      uni.setStorageSync('app_config', {
-        api_base: 'http://192.168.1.10:8081',
-        machineCode: '',
-        deviceName: '点餐宝'
-      })
+      config = { machineCode: '', deviceName: '点餐宝' }
+      uni.setStorageSync('app_config', config)
+    }
+    if (config && config.api_base === LEGACY_SEED) {
+      try { nr.addCandidate(config.api_base) } catch (e) { /* 记账失败不阻塞启动 */ }
+      delete config.api_base
+      uni.setStorageSync('app_config', config)
     }
   }
 }

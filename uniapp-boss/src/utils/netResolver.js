@@ -160,9 +160,13 @@ export function probeFirst(list, timeout = 2000) {
 /** 候选地址自愈：并发探测历史地址，取第一个通的 */
 export async function selfHeal() {
   const cur = currentBase()
-  const list = getCandidates()
+  let list = getCandidates()
     .map(c => c && c.url)
     .filter(u => u && baseKey(u) !== baseKey(cur))
+  if (!list.length) {
+    // 候选簿为空（新设备 / 尚未记账）→ 至少试一次运行时推导的地址
+    list = [detectBase()].filter(u => u && baseKey(u) !== baseKey(cur))
+  }
   if (!list.length) return null
   const r = await probeFirst(list, 2000)
   if (!r) return null
