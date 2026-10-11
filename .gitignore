@@ -27,6 +27,7 @@ CashRegister/deploy/
 
 # 数据库备份
 **/dbBAK/
+db/fulldump.sql
 
 # 编辑器/系统
 .idea/
