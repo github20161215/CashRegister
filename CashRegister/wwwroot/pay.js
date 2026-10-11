@@ -612,7 +612,11 @@
             if (e.target === e.currentTarget) closeRecharge();
         });
 
-        if (!state.data || !(state.data.totalAmount > 0)) {
+        // 快捷收款模式：收银快单（桌号 0000）无菜品、金额由收银员现场输入 → 显示快捷收款面板
+        state.quick = !!(state.data && state.data.orderId &&
+            !(state.data.items || []).length && !(Number(state.data.totalAmount) > 0));
+
+        if (!state.data || (!(state.data.totalAmount > 0) && !state.quick)) {
             App.toast('缺少订单数据，请从点餐页或订单页进入', 'warn');
             renderMethods();
             renderQuick();
@@ -638,6 +642,32 @@
             $('memberStatus').textContent = '非桌台订单暂不支持会员余额';
         }
 
+        // 快捷收款面板（收银快单 0000）：输金额 → 实时改本单应收，选支付方式点「收款」结账
+        state.quickTotal = 0;
+        if (state.quick) {
+            var qb = $('quickBox');
+            if (qb) qb.hidden = false;
+            var qa = $('quickAmount');
+            if (qa) {
+                qa.addEventListener('input', function () {
+                    if (!state.quick) return;
+                    var v = round2(parseFloat(qa.value) || 0);
+                    state.quickTotal = v;
+                    state.total = v;
+                    state.aa.total = v;
+                    renderDue();
+                    renderCalc();
+                });
+                qa.focus();
+            }
+            var qbtn = $('quickPayBtn');
+            if (qbtn) qbtn.onclick = quickPay;
+            // 快捷收款无菜品可折扣，会员余额/折扣不适用 → 禁用会员入口
+            $('memberPhone').disabled = true;
+            $('memberSearchBtn').disabled = true;
+            $('memberStatus').textContent = '快捷收款 · 直接输实收金额';
+        }
+
         renderHead();
         renderDue();
         renderInfo();
@@ -656,8 +686,8 @@
         // 拉取结账方式配置（启用/顺序/自定义显示名，来自老板端设置）
         App.post({ action: 'payMethodsGet', data: {} });
 
-        // 匹配本店优惠活动（按本单菜品/分类/会员/当前时刻算让利）
-        requestPromoMatch();
+        // 匹配本店优惠活动（按本单菜品/分类/会员/当前时刻算让利）；快捷收款无菜品，跳过
+        if (!state.quick) requestPromoMatch();
     }
 
     function refreshPayInfo() {
@@ -1175,7 +1205,9 @@
             sessionStorage.removeItem(AA_SPLIT_KEY);
         } catch (e) { /* 忽略 */ }
         setTimeout(function () {
-            App.post({ action: 'navigate', page: state.data && state.data.orderId ? 'tables' : 'main' });
+            // 桌台单回桌台管理；收银快单（0000）/遗留单回首页
+            var pg = (state.data && state.data.orderId && state.data.tableNo && state.data.tableNo !== '0000') ? 'tables' : 'main';
+            App.post({ action: 'navigate', page: pg });
         }, 900);
     }
 
@@ -1272,7 +1304,8 @@
             printReceipt({ silent: true });    // 结账完成自动出一张结账清单（失败才提示）
             setTimeout(function () {
                 if (state.aa.open) { state.aa.open = false; $('aaMask').hidden = true; }
-                onPaySuccess(msg + '｜桌台已置为待清台');
+                var tail = (state.data && state.data.tableNo === '0000') ? '' : '｜桌台已置为待清台';
+                onPaySuccess(msg + tail);
             }, 800);
         } else {
             state.aa.fromAa = false;
@@ -2314,9 +2347,40 @@
         }, 6000);
     }
 
+    // ===================== 快捷收款（收银快单 0000） =====================
+    // 无菜品订单：收银员直接输入实收金额，服务端以首笔申报值作为本单应收（实收即应收）
+    function quickPay() {
+        if (state.paying) return;
+        if (!state.data || !state.data.orderId) { App.toast('缺少订单数据', 'warn'); return; }
+        var amt = round2(parseFloat(($('quickAmount') || {}).value) || 0);
+        if (!(amt > 0)) { App.toast('请先输入收款金额', 'warn'); return; }
+        if (amt > 100000) { App.toast('收款金额不能超过 ¥100,000', 'warn'); return; }
+        if (aaPaidTotal() > 0.001) { App.toast('本单已有收款，请在右侧按待收金额继续收款', 'warn'); return; }
+        var m = state.payMethod || '现金';
+        if (m === '会员余额') { App.toast('快捷收款不支持会员余额，请选现金/扫码/银行卡', 'warn'); return; }
+
+        state.paying = true;
+        App.post({
+            action: 'orderPay',
+            data: {
+                orderId: state.data.orderId,
+                method: m,
+                amount: amt,
+                balanceUsed: 0,
+                memberId: 0,
+                changeAmount: 0,
+                remark: '快捷收款',
+                operatorNo: App.operatorNo(),
+                device: App.deviceName(),
+                quickTotal: amt
+            }
+        });
+    }
+
     window.clearAmount = clearAmount;
     window.backspace = backspace;
     window.confirmPay = confirmPay;
+    window.quickPay = quickPay;
     window.openCashDrawer = openCashDrawer;
     window.printReceipt = printReceipt;
     window.openServiceModal = openServiceModal;

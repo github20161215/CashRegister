@@ -29,6 +29,19 @@
         <div class="body">
             <!-- 左侧：应收 + 支付方式 + 本单信息 -->
             <div class="left">
+                <!-- 快捷收款（收银快单 0000：无菜品，收银员直接输金额收款；仅此类订单显示） -->
+                <div class="due-card" id="quickBox" hidden style="margin-bottom:12px">
+                    <div class="due-label">快捷收款 · 输入实收金额</div>
+                    <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
+                        <input type="number" id="quickAmount" min="0.01" max="100000" step="0.01" placeholder="0.00"
+                               style="flex:1;height:46px;font-size:22px;border:1px solid #d1d5db;border-radius:8px;padding:0 12px;text-align:center;outline:none"
+                               onkeydown="if(event.key==='Enter'){event.preventDefault();quickPay();}">
+                        <button id="quickPayBtn" onclick="quickPay()"
+                                style="height:46px;padding:0 28px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-size:16px;cursor:pointer">收款</button>
+                    </div>
+                    <div style="margin-top:8px;font-size:12px;color:#6b7280">收银快单（桌号 0000）：输入金额 → 下方选择支付方式 → 点「收款」即结账。</div>
+                </div>
+
                 <div class="due-card">
                     <div class="due-label">本单应收</div>
                     <div class="due-amount"><span class="rmb">¥</span><span id="dueAmount">0.00</span></div>

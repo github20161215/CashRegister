@@ -1162,7 +1162,7 @@ trait TblgoodsCommonTrait
 	}
 
 
-	/** 默认桌台（0000 号）：取或建 → 续点 / 复位 → 自动开台 */
+	/** 收银快捷点单（0000 号）：不占桌、不续旧单，每次进入生成一笔新订单，点完直接结账 */
 	private function tableDefaultCore($ctx, $data)
 	{
 		$db = \Yii::$app->db;
@@ -1174,7 +1174,8 @@ trait TblgoodsCommonTrait
 			[':c' => $shopCode, ':n' => $no])->queryOne();
 
 		if (!$row) {
-			// 首次使用：自动建一台不占桌位、不参与预订的「收银默认台」
+			// 首次使用：自动建一台不占桌位、不参与预订的「收银默认台」。
+			// 仅作为快捷单的桌号归属展示，快捷单本身不写桌台 OrderId、不改桌台状态。
 			$db->createCommand()->insert('tbl_tables', [
 				'shop_code' => $shopCode, 'TableNo' => $no, 'Area' => '默认',
 				'People' => 1, 'TableType' => '收银台', 'Bookable' => 0, 'Enabled' => 1,
@@ -1188,51 +1189,37 @@ trait TblgoodsCommonTrait
 				'收银点单默认台自动创建', '重要', $ctx['device'], $ctx['opName']);
 		}
 
-		$tableId = (int)$row['Id'];
 		if ((int)$row['Enabled'] === 0) {
 			return ['ok' => false, 'message' => '默认桌台 0000 已停用，请先在「桌台管理」中启用'];
 		}
 
-		// 1) 台上有未结订单（含挂单/待结账）→ 直接续点，不重复开台
-		$orderId = (int)$row['OrderId'];
-		$resumed = false;
-		if ($orderId > 0) {
-			$order = $db->createCommand('SELECT Id, Status FROM tbl_orders WHERE Id = :i AND shop_code = :c',
-				[':i' => $orderId, ':c' => $shopCode])->queryOne();
-			if ($order && in_array((string)$order['Status'], ['进行中', '待结账'], true)) {
-				$resumed = true;
-			} else {
-				$orderId = 0;   // 订单已结账/已退单 → 视为残留
-			}
-		}
+		// 快捷单：每单独立、点完即结。不动 tbl_tables（OrderId/Status 保持原样），
+		// 结账收齐后 recordPaymentCore 按 OrderId 反查桌台会更新 0 行，天然无「待清台」残留。
+		$db->createCommand()->insert('tbl_orders', [
+			'shop_code' => $shopCode,
+			'OrderNo'   => date('YmdHis') . mt_rand(100, 999),
+			'TableNo'   => '0000',
+			'People'    => 1,
+			'Status'    => '进行中',
+			'Time'      => date('Y-m-d H:i:s'),
+			'Waiter'    => (string)$ctx['opName'],
+			'Amount'    => 0, 'Subtotal' => 0, 'Discount' => 0,
+			'ItemCount' => 0, 'QtyCount' => 0, 'Dishes' => '[]',
+		])->execute();
+		$orderId = (int)$db->getLastInsertID();
 
-		// 2) 需要新开台：先把残留状态复位为空闲（结账后未清台、被预订、无单用餐中等）
-		if (!$resumed) {
-			if ($this->tableState($row['Status']) !== 'idle') {
-				$db->createCommand()->update('tbl_tables', [
-					'Status' => '空闲', 'Waiter' => '', 'OrderedCount' => 0, 'ServedCount' => 0,
-					'Amount' => 0, 'Duration' => 0, 'OrderId' => 0,
-					'CustomerName' => '', 'ReservedTime' => '', 'RemainingTime' => '', 'Deposit' => 0,
-				], ['Id' => $tableId])->execute();
-			}
-			$open = $this->tableOpenCore($ctx, ['tableId' => $tableId, 'people' => 0]);
-			if (!$open['ok']) {
-				return ['ok' => false, 'message' => $open['message']];
-			}
-			$orderId = (int)($open['data']['orderId'] ?? 0);
-			$row = $db->createCommand('SELECT * FROM tbl_tables WHERE Id = :id',
-				[':id' => $tableId])->queryOne();
-		}
+		$this->writeOpLog($ctx['opNo'], '收银快捷点单', '默认-0000',
+			"单号 {$orderId}", '', $ctx['device'], $ctx['opName']);
 
-		return ['ok' => true, 'message' => $resumed ? '已回到默认桌台 0000（账单未结）' : '已进入默认桌台 0000', 'data' => [
-			'tableId' => $tableId,
-			'tableNo' => (string)$row['TableNo'],
+		return ['ok' => true, 'message' => '已进入收银点单', 'data' => [
+			'tableId' => (int)$row['Id'],
+			'tableNo' => '0000',
 			'area'    => (string)$row['Area'],
-			'people'  => (int)$row['People'],
-			'waiter'  => (string)$row['Waiter'],
+			'people'  => 1,
+			'waiter'  => (string)$ctx['opName'],
 			'orderId' => $orderId,
-			'state'   => $this->tableState($row['Status']),
-			'resumed' => $resumed,
+			'state'   => 'dining',
+			'resumed' => false,
 		]];
 	}
 
@@ -2189,6 +2176,26 @@ trait TblgoodsCommonTrait
 			$hadPayments = (int)$db->createCommand(
 				"SELECT COUNT(*) FROM tbl_order_payment WHERE order_id = :o AND status = 'success'",
 				[':o' => $orderId])->queryScalar() > 0;
+
+			// 快捷收款（收银快单 0000：无菜品，直接输金额收款）：首笔收款前允许收银端申报订单总额，
+			// 以申报值作为本单应收（无菜品可依据，实收即应收）。可分多笔收齐，护栏：仅首笔生效、上限 10 万。
+			$quickTotal = round((float)($data['quickTotal'] ?? 0), 2);
+			if ((int)$order['ItemCount'] === 0 && !$hadPayments && $quickTotal <= 0.001) {
+				// 未显式申报时以本笔收款金额作为申报应收（兼容结账页常规「确认收款」路径）
+				$quickTotal = round((float)($data['amount'] ?? 0), 2);
+			}
+			if ((int)$order['ItemCount'] === 0 && !$hadPayments && $quickTotal > $total) {
+				if ($quickTotal > 100000) {
+					throw new \Exception('快捷收款金额不能超过 ¥100,000');
+				}
+				$db->createCommand()->update('tbl_orders', [
+					'Amount'   => $quickTotal,
+					'Subtotal' => $quickTotal,
+				], ['Id' => $orderId])->execute();
+				$order['Amount'] = $quickTotal;
+				$total = $quickTotal;
+			}
+
 			$orderFee = round((float)$order['ServiceFee'], 2);
 			if (!$hadPayments && $orderFee <= 0.001 && $serviceFee > 0.001) {
 				$db->createCommand()->update('tbl_orders', [
@@ -2470,7 +2477,7 @@ trait TblgoodsCommonTrait
 		$this->writeOpLog($ctx['opNo'], $settled ? '桌台结账' : '桌台收款', $tableNo,
 			$detail, '重要', $ctx['device'], $ctx['opName']);
 
-		return ['ok' => true, 'message' => $settled ? '结账成功，桌台已置为待清台' : '收款成功', 'data' => [
+		return ['ok' => true, 'message' => $settled ? ($tableNo === '0000' ? '结账成功' : '结账成功，桌台已置为待清台') : '收款成功', 'data' => [
 			'orderId'         => $orderId,
 			'orderNo'         => $orderNo,
 			'tableNo'         => $tableNo,

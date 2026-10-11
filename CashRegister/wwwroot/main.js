@@ -154,16 +154,16 @@ function goToShift()    { App.navTo('shift'); }
 function goToMore()     { App.navTo('more'); }
 
 /**
- * 收银点单：默认落到「桌台 0000」——无需先去桌台图选桌。
- * 服务端 table-default 会：没有 0000 台就自动建；台上有未结账单（进行中/待结账）就直接续点；
- * 结账后残留的「待清台」等状态自动复位后再开台。回执 → defaultTableResult → 写入点餐页上下文并跳转。
+ * 收银点单：快捷收款 —— 不进桌台、不进点菜页，直接打开结账页。
+ * 服务端 table-default 每次生成一笔 0000 新单（不占桌、不续旧单），
+ * 回执 → defaultTableResult → 写入结账上下文（无菜品、金额由收银员在结账页输入）→ 跳结账页。
  */
-var enteringDiancan = false;
-function goToDiancan() {
-    if (!App.isWebView) { App.navTo('diancan'); return; }   // 浏览器调试：直接进点餐页
-    if (enteringDiancan) return;
-    enteringDiancan = true;
-    App.toast('正在进入默认桌台 0000…');
+var enteringCashier = false;
+function goToCashier() {
+    if (!App.isWebView) { App.navTo('pay'); return; }   // 浏览器调试：直接进结账页
+    if (enteringCashier) return;
+    enteringCashier = true;
+    App.toast('正在打开收银结账…');
     App.post({
         action: 'loadDefaultTable',
         data: { operatorNo: App.operatorNo(), device: App.deviceName() }
@@ -191,19 +191,22 @@ App.onMessage(function (event) {
     }
 
     if (msg.action !== 'defaultTableResult') return;
-    enteringDiancan = false;
+    enteringCashier = false;
     var d = msg.data || {};
     if (!d.success) {
-        App.toast(d.message || '无法进入收银点单，请检查收银服务', 'error');
+        App.toast(d.message || '无法进入收银结账，请检查收银服务', 'error');
         return;
     }
     var t = d.data || {};
     try {
-        sessionStorage.setItem('currentTable', JSON.stringify({
-            tableId: t.tableId || 0, tableNo: t.tableNo || '0000', area: t.area || '',
+        // 快捷收款上下文：无菜品、金额由收银员在结账页输入（结账页据此显示「快捷收款」面板）
+        sessionStorage.setItem('checkoutData', JSON.stringify({
+            items: [], totalAmount: 0,
+            orderId: t.orderId || 0, orderNo: '',
+            tableNo: t.tableNo || '0000', area: t.area || '',
             people: t.people || 1, waiter: t.waiter || '',
-            orderId: t.orderId || 0, state: t.state || 'dining'
+            openTime: '', durationMin: 0, remark: '', dishCount: 0
         }));
     } catch (e) { /* 忽略 */ }
-    App.navTo('diancan');
+    App.post({ action: 'navigate', page: 'pay' });
 });
