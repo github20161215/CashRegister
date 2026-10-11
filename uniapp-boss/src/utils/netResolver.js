@@ -42,10 +42,13 @@ export function detectBase() {
   if (typeof location !== 'undefined') {
     const protocol = location.protocol
     const hostname = location.hostname || '127.0.0.1'
-    if (location.port !== String(DEFAULT_PORT) && location.port !== '80') {
-      return protocol + '//' + hostname + ':' + DEFAULT_PORT
+    const port = location.port
+    // 同域部署：http(80)/https(443)/默认端口，或由后端 8081 直接托管时，用当前来源
+    if (port === '' || port === '80' || port === '443' || port === String(DEFAULT_PORT)) {
+      return protocol + '//' + location.host
     }
-    return protocol + '//' + location.host
+    // 其它端口（vite dev 等预览端口）：后端独立服务，回落主机名:8081
+    return protocol + '//' + hostname + ':' + DEFAULT_PORT
   }
   // #endif
   return 'http://127.0.0.1:' + DEFAULT_PORT
