@@ -476,6 +476,10 @@ trait TblgoodsPrinterTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$db = \Yii::$app->db;
 		$shopCode = $this->currentShopCode();
+		// cloud 模式：探测由打印代理 ack 回报，后端不再直连
+		if ($this->printModeIsCloud($shopCode)) {
+			return $this->bossOk($this->stallListPayload($db, $shopCode));
+		}
 		$checked = 0;
 		$online = 0;
 		foreach ($db->createCommand(
@@ -573,7 +577,7 @@ trait TblgoodsPrinterTrait
 				}
 				$body = $this->kitchenTicketBody((string)$s['name'], $order, $items);
 				$err = '';
-				if ($this->sendToNetPrinter($addr[0], $addr[1], $this->buildEscPosReceipt($body), $err)) {
+				if ($this->dispatchNetPrint($shopCode, 'kitchen', (string)$order['OrderNo'], (int)$s['printer_id'], $addr[0], $addr[1], $this->buildEscPosReceipt($body), $err)) {
 					$okStalls[] = (string)$s['name'];
 				} else {
 					$fails[] = (string)$s['name'] . '（' . $err . '）';
@@ -697,6 +701,17 @@ trait TblgoodsPrinterTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 
 		$shop = $this->currentShopCode();
+		// cloud 模式：探测由打印代理 ack 回报，直接返回当前缓存状态
+		if ($this->printModeIsCloud($shop)) {
+			return [
+				'code'    => 200,
+				'data'    => [
+					'list'      => $this->printerRows($shop),
+					'checkedAt' => date('Y-m-d H:i:s'),
+				],
+				'message' => '云模式：打印机状态由代理探测',
+			];
+		}
 		$db   = \Yii::$app->db;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$ids  = array_values(array_filter(array_map('intval', (array)($data['ids'] ?? []))));
@@ -1026,14 +1041,26 @@ trait TblgoodsPrinterTrait
 
 		$body = $this->printerTestBody($shopName, $p, $addr[0] . ':' . $addr[1]);
 		$err  = '';
-		if (!$this->sendToNetPrinter($addr[0], $addr[1], $this->buildEscPosReceipt($body), $err)) {
-			$db->createCommand(
-				"UPDATE tbl_printers SET status='离线', status_detail=:d, last_check_at=:n WHERE id=:i",
-				[':d' => mb_substr($err, 0, 50), ':n' => $now, ':i' => $id])->execute();
+		$isCloud = $this->printModeIsCloud($shop);
+		if (!$this->dispatchNetPrint($shop, 'test', (string)$p['name'], $id, $addr[0], $addr[1], $this->buildEscPosReceipt($body), $err)) {
+			if (!$isCloud) {
+				$db->createCommand(
+					"UPDATE tbl_printers SET status='离线', status_detail=:d, last_check_at=:n WHERE id=:i",
+					[':d' => mb_substr($err, 0, 50), ':n' => $now, ':i' => $id])->execute();
+			}
 			return [
 				'code'    => 500,
-				'message' => '打印失败：' . $err,
+				'message' => $isCloud ? '打印任务入队失败：' . $err : '打印失败：' . $err,
 				'data'    => ['list' => $this->printerRows($shop)],
+			];
+		}
+
+		// cloud 模式：已入队，不更新打印机和计数（由 ack 回传时处理）
+		if ($isCloud) {
+			return [
+				'code'    => 200,
+				'data'    => ['list' => $this->printerRows($shop)],
+				'message' => '测试页已下发到打印队列，约3秒内出纸',
 			];
 		}
 

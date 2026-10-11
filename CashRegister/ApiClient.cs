@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -806,6 +806,28 @@ namespace CashRegister
         {
             var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/" + route, data);
             return await response.Content.ReadAsStringAsync();
+        }
+
+        // ===================== 打印任务代理 =====================
+
+        /// <summary>拉取并认领本店待打印任务 + 探测清单</summary>
+        public async Task<PrintTaskPollResponse?> PrintTaskPollAsync(int max = 5)
+        {
+            var resp = await _httpClient.PostAsJsonAsync(
+                "index.php?r=tblgoods/print-task-poll", new { max });
+            return await resp.Content.ReadFromJsonAsync<PrintTaskPollResponse>();
+        }
+
+        /// <summary>回传打印结果 + 探测结果</summary>
+        public async Task PrintTaskAckAsync(List<object> results, List<object> probe)
+        {
+            var body = new
+            {
+                device = MachineCode.Get(),
+                results,
+                probe,
+            };
+            await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/print-task-ack", body);
         }
 
     }//

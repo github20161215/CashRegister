@@ -1,4 +1,4 @@
-﻿using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Core;
 using System;
 using System.Drawing.Printing;
 using System.IO;
@@ -14,6 +14,7 @@ namespace CashRegister
     {
         private Microsoft.Web.WebView2.WinForms.WebView2 webView;
         private ApiClient api = CreateApiClient();
+        private PrintAgent? _printAgent;   // 打印代理：后端上云后由本机代投网络打印机
 
         // 后端地址：优先读 exe 目录 server.json 的 {"url":"http://x.x.x.x:8081/"}，缺省 localhost
         private static ApiClient CreateApiClient()
@@ -44,7 +45,9 @@ namespace CashRegister
         {
             InitializeComponent();
             SetupWebView();
-            this.FormClosed += (s, e) => { try { netTimer?.Stop(); } catch { } };
+            _printAgent = PrintAgent.Start(() => api);   // 启动打印代理（3 秒轮询，独立于 netTimer）
+            _printAgent.SessionExpired += OnSessionExpired;  // 轮询探测到会话失效（401）→ 回登录页
+            this.FormClosed += (s, e) => { try { netTimer?.Stop(); } catch { } _printAgent?.Stop(); };
         }
 
         private async void SetupWebView()
@@ -200,6 +203,32 @@ namespace CashRegister
 
             // 加载网页
             webView.CoreWebView2.Navigate("http://app.local/login.html");
+        }
+
+        // ===================== 会话失效处理 =====================
+        /// <summary>
+        /// 打印轮询探测到 AuthGate 401（未绑定/未登录/token 过期或被顶）时回调：
+        /// 回到登录页重新完成绑定/登录。事件在定时器线程触发，需切回 UI 线程导航；
+        /// 当前已在登录页时跳过，避免用户输入绑定码/账号到一半被刷新丢失。
+        /// 轮询已被 PrintAgent 暂停，登录或绑定成功后由对应 case 调 Resume() 恢复。
+        /// </summary>
+        private void OnSessionExpired()
+        {
+            Log("会话失效（AuthGate 401），返回登录页，打印轮询已暂停");
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        var src = webView?.CoreWebView2?.Source ?? "";
+                        if (src.IndexOf("login.html", StringComparison.OrdinalIgnoreCase) < 0)
+                            webView.CoreWebView2.Navigate("http://app.local/login.html");
+                    }
+                    catch (Exception ex) { Log("跳转登录页失败: " + ex.Message); }
+                }));
+            }
+            catch { /* 窗口已关闭，忽略 */ }
         }
 
         // ===================== 网络状态监测 =====================
@@ -2097,6 +2126,9 @@ namespace CashRegister
                         var password = root.GetProperty("data").GetProperty("password").GetString();
                         var resultlogin = await api.LoginAsync(employeeNo, password);
 
+                        // 登录成功即恢复打印轮询（若因会话失效被暂停）
+                        if (resultlogin?.Success == true) _printAgent?.Resume();
+
                         var msg = new { action = "loginResult", data = resultlogin };
                         webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(msg, JsonOpts));
                         break;
@@ -2162,6 +2194,12 @@ namespace CashRegister
                             terminalNo = hasData && dBind.TryGetProperty("terminalNo", out var bt) ? bt.GetString() : "",
                             deviceName = hasData && dBind.TryGetProperty("deviceName", out var bd) ? bd.GetString() : ""
                         });
+
+                        // 绑定成功即恢复打印轮询（绑定后 L1 机器码路径已可用）
+                        if (bindResult != null && bindResult.TryGetValue("success", out var bs)
+                            && bs is System.Text.Json.JsonElement je && je.ValueKind == JsonValueKind.True)
+                            _printAgent?.Resume();
+
                         var bindMsg = new { action = "bindShopResult", data = bindResult };
                         webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(bindMsg, JsonOpts));
                         break;

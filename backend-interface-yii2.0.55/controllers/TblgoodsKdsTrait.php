@@ -824,7 +824,7 @@ trait TblgoodsKdsTrait
 			$bytes = $this->buildEscPosReceipt($body);
 			if ($copies > 1) $bytes = str_repeat($bytes, $copies);
 			$err = '';
-			if ($this->sendToNetPrinter($printer['ip'], $printer['port'], $bytes, $err)) {
+			if ($this->dispatchNetPrint($shop, 'kds', (string)$order['OrderNo'], (int)$printer['id'], $printer['ip'], $printer['port'], $bytes, $err)) {
 				$okCount++;
 				$results[] = [
 					'stallName' => $g['stallName'],
@@ -846,7 +846,7 @@ trait TblgoodsKdsTrait
 			}
 		}
 
-		if (!$preview && $okCount > 0) {
+		if (!$preview && $okCount > 0 && !$this->printModeIsCloud($shop)) {
 			$db->createCommand(
 				'UPDATE tbl_printers SET today_prints = CASE WHEN prints_date = :d THEN today_prints + 1 ELSE 1 END,
 				        prints_date = :d, last_online_at = :t, status = :s, status_detail = :sd, last_check_at = :t

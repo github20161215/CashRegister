@@ -901,7 +901,7 @@ trait TblgoodsBossTrait
 
 		$payload = $this->buildOplogReceipt($body);
 		$err = '';
-		if (!$this->sendToNetPrinter($printer['ip'], $printer['port'], $payload, $err)) {
+		if (!$this->dispatchNetPrint($scope['shopCode'], 'oplog', '', (int)$printer['id'], $printer['ip'], $printer['port'], $payload, $err)) {
 			\Yii::warning('远程打印日志失败：' . $err . "（{$printer['ip']}:{$printer['port']}）", 'oplog');
 			return $this->bossFail('打印失败：' . $err);
 		}
@@ -916,7 +916,7 @@ trait TblgoodsBossTrait
 			'老板助手',
 			(string)$boss->name
 		);
-		if (!empty($printer['id'])) {
+		if (!empty($printer['id']) && !$this->printModeIsCloud($scope['shopCode'])) {
 			$db->createCommand('UPDATE tbl_printers SET today_prints = today_prints + 1 WHERE id = :i',
 				[':i' => (int)$printer['id']])->execute();
 		}
@@ -2010,7 +2010,7 @@ trait TblgoodsBossTrait
 			], '票面预览（未发送）');
 		}
 
-		if (!$this->sendToNetPrinter($printer['ip'], $printer['port'], $bytes, $err)) {
+		if (!$this->dispatchNetPrint($shop, 'qr', '', (int)$printer['id'], $printer['ip'], $printer['port'], $bytes, $err)) {
 			\Yii::warning('桌台二维码打印失败：' . $err, 'print');
 			return $this->bossFail('打印失败：' . $err);
 		}
@@ -2018,7 +2018,7 @@ trait TblgoodsBossTrait
 		$this->writeOpLog($boss->employee_no, '打印桌台二维码', $shop,
 			'打印 ' . count($rows) . ' 张（' . implode('、', array_column($rows, 'TableNo')) . '）· ' . $printer['name'],
 			'', '老板助手');
-		if (!empty($printer['id'])) {
+		if (!empty($printer['id']) && !$this->printModeIsCloud($shop)) {
 			\Yii::$app->db->createCommand('UPDATE tbl_printers SET today_prints = today_prints + 1 WHERE id = :i',
 				[':i' => (int)$printer['id']])->execute();
 		}
@@ -2400,7 +2400,7 @@ trait TblgoodsBossTrait
 
 		$payload = $this->buildEscPosReceipt($body);
 		$err = '';
-		if (!$this->sendToNetPrinter($printer['ip'], $printer['port'], $payload, $err)) {
+		if (!$this->dispatchNetPrint($scope['shopCode'], 'shift', (string)$row['shift_no'], (int)$printer['id'], $printer['ip'], $printer['port'], $payload, $err)) {
 			\Yii::warning('远程打印交班单失败：' . $err . "（{$printer['ip']}:{$printer['port']}）", 'shift');
 			return $this->bossFail('打印失败：' . $err);
 		}
@@ -2415,7 +2415,7 @@ trait TblgoodsBossTrait
 			'老板助手',
 			(string)$boss->name
 		);
-		if (!empty($printer['id'])) {
+		if (!empty($printer['id']) && !$this->printModeIsCloud($scope['shopCode'])) {
 			$db->createCommand('UPDATE tbl_printers SET today_prints = today_prints + 1 WHERE id = :i',
 				[':i' => (int)$printer['id']])->execute();
 		}
