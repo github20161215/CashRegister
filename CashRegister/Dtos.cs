@@ -1183,7 +1183,7 @@ namespace CashRegister
     public class ReceiptDto
     {
         public string ShopName { get; set; } = string.Empty;
-        public string Title { get; set; } = "结账清单";
+        public string Title { get; set; } = "结账单";
         public string Address { get; set; } = string.Empty;
         public string Phone { get; set; } = string.Empty;
 

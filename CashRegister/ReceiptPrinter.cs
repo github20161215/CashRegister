@@ -21,7 +21,7 @@ namespace CashRegister
     }
 
     /// <summary>
-    /// 小票打印 —— 结账清单走小票机（热敏票据机）的 Windows 打印驱动，
+    /// 小票打印 —— 结账单 / 预结单走小票机（热敏票据机）的 Windows 打印驱动，
     /// 与「开钱箱」共用同一台打印机（钱箱挂在它的 RJ11 口上）。
     ///
     /// 纸张：自动匹配驱动里宽度接近 80mm 的纸张（找不到则用驱动默认纸张）。
@@ -181,7 +181,7 @@ namespace CashRegister
 
             // ---------- 抬头 ----------
             y = Center(g, string.IsNullOrWhiteSpace(r.ShopName) ? "收银小票" : r.ShopName, fShop, L, W, y, 3f);
-            y = Center(g, string.IsNullOrWhiteSpace(r.Title) ? "结账清单" : r.Title, fTitle, L, W, y, 3f);
+            y = Center(g, string.IsNullOrWhiteSpace(r.Title) ? "结账单" : r.Title, fTitle, L, W, y, 3f);
             if (!string.IsNullOrWhiteSpace(r.Address)) y = Center(g, r.Address, fSmall, L, W, y, 0.5f);
             if (!string.IsNullOrWhiteSpace(r.Phone)) y = Center(g, "电话：" + r.Phone, fSmall, L, W, y, 1f);
             y = Hr(g, L, W, y);

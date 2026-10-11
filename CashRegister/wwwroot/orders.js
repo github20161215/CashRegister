@@ -365,7 +365,7 @@
         var opNo = App.operatorNo ? App.operatorNo() : '';
         var receipt = {
             shopName: shop.shopName || '立收富',
-            title: d.status === '已结账' ? '结账清单（补打）' : '预结单（补打）',
+            title: d.status === '已结账' ? '结账单（补打）' : '预结单（补打）',
             address: shop.address || '',
             phone: shop.phone || '',
             orderNo: String(d.orderNo || ''),

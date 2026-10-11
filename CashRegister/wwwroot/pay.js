@@ -1225,8 +1225,8 @@
         // 券抵扣同样已落库 → 定格
         state.couponLocked = round2(Number(d.couponDiscount) || 0);
         if (state.couponLocked > 0.001) state.couponId = Number(d.couponId) || 0;
-        applyServerTotal(d.total);
-        // 订单行已落服务费（首笔收款已发生）→ 以服务端为准，本单锁定不可再调
+        // 订单行已落服务费（首笔收款已发生）→ 以服务端为准，本单锁定不可再调。
+        // 必须放在 applyServerTotal 之前：服务端 total 已含服务费，这里没定格就会再加一遍。
         if (Number(d.serviceFee) > 0.001) {
             svc.locked = true;
             svc.fee = round2(Number(d.serviceFee));
@@ -1234,12 +1234,13 @@
             svc.rate = Number(d.serviceRate) || 0;
             svc.auto = svc.fee;
         }
-        // 订单已发生过收款 → 本单优惠已定格（服务端同样不再接受让利变更）
+        // 订单已发生过收款 → 本单优惠已定格（服务端同样不再接受让利变更）。同样须在刷新总额之前。
         if (round2(Number(d.received) + Number(d.receivedBalance)) > 0.001) {
             promo.locked = true;
             promo.amount = round2(Number(d.promoAmount) || 0);
             promo.name = String(d.promoName || '');
         }
+        applyServerTotal(d.total);
         a.received = round2(Number(d.received) || 0);
         a.receivedBalance = round2(Number(d.receivedBalance) || 0);
         a.remain = round2(Number(d.remain) || 0);
@@ -1269,25 +1270,50 @@
 
         var a = state.aa;
         a.paying = false;
-        a.received = round2(Number(d.received) || 0);
-        a.receivedBalance = round2(Number(d.receivedBalance) || 0);
-        a.remain = round2(Number(d.remain) || 0);
-        a.settled = !!d.settled;
-        applyServerTotal(d.total);
-        // 已有收款落库 → 服务费随首笔生效，本单锁定不可再调
+
+        // ========== 先定格，再刷新总额 —— 顺序不能反 ==========
+        // 本单的「服务费 / 活动让利 / 会员折扣 / 券抵扣」都是随**首笔收款**落到订单行的，
+        // 而回执里的 total 是「订单金额 + 服务费 − 让利 − 会员折扣 − 券抵扣」后的结果。
+        // applyServerTotal 会用「是否已定格」来决定要不要把本地这一份再补进去：
+        //   addFee = svc.locked ? 0 : svc.fee          ← 未定格就再加一遍服务费
+        //   addMember = memberDiscLocked>0 ? 0 : 本地会员折扣   ← 未定格就再减一遍折扣
+        // 所以定格必须在 applyServerTotal **之前**做。放在之后 = 本次刷新完全没生效，
+        // 服务费被重复累加 → state.total 虚高一个服务费 → remain > 0
+        // → 小票被判成「预结单」（本店服务费按 10% 自动加收，故每单必现）。
         if (!svc.locked) { svc.locked = true; svc.auto = svc.fee; }
-        // 活动让利同样已随首笔落到订单行 → 定格
         if (!promo.locked) {
             var pAmt = round2(promoAmount()), pName = promoName();
             promo.locked = true;
             promo.amount = pAmt;
             promo.name = pName;
         }
-        // 券随首笔核销 → 定格（以服务端落库值为准）
         if (state.couponLocked <= 0.001) {
             state.couponLocked = round2(Number(d.couponDiscount) || 0);
             if (state.couponLocked > 0.001) state.couponId = Number(d.couponId) || 0;
         }
+        if (state.memberDiscLocked <= 0.001) {
+            state.memberDiscLocked = round2(Number(d.memberDiscount) || 0);
+            if (state.memberDiscLocked > 0.001) state.memberDisc = state.memberDiscLocked;
+        }
+
+        a.received = round2(Number(d.received) || 0);
+        a.receivedBalance = round2(Number(d.receivedBalance) || 0);
+        a.remain = round2(Number(d.remain) || 0);
+        a.settled = !!d.settled;
+        // 本笔收款先在本地并入 a.payments：orderPay 回执不含 payments 数组，
+        // 而自动打印发生在本函数内、早于 refreshPayInfo 回来，否则结账单上的收款明细是空的。
+        a.payments = (a.payments || []).filter(function (p) {
+            return Number(p.paySeq) !== Number(d.paySeq);
+        });
+        a.payments.push({
+            paySeq: Number(d.paySeq) || 0,
+            method: String(d.payMethod || ''),
+            amount: Number(d.thisPay) || 0,
+            balanceUsed: Number(d.balanceUsed) || 0,
+            changeAmount: Number(d.changeAmount) || 0,
+            memberName: String(d.memberName || '')
+        });
+        applyServerTotal(d.total);
 
         closeSheet();
         renderDue();
@@ -1301,7 +1327,7 @@
         if (d.settled) {
             // 收齐 → 整单统一结账完成（AA 全员收清才会走到这里）
             msg = (state.aa.fromAa ? 'AA 全员收清 · ' : '') + '本单已结账完成（' + msg + '）';
-            printReceipt({ silent: true });    // 结账完成自动出一张结账清单（失败才提示）
+            printReceipt({ silent: true, docType: 'settle' });   // 结账完成自动出一张结账单（失败才提示）
             setTimeout(function () {
                 if (state.aa.open) { state.aa.open = false; $('aaMask').hidden = true; }
                 var tail = (state.data && state.data.tableNo === '0000') ? '' : '｜桌台已置为待清台';
@@ -2057,18 +2083,19 @@
         }
     }
 
-    // ===================== 打印小票（结账清单） =====================
+    // ===================== 打印小票（结账单 / 预结单） =====================
     /**
-     * 打印结账清单：内容在本页组装（菜品明细 + 收款明细 + 金额），
+     * 打印小票：内容在本页组装（菜品明细 + 收款明细 + 金额），
      * 由宿主按 80mm 热敏纸排版后送小票机打印。
-     * 结账完成时会自动打一张（静默），平时也可随时点顶栏「打印小票」。
+     * 结账完成时会自动打一张结账单（静默），平时也可随时点顶栏「打印小票」
+     * —— 此时未收齐出预结单、已收齐出结账单。
      */
     function shopMeta() {
         try { return JSON.parse(localStorage.getItem('shopInfo') || '{}') || {}; }
         catch (e) { return {}; }
     }
 
-    function buildReceipt() {
+    function buildReceipt(docType) {
         var d = state.data || {};
         var a = state.aa;
         var shop = shopMeta();
@@ -2106,7 +2133,13 @@
 
         var received = aaPaidTotal();          // 实收 + 会员余额抵扣
         var remain = pendingRemain();
-        var settled = remain <= 0.001 && (a.settled || received > 0);
+        // 结清与否：优先由调用方显式声明（docType='settle' 结账单 / 'prebill' 预结单），
+        // 未声明时才按金额推断 —— 否则金额算差一分钱标题就翻面（曾把结账单打成「预结单」）。
+        var settledByAmount = remain <= 0.001 && (a.settled || received > 0);
+        var isSettle = docType === 'settle' ? true
+                     : (docType === 'prebill' ? false : settledByAmount);
+        // 结账单不出现「尚未收齐」行（与小票页脚「本单已结清」保持一致）
+        if (isSettle) remain = 0;
 
         var opName = App.operatorName ? App.operatorName() : '';
         var opNo = App.operatorNo ? App.operatorNo() : '';
@@ -2116,7 +2149,7 @@
 
         return {
             shopName: shop.shopName || '',
-            title: settled ? '结账清单' : '预结单（未结清）',
+            title: isSettle ? '结账单' : '预结单',
             address: shop.address || '',
             phone: shop.phone || '',
             orderNo: String(d.orderNo || a.orderNo || ''),
@@ -2147,18 +2180,23 @@
             payMethod: methods.join(' + '),
             memberName: (member && member.name) || memberName || '',
             memberPhone: (member && member.phone) || '',
-            settled: settled
+            settled: isSettle
         };
     }
 
-    /** opts.silent = true 时不弹成功提示（结账后自动打印用） */
+    /**
+     * opts.silent  = true 时不弹成功提示（结账后自动打印用）
+     * opts.docType = 'settle'（结账单）/ 'prebill'（预结单），显式声明单据类型，
+     *                标题不再由金额推算；不传则按当前是否收齐自动推断。
+     */
     function printReceipt(opts) {
-        var silent = !!(opts && opts.silent);
+        var o = opts || {};
+        var silent = !!o.silent;
         if (state.printing) return;
         if (!state.data) { App.toast('缺少订单数据，无法打印小票', 'warn'); return; }
         state.printing = true;
         state.printSilent = silent;
-        App.post({ action: 'printReceipt', data: buildReceipt() });
+        App.post({ action: 'printReceipt', data: buildReceipt(o.docType) });
         // 回执未到时的兜底解锁（例如宿主异常）
         setTimeout(function () { state.printing = false; }, 8000);
     }
