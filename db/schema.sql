@@ -821,6 +821,32 @@ CREATE TABLE IF NOT EXISTS `tbl_pickups` (
   KEY `idx_shop_day` (`shop_code`,`created_at`)
 ) ENGINE=InnoDB AUTO_INCREMENT=66 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='叫号取餐队列';
 
+-- ---------------------------- tbl_print_tasks ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_print_tasks` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(32) NOT NULL DEFAULT '' COMMENT '门店',
+  `doc_type` varchar(20) NOT NULL DEFAULT 'kitchen' COMMENT 'kitchen/kds/test/qr/oplog/shift',
+  `ref` varchar(64) NOT NULL DEFAULT '' COMMENT '订单号/票号/桌号，排查用',
+  `route` varchar(10) NOT NULL DEFAULT 'net' COMMENT 'net=网口RAW直发; local=本机驱动',
+  `printer_id` int unsigned NOT NULL DEFAULT '0' COMMENT '目标打印机ID',
+  `target_ip` varchar(64) NOT NULL DEFAULT '' COMMENT '网口打印机IP',
+  `target_port` smallint unsigned NOT NULL DEFAULT '9100',
+  `local_name` varchar(120) NOT NULL DEFAULT '' COMMENT 'USB/本机打印机系统名',
+  `payload` mediumtext COMMENT 'base64编码的ESC/POS字节流',
+  `copies` tinyint unsigned NOT NULL DEFAULT '1',
+  `status` varchar(10) NOT NULL DEFAULT 'pending' COMMENT 'pending/claimed/done/failed/expired',
+  `attempts` tinyint unsigned NOT NULL DEFAULT '0',
+  `last_error` varchar(255) NOT NULL DEFAULT '' COMMENT '最近一次失败原因',
+  `claimed_by` varchar(64) NOT NULL DEFAULT '' COMMENT '领取任务的机器码',
+  `claimed_at` datetime DEFAULT NULL,
+  `lease_until` datetime DEFAULT NULL COMMENT '租约到期时间，过期可被重新认领',
+  `created_at` datetime NOT NULL,
+  `done_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_shop_status` (`shop_code`,`status`,`id`),
+  KEY `idx_lease` (`status`,`lease_until`)
+) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='打印任务队列';
+
 -- ---------------------------- tbl_printers ----------------------------
 CREATE TABLE IF NOT EXISTS `tbl_printers` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
