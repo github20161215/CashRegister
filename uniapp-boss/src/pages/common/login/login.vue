@@ -121,7 +121,7 @@
         <view class="foot-link" @click="switchMode(mode === 'pwd' ? 'sms' : 'pwd')">
           <text>{{ mode === 'pwd' ? '用验证码登录' : '用账号密码登录' }}</text>
         </view>
-        <!-- 连不上收银服务时的应急入口：改后端地址 / 扫局域网找后端 -->
+        <!-- 连不上收银服务时的应急入口：改后端地址 -->
         <view class="foot-link" @click="goServerAddr">
           <text>连不上？修改服务器地址</text>
         </view>
@@ -169,7 +169,7 @@ export default {
     this.clearTimer()
   },
   methods: {
-    // 连不上收银服务时的应急入口：改后端地址 / 扫局域网找后端
+    // 连不上收银服务时的应急入口：改后端地址
     goServerAddr() {
       uni.navigateTo({ url: '/pages/server-addr/server-addr' })
     },

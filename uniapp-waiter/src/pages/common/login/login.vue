@@ -85,7 +85,7 @@
           </view>
         </view>
 
-        <!-- 连不上收银服务时的应急入口：改后端地址 / 扫局域网找后端 -->
+        <!-- 连不上收银服务时的应急入口：改后端地址 -->
         <view class="server-link" @click="goServerAddr">
           <text>连不上收银服务？修改服务器地址 →</text>
         </view>
@@ -178,7 +178,7 @@ export default {
       const i = (name || '?').charCodeAt(0) % colors.length
       return colors[i]
     },
-    // 连不上收银服务时的应急入口：改后端地址 / 扫局域网找后端
+    // 连不上收银服务时的应急入口：改后端地址
     goServerAddr() {
       uni.navigateTo({ url: '/pages/server-addr/server-addr' })
     },

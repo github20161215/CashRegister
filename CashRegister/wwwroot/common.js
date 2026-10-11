@@ -477,15 +477,19 @@ window.addEventListener('load', function () {
  * 所以「改地址」必须是不依赖后端、且免登录也能打开的操作。
  * 鉴权怎么绕开死结：新地址 ping 通之后，拿店长账号去【新地址】登录校验
  * —— 校验针对新地址而不是旧后端，就不存在「要先连上才能鉴权」的循环。
- * 三层策略：① 候选地址自动自愈（C# 侧，无感）② 扫局域网发现（需确认门店）
- *          ③ 手动填写（需店长工号+密码）
+ * 两层策略：① 候选地址自动自愈（C# 侧，无感）② 手动填写（需店长工号+密码）
+ *
+ * 【2026-10-11】删掉了原来的「扫局域网发现」一层（C# 侧原生 TCP 扫 192.168.x.1-254
+ * 的 8081，需要确认门店）。那是「后端跑在店里」时代的产物；现在后端只在云端，
+ * 店里网段里扫不出任何后端，点了只会白等 8 秒。二维码同理：原来编的是
+ * http://本机IP:8081，其他设备根本连不上，现改为编当前服务地址本身。
  */
 (function (W) {
     'use strict';
     const App = W.App = W.App || {};
     if (App.openServerDialog) return;   // 防重复注入
 
-    const S = { baseUrl: '', lanIps: [], cands: [], found: [], testUrl: '', testOk: false, lastShop: '' };
+    const S = { baseUrl: '', cands: [], testUrl: '', testOk: false, lastShop: '' };
     let qrLoaded = false, qrLoading = null;
 
     const $ = id => document.getElementById(id);
@@ -541,13 +545,9 @@ window.addEventListener('load', function () {
                 '<button class="srv-x" id="srvX" type="button">&#10005;</button></div>' +
               '<div class="srv-body">' +
                 '<div class="srv-cur" id="srvCur">读取中…</div>' +
-                '<div class="srv-sec">① 局域网内找到的主收银</div>' +
-                '<div class="srv-row"><button class="srv-btn" id="srvScan" type="button">扫描局域网</button>' +
-                  '<span class="srv-tip" id="srvScanTip" style="margin-top:0">在本机所在网段内查找收银后端</span></div>' +
-                '<div id="srvFound"></div>' +
-                '<div class="srv-sec">② 历史可用地址</div><div id="srvCands"></div>' +
-                '<div class="srv-sec">③ 手动填写（完整地址，可含端口）</div>' +
-                '<input class="srv-in" id="srvUrl" placeholder="例如 http://192.168.1.10:8081">' +
+                '<div class="srv-sec">① 历史可用地址</div><div id="srvCands"></div>' +
+                '<div class="srv-sec">② 手动填写（完整地址，可含端口）</div>' +
+                '<input class="srv-in" id="srvUrl" placeholder="例如 https://cashregister.zs-sy.com">' +
                 '<div class="srv-row" style="margin-top:8px"><button class="srv-btn" id="srvTest" type="button">测试连接</button>' +
                   '<span class="srv-tip" id="srvTestTip" style="margin-top:0"></span></div>' +
                 '<div class="srv-sec">店长校验（修改地址需要）</div>' +
@@ -557,7 +557,7 @@ window.addEventListener('load', function () {
                   '<button class="srv-btn primary" id="srvApply" type="button">应用并连接</button>' +
                   '<button class="srv-btn" id="srvRestore" type="button">恢复默认</button></div>' +
                 '<div class="srv-tip" id="srvMsg"></div>' +
-                '<div class="srv-sec">本机地址（其他设备可扫码或手填）</div>' +
+                '<div class="srv-sec">当前服务地址（其他设备可扫码或手填）</div>' +
                 '<div class="srv-qr"><div id="srvQrBox"></div><div class="srv-tip" id="srvLan" style="margin-top:0"></div></div>' +
               '</div>' +
             '</div>';
@@ -565,7 +565,6 @@ window.addEventListener('load', function () {
 
         $('srvX').addEventListener('click', close);
         mask.addEventListener('click', e => { if (e.target === mask) close(); });
-        $('srvScan').addEventListener('click', doScan);
         $('srvTest').addEventListener('click', doTest);
         $('srvApply').addEventListener('click', () => doApply(S.testOk ? S.testUrl : val('srvUrl')));
         $('srvRestore').addEventListener('click', doRestore);
@@ -590,20 +589,8 @@ window.addEventListener('load', function () {
     function render() {
         const cur = $('srvCur');
         if (cur) {
-            const lan = (S.lanIps || []).join('、') || '未检测到局域网地址';
             const shop = S.lastShop ? '（' + esc(S.lastShop) + '）' : '';
-            cur.innerHTML = '当前地址：<b>' + esc(S.baseUrl || '未设置') + '</b>' + shop +
-                            '<br>本机 IP：' + esc(lan);
-        }
-
-        const f = $('srvFound');
-        if (f) {
-            f.innerHTML = !S.found.length
-                ? '<div class="srv-tip">尚未扫描，或该网段内没有其它收银后端</div>'
-                : S.found.map(it =>
-                    '<div class="srv-item"><div class="m"><div class="u">' + esc(it.url) + '</div>' +
-                    '<div class="s">门店：' + esc(it.shop || '未知') + '</div></div>' +
-                    '<button class="srv-btn" data-apply="' + esc(it.url) + '" type="button">使用</button></div>').join('');
+            cur.innerHTML = '当前地址：<b>' + esc(S.baseUrl || '未设置') + '</b>' + shop;
         }
 
         const c = $('srvCands');
@@ -629,10 +616,9 @@ window.addEventListener('load', function () {
 
         const tip = $('srvLan');
         if (tip) {
-            const first = (S.lanIps || [])[0];
-            tip.innerHTML = first
-                ? '局域网地址：<b>http://' + esc(first) + ':8081</b><br>点餐宝 / KDS / 老板端可直接填这个地址。'
-                : '未检测到局域网 IP，请检查网线 / WiFi。';
+            tip.innerHTML = S.baseUrl
+                ? '点餐宝 / KDS / 老板端可直接填这个地址：<br><b>' + esc(S.baseUrl) + '</b>'
+                : '当前地址未设置。';
         }
         renderQr();
     }
@@ -653,21 +639,13 @@ window.addEventListener('load', function () {
     function renderQr() {
         const box = $('srvQrBox');
         if (!box) return;
-        const first = (S.lanIps || [])[0];
-        if (!first) { box.innerHTML = ''; return; }
-        const text = 'http://' + first + ':8081';
+        const text = S.baseUrl || '';
+        if (!text) { box.innerHTML = ''; return; }
         loadQr().then(ok => {
             if (!ok || typeof W.QRCode === 'undefined') { box.innerHTML = '<div class="srv-tip">二维码组件未加载</div>'; return; }
             box.innerHTML = '';
             new W.QRCode(box, { text, width: 120, height: 120, correctLevel: W.QRCode.CorrectLevel.M });
         });
-    }
-
-    function doScan() {
-        const b = $('srvScan'); if (b) b.disabled = true;
-        const t = $('srvScanTip');
-        if (t) { t.className = 'srv-tip'; t.textContent = '扫描中…（约 2~8 秒）'; }
-        App.post('scanApiBase', { prefixes: [] });
     }
 
     function doTest() {
@@ -695,7 +673,7 @@ window.addEventListener('load', function () {
         const d = m.data || {};
         switch (m.action) {
             case 'apiBaseInfoResult':
-                S.baseUrl = d.baseUrl || ''; S.lanIps = d.lanIps || [];
+                S.baseUrl = d.baseUrl || '';
                 S.cands = d.candidates || []; S.lastShop = d.lastShopName || '';
                 render();
                 break;
@@ -705,19 +683,6 @@ window.addEventListener('load', function () {
                              : ('失败：' + (d.message || '无法连接')),
                         d.ok ? 'ok' : 'err');
                 break;
-            case 'scanApiBaseResult': {
-                const b = $('srvScan'); if (b) b.disabled = false;
-                S.found = d.found || [];
-                if (d.lanIps) S.lanIps = d.lanIps;
-                const t = $('srvScanTip');
-                if (t) {
-                    t.className = 'srv-tip';
-                    t.textContent = S.found.length ? ('找到 ' + S.found.length + ' 个收银后端，请核对门店后使用')
-                                                   : '该网段内未找到收银后端';
-                }
-                render();
-                break;
-            }
             case 'applyApiBaseResult':
                 if (d.ok) {
                     S.baseUrl = d.baseUrl || '';

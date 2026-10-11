@@ -3,7 +3,6 @@ using System;
 using System.Drawing.Printing;
 using System.IO;
 using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -326,6 +325,10 @@ namespace CashRegister
         // 根本没法走后端鉴权 → 所以「改地址」这一步必须不依赖后端。
         // 鉴权如何绕开死结：新地址 ping 通之后，拿店长账号去【新地址】登录校验，
         // 不依赖旧后端，也就不存在「要先连上才能鉴权」的循环。
+        // 两层策略：① 候选地址簿自愈（无感自动切）② 手动填写 + 店长校验。
+        // 【2026-10-11】原第一层「扫网段找后端」（原生 TCP 扫 192.168.x.1-254 的 8081）
+        //   已删除：那是「后端跑在店里」时代的产物，现在后端只在云端，
+        //   店里网段里扫不出任何后端，纯属白等 8 秒 + 误导。别再按旧思路加回来。
 
         private const int ApiPort = 8081;
         private static readonly string ServerCfgPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "server.json");
@@ -363,41 +366,6 @@ namespace CashRegister
 
         /// <summary>去重比较用键</summary>
         private static string BaseKey(string url) { return NormalizeBase(url).ToLowerInvariant(); }
-
-        /// <summary>本机全部 IPv4（用于展示本机 IP、推导扫描网段、生成二维码）</summary>
-        private static List<string> LocalIPv4()
-        {
-            var list = new List<string>();
-            try
-            {
-                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-                {
-                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
-                    {
-                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                        var s = ua.Address.ToString();
-                        if (!list.Contains(s)) list.Add(s);
-                    }
-                }
-            }
-            catch { }
-            return list;
-        }
-
-        /// <summary>"192.168.1.23" / "192.168.1" / "192.168.1.0/24" → "192.168.1"；非法返回空串</summary>
-        private static string NormalizePrefix(string s)
-        {
-            var m = System.Text.RegularExpressions.Regex.Match((s ?? "").Trim(), @"^(\d{1,3})\.(\d{1,3})\.(\d{1,3})");
-            if (!m.Success) return "";
-            for (int i = 1; i <= 3; i++)
-            {
-                int v;
-                if (!int.TryParse(m.Groups[i].Value, out v) || v < 0 || v > 255) return "";
-            }
-            return m.Groups[1].Value + "." + m.Groups[2].Value + "." + m.Groups[3].Value;
-        }
 
         private static string? ReadServerUrl()
         {
@@ -498,65 +466,6 @@ namespace CashRegister
             }
             catch (OperationCanceledException) { sw.Stop(); return (false, "", "", sw.ElapsedMilliseconds, "连接超时"); }
             catch (Exception ex) { sw.Stop(); return (false, "", "", sw.ElapsedMilliseconds, ex.Message); }
-        }
-
-        /// <summary>TCP 端口是否可连通（扫网段第一步，比 HTTP 快得多）</summary>
-        private static async Task<bool> TcpOpenAsync(string host, int port, int timeoutMs)
-        {
-            try
-            {
-                using var c = new TcpClient();
-                var t = c.ConnectAsync(host, port);
-                if (await Task.WhenAny(t, Task.Delay(timeoutMs)) != t) return false;
-                await t;
-                return c.Connected;
-            }
-            catch { return false; }
-        }
-
-        /// <summary>扫网段找后端：本机网段优先，再补常见网段；先 TCP 探 8081，再 kds-ping 确认</summary>
-        private async Task<List<ApiCandidate>> ScanLanAsync(List<string> prefixes)
-        {
-            var result = new List<ApiCandidate>();
-            var pres = new List<string>();
-            foreach (var ip in LocalIPv4())
-            {
-                var s = NormalizePrefix(ip);
-                if (s != "" && !pres.Contains(s)) pres.Add(s);   // 本机所在网段优先
-            }
-            foreach (var p in prefixes)
-            {
-                var s = NormalizePrefix(p);
-                if (s != "" && !pres.Contains(s)) pres.Add(s);
-            }
-            foreach (var d in new[] { "192.168.1", "192.168.0", "192.168.2" })
-                if (!pres.Contains(d)) pres.Add(d);
-
-            var hosts = new List<string> { "127.0.0.1" };
-            foreach (var pre in pres)
-                for (int i = 1; i <= 254; i++) hosts.Add(pre + "." + i);
-            foreach (var ip in LocalIPv4()) hosts.Remove(ip);   // 本机自身无需探测
-
-            var hits = new System.Collections.Concurrent.ConcurrentBag<string>();
-            using (var sem = new SemaphoreSlim(64))
-            {
-                var tasks = hosts.Select(async h =>
-                {
-                    await sem.WaitAsync();
-                    try { if (await TcpOpenAsync(h, ApiPort, 260)) hits.Add(h); }
-                    finally { sem.Release(); }
-                }).ToList();
-                await Task.WhenAll(tasks);
-            }
-
-            foreach (var h in hits)
-            {
-                var u = "http://" + h + ":" + ApiPort;
-                var pr = await ProbeAsync(u, 2000);
-                if (pr.ok) result.Add(new ApiCandidate { url = u, shop = pr.shop, shopCode = pr.shopCode, ok = true });
-            }
-            Log($"网段扫描完成：探测 {hosts.Count} 个地址，确认后端 {result.Count} 个");
-            return result;
         }
 
         /// <summary>切换后端基址：写 server.json → 重建 ApiClient → 重注入页面基址 → 重推网络状态</summary>
@@ -2402,7 +2311,7 @@ namespace CashRegister
                     break;
 
                 // ===== 服务器地址自愈（应急改址）=====
-                // 弹窗数据：当前地址 / 候选簿 / 本机 IP（拼二维码与推导扫描网段）
+                // 弹窗数据：当前地址 / 候选簿（二维码与文案都用当前基址，见 common.js）
                 case "apiBaseInfo":
                     {
                         var bk = LoadAddressBook();
@@ -2412,9 +2321,6 @@ namespace CashRegister
                             data = new
                             {
                                 baseUrl = api.BaseUrl,
-                                port = ApiPort,
-                                defaultUrl = "http://localhost:" + ApiPort,
-                                lanIps = LocalIPv4(),
                                 lastShopName = bk.lastShopName,
                                 candidates = bk.items.Select(c => new { c.url, c.shop, c.shopCode }).ToList(),
                             }
@@ -2431,30 +2337,6 @@ namespace CashRegister
                         {
                             action = "testApiBaseResult",
                             data = new { url = tUrl, ok = pr.ok, shop = pr.shop, shopCode = pr.shopCode, ms = pr.ms, message = pr.msg }
-                        }, JsonOpts));
-                        break;
-                    }
-
-                // 扫网段找后端（原生 TCP 并发探测，不走浏览器，更快也不受同源限制）
-                case "scanApiBase":
-                    {
-                        var prefixes = new List<string>();
-                        if (root.TryGetProperty("prefixes", out var pfx) && pfx.ValueKind == JsonValueKind.Array)
-                            foreach (var p in pfx.EnumerateArray())
-                            {
-                                var s = (p.GetString() ?? "").Trim();
-                                if (s.Length > 0) prefixes.Add(s);
-                            }
-                        var found = await ScanLanAsync(prefixes);
-                        webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
-                        {
-                            action = "scanApiBaseResult",
-                            data = new
-                            {
-                                found = found.Select(c => new { c.url, c.shop, c.shopCode }).ToList(),
-                                count = found.Count,
-                                lanIps = LocalIPv4()
-                            }
                         }, JsonOpts));
                         break;
                     }

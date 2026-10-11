@@ -1,5 +1,6 @@
 // netResolver 真实网络行为测试（Node 环境，打真实后端 8083）
-// 覆盖：基址规范化 / 后端识别探测 / 候选簿与自愈 / 店长校验（角色门禁）/ 扫网段发现
+// 覆盖：基址规范化 / 后端识别探测 / 候选簿与自愈 / 店长校验（角色门禁）
+//      + 「扫网段」已删除的守卫断言（防后人按旧思路加回来）
 //
 // 用法（先起后端）：
 //   C:\php83\php.exe -S 127.0.0.1:8083 -t web
@@ -124,9 +125,12 @@ chk('空密码被拒', noPwd.ok === false, noPwd)
 const deadCheck = await nr.managerCheck('http://127.0.0.1:9', 'GX0001', 'x')
 chk('地址不通时校验失败（不误通过）', deadCheck.ok === false, deadCheck)
 
-console.log('== 5. 扫网段发现 ==')
-const found = await nr.scanLan({ prefixes: ['127.0.0'], port: 8083, timeout: 600, concurrency: 64 })
-chk('扫到后端', found.some(f => f.url === BACKEND), found)
+console.log('== 5. 扫网段已删除（2026-10-11 守卫） ==')
+// 生产后端只在云端、与页面同域，店里网段里扫不出后端 —— 该层已整体删除。
+// 这个断言是防回退哨兵：谁再把 scanLan / localPrefixes 加回来，这里立刻红。
+chk('scanLan 已移除', typeof nr.scanLan === 'undefined')
+chk('localPrefixes 已移除', typeof nr.localPrefixes === 'undefined')
+chk('默认导出里也不含 scanLan', typeof (nr.default || {}).scanLan === 'undefined')
 
 console.log('\nPASS=' + pass + ' FAIL=' + fail)
 process.exit(fail === 0 ? 0 : 1)

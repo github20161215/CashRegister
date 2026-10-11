@@ -4,10 +4,17 @@
  * 背景：后端地址（IP / 端口）一变，各端就连不上后端，连登录都做不到，
  *       所以「改地址」必须是不依赖后端、免登录也能完成的操作。
  *
- * 三层策略：
+ * 两层策略：
  *   ① 候选地址并发探测：历史成功过的地址，启动时并发 ping，取第一个通的
- *   ② 扫网段发现：并发探测 192.168.x.1-254 的 kds-ping，找出后端（附门店名供核对）
- *   ③ 手动填写：测试连接 + 店长校验
+ *   ② 手动填写：测试连接 + 店长校验
+ *
+ * 【2026-10-11 删掉旧策略里的「扫网段发现」这一层】
+ *   它并发探测 192.168.x.1-254:8081 的 kds-ping，用来在局域网里找后端。
+ *   那是为「后端跑在店里」的部署方式准备的；现在后端只在云端，
+ *   各端与页面同域（https://cashregister.zs-sy.com），detectBase() 第一档必然命中，
+ *   店内网段里也没有任何可扫出的后端 —— 该层已成死代码，且会误导后来人
+ *   以为还存在「局域网直连」这条链路。故整体删除，别再按旧思路加回来。
+ *   识别后端仍靠 kds-ping，但只用于「候选地址」与「测试连接」两处。
  *
  * 鉴权如何绕开死结：不校验「旧后端」（它此刻连不上），
  *   而是拿店长账号去【新地址】登录校验 —— tblgoods/login 本身是公开接口，
@@ -23,7 +30,7 @@ const LOGIN_ROUTE = 'index.php?r=tblgoods/login'
 const KEY_CANDS = 'srv_candidates'      // 候选地址簿
 const KEY_SHOP = 'srv_last_shop'        // 上次成功连接的店铺 { code, name }
 const MANAGER_ROLES = ['店长', '老板', '管理员']
-const DEFAULT_PORT = 8081
+const DEFAULT_PORT = 8081              // 仅本机自测 / vite 预览端口用；生产部署同域，走不到这一档
 
 /** 规范化基址：补协议 + 去尾斜杠 */
 export function normalizeBase(u) {
@@ -179,68 +186,6 @@ export async function selfHeal() {
   return { ok: true, needConfirm: needConfirm, url: r.url, shop: r.shop, shopCode: r.shopCode }
 }
 
-// ===================== 扫网段发现 =====================
-
-/** 推导要扫描的网段：当前基址的 /24 优先，再补常见网段 */
-export function localPrefixes(extra) {
-  const out = []
-  const push = p => { if (p && out.indexOf(p) < 0) out.push(p) }
-  const m = String(currentBase()).match(/^\w+:\/\/(\d{1,3})\.(\d{1,3})\.(\d{1,3})/)
-  if (m) push(m[1] + '.' + m[2] + '.' + m[3])
-  ;(extra || []).forEach(push)
-  ;['192.168.1', '192.168.0', '192.168.2'].forEach(push)
-  return out
-}
-
-function scanPrefix(prefix, opts) {
-  const timeout = opts.timeout
-  const concurrency = opts.concurrency
-  const port = opts.port
-  const onProgress = opts.onProgress
-  const hosts = []
-  for (let i = 1; i <= 254; i++) hosts.push(prefix + '.' + i)
-  hosts.push('127.0.0.1')
-
-  const found = []
-  let idx = 0
-  let doneN = 0
-  async function worker() {
-    while (idx < hosts.length) {
-      const h = hosts[idx++]
-      const r = await probe('http://' + h + ':' + port, timeout)
-      doneN++
-      if (r.ok) found.push({ url: r.url, shop: r.shop, shopCode: r.shopCode })
-      if (onProgress) onProgress(doneN, hosts.length, found)
-    }
-  }
-  const n = Math.min(concurrency, hosts.length)
-  return Promise.all(Array.from({ length: n }, worker)).then(() => found)
-}
-
-/**
- * 扫局域网找后端。H5 拿不到本机 IP，故优先用当前基址推导的网段，逐个扫、命中即停。
- * @returns {Promise<Array<{url,shop,shopCode}>>}
- */
-export async function scanLan(opts) {
-  const o = opts || {}
-  const timeout = o.timeout || 700
-  const concurrency = o.concurrency || 48
-  const port = o.port || DEFAULT_PORT
-  const prefixes = (o.prefixes && o.prefixes.length) ? o.prefixes : localPrefixes()
-  const stopOnFirst = o.stopOnFirst !== false
-  const all = []
-  for (let i = 0; i < prefixes.length; i++) {
-    const found = await scanPrefix(prefixes[i], {
-      timeout: timeout, concurrency: concurrency, port: port, onProgress: o.onProgress
-    })
-    if (found.length) {
-      found.forEach(f => all.push(f))
-      if (stopOnFirst) break
-    }
-  }
-  return all
-}
-
 // ===================== 店长校验（针对新地址） =====================
 
 /**
@@ -274,11 +219,12 @@ export function managerCheck(base, employeeNo, password) {
   })
 }
 
-/** 恢复默认：按候选簿顺序回退到第一个可连通的地址 */
+/** 恢复默认：按候选簿顺序回退到第一个可连通的地址；候选簿为空时回落到运行时推导地址
+ *  （生产=当前站点域名。旧版这里填 localhost:8081 / 127.0.0.1:8081，是「后端跑在店里」时代的写法，
+ *   手机浏览器上必然失败，只会白等两轮超时，已随扫网段一起删掉。） */
 export async function restoreDefault() {
   const list = getCandidates().map(c => c && c.url)
-  list.push('http://localhost:' + DEFAULT_PORT)
-  list.push('http://127.0.0.1:' + DEFAULT_PORT)
+  list.push(detectBase())
   const r = await probeFirst(list, 2000)
   return r
 }
@@ -287,6 +233,5 @@ export default {
   normalizeBase, baseKey, detectBase, currentBase, applyBase, clearBase,
   getCandidates, addCandidate, getLastShop,
   probe, probeFirst, selfHeal,
-  localPrefixes, scanLan,
   managerCheck, restoreDefault
 }

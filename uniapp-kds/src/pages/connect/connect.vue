@@ -64,7 +64,7 @@
       </view>
 
       <view class="adv-link" @click="goAdvanced">
-        <text>找不到主收银？用「扫描局域网 + 服务器地址」自动查找 →</text>
+        <text>找不到主收银？前往「服务器地址」手动填写 →</text>
       </view>
     </scroll-view>
   </view>

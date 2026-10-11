@@ -12,20 +12,7 @@
         <view class="sa-cur-sub">{{ lastShop.name ? ('上次连接门店：' + lastShop.name) : '尚未记录成功连接的门店' }}</view>
       </view>
 
-      <view class="sa-sec">① 局域网内找到的主收银</view>
-      <view class="sa-row">
-        <button class="sa-btn" :disabled="scanning" @click="doScan">{{ scanning ? '扫描中…' : '扫描局域网' }}</button>
-        <text class="sa-tip">{{ scanTip }}</text>
-      </view>
-      <view class="sa-item" v-for="it in found" :key="it.url">
-        <view class="sa-item-m">
-          <view class="sa-url">{{ it.url }}</view>
-          <view class="sa-shop">门店：{{ it.shop || '未知' }}</view>
-        </view>
-        <button class="sa-btn sm primary" @click="pick(it.url, it.shop)">使用</button>
-      </view>
-
-      <view class="sa-sec">② 历史可用地址</view>
+      <view class="sa-sec">① 历史可用地址</view>
       <view class="sa-empty" v-if="!cands.length">暂无历史记录（成功连接一次后会自动记住）</view>
       <view class="sa-item" v-for="it in cands" :key="it.url" :class="{ now: isNow(it.url) }">
         <view class="sa-item-m">
@@ -35,8 +22,8 @@
         <button class="sa-btn sm" v-if="!isNow(it.url)" @click="pick(it.url, it.shop)">切换</button>
       </view>
 
-      <view class="sa-sec">③ 手动填写（完整地址，可含端口）</view>
-      <input class="sa-in" v-model="input" placeholder="例如 http://192.168.1.10:8081" placeholder-class="sa-ph" />
+      <view class="sa-sec">② 手动填写（完整地址，可含端口）</view>
+      <input class="sa-in" v-model="input" placeholder="例如 https://cashregister.zs-sy.com" placeholder-class="sa-ph" />
       <view class="sa-row">
         <button class="sa-btn" :disabled="testing" @click="doTest">{{ testing ? '测试中…' : '测试连接' }}</button>
         <text class="sa-tip" :class="testOk === true ? 'ok' : (testOk === false ? 'err' : '')">{{ testTip }}</text>
@@ -71,17 +58,14 @@ export default {
       base: '',
       lastShop: { code: '', name: '' },
       cands: [],
-      found: [],
       input: '',
       emp: '',
       pwd: '',
-      scanning: false,
       testing: false,
       busy: false,
       online: false,
       testOk: null,
       testTip: '',
-      scanTip: '',
       message: ''
     }
   },
@@ -112,27 +96,6 @@ export default {
       this.online = !!r.ok
     },
     isNow(u) { return nr.baseKey(u) === nr.baseKey(this.base) },
-
-    // 扫网段找后端（附门店名，供人工核对是不是本店）
-    async doScan() {
-      if (this.scanning) return
-      this.scanning = true
-      this.found = []
-      this.scanTip = '扫描中…（约 3~10 秒）'
-      try {
-        const list = await nr.scanLan({
-          onProgress: (done, total) => {
-            this.scanTip = '扫描中… ' + done + '/' + total
-          }
-        })
-        this.found = list
-        this.scanTip = list.length ? ('找到 ' + list.length + ' 个收银后端，请核对门店后使用') : '该网段内未找到收银后端'
-      } catch (e) {
-        this.scanTip = '扫描失败'
-      } finally {
-        this.scanning = false
-      }
-    },
 
     async doTest() {
       const url = nr.normalizeBase(this.input)
