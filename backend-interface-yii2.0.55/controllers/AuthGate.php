@@ -12,7 +12,7 @@ namespace app\controllers;
  *
  * 凭据说明：
  *   - 令牌：Authorization: Bearer <token>（或 body.token），对应 tbl_cashiers.token，
- *           收银员/店长/老板登录时签发，7 天有效。
+ *           收银员/店长/老板登录时签发，7 天有效；有请求即滑动续期（剩余<3天时顺延7天）。
  *   - 机器码：X-Machine-Code 请求头，必须在 tbl_device_binds 中存在且状态=正常。
  *
  * 拒绝响应统一 HTTP 200 + { success:false, code:401, message }，
@@ -160,6 +160,18 @@ trait AuthGate
 			[':t' => $token])->queryOne();
 		if (!$row) return false;
 		if (!empty($row['token_expires_at']) && date('Y-m-d H:i:s') > $row['token_expires_at']) return false;
+
+		// 滑动续期：剩余不足 3 天时自动顺延 7 天。
+		// 门店日常使用（收银端打印轮询 3 秒/次）即视为活跃，只有连续 4 天无任何请求才会真正过期。
+		// 阈值判断保证单会话最多每 4 天才写库一次，不会每请求都 UPDATE。
+		if (!empty($row['token_expires_at'])
+			&& strtotime($row['token_expires_at']) - time() < 86400 * 3) {
+			\Yii::$app->db->createCommand(
+				'UPDATE tbl_cashiers SET token_expires_at = :e WHERE id = :i AND token = :t',
+				[':e' => date('Y-m-d H:i:s', time() + 86400 * 7), ':i' => $row['id'], ':t' => $token]
+			)->execute();
+		}
+
 		return ($row['status'] === '正常');
 	}
 
