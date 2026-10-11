@@ -859,7 +859,7 @@ namespace CashRegister
                     break;
                 case "checkout":
                     var request = JsonSerializer.Deserialize<CheckoutRequestDto>(
-                        root.GetProperty("data").GetRawText());
+                        root.GetProperty("data").GetRawText(), JsonInOpts);
                     var result = await api.CheckoutAsync(request);
 
                     string resultJson = JsonSerializer.Serialize(result);
@@ -915,8 +915,11 @@ namespace CashRegister
 
                 //桌台：开台
                 case "openTable":
+                    // ⚠️ 必须用 JsonInOpts：页面传的是 {tableId, people, operatorNo, device}（camelCase），
+                    //    而 OpenTableRequestDto 的属性是 PascalCase。用默认选项会丢值 → tableId=0
+                    //    → 后端报「桌台不存在」（2026-10-11 修）。
                     var openReq = JsonSerializer.Deserialize<OpenTableRequestDto>(
-                        root.GetProperty("data").GetRawText());
+                        root.GetProperty("data").GetRawText(), JsonInOpts);
                     var openResult = await api.OpenTableAsync(openReq!);
                     await PostTableResult(openResult);
                     break;
@@ -1181,7 +1184,7 @@ namespace CashRegister
                         try
                         {
                             receipt = JsonSerializer.Deserialize<ReceiptDto>(
-                                root.GetProperty("data").GetRawText(), JsonOpts) ?? new ReceiptDto();
+                                root.GetProperty("data").GetRawText(), JsonInOpts) ?? new ReceiptDto();
                         }
                         catch (Exception exDto)
                         {
@@ -2970,6 +2973,25 @@ namespace CashRegister
         private static readonly JsonSerializerOptions JsonOpts = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        };
+
+        /// <summary>
+        /// 页面 → C# 的入参反序列化选项（与 JsonOpts 的区别：额外开了大小写不敏感）。
+        ///
+        /// ⚠️ 页面里 postMessage 传下来的键名是 camelCase（tableId / people / operatorNo…），
+        /// 而 DTO 属性名是 PascalCase（TableId / People / OperatorNo…）。
+        /// 直接写 JsonSerializer.Deserialize&lt;T&gt;(json)（= 默认选项，大小写敏感）会**静默丢值**：
+        /// 属性保持默认 0/空，页面看到的是「操作失败」或后端报参数错，且不抛异常、极难排查。
+        /// 2026-10-11 的「开台提示桌台不存在」就是 tableId 被丢成 0 导致的。
+        ///
+        /// 注意：HttpClientJsonExtensions（PostAsJsonAsync / GetFromJsonAsync）自带 Web 默认
+        /// （camelCase 写出 + 大小写不敏感读入），所以 ApiClient 那侧不需要这套选项；
+        /// 本选项只给 Form1.cs 里直接调用 JsonSerializer 的地方用。
+        /// </summary>
+        private static readonly JsonSerializerOptions JsonInOpts = new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            PropertyNameCaseInsensitive = true
         };
 
         // ===== 关于本机：本机实时设备信息（设计稿 45） =====
