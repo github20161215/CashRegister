@@ -1,5 +1,8 @@
 <template>
   <view class="page">
+    <!-- #ifdef H5 -->
+    <fullscreen-btn />
+    <!-- #endif -->
     <view class="topbar">
       <text class="title">结账完成</text>
       <view class="sync-tag"><view class="sync-dot"></view><text>已同步主收银</text></view>

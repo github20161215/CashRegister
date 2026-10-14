@@ -1,5 +1,8 @@
 <template>
   <view class="sa-page">
+    <!-- #ifdef H5 -->
+    <fullscreen-btn />
+    <!-- #endif -->
     <view class="sa-nav">
       <text class="sa-back" @click="goBack">‹</text>
       <text class="sa-title">收银服务地址</text>

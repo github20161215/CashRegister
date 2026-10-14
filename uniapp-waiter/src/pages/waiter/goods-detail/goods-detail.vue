@@ -1,5 +1,8 @@
 <template>
   <view class="page">
+    <!-- #ifdef H5 -->
+    <fullscreen-btn />
+    <!-- #endif -->
     <!-- 左图区 -->
     <view class="left">
       <view class="back" @click="goBack">‹</view>
@@ -184,7 +187,8 @@ export default {
 .dish-ball-core { width: 104px; height: 104px; border-radius: 50%; }
 .badges { position: absolute; bottom: 24px; left: 24px; display: flex; gap: 8px; }
 
-.right { flex: 1; padding: 36px 40px 0; display: flex; flex-direction: column; box-sizing: border-box; }
+/* 右侧 padding-right 加大到 108px：顶部全屏按钮浮在页面右上角，避免压住菜名 */
+.right { flex: 1; padding: 36px 108px 0 40px; display: flex; flex-direction: column; box-sizing: border-box; }
 .g-name { font-size: 26px; font-weight: 700; color: #111827; }
 .price-row { display: flex; align-items: baseline; gap: 12px; margin-top: 12px; }
 .g-price { font-size: 28px; font-weight: 700; color: #DC2626; }

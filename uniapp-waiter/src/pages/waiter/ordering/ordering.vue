@@ -1,5 +1,8 @@
 <template>
   <view class="page">
+    <!-- #ifdef H5 -->
+    <fullscreen-btn />
+    <!-- #endif -->
     <!-- 顶部 -->
     <view class="topbar">
       <view class="back" @click="goBack">‹</view>

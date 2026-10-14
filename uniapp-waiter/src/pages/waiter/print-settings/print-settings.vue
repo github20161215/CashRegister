@@ -1,5 +1,8 @@
 <template>
   <view class="page">
+    <!-- #ifdef H5 -->
+    <fullscreen-btn />
+    <!-- #endif -->
     <view class="topbar">
       <view class="back" @click="goBack">‹</view>
       <text class="title">打印设置</text>

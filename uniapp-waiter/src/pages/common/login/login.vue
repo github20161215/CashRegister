@@ -1,5 +1,8 @@
 <template>
   <view class="login-page">
+    <!-- #ifdef H5 -->
+    <fullscreen-btn />
+    <!-- #endif -->
     <!-- 左侧品牌区 -->
     <view class="brand-panel">
       <view class="brand-header">
