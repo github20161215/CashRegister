@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>会员等级与权益</title>
+    <link rel="stylesheet" href="member-level.css">
+</head>
+<body>
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <span class="page-title">会员等级与权益</span>
+            <span class="summary">折扣实时生效于点单 / 结账 · 会员价优先于等级折扣</span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost" onclick="resetDefaults()">↺ 恢复默认</button>
+            <button class="btn-primary" onclick="saveLevel()">✔ 保存设置</button>
+        </div>
+    </header>
+
+    <main class="content">
+        <!-- 左：等级列表 -->
+        <div class="lv-panel">
+            <div class="lv-panel-title">等级列表</div>
+            <div class="lv-panel-sub">满足任一条件即自动升级，折扣实时生效</div>
+            <div id="lvList"></div>
+            <button class="lv-add" id="lvAdd" onclick="addLevel()">+ 添加等级（最多 6 级）</button>
+        </div>
+
+        <!-- 右：编辑 -->
+        <div class="lv-edit" id="lvEdit">
+            <div class="lv-edit-title" id="lvEditTitle">编辑等级</div>
+
+            <div class="frow2">
+                <div class="fcol">
+                    <label>等级名称 <i>*</i></label>
+                    <input type="text" id="lvName" maxlength="10" placeholder="如：黄金">
+                </div>
+                <div class="fcol">
+                    <label>等级徽章颜色</label>
+                    <div class="color-dots" id="lvColors"></div>
+                </div>
+            </div>
+
+            <div class="frow">
+                <label>会员折扣 <i>*</i> <em>门店自填，10 = 不打折</em></label>
+                <div class="rate-box">
+                    <input type="number" id="lvDiscount" min="50" max="100" step="0.5" value="100">
+                    <span>折</span>
+                </div>
+            </div>
+
+            <div class="frow">
+                <label>积分倍率 <em>消费 1 元得 N 积分，结账收齐时按实付自动发放</em></label>
+                <div class="rate-box">
+                    <input type="number" id="lvPointsRate" min="1" max="99" step="1" value="1">
+                    <span>倍</span>
+                </div>
+            </div>
+
+            <div class="frow">
+                <label>升级条件 <em>满足任一条件即自动升级，推荐「累计充值满」——与「充值送」联动，赠送金额也计入，最不容易扯皮</em></label>
+                <div class="seg" id="lvUpType">
+                    <button class="on" data-t="累计充值">累计充值满</button>
+                    <button data-t="累计消费">累计消费满</button>
+                </div>
+            </div>
+
+            <div class="frow">
+                <label>升级门槛金额 <em>达到即升本级；赠送额也算入</em></label>
+                <div class="rate-box">
+                    <input type="number" id="lvThreshold" min="0" step="1" value="0">
+                    <span>元</span>
+                </div>
+            </div>
+
+            <div class="frow">
+                <label>等级权益 <em>展示在会员卡与扫码点餐会员中心</em></label>
+                <div class="benefit-chips" id="lvBenefits"></div>
+            </div>
+
+            <div class="note-blue">
+                <b>会员价与折扣的优先级：</b>菜品在「商品管理·新建菜品」里填了会员价 → 按会员价结算；没填 →
+                按本页等级折扣算；菜品勾了「固定价不参与折扣」→ 任何会员等级都不打折。
+            </div>
+        </div>
+    </main>
+
+    <script src="common.js"></script>
+    <script src="member-level.js"></script>
+</body>
+</html>

@@ -1,0 +1,73 @@
+{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "style": {
+        "navigationBarTitleText": "扫码点餐",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/h5/menu/menu",
+      "style": {
+        "navigationBarTitleText": "点餐",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/h5/dish/dish",
+      "style": {
+        "navigationBarTitleText": "菜品详情",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/h5/cart/cart",
+      "style": {
+        "navigationBarTitleText": "已选清单",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/h5/settlement/settlement",
+      "style": {
+        "navigationBarTitleText": "确认订单",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/h5/order-success/order-success",
+      "style": {
+        "navigationBarTitleText": "下单成功",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/h5/sync/sync",
+      "style": {
+        "navigationBarTitleText": "同步状态",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/h5/closed/closed",
+      "style": {
+        "navigationBarTitleText": "休息中",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/common/login/login",
+      "style": {
+        "navigationBarTitleText": "会员登录",
+        "navigationStyle": "custom"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "立收富扫码点餐",
+    "navigationBarBackgroundColor": "#FFFFFF",
+    "backgroundColor": "#F6F7FA"
+  }
+}

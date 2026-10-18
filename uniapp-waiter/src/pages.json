@@ -1,0 +1,114 @@
+{
+  "pages": [
+    {
+      "path": "pages/common/login/login",
+      "style": {
+        "navigationBarTitleText": "点餐宝登录",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    },
+    {
+      "path": "pages/server-addr/server-addr",
+      "style": {
+        "navigationBarTitleText": "收银服务地址",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    },
+    {
+      "path": "pages/waiter/table-overview/table-overview",
+      "style": {
+        "navigationBarTitleText": "桌台总览",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    },
+    {
+      "path": "pages/waiter/ordering/ordering",
+      "style": {
+        "navigationBarTitleText": "点餐",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    },
+    {
+      "path": "pages/waiter/goods-detail/goods-detail",
+      "style": {
+        "navigationBarTitleText": "菜品详情",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    },
+    {
+      "path": "pages/waiter/order-confirm/order-confirm",
+      "style": {
+        "navigationBarTitleText": "确认下单",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    },
+    {
+      "path": "pages/waiter/order-detail/order-detail",
+      "style": {
+        "navigationBarTitleText": "已下单菜品",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    },
+    {
+      "path": "pages/waiter/transfer/transfer",
+      "style": {
+        "navigationBarTitleText": "换台 / 并台",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    },
+    {
+      "path": "pages/waiter/checkout/checkout",
+      "style": {
+        "navigationBarTitleText": "结账单",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    },
+    {
+      "path": "pages/waiter/settle/settle",
+      "style": {
+        "navigationBarTitleText": "结算",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    },
+    {
+      "path": "pages/waiter/member-pay/member-pay",
+      "style": {
+        "navigationBarTitleText": "会员结账",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    },
+    {
+      "path": "pages/waiter/pay-success/pay-success",
+      "style": {
+        "navigationBarTitleText": "结账完成",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    },
+    {
+      "path": "pages/waiter/print-settings/print-settings",
+      "style": {
+        "navigationBarTitleText": "打印设置",
+        "navigationStyle": "custom",
+        "app-plus": { "landscape": true }
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "立收富点餐宝",
+    "navigationBarBackgroundColor": "#FFFFFF",
+    "backgroundColor": "#F4F6FA"
+  }
+}

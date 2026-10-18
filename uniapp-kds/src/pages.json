@@ -1,0 +1,52 @@
+{
+  "pages": [
+    {
+      "path": "pages/login/login",
+      "style": {
+        "navigationBarTitleText": "登录 KDS",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/server-addr/server-addr",
+      "style": {
+        "navigationBarTitleText": "收银服务地址",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/connect/connect",
+      "style": {
+        "navigationBarTitleText": "连接主收银",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/mode/mode",
+      "style": {
+        "navigationBarTitleText": "选择工作模式",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/work/work",
+      "style": {
+        "navigationBarTitleText": "KDS 工作台",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/settings/settings",
+      "style": {
+        "navigationBarTitleText": "设置",
+        "navigationStyle": "custom"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "立收富 KDS",
+    "navigationBarBackgroundColor": "#0B1220",
+    "backgroundColor": "#EEF1F6"
+  }
+}

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>桌台点餐</title>
+    <link rel="stylesheet" href="diancan.css">
+</head>
+<body>
+    <div class="app">
+        <!-- 顶栏 -->
+        <header class="topbar">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <span class="page-title" id="pageTitle">桌台点餐 · 点菜</span>
+            <span class="table-info" id="tableInfo">当前桌台 —</span>
+            <div class="top-actions">
+                <button class="btn-ghost" onclick="openMember()">
+                    <span class="ic">👤</span> 会员
+                </button>
+                <button class="btn-ghost" onclick="openRemark()">
+                    <span class="ic">✏️</span> 整单备注
+                </button>
+                <button class="btn-ghost" onclick="printReceipt()">
+                    <span class="ic">🖨</span> 打印
+                </button>
+            </div>
+        </header>
+
+        <div class="body">
+            <!-- 左侧分类导航 -->
+            <aside class="cat-nav">
+                <nav id="categoryNav"></nav>
+            </aside>
+
+            <!-- 中间商品区 -->
+            <main class="main">
+                <div class="search-bar">
+                    <div class="search-box">
+                        <span class="search-ic">🔍</span>
+                        <input type="text" id="searchInput" placeholder="输入菜品首字或拼音搜菜...">
+                    </div>
+                    <div class="tabs" id="tagTabs">
+                        <button class="tab on" data-tag="全部">全部</button>
+                        <button class="tab" data-tag="招牌">招牌</button>
+                        <button class="tab" data-tag="新品">新品</button>
+                    </div>
+                </div>
+                <div id="productGrid" class="product-grid"></div>
+            </main>
+
+            <!-- 右侧订单区 -->
+            <aside class="order-panel">
+                <div class="order-header">
+                    <div class="table-box" id="ohTableNo">—</div>
+                    <div class="table-detail">
+                        <div class="line1">
+                            <span id="ohLine1">堂食</span>
+                            <span class="badge-green" id="ohBadge" hidden>已下单 0 道 · 已送后厨</span>
+                        </div>
+                        <div class="line2" id="ohLine2">单号 —</div>
+                    </div>
+                </div>
+
+                <div class="panel-scroll">
+                    <div id="orderedSection" hidden>
+                        <div class="section-title gray">已下单 · 只读（上错 / 多上走「64退单确认」）</div>
+                        <div id="orderedList"></div>
+                    </div>
+
+                    <div class="section-title orange" id="newSectionTitle" hidden>新加 · 待下单（可增减 / 删除）</div>
+                    <div id="giftBar" class="gift-bar" hidden></div>
+                    <div id="cartList"></div>
+                </div>
+
+                <div class="order-footer">
+                    <div class="summary-line gray">
+                        <span>已下单（不重复结算）</span><span id="orderedAmount">¥0.00</span>
+                    </div>
+                    <div class="summary-line orange">
+                        <span id="newLabel">本次点菜（0 项 / 0 件）</span><span id="newAmount">¥0.00</span>
+                    </div>
+                    <div class="total-line">
+                        <span>整单合计</span><span id="totalAmount" class="total-price">¥0.00</span>
+                    </div>
+                    <div class="footer-btns">
+                        <button class="btn-ghost2" id="btnCheckout" onclick="goPay()">去结账 · ¥0.00</button>
+                        <button class="btn-primary" id="btnSubmit" onclick="submitOrder()">下单 · ¥0.00</button>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <!-- 单品做法备注弹窗 -->
+    <div id="specMask" class="mask" hidden>
+        <div class="dialog">
+            <div class="dialog-title">做法 / 口味备注 <span id="specItemName" class="sub"></span></div>
+            <div class="spec-tags" id="specTags"></div>
+            <input type="text" id="specInput" class="dialog-input" maxlength="50" placeholder="其他要求，如：微辣·免葱">
+            <div class="dialog-btns">
+                <button class="btn-plain" onclick="closeModal('specMask')">取消</button>
+                <button class="btn-primary" onclick="saveSpec()">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 规格选择弹窗（份量/辣度等，带加价） -->
+    <div id="sizeMask" class="mask" hidden>
+        <div class="dialog">
+            <div class="dialog-title">选择规格 <span id="sizeItemName" class="sub"></span></div>
+            <div class="size-groups" id="sizeGroups"></div>
+            <div class="size-summary" id="sizeSummary"></div>
+            <div class="dialog-btns">
+                <button class="btn-plain" onclick="closeModal('sizeMask')">取消</button>
+                <button class="btn-primary" onclick="confirmSizePick()">加入待下单</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 套餐选菜弹窗（按分组 N 选 M） -->
+    <div id="comboMask" class="mask" hidden>
+        <div class="dialog">
+            <div class="dialog-title">套餐选菜 <span id="comboItemName" class="sub"></span></div>
+            <div class="size-groups" id="comboGroups"></div>
+            <div class="size-summary" id="comboSummary"></div>
+            <div class="dialog-btns">
+                <button class="btn-plain" onclick="closeModal('comboMask')">取消</button>
+                <button class="btn-primary" onclick="confirmComboPick()">加入待下单</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 整单备注弹窗 -->
+    <div id="remarkMask" class="mask" hidden>
+        <div class="dialog">
+            <div class="dialog-title">整单备注</div>
+            <textarea id="remarkInput" class="dialog-textarea" maxlength="200"
+                placeholder="如：客人赶时间请加快上菜 / 免辣整单等"></textarea>
+            <div class="dialog-btns">
+                <button class="btn-plain" onclick="closeModal('remarkMask')">取消</button>
+                <button class="btn-primary" onclick="saveRemark()">保存备注</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="diancan.js"></script>
+</body>
+</html>

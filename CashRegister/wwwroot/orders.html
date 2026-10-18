@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>订单查询</title>
+    <link rel="stylesheet" href="orders.css">
+</head>
+<body>
+    <!-- 顶栏 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="App.back()">←</button>
+            <span class="page-title">订单查询</span>
+            <span class="summary">今日 <b id="todayCount">0</b> 单 · <b id="todayAmount">¥0.00</b></span>
+        </div>
+        <div class="top-actions">
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="搜单号 / 桌台 / 会员 / 收银员" onkeydown="if(event.key==='Enter')onSearch()">
+                <button class="btn-ghost" onclick="onSearch()">🔍</button>
+            </div>
+            <button class="btn-ghost" onclick="openFilter()">🕐 筛选 · 日期<span id="filterDot" class="filter-dot" hidden></span></button>
+            <button class="btn-ghost" onclick="exportOrders()">📥 导出</button>
+        </div>
+    </header>
+
+    <main class="content">
+        <!-- 左侧：tab + 订单列表 -->
+        <div class="list-panel">
+            <div class="filter-tabs" id="filterTabs">
+                <button class="tab active" data-tab="all" onclick="switchTab('all')">全部 <span id="countAll">0</span></button>
+                <button class="tab" data-tab="进行中" onclick="switchTab('进行中')">进行中 <span id="countOngoing">0</span></button>
+                <button class="tab" data-tab="已结账" onclick="switchTab('已结账')">已结账 <span id="countDone">0</span></button>
+                <button class="tab" data-tab="待结账" onclick="switchTab('待结账')">待结账 <span id="countPending">0</span></button>
+                <button class="tab" data-tab="已退单" onclick="switchTab('已退单')">已退单 <span id="countRefunded">0</span></button>
+                <button class="tab tab-approval" data-tab="待审批" onclick="switchTab('待审批')">待审批 <span id="countApproval">0</span></button>
+            </div>
+            <div id="orderList" class="order-list">
+                <div class="empty-tip">加载中…</div>
+            </div>
+            <div class="list-foot">
+                <div class="pager" id="pager" hidden>
+                    <button class="pg-btn" id="pgPrev" onclick="goPage(-1)" title="上一页">‹</button>
+                    <span class="pg-info" id="pgInfo">1 / 1</span>
+                    <button class="pg-btn" id="pgNext" onclick="goPage(1)" title="下一页">›</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右侧：订单详情 -->
+        <div class="detail-panel" id="detailPanel">
+            <div class="empty-tip">请从左侧选择订单</div>
+        </div>
+    </main>
+
+    <!-- ============ 筛选弹窗（63） ============ -->
+    <div class="modal-mask" id="filterModal" hidden onclick="if(event.target===this)closeFilter()">
+        <div class="modal filter-modal">
+            <div class="modal-head">
+                <span class="modal-title">🔍 筛选订单 <small>与导出共用条件</small></span>
+                <button class="modal-close" onclick="closeFilter()">⊘</button>
+            </div>
+            <div class="modal-body">
+                <div class="f-label">下单日期</div>
+                <div class="chips" id="dateChips">
+                    <button class="chip on" data-preset="today">今天</button>
+                    <button class="chip" data-preset="yesterday">昨天</button>
+                    <button class="chip" data-preset="week">近 7 天</button>
+                    <button class="chip" data-preset="month">本月</button>
+                    <button class="chip" data-preset="lastMonth">上月</button>
+                    <button class="chip" data-preset="custom">自定义</button>
+                </div>
+                <div class="date-range" id="dateRange" hidden>
+                    <input type="date" id="dateFrom"> <span>至</span> <input type="date" id="dateTo">
+                </div>
+
+                <div class="f-grid">
+                    <div>
+                        <div class="f-label">订单状态</div>
+                        <div class="chips" id="statusChips">
+                            <button class="chip on" data-status="">全部</button>
+                            <button class="chip" data-status="进行中">进行中</button>
+                            <button class="chip" data-status="已结账">已结账</button>
+                            <button class="chip" data-status="待结账">待结账</button>
+                            <button class="chip" data-status="已退单">已退单</button>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="f-label">收银员</div>
+                        <select id="fCashier"><option value="">不限</option></select>
+                    </div>
+                </div>
+
+                <div class="f-label">支付方式</div>
+                <div class="chips" id="payChips">
+                    <button class="chip on" data-pay="">不限</button>
+                    <button class="chip" data-pay="扫码支付">微信 / 支付宝</button>
+                    <button class="chip" data-pay="现金">现金</button>
+                    <button class="chip" data-pay="银行卡">银行卡</button>
+                    <button class="chip" data-pay="会员余额">会员余额</button>
+                </div>
+
+                <div class="f-grid">
+                    <div>
+                        <div class="f-label">金额区间</div>
+                        <div class="amt-range">
+                            <input type="number" id="fMinAmt" placeholder="最低" min="0"> <span>—</span>
+                            <input type="number" id="fMaxAmt" placeholder="最高" min="0">
+                        </div>
+                    </div>
+                    <div>
+                        <div class="f-label">关键词</div>
+                        <input type="text" id="fKeyword" placeholder="订单号 / 桌号 / 手机号">
+                    </div>
+                </div>
+
+                <div class="f-tip">✓ 筛选条件与「导出」共用一套：导出时默认带当前条件，导出来的就是这一段</div>
+            </div>
+            <div class="modal-foot">
+                <span class="f-applied" id="appliedText">已选条件：今天 · 全部状态</span>
+                <div class="foot-btns">
+                    <button class="btn-cancel" onclick="closeFilter()">取消</button>
+                    <button class="btn-primary" onclick="applyFilter()">✓ 确定</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 退单确认弹窗（64） ============ -->
+    <div class="modal-mask" id="refundModal" hidden onclick="if(event.target===this)closeRefund()">
+        <div class="modal refund-modal">
+            <div class="modal-head">
+                <span class="modal-title">🕐 确认退单 <small class="danger">不可撤销</small></span>
+                <button class="modal-close" onclick="closeRefund()">⊘</button>
+            </div>
+            <div class="modal-body">
+                <div class="refund-warn">⚠ 即将退单 · 此操作不可撤销</div>
+                <div class="refund-info">
+                    <div><small>订单号</small><b id="rfOrderNo">—</b></div>
+                    <div><small>桌台 / 人数</small><b id="rfTable">—</b></div>
+                    <div><small>实收金额</small><b class="danger" id="rfAmount">¥0.00</b></div>
+                </div>
+
+                <div class="f-label">退单原因 <i>*</i></div>
+                <div class="reason-grid" id="reasonGrid">
+                    <label class="reason on"><input type="radio" name="rfReason" value="顾客取消" checked><b>顾客取消</b><small>下单后未出餐即取消</small></label>
+                    <label class="reason"><input type="radio" name="rfReason" value="上错菜"><b>上错菜 / 重复下单</b><small>操作失误导致的作废</small></label>
+                    <label class="reason"><input type="radio" name="rfReason" value="菜品问题"><b>菜品问题</b><small>口味、异物、变质等客诉</small></label>
+                    <label class="reason"><input type="radio" name="rfReason" value="其它"><b>其它</b><small>需在备注中说明</small></label>
+                </div>
+
+                <div class="f-label">资金处理 <i>*</i></div>
+                <div class="fund-tabs" id="fundTabs">
+                    <button class="chip on" data-fund="origin">原路返回</button>
+                    <button class="chip" data-fund="cash">退现金</button>
+                    <button class="chip" data-fund="balance">转储值</button>
+                </div>
+
+                <div class="f-label">备注</div>
+                <input type="text" id="rfRemark" placeholder="选填 · 会记录在退单台账">
+
+                <div class="f-tip warn-tip" id="rfPermTip">🔐 退单需要店长及以上权限：当前账号为收银员，提交后将进入「待审批」，店长批准后自动执行退款</div>
+            </div>
+            <div class="modal-foot">
+                <span class="f-applied" id="rfBottomTip">退单需店长审批，提交后自动发起退款</span>
+                <div class="foot-btns">
+                    <button class="btn-cancel" onclick="closeRefund()">取消</button>
+                    <button class="btn-primary" onclick="submitRefund()">✓ 确定</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="orders.js"></script>
+</body>
+</html>

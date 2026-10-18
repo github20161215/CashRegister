@@ -1,0 +1,267 @@
+{
+  "pages": [
+    {
+      "path": "pages/common/login/login",
+      "style": {
+        "navigationBarTitleText": "登录",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/server-addr/server-addr",
+      "style": {
+        "navigationBarTitleText": "收银服务地址",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/store/store",
+      "style": {
+        "navigationBarTitleText": "门店管理",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/shops/shops",
+      "style": {
+        "navigationBarTitleText": "门店管理",
+        "navigationStyle": "custom",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/boss/logs/logs",
+      "style": {
+        "navigationBarTitleText": "操作日志",
+        "navigationStyle": "custom",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/boss/accounts/accounts",
+      "style": {
+        "navigationBarTitleText": "老板账号管理",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/tables/tables",
+      "style": {
+        "navigationBarTitleText": "桌台点餐",
+        "navigationStyle": "custom",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/boss/table-manage/table-manage",
+      "style": {
+        "navigationBarTitleText": "桌台管理",
+        "navigationStyle": "custom",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/boss/dashboard/dashboard",
+      "style": {
+        "navigationBarTitleText": "经营总览",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/orders/orders",
+      "style": {
+        "navigationBarTitleText": "订单管理",
+        "navigationStyle": "custom",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/boss/order-detail/order-detail",
+      "style": {
+        "navigationBarTitleText": "订单详情",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/sales/sales",
+      "style": {
+        "navigationBarTitleText": "营业额明细",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/recon/recon",
+      "style": {
+        "navigationBarTitleText": "对账报表",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/settings/settings",
+      "style": {
+        "navigationBarTitleText": "设置",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/staff/staff",
+      "style": {
+        "navigationBarTitleText": "员工账号",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/staff-perm/staff-perm",
+      "style": {
+        "navigationBarTitleText": "角色权限",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/promos/promos",
+      "style": {
+        "navigationBarTitleText": "优惠活动",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/promo-edit/promo-edit",
+      "style": {
+        "navigationBarTitleText": "新建活动",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/dine-setting/dine-setting",
+      "style": {
+        "navigationBarTitleText": "扫码点餐设置",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/table-qr/table-qr",
+      "style": {
+        "navigationBarTitleText": "桌台二维码",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/reports/reports",
+      "style": {
+        "navigationBarTitleText": "营业报表"
+      }
+    },
+    {
+      "path": "pages/boss/members/members",
+      "style": {
+        "navigationBarTitleText": "会员管理",
+        "navigationStyle": "custom",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/boss/member-detail/member-detail",
+      "style": {
+        "navigationBarTitleText": "会员详情",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/goods/goods",
+      "style": {
+        "navigationBarTitleText": "菜品管理",
+        "navigationStyle": "custom",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/boss/goods-edit/goods-edit",
+      "style": {
+        "navigationBarTitleText": "编辑菜品",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/category-manage/category-manage",
+      "style": {
+        "navigationBarTitleText": "分类管理",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/spec-manage/spec-manage",
+      "style": {
+        "navigationBarTitleText": "规格管理",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/pay-methods/pay-methods",
+      "style": {
+        "navigationBarTitleText": "结账方式",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/addon/addon",
+      "style": {
+        "navigationBarTitleText": "加料设置",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/combo-manage/combo-manage",
+      "style": {
+        "navigationBarTitleText": "套餐管理",
+        "navigationStyle": "custom",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/boss/combo-edit/combo-edit",
+      "style": {
+        "navigationBarTitleText": "编辑套餐",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/boss/shift-records/shift-records",
+      "style": {
+        "navigationBarTitleText": "交班记录",
+        "navigationStyle": "custom"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "立收富老板助手",
+    "navigationBarBackgroundColor": "#FFFFFF",
+    "backgroundColor": "#F4F6FA"
+  },
+  "tabBar": {
+    "color": "#8A94A6",
+    "selectedColor": "#2563EB",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/boss/dashboard/dashboard",
+        "text": "经营",
+        "iconPath": "static/tab/home.png",
+        "selectedIconPath": "static/tab/home-active.png"
+      },
+      {
+        "pagePath": "pages/boss/goods/goods",
+        "text": "菜品",
+        "iconPath": "static/tab/dish.png",
+        "selectedIconPath": "static/tab/dish-active.png"
+      },
+      {
+        "pagePath": "pages/boss/settings/settings",
+        "text": "设置",
+        "iconPath": "static/tab/setting.png",
+        "selectedIconPath": "static/tab/setting-active.png"
+      }
+    ]
+  }
+}

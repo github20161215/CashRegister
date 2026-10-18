@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>团购券核销</title>
+    <link rel="stylesheet" href="groupcoupon.css">
+</head>
+<body>
+    <!-- 顶部 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <span class="page-title">团购券核销</span>
+            <span class="summary">今日已核销 <b id="sumCount">38</b> 张 · <b id="sumAmount">¥2,614.00</b></span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost">📋 核销明细</button>
+        </div>
+    </header>
+
+    <main class="content">
+        <!-- 左侧：扫码核销 -->
+        <div class="left-panel">
+            <div class="panel-title">扫码核销</div>
+            <div class="panel-sub">支持扫码枪扫描，或手动输入 12 位券码</div>
+
+            <div class="scan-box" id="scanBox">
+                <div class="scan-icon">📷</div>
+                <div class="scan-tip">等待扫码，光标已就位</div>
+                <div class="scan-code" id="scanCode">8837 2910 4471</div>
+            </div>
+
+            <button class="btn-verify" onclick="verifyCoupon()">
+                确认核销 <span id="verifyAmount">¥68.00</span>
+            </button>
+            <button class="btn-cancel" onclick="cancelScan()">取消 / 重新扫码</button>
+
+            <div class="panel-tip">
+                核销后金额自动抵扣当前桌账单，不再重复开票。同一张券重复扫码会直接提示“已核销”。
+            </div>
+        </div>
+
+        <!-- 中间：券详情 -->
+        <div class="middle-panel">
+            <div class="coupon-header">
+                <span class="platform-tag" id="platformTag">美团</span>
+                <span class="status-tag" id="statusTag">校验通过</span>
+            </div>
+
+            <div class="coupon-name" id="couponName">双人套餐 5 折券</div>
+
+            <div class="coupon-amount">
+                <span class="amount-label">可抵扣</span>
+                <span class="amount-value" id="couponAmount">¥68.00</span>
+            </div>
+
+            <div class="coupon-info">
+                <div class="info-row">
+                    <span class="label">券码</span>
+                    <span class="value" id="couponCode">8837 2910 4471</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">有效期</span>
+                    <span class="value" id="couponValid">2026-09-01 至 2026-09-30</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">适用门店</span>
+                    <span class="value" id="couponStore">全部门店通用</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">核销记录</span>
+                    <span class="value green" id="couponRecord">未使用（首次核销）</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">平台补贴</span>
+                    <span class="value" id="couponSubsidy">平台承担 ¥68.00，门店不贴钱</span>
+                </div>
+            </div>
+
+            <div class="verify-tip" id="verifyTip">
+                <span class="tip-icon">✓</span>
+                可以核销。核销后本单立减 ¥68.00，平台结算款次月 10 日到账。
+            </div>
+        </div>
+
+        <!-- 右侧：今日核销记录（可滚动） -->
+        <div class="right-panel">
+            <div class="list-header">
+                <div class="list-title">今日核销记录</div>
+                <div class="list-sub">共 <span id="listCount">38</span> 张 · <span id="listAmount">¥2,614.00</span></div>
+            </div>
+            <div class="record-list" id="recordList"></div>
+        </div>
+    </main>
+
+    <script src="common.js"></script>
+    <script src="groupcoupon.js"></script>
+</body>
+</html>

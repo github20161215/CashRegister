@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>档口管理</title>
+    <link rel="stylesheet" href="stall.css">
+</head>
+<body>
+    <!-- 顶部 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <span class="page-title">档口管理</span>
+            <span class="summary" id="subInfo">加载中…</span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost" onclick="openTpl()">🧾 小票模板</button>
+            <button class="btn-ghost" onclick="reconnectAll()">↻ 全部重连</button>
+            <button class="btn-primary" onclick="openEdit(0)">+ 新增档口</button>
+        </div>
+    </header>
+
+    <main class="content" id="content">
+        <!-- 档口卡片网格 -->
+        <div class="grid" id="stallGrid"></div>
+
+        <!-- 菜品分类 → 档口 分配矩阵 -->
+        <section class="map-section">
+            <div class="map-head">
+                <div class="map-title">菜品分类 <span class="arrow">→</span> 档口 <span class="map-title-sub">分配矩阵</span></div>
+                <div class="map-hint">勾选 = 该分类的菜品下单时会打到这个档口；同一分类可同时打多个档口</div>
+                <button class="btn-ghost" onclick="recommend()">按分类一键推荐</button>
+            </div>
+            <div class="map-wrap">
+                <table class="map-table" id="mapTable"></table>
+            </div>
+            <div class="map-foot">
+                <div class="map-tip" id="mapTip"></div>
+                <button class="btn-primary" onclick="saveMap()">✓ 保存分配</button>
+            </div>
+        </section>
+
+        <!-- 菜品单品 → 档口 例外矩阵（默认继承上方分类分配） -->
+        <section class="map-section">
+            <div class="map-head">
+                <div class="map-title">菜品单品 <span class="arrow">→</span> 档口 <span class="map-title-sub">单品例外</span></div>
+                <div class="map-hint">默认跟随上方「分类 → 档口」；这里只保存与分类不同的差异，之后调整分类不会冲掉例外</div>
+                <div class="item-tools">
+                    <input type="text" id="itemSearch" placeholder="搜索菜品" oninput="filterItems(this.value)">
+                    <button class="btn-ghost" onclick="resetItemMap()">清除全部例外</button>
+                </div>
+            </div>
+            <div class="map-wrap">
+                <table class="map-table" id="itemTable"></table>
+            </div>
+            <div class="map-foot">
+                <div class="map-tip" id="itemTip">读取中…</div>
+                <button class="btn-primary" id="itemSaveBtn" onclick="saveItemMap()">✓ 保存单品例外</button>
+            </div>
+        </section>
+    </main>
+
+    <!-- 新增/设置档口弹窗 -->
+    <div class="modal-mask" id="editMask" hidden>
+        <div class="modal">
+            <div class="modal-title" id="editTitle">新增档口</div>
+            <div class="form-row">
+                <label>档口名称 <i>*</i></label>
+                <input type="text" id="fName" maxlength="20" placeholder="如：热菜档">
+            </div>
+            <div class="form-row">
+                <label>档口编号</label>
+                <input type="text" id="fCode" maxlength="10" placeholder="如：A1">
+            </div>
+            <div class="form-row">
+                <label>绑定厨打机</label>
+                <select id="fPrinter"></select>
+            </div>
+            <div class="form-row switch-row">
+                <label>档口出单打印</label>
+                <label class="switch"><input type="checkbox" id="fAuto" checked><span class="slider"></span></label>
+            </div>
+
+            <div class="rule-box">
+                <div class="rule-title">打印规则</div>
+                <div class="form-row">
+                    <label>票据类型</label>
+                    <div class="chk-line" id="fTickets">
+                        <label class="chk"><input type="checkbox" value="制作单" checked> 制作单（后厨）</label>
+                        <label class="chk"><input type="checkbox" value="客单"> 客单（顾客核对）</label>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <label>打印份数</label>
+                    <select id="fCopies">
+                        <option value="1">1 份</option>
+                        <option value="2">2 份</option>
+                        <option value="3">3 份</option>
+                        <option value="4">4 份</option>
+                        <option value="5">5 份</option>
+                    </select>
+                </div>
+                <div class="form-row">
+                    <label>生效桌台区域</label>
+                    <div class="chk-line" id="fAreas"></div>
+                    <div class="rule-hint">全部不勾 = 所有区域都出单；勾选后只对所选区域的单出单</div>
+                </div>
+                <div class="form-row">
+                    <label>自定义票头</label>
+                    <input type="text" id="fTplHeader" maxlength="60" placeholder="留空则不显示，如：加急 · 请先出">
+                </div>
+                <div class="form-row">
+                    <label>自定义票尾</label>
+                    <input type="text" id="fTplFooter" maxlength="60" placeholder="留空用默认「立收富 · 厨房单」">
+                </div>
+                <div class="rule-hint">勾「客单」后，该档口的网口机会另出一张整单客单给顾客核对；若客单由收银机本机小票机打印，请不要勾选，避免重复出单。</div>
+                <div class="rule-hint">以上规则只在档口<b>已绑定网口厨打机</b>时生效；未绑定时会退回「默认厨打机」按 1 份、默认票面出单。</div>
+            </div>
+
+            <div class="form-tip" id="fTip">开启后，分配到该档口的菜品下单时自动打印厨房单</div>
+            <div class="modal-foot">
+                <button class="btn-ghost" onclick="closeEdit()">取消</button>
+                <button class="btn-primary" id="editOk" onclick="saveStall()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="stall.js"></script>
+</body>
+</html>

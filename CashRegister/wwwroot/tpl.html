@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>小票模板</title>
+    <link rel="stylesheet" href="tpl.css">
+</head>
+<body>
+    <!-- 顶部 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()" title="返回">←</button>
+            <span class="page-title">小票模板</span>
+            <span class="summary" id="subInfo">读取中…</span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost" onclick="preview()">↻ 刷新预览</button>
+            <button class="btn-primary" onclick="saveTpl()">✓ 保存模板</button>
+        </div>
+    </header>
+
+    <main class="content">
+        <!-- 作用域 -->
+        <section class="scope-card">
+            <div class="scope-row">
+                <label class="scope-label">适用范围</label>
+                <select id="scopeSel" onchange="onScopeChange()"></select>
+                <div class="type-tabs" id="typeTabs"></div>
+                <div class="scope-tip" id="scopeTip"></div>
+            </div>
+        </section>
+
+        <div class="tpl-grid">
+            <!-- 区块编辑 -->
+            <section class="panel">
+                <div class="panel-title">版式区块 <span class="panel-sub">开关 = 是否打印；↑↓ 调整顺序</span></div>
+                <div id="sectionList" class="section-list"></div>
+                <div class="panel-foot">
+                    <button class="btn-ghost" onclick="resetLayout()">恢复内置版式</button>
+                    <span class="foot-tip">「自定义票头 / 票尾」留空时，沿用档口设置里的票头票尾或系统默认文字。</span>
+                </div>
+            </section>
+
+            <!-- 预览 -->
+            <section class="panel">
+                <div class="panel-title">票面预览 <span class="panel-sub" id="previewSub">80mm · 48 列</span></div>
+                <div id="previewBox" class="preview-box"><div class="pv-empty">正在生成预览…</div></div>
+                <div class="panel-foot">
+                    <span class="foot-tip">预览用样例数据渲染，不会真的打印。</span>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <script src="common.js"></script>
+    <script src="tpl.js"></script>
+</body>
+</html>

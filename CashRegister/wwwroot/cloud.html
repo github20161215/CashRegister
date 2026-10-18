@@ -1,0 +1,105 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>云店后台</title>
+    <link rel="stylesheet" href="cloud.css">
+</head>
+<body>
+    <!-- 顶部 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <span class="page-title">云店后台</span>
+            <span class="summary">线上店铺 <b class="status-open">营业中</b> · 今日 <b id="topToday">42</b> 单 · 待处理 <b id="topPending">3</b> 单</span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost">📱 店铺二维码</button>
+            <button class="btn-primary" onclick="openShop()">🔗 打开线上店铺</button>
+        </div>
+    </header>
+
+    <main class="content">
+        <!-- 店铺信息卡 -->
+        <div class="shop-card">
+            <div class="shop-left">
+                <div class="qr-code">▩</div>
+                <div class="shop-info">
+                    <div class="shop-name">
+                        <span id="shopName">立收富 · 郑州金水万达店</span>
+                        <span class="status-badge" id="shopStatus">营业中</span>
+                    </div>
+                    <div class="shop-url">线上地址 <span id="shopUrl">qd.lifushoufu.com</span> · 已开通微信小程序 / H5 商城 / 抖音团购</div>
+                </div>
+            </div>
+            <div class="shop-stats">
+                <div class="stat-item">
+                    <div class="stat-label">今日线上订单</div>
+                    <div class="stat-value"><span id="statOrders">42</span> <span class="unit">单</span></div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">今日访问量</div>
+                    <div class="stat-value"><span id="statVisits">1,280</span> <span class="unit">次</span></div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">在售商品</div>
+                    <div class="stat-value"><span id="statProducts">86</span> <span class="unit">个</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 快捷操作 -->
+        <div class="section">
+            <div class="section-header">
+                <div class="section-title">快捷操作</div>
+                <div class="section-sub">复杂配置建议到 PC 后台完成</div>
+            </div>
+            <div class="quick-grid">
+                <div class="quick-card" onclick="quickAction('products')">
+                    <div class="quick-icon blue">📦</div>
+                    <div class="quick-title">商品上架</div>
+                    <div class="quick-desc">4 个待上架</div>
+                </div>
+                <div class="quick-card" onclick="quickAction('activities')">
+                    <div class="quick-icon orange">🎯</div>
+                    <div class="quick-title">活动设置</div>
+                    <div class="quick-desc">2 个进行中</div>
+                </div>
+                <div class="quick-card active" onclick="quickAction('orders')">
+                    <div class="quick-icon red">📄</div>
+                    <div class="quick-title">线上订单</div>
+                    <div class="quick-desc red">3 个待处理</div>
+                </div>
+                <div class="quick-card" onclick="quickAction('decorate')">
+                    <div class="quick-icon green">🎨</div>
+                    <div class="quick-title">店铺装修</div>
+                    <div class="quick-desc">PC 端编辑</div>
+                </div>
+                <div class="quick-card" onclick="quickAction('coupons')">
+                    <div class="quick-icon purple">🎫</div>
+                    <div class="quick-title">优惠券</div>
+                    <div class="quick-desc">已发 286 张</div>
+                </div>
+                <div class="quick-card" onclick="quickAction('dashboard')">
+                    <div class="quick-icon gray">📊</div>
+                    <div class="quick-title">数据看板</div>
+                    <div class="quick-desc">近 7 日趋势</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 最近线上订单（可滚动） -->
+        <div class="section order-section">
+            <div class="section-header">
+                <div class="section-title">最近线上订单</div>
+                <div class="view-all" onclick="viewAllOrders()">查看全部 42 单</div>
+            </div>
+            <div class="order-list" id="orderList"></div>
+        </div>
+    </main>
+
+    <script src="common.js"></script>
+    <script src="cloud.js"></script>
+</body>
+</html>

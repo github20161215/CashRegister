@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>结账</title>
+    <link rel="stylesheet" href="pay.css">
+</head>
+<body>
+    <div class="app">
+        <!-- 顶栏 -->
+        <header class="topbar">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <div class="title-box">
+                <span class="title">结账</span>
+                <span class="sub" id="orderSub">—</span>
+            </div>
+            <div class="top-actions">
+                <button class="btn-ghost" onclick="openCashDrawer()"><span class="ic">💰</span> 钱箱</button>
+                <button class="btn-ghost" onclick="printReceipt()"><span class="ic">🖨</span> 打印小票</button>
+                <button class="btn-ghost" onclick="openPromoModal()"><span class="ic">🎯</span> 优惠</button>
+                <button class="btn-ghost" onclick="openServiceModal()"><span class="ic">⊕</span> 服务费</button>
+                <button class="btn-ghost" onclick="openAa()"><span class="ic">⚖</span> AA制账</button>
+                <button class="btn-ghost" onclick="openHold()"><span class="ic">⋯</span> 挂单</button>
+            </div>
+        </header>
+
+        <div class="body">
+            <!-- 左侧：应收 + 支付方式 + 本单信息 -->
+            <div class="left">
+                <!-- 快捷收款（收银快单 0000：无菜品，收银员直接输金额收款；仅此类订单显示） -->
+                <div class="due-card" id="quickBox" hidden style="margin-bottom:12px">
+                    <div class="due-label">快捷收款 · 输入实收金额</div>
+                    <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
+                        <input type="number" id="quickAmount" min="0.01" max="100000" step="0.01" placeholder="0.00"
+                               style="flex:1;height:46px;font-size:22px;border:1px solid #d1d5db;border-radius:8px;padding:0 12px;text-align:center;outline:none"
+                               onkeydown="if(event.key==='Enter'){event.preventDefault();quickPay();}">
+                        <button id="quickPayBtn" onclick="quickPay()"
+                                style="height:46px;padding:0 28px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-size:16px;cursor:pointer">收款</button>
+                    </div>
+                    <div style="margin-top:8px;font-size:12px;color:#6b7280">收银快单（桌号 0000）：输入金额 → 下方选择支付方式 → 点「收款」即结账。</div>
+                </div>
+
+                <div class="due-card">
+                    <div class="due-label">本单应收</div>
+                    <div class="due-amount"><span class="rmb">¥</span><span id="dueAmount">0.00</span></div>
+                    <div class="due-break">
+                        <div class="bk"><i>菜品小计</i><b id="bkSubtotal">¥0.00</b></div>
+                        <div class="bk" id="bkPromoRow" onclick="openPromoModal()" style="cursor:pointer" title="点击查看/切换本单可用活动">
+                            <i>优惠活动 <u style="font-size:11px;color:#9ca3af;text-decoration:none" id="bkPromoTag">查看</u></i>
+                            <b id="bkPromo" class="green">-¥0.00</b>
+                        </div>
+                        <div class="bk" id="bkDiscountRow" hidden><i>会员折扣</i><b id="bkDiscount" class="green">-¥0.00</b></div>
+                        <div class="bk" id="bkCouponRow" onclick="openCouponModal()" hidden style="cursor:pointer" title="点击选择本单使用的会员券">
+                            <i>会员券 <u style="font-size:11px;color:#9ca3af;text-decoration:none" id="bkCouponTag">选择</u></i>
+                            <b id="bkCoupon" class="green">¥0.00</b>
+                        </div>
+                        <div class="bk" onclick="openServiceModal()" style="cursor:pointer" title="点击调整本单服务费">
+                            <i>服务费 <u style="font-size:11px;color:#9ca3af;text-decoration:none">调整</u></i>
+                            <b id="bkService" class="orange">+¥0.00</b>
+                        </div>
+                        <div class="bk" id="bkTaxExtraRow" hidden><i>价外加税</i><b id="bkTaxExtra" class="orange">+¥0.00</b></div>
+                        <div class="bk" id="bkTaxRow" hidden><i style="color:#9ca3af">其中税额（价内）</i><b id="bkTax" style="color:#9ca3af">¥0.00</b></div>
+                        <div class="bk" id="bkBalanceWrap" hidden><i>会员余额抵扣</i><b id="bkBalance" class="green">-¥0.00</b></div>
+                        <div class="bk"><i>已收</i><b id="bkPaid">¥0.00</b></div>
+                    </div>
+                </div>
+
+                <div class="pay-grid" id="payGrid"></div>
+
+                <div class="info-card">
+                    <div class="info-title">本单信息</div>
+
+                    <!-- 会员 -->
+                    <div class="member-box" id="memberBox">
+                        <div class="mb-head">
+                            <span class="mb-k">会员</span>
+                            <span class="mb-status" id="memberStatus">未选择 · 输入手机号查询</span>
+                        </div>
+
+                        <div class="mb-search" id="memberSearch">
+                            <input id="memberPhone" class="mb-input" type="tel" maxlength="13" autocomplete="off"
+                                   placeholder="会员手机号 / 后 4 位"
+                                   onkeydown="if(event.key==='Enter'){event.preventDefault();lookupMember();}">
+                            <button class="mb-btn" id="memberSearchBtn" onclick="lookupMember()">确认</button>
+                        </div>
+
+                        <div class="mb-cands" id="memberCands" hidden></div>
+
+                        <div class="mb-chosen" id="memberChosen" hidden>
+                            <div class="mb-avatar" id="memberAvatar">会</div>
+                            <div class="mb-info">
+                                <div class="mb-name"><b id="memberName">—</b><i class="lv" id="memberLevel">—</i></div>
+                                <div class="mb-phone" id="memberPhoneText">—</div>
+                            </div>
+                            <div class="mb-balance">
+                                <i>余额</i>
+                                <b id="memberBalance">¥0.00</b>
+                            </div>
+                            <button class="mb-clear" onclick="clearMember()" title="移除会员">×</button>
+                        </div>
+
+                        <label class="mb-use" id="memberUseRow" hidden>
+                            <input type="checkbox" id="useBalanceChk" onchange="onUseBalanceChange()">
+                            <span class="mb-use-txt">使用会员余额抵扣本单</span>
+                            <b class="mb-avail" id="memberAvail">可用 ¥0.00</b>
+                        </label>
+                        <div class="mb-tip" id="memberTip" hidden></div>
+                        <div class="dep-tip" id="depositTip" hidden></div>
+                    </div>
+
+                    <div class="info-row"><span class="k">已享优惠</span><span class="v"><b class="minus" id="inDiscount">-¥0.00</b> <i class="tag" id="inDiscountTag">会员折扣 · 未用券</i></span></div>
+                    <div class="info-row"><span class="k">服务费</span><span class="v"><b class="orange" id="inService">+¥0.00</b> <i class="tag" id="inServiceTag">未收服务费</i></span></div>
+                    <div class="info-row"><span class="k">税额</span><span class="v" id="inTax">其中税额 ¥0.00</span></div>
+                    <div class="info-row"><span class="k">桌台备注</span><span class="v" id="inRemark">无</span></div>
+                    <div class="info-row"><span class="k">开台信息</span><span class="v" id="inOpen">—</span></div>
+                </div>
+            </div>
+
+            <!-- 右侧：实收输入 + 键盘 -->
+            <aside class="right">
+                <div class="recv-head">
+                    <div class="recv-left">
+                        <label>现金实收金额（收银员输入）</label>
+                        <div class="recv-amount">¥<span id="paidAmount">0.00</span></div>
+                        <div class="recv-sub" id="recvSub">待收 ¥0.00</div>
+                    </div>
+                    <div class="recv-right">
+                        <label id="changeLabel">应找零</label>
+                        <div class="recv-change" id="changeAmount">¥0.00</div>
+                    </div>
+                </div>
+
+                <div class="quick-row" id="quickRow"></div>
+
+                <div class="keypad" id="keypad">
+                    <button class="key" data-k="1">1</button>
+                    <button class="key" data-k="2">2</button>
+                    <button class="key" data-k="3">3</button>
+                    <button class="key" data-k="4">4</button>
+                    <button class="key" data-k="5">5</button>
+                    <button class="key" data-k="6">6</button>
+                    <button class="key" data-k="7">7</button>
+                    <button class="key" data-k="8">8</button>
+                    <button class="key" data-k="9">9</button>
+                    <button class="key gray" data-k=".">.</button>
+                    <button class="key" data-k="0">0</button>
+                    <button class="key gray" onclick="backspace()">⌫</button>
+                </div>
+                <button class="key-wide" onclick="clearAmount()">清空重输</button>
+                <div class="recv-hint">⌫ 退格 · 清空重输 · 点快捷键后再输入，会整体覆盖</div>
+
+                <button class="btn-confirm" onclick="confirmPay()">确认收款</button>
+                <div class="calc-line" id="calcLine">现金实收 ¥0.00 - 待收 ¥0.00 = 找零 ¥0.00</div>
+            </aside>
+        </div>
+    </div>
+
+    <!-- ==================== AA 分账面板 ==================== -->
+    <div class="aa-mask" id="aaMask" hidden>
+        <div class="aa-panel">
+            <header class="aa-head">
+                <div class="aa-head-l">
+                    <span class="aa-logo">⚖</span>
+                    <div>
+                        <div class="aa-title">AA 分账收款</div>
+                        <div class="aa-sub" id="aaSub">—</div>
+                    </div>
+                </div>
+                <div class="aa-head-r">
+                    <div class="aa-stat"><i>应收</i><b id="aaTotal">¥0.00</b></div>
+                    <div class="aa-stat"><i>已收</i><b class="g" id="aaReceived">¥0.00</b></div>
+                    <div class="aa-stat"><i>剩余</i><b class="o" id="aaRemain">¥0.00</b></div>
+                    <button class="aa-close" onclick="closeAa()">✕</button>
+                </div>
+            </header>
+
+            <div class="aa-banner" id="aaBanner" hidden></div>
+
+            <div class="aa-body">
+                <section class="aa-col-main">
+                    <div class="aa-card">
+                        <div class="aa-card-h">
+                            <b>分摊设置</b>
+                            <span class="aa-hint">各位收自己那份：现金有多少记多少，差额可用扫码 / 刷卡给该位补收</span>
+                        </div>
+                        <div class="aa-setup">
+                            <div class="aa-field">
+                                <label>就餐人数</label>
+                                <div class="aa-step">
+                                    <button onclick="aaPeople(-1)">−</button>
+                                    <span id="aaPeopleNum">2</span>
+                                    <button onclick="aaPeople(1)">＋</button>
+                                </div>
+                            </div>
+                            <div class="aa-field">
+                                <label>分摊方式</label>
+                                <div class="aa-seg" id="aaSeg">
+                                    <button data-m="平均" class="on">人均均摊</button>
+                                    <button data-m="自定义">自定义金额</button>
+                                </div>
+                            </div>
+                            <button class="aa-gen" onclick="genAaShares(true)">生成待收列表</button>
+                        </div>
+                    </div>
+
+                    <div class="aa-card grow">
+                        <div class="aa-card-h"><b>待收列表</b><span class="aa-hint" id="aaListHint"></span></div>
+                        <div class="aa-list" id="aaList"></div>
+                    </div>
+                </section>
+
+                <aside class="aa-col-side">
+                    <div class="aa-card">
+                        <div class="aa-card-h"><b>尾差结算</b></div>
+                        <p class="aa-p" id="aaTailHint">各位都收清后，才可用扫码 / 银行卡一次结掉分摊尾差。</p>
+                        <div class="aa-tail-amt" id="aaTailAmt">¥0.00</div>
+                        <div class="aa-seg full" id="aaTailSeg">
+                            <button data-m="扫码支付" class="on">扫码支付</button>
+                            <button data-m="银行卡">银行卡</button>
+                        </div>
+                        <button class="aa-tail-btn" id="aaTailBtn" onclick="aaTailPay()" disabled>无尾差可收</button>
+                    </div>
+                    <div class="aa-card grow">
+                        <div class="aa-card-h"><b>收款记录</b><span class="aa-hint" id="aaPayCount"></span></div>
+                        <div class="aa-pays" id="aaPays"></div>
+                    </div>
+                </aside>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 单笔收款弹窗 ==================== -->
+    <div class="aa-sheet-mask" id="aaSheetMask" hidden>
+        <div class="aa-sheet">
+            <div class="sh-head">
+                <b id="shTitle">收款</b>
+                <button class="sh-close" onclick="closeSheet()">✕</button>
+            </div>
+            <div class="sh-sub" id="shSub">—</div>
+
+            <div class="sh-methods" id="shMethods"></div>
+
+            <div class="sh-member" id="shMember" hidden>
+                <div class="sh-member-row">
+                    <input id="shPhone" type="tel" maxlength="13" placeholder="会员手机号 / 后 4 位"
+                           onkeydown="if(event.key==='Enter'){event.preventDefault();shLookupMember();}">
+                    <button onclick="shLookupMember()">查询</button>
+                </div>
+                <div class="sh-member-info" id="shMemberInfo" hidden></div>
+            </div>
+
+            <div class="sh-amt">
+                <label id="shAmtLabel">本次收款金额</label>
+                <div class="sh-amt-val">¥<span id="shAmount">0.00</span></div>
+                <div class="sh-quick" id="shQuick"></div>
+            </div>
+
+            <div class="sh-keypad" id="shKeypad">
+                <button class="sh-key" data-k="1">1</button>
+                <button class="sh-key" data-k="2">2</button>
+                <button class="sh-key" data-k="3">3</button>
+                <button class="sh-key" data-k="4">4</button>
+                <button class="sh-key" data-k="5">5</button>
+                <button class="sh-key" data-k="6">6</button>
+                <button class="sh-key" data-k="7">7</button>
+                <button class="sh-key" data-k="8">8</button>
+                <button class="sh-key" data-k="9">9</button>
+                <button class="sh-key gray" data-k=".">.</button>
+                <button class="sh-key" data-k="0">0</button>
+                <button class="sh-key gray" data-k="back">⌫</button>
+            </div>
+            <button class="sh-clear" onclick="shClear()">清空重输</button>
+
+            <button class="sh-ok" id="shOk" onclick="shConfirm()">确认收款</button>
+        </div>
+    </div>
+
+    <!-- ==================== 服务费调整弹窗 ==================== -->
+    <div class="aa-sheet-mask" id="svcMask" hidden>
+        <div class="aa-sheet">
+            <div class="sh-head">
+                <b>本单服务费</b>
+                <button class="sh-close" onclick="closeServiceModal()">✕</button>
+            </div>
+            <div class="sh-sub" id="svcSub">—</div>
+
+            <div class="sh-amt">
+                <label>本单加收服务费</label>
+                <div class="sh-amt-val">¥<span id="svcAmount">0.00</span></div>
+                <div class="sh-quick" id="svcQuick"></div>
+            </div>
+
+            <div class="sh-keypad" id="svcKeypad">
+                <button class="sh-key" data-k="1">1</button>
+                <button class="sh-key" data-k="2">2</button>
+                <button class="sh-key" data-k="3">3</button>
+                <button class="sh-key" data-k="4">4</button>
+                <button class="sh-key" data-k="5">5</button>
+                <button class="sh-key" data-k="6">6</button>
+                <button class="sh-key" data-k="7">7</button>
+                <button class="sh-key" data-k="8">8</button>
+                <button class="sh-key" data-k="9">9</button>
+                <button class="sh-key gray" data-k=".">.</button>
+                <button class="sh-key" data-k="0">0</button>
+                <button class="sh-key gray" data-k="back">⌫</button>
+            </div>
+            <button class="sh-clear" onclick="svcClear()">清空重输（清空后确定 = 免收）</button>
+
+            <button class="sh-ok" onclick="svcConfirm()">确定</button>
+        </div>
+    </div>
+
+    <!-- 优惠活动明细弹窗 -->
+    <div class="aa-sheet-mask" id="promoMask" hidden>
+        <div class="aa-sheet promo-sheet">
+            <div class="sh-head">
+                <b>本单优惠活动</b>
+                <button class="sh-close" onclick="closePromoModal()">✕</button>
+            </div>
+            <div class="sh-sub" id="promoSub">正在匹配本店活动…</div>
+            <div class="promo-list" id="promoList"></div>
+            <div class="promo-skip-title" id="promoHintTitle" hidden>门店其他活动（不减免本单）</div>
+            <div class="promo-hint" id="promoHint"></div>
+            <div class="promo-skip-title" id="promoSkippedTitle" hidden>本单未命中</div>
+            <div class="promo-skip" id="promoSkipped"></div>
+            <div class="promo-foot" id="promoFoot">默认自动选用让利最多的一条，可点选其他活动或放弃优惠。</div>
+            <button class="sh-ok" onclick="closePromoModal()">完成</button>
+        </div>
+    </div>
+
+    <!-- 选券弹窗 -->
+    <div class="aa-sheet-mask" id="couponMask" hidden>
+        <div class="aa-sheet promo-sheet">
+            <div class="sh-head">
+                <b>本单会员券</b>
+                <button class="sh-close" onclick="closeCouponModal()">✕</button>
+            </div>
+            <div class="sh-sub" id="couponSub">选择一张券，随首笔收款核销</div>
+            <div class="promo-list" id="couponList"></div>
+            <div class="promo-foot" id="couponFoot">券抵扣与会员折扣、活动优惠可叠加；门槛按菜品小计判断。</div>
+            <button class="sh-ok" onclick="closeCouponModal()">完成</button>
+        </div>
+    </div>
+
+    <!-- 会员储值弹窗 -->
+    <div class="mask" id="rechargeMask" hidden>
+        <div class="recharge-panel">
+            <div class="rp-head">
+                <span class="rp-title">💳 会员储值</span>
+                <span class="rp-member" id="rpMember">—</span>
+                <button class="rp-close" onclick="closeRecharge()">✕</button>
+            </div>
+            <div class="rp-plans" id="rpPlans">
+                <div class="rp-loading">正在获取储值活动…</div>
+            </div>
+            <div class="rp-row">
+                <label>实收金额</label>
+                <input type="number" id="rpAmount" min="1" max="100000" step="0.01" placeholder="输入充值金额">
+            </div>
+            <div class="rp-row">
+                <label>付款方式</label>
+                <div class="rp-pays" id="rpPays">
+                    <button class="rp-pay on" data-pm="现金">现金</button>
+                    <button class="rp-pay" data-pm="扫码支付">扫码支付</button>
+                    <button class="rp-pay" data-pm="银行卡">银行卡</button>
+                </div>
+            </div>
+            <div class="rp-gift" id="rpGift" hidden></div>
+            <button class="rp-submit" id="rpSubmit" onclick="confirmRecharge()">确认充值</button>
+            <div class="rp-note">充值成功后立即更新余额，可用于本单抵扣</div>
+        </div>
+    </div>
+
+    <!-- ============ 挂单弹窗（68） ============ -->
+    <div class="modal-mask hold-mask" id="holdModal" hidden onclick="if(event.target===this)closeHold()">
+        <div class="hold-modal">
+            <div class="hold-head">
+                <span class="hold-title">🕐 挂起本单 <small>不占桌 · 可设提醒</small></span>
+                <button class="modal-close" onclick="closeHold()">⊘</button>
+            </div>
+            <div class="hold-body">
+                <div class="hold-order">
+                    <span class="ho-icon">🍽</span>
+                    <div class="ho-info">
+                        <b id="holdTable">—</b>
+                        <small>已点 <i id="holdDishes">4</i> 道 · 合计 <i id="holdAmount">¥0.00</i></small>
+                    </div>
+                    <span class="hold-no" id="holdPreview">挂单号待生成</span>
+                </div>
+
+                <div class="f-label">挂单原因 <i>*</i></div>
+                <div class="chips" id="holdReasonChips">
+                    <button class="chip on" data-reason="客人还在加菜">客人还在加菜</button>
+                    <button class="chip" data-reason="等人到齐">等人到齐</button>
+                    <button class="chip" data-reason="临时离开">临时离开</button>
+                    <button class="chip" data-reason="等朋友付款">等朋友付款</button>
+                    <button class="chip" data-reason="其它">其它</button>
+                </div>
+
+                <div class="f-label">挂单备注</div>
+                <input type="text" id="holdNote" placeholder="选填 · 如：客人去车上拿酒，10 分钟回来">
+
+                <div class="f-label">稍后提醒</div>
+                <div class="hold-remind">
+                    <span class="hr-label">到时间后在桌台图上闪烁提示</span>
+                    <div class="chips" id="holdRemindChips">
+                        <button class="chip" data-min="0">不提醒</button>
+                        <button class="chip on" data-min="10">10 分钟</button>
+                        <button class="chip" data-min="30">30 分钟</button>
+                    </div>
+                </div>
+
+                <div class="hold-tip">✓ 挂单不占桌、不锁库存；桌台里显示「挂单中」，随时可取回继续加菜或直接结账，交班时未取回的挂单会列入交班清单</div>
+            </div>
+            <div class="hold-foot">
+                <span class="f-applied">挂单后可在「订单查询 · 待结账」里取回</span>
+                <div class="foot-btns">
+                    <button class="btn-cancel" onclick="closeHold()">取消</button>
+                    <button class="btn-primary" id="holdSubmit" onclick="submitHold()">✓ 确定挂单</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="pay.js"></script>
+</body>
+</html>

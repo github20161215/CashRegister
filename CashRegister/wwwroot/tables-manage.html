@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>桌台管理</title>
+    <link rel="stylesheet" href="tables-manage.css">
+</head>
+<body>
+    <!-- ===================== 顶栏 ===================== -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">‹</button>
+            <h1 class="page-title">桌台管理</h1>
+            <span class="page-sub" id="pageSub">--</span>
+        </div>
+        <div class="topbar-right">
+            <button class="btn-outline" onclick="backToMap()">▦ 返回桌台图</button>
+            <button class="btn-primary" onclick="startAdd()">＋ 添加桌台</button>
+        </div>
+    </header>
+
+    <div class="panes">
+        <!-- ============ 左栏：选择区域 + 桌台网格 ============ -->
+        <section class="pane pane-left">
+            <h2 class="pl-title">选择区域</h2>
+            <p class="pl-hint">按区域管理桌台，状态与「桌台图」实时一致，前台可见</p>
+
+            <div class="pl-tabs">
+                <div class="area-tabs" id="areaTabs"></div>
+                <div class="pl-count" id="plCount">本区 <b>0</b> / 共 0 桌</div>
+            </div>
+
+            <div class="pl-body">
+                <div class="skeleton" id="skeleton">
+                    <div class="sk-block"></div>
+                    <div class="sk-block"></div>
+                    <div class="sk-block"></div>
+                    <div class="sk-block"></div>
+                    <div class="sk-block"></div>
+                    <div class="sk-block"></div>
+                </div>
+                <div class="tgrid" id="tgrid" hidden></div>
+                <div class="pl-empty" id="plEmpty" hidden>该区域暂无桌台，点击右上角「添加桌台」创建</div>
+            </div>
+        </section>
+
+        <!-- ============ 右栏：桌台设置 ============ -->
+        <section class="pane pane-right">
+            <h2 class="pr-title" id="formTitle">桌台设置</h2>
+            <p class="pr-hint">保存后立即同步桌台图，扫码点餐与预订选桌</p>
+
+            <div class="pr-body">
+                <!-- 所属区域 -->
+                <div class="frow">
+                    <div class="flabel">
+                        <span class="ft">所属区域</span>
+                        <span class="fh">改后自动归区</span>
+                    </div>
+                    <div class="fctrl">
+                        <div class="seg" id="areaSeg"></div>
+                        <input type="text" class="area-new" id="newArea" placeholder="新区域名称" hidden>
+                        <button class="btn-outline" style="margin-left:6px;height:38px" onclick="toggleNewArea()">＋</button>
+                    </div>
+                </div>
+
+                <!-- 桌号 -->
+                <div class="frow">
+                    <div class="flabel">
+                        <span class="ft">桌号 / 台号</span>
+                        <span class="fh">同区域不可重复</span>
+                    </div>
+                    <div class="fctrl input-w">
+                        <input type="text" class="finput" id="fTableNo" placeholder="如 A06">
+                    </div>
+                </div>
+
+                <!-- 容纳人数 -->
+                <div class="frow">
+                    <div class="flabel"><span class="ft">容纳人数</span></div>
+                    <div class="fctrl input-w">
+                        <input type="number" class="finput" id="fPeople" min="1" max="99" value="4">
+                        <span class="unit">人</span>
+                    </div>
+                </div>
+
+                <!-- 桌型 -->
+                <div class="frow">
+                    <div class="flabel"><span class="ft">桌型</span></div>
+                    <div class="fctrl">
+                        <div class="seg" id="typeSeg"></div>
+                    </div>
+                </div>
+
+                <!-- 开台服务员 -->
+                <div class="frow">
+                    <div class="flabel">
+                        <span class="ft">开台服务员</span>
+                        <span class="fh">保留 · 计入班组提成</span>
+                    </div>
+                    <div class="fctrl input-w">
+                        <select class="finput" id="fWaiter" style="text-align:left"></select>
+                    </div>
+                </div>
+
+                <!-- 可被预订 -->
+                <div class="frow">
+                    <div class="flabel">
+                        <span class="ft">可被预订</span>
+                        <span class="fh">关闭后不进行预订选桌</span>
+                    </div>
+                    <div class="fctrl">
+                        <label class="sw">
+                            <input type="checkbox" id="fBookable">
+                            <span class="track"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- 启用状态 -->
+                <div class="frow">
+                    <div class="flabel">
+                        <span class="ft">启用状态</span>
+                        <span class="fh">停用后全端隐藏</span>
+                    </div>
+                    <div class="fctrl">
+                        <label class="sw">
+                            <input type="checkbox" id="fEnabled">
+                            <span class="track"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- 押金说明 -->
+                <div class="notice">
+                    <div class="ic">✓</div>
+                    <div class="txt">按需求已去掉「桌台押金」：设置桌台不需要押金，开台时也不再收——包间最低消费仍可在「添加桌台」弹窗选择。</div>
+                </div>
+            </div>
+
+            <div class="pr-foot">
+                <button class="btn-danger" id="btnDisable" onclick="disableTable()" hidden>停用桌台</button>
+                <button class="btn-save" onclick="saveTable()">✓ 保存设置</button>
+            </div>
+        </section>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="tables-manage.js"></script>
+</body>
+</html>

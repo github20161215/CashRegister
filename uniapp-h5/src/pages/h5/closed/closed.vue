@@ -1,0 +1,134 @@
+<template>
+  <view class="page">
+    <view class="statusbar"></view>
+
+    <scroll-view scroll-y class="body">
+      <!-- 店铺 -->
+      <view class="card">
+        <view class="between">
+          <view class="row" style="gap: 10px;">
+            <view class="shoplogo">店</view>
+            <view>
+              <view style="font-size: 15px; font-weight: 600; color: #0F172A;">{{ st.shopName || '门店' }}</view>
+              <view class="dim" style="margin-top: 2px;">桌号 {{ st.tableNo || '—' }} · 已扫码识别</view>
+            </view>
+          </view>
+          <text class="tag tag-gray">休息中</text>
+        </view>
+      </view>
+
+      <!-- 休息中 -->
+      <view class="hero">
+        <view class="clock">🕐</view>
+        <view class="htitle">现在休息中</view>
+        <view class="hsub">
+          {{ tipText }}<br>
+          可以先逛菜单加购物车，开餐后一键提交
+        </view>
+      </view>
+
+      <!-- 营业时间 -->
+      <view class="grp-t">营业时间</view>
+      <view class="card">
+        <view class="kv">
+          <text class="k">全天</text>
+          <text class="v">{{ st.hoursText }}</text>
+        </view>
+        <view class="kv" style="border-bottom: 0;">
+          <text class="k">当前时间</text>
+          <text class="v">{{ nowText }}<text class="tag tag-orange" style="margin-left: 8px;">未在营业时段</text></text>
+        </view>
+      </view>
+
+      <view style="margin-top: 18px; display: flex; flex-direction: column; gap: 10px; padding-bottom: 20px;">
+        <view class="btn-orange" @click="goMenu">🍽 先逛逛菜单</view>
+        <view class="btn-orange btn-plain" @click="remind">🔔 开店提醒我</view>
+      </view>
+
+      <view class="hint blue">
+        <text class="ico">ⓘ</text>
+        <view>本页由收银机「系统设置 · 营业时间」驱动：营业时段为 {{ st.hoursText }}，时段外扫码自动进入本页；恢复营业后刷新即可正常下单。逛菜单、会员登录不受影响，仅「提交订单」关闭。</view>
+      </view>
+    </scroll-view>
+  </view>
+</template>
+
+<script>
+import { useOrderStore } from '@/store/index.js'
+
+export default {
+  data() {
+    return {
+      nowText: '',
+      timer: null,
+      qShopCode: ''
+    }
+  },
+  computed: {
+    st() { return useOrderStore() },
+    tipText() {
+      const h = this.st.hoursText || ''
+      return h ? '营业时间为 ' + h : '门店暂未开始营业'
+    }
+  },
+  onLoad(query) {
+    // 支持直接扫码进入本页：二维码里的 shopCode 在这里同样生效
+    this.qShopCode = (query && query.shopCode) || ''
+    // 先确保店铺信息（营业时间）就绪，再做营业判定，避免空数据误判
+    const ready = (!this.st.shopName || (this.qShopCode && this.qShopCode !== this.st.shopCode))
+      ? this.st.loadShop(this.qShopCode || undefined).catch(() => {})
+      : Promise.resolve()
+    ready.then(() => {
+      this.tick()
+      this.timer = setInterval(() => this.tick(), 30000)
+    })
+  },
+  onUnload() {
+    if (this.timer) clearInterval(this.timer)
+  },
+  methods: {
+    tick() {
+      const d = new Date()
+      const p = (n) => (n < 10 ? '0' + n : '' + n)
+      this.nowText = p(d.getHours()) + ':' + p(d.getMinutes())
+      // 恢复营业 → 自动回到落地页重新判定
+      if (this.st.isOpen) {
+        uni.reLaunch({ url: '/pages/index/index' })
+      }
+    },
+    goMenu() {
+      uni.redirectTo({ url: '/pages/h5/menu/menu' })
+    },
+    remind() {
+      try {
+        uni.setStorageSync('lsf_h5_open_remind', '1')
+        uni.showToast({ title: '已开启提醒，恢复营业后进入本页会提示', icon: 'none' })
+      } catch (e) { /* ignore */ }
+    }
+  }
+}
+</script>
+
+<style scoped>
+.page { display: flex; flex-direction: column; height: 100vh; background: #F6F7FA; }
+.statusbar { height: 24px; }
+.body { flex: 1; min-height: 0; padding: 14px 16px 0; box-sizing: border-box; }
+
+.hero { text-align: center; padding: 30px 0 8px; }
+.clock {
+  width: 96px; height: 96px;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: #FFF3E8;
+  display: flex; align-items: center; justify-content: center;
+  color: #EA580C;
+  font-size: 44px;
+}
+.htitle { font-size: 22px; font-weight: 700; color: #0F172A; margin-top: 18px; }
+.hsub { font-size: 13.5px; color: #475569; margin-top: 9px; line-height: 1.7; }
+
+.grp-t { font-size: 12.5px; color: #8A94A6; margin: 18px 0 9px 4px; font-weight: 500; }
+.kv { display: flex; align-items: center; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid #F1F5F9; font-size: 13.5px; }
+.kv .k { color: #8A94A6; font-weight: 400; }
+.kv .v { color: #0F172A; display: flex; align-items: center; }
+</style>

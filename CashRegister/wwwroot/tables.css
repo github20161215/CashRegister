@@ -1,0 +1,330 @@
+/**
+ * tables.css — 收银端「桌台点餐（桌台图）」样式
+ * 布局：顶栏（标题+状态计数+操作）→ 操作栏 → 区域页签 → 桌台卡片网格
+ * 配色：空闲灰 / 用餐蓝 / 已预订橙 / 待清台红 / 已停用灰（与老板端桌台图一致）
+ */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+    font-family: "PingFang SC", "微软雅黑", sans-serif;
+    background: #f3f5f9;
+    color: #1e293b;
+    font-size: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+/* ===== 顶栏 ===== */
+.topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 20px;
+    background: #fff;
+    border-bottom: 1px solid #eef1f6;
+    flex-shrink: 0;
+}
+.topbar-left { display: flex; align-items: center; gap: 14px; }
+.btn-back {
+    width: 40px; height: 40px;
+    border: 1px solid #e8edf4;
+    background: #fff;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 20px;
+    color: #334155;
+    line-height: 1;
+}
+.btn-back:hover { background: #f5f8fd; }
+.page-title { font-size: 18px; font-weight: 700; }
+.page-sub { font-size: 12px; color: #94a3b8; }
+
+.status-chips { display: flex; align-items: center; gap: 8px; margin-left: 6px; }
+.chip {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 20px;
+    background: #f4f6fa;
+    color: #64748b;
+}
+.chip b { font-weight: 700; margin-left: 2px; }
+.chip.idle { background: #f1f5f9; color: #475569; }
+.chip.dining { background: #eaf1ff; color: #2563eb; }
+.chip.reserved { background: #fff5e6; color: #d97706; }
+.chip.cleaning { background: #fef1f1; color: #dc2626; }
+
+.topbar-right { display: flex; align-items: center; gap: 10px; }
+
+/* ===== 按钮 ===== */
+button { font-family: inherit; }
+.btn-outline {
+    height: 36px;
+    padding: 0 14px;
+    border: 1px solid #e2e8f0;
+    background: #fff;
+    border-radius: 9px;
+    color: #475569;
+    font-size: 13px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.btn-outline:hover { background: #f5f8fd; }
+.btn-outline.on { border-color: #2563eb; background: #eaf1ff; color: #2563eb; font-weight: 600; }
+
+.btn-primary {
+    height: 36px;
+    padding: 0 16px;
+    border: none;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #ff9a3c, #ff7a2f);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 4px 10px rgba(255, 122, 47, .3);
+}
+.btn-primary:hover { filter: brightness(1.04); }
+.btn-primary:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
+
+/* ===== 操作栏 ===== */
+.ops {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 20px 0;
+    flex-shrink: 0;
+}
+.ops .btn-outline, .ops .btn-primary { height: 38px; }
+
+.mode-tip {
+    margin: 10px 20px 0;
+    padding: 9px 14px;
+    border-radius: 10px;
+    background: #eaf1ff;
+    border: 1px solid #cfe0ff;
+    color: #1d4ed8;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.mode-tip .cancel { color: #1d4ed8; text-decoration: underline; cursor: pointer; }
+
+/* ===== 内容区 ===== */
+.content { flex: 1; overflow-y: auto; padding: 14px 20px 24px; }
+
+.tabs-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+.area-tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.area-tab {
+    height: 34px;
+    padding: 0 16px;
+    border-radius: 9px;
+    border: none;
+    background: #fff;
+    color: #64748b;
+    font-size: 13px;
+    cursor: pointer;
+}
+.area-tab.on { background: #eaf1ff; color: #2563eb; font-weight: 700; }
+
+.legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: #64748b; }
+.legend .dot {
+    display: inline-block;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    margin-right: 5px;
+}
+.dot.d-gray { background: #cbd5e1; }
+.dot.d-blue { background: #2563eb; }
+.dot.d-orange { background: #f59e0b; }
+.dot.d-red { background: #dc2626; }
+
+/* ===== 桌台网格 ===== */
+.grid {
+    margin-top: 14px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 12px;
+}
+.tcard {
+    background: #fff;
+    border: 1.5px solid #e8edf4;
+    border-radius: 14px;
+    padding: 14px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 132px;
+    transition: all .15s;
+}
+.tcard:hover { box-shadow: 0 6px 18px rgba(15, 23, 42, .08); }
+.tc-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.tc-no { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; color: #334155; }
+.tc-dur { font-size: 12px; color: #94a3b8; }
+.tc-meta { margin-top: 4px; font-size: 12px; color: #94a3b8; }
+
+/* 用餐中 */
+.tcard.dining { border-color: #bfd6ff; background: #f5f9ff; }
+.tcard.dining .tc-no { color: #2563eb; }
+.progress-bar {
+    margin-top: 10px;
+    height: 6px;
+    border-radius: 4px;
+    background: #e2ebf8;
+    overflow: hidden;
+}
+.progress-inner { height: 100%; border-radius: 4px; background: #2563eb; transition: width .3s; }
+.progress-text { margin-top: 5px; font-size: 12px; color: #3b82f6; }
+/* 已预订 */
+.tcard.reserved { border-color: #fde9c8; background: #fffaf1; }
+.tcard.reserved .tc-no { color: #d97706; }
+.reserved-info { margin-top: 8px; font-size: 13px; font-weight: 600; color: #b45309; }
+.reserved-time { margin-top: 3px; font-size: 12px; color: #d97706; }
+/* 待清台 */
+.tcard.cleaning { border-color: #fbd5d5; background: #fff7f7; }
+.tcard.cleaning .tc-no { color: #dc2626; }
+.tcard.cleaning .progress-text { color: #dc2626; }
+/* 挂单中 */
+.tcard.hold { border-color: #c7d2fe; background: #f5f7ff; }
+.tcard.hold .tc-no { color: #4f6ef7; }
+.tcard.hold .progress-text { color: #4f6ef7; }
+.tcard.hold .hold-due { color: #d97706; font-weight: 700; animation: holdBlink 1.2s infinite; }
+@keyframes holdBlink { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+.chip.hold { background: #eef2ff; color: #4f6ef7; }
+/* 空闲 */
+.tcard.idle .progress-text { color: #16a34a; }
+
+.tc-footer { display: flex; align-items: flex-end; justify-content: space-between; margin-top: 10px; }
+.tc-amount { font-size: 18px; font-weight: 700; color: #0f172a; }
+.tc-amount.small { font-size: 13px; font-weight: 500; color: #94a3b8; }
+.tc-time { font-size: 12px; color: #94a3b8; }
+
+/* 选择/置灰态（并台、换台、预订模式） */
+.tcard.pickable { border-color: #c7ddfd; }
+.tcard.dimmed { opacity: .35; cursor: not-allowed; }
+.tcard.dimmed:hover { box-shadow: none; }
+.tcard.selected { border-color: #2563eb; background: #f0f6ff; box-shadow: 0 0 0 3px rgba(37, 99, 235, .18); }
+
+/* 空态 */
+.empty {
+    grid-column: 1 / -1;
+    text-align: center;
+    color: #94a3b8;
+    padding: 70px 0;
+}
+.empty .big { font-size: 40px; margin-bottom: 10px; }
+
+/* ===== 弹层 ===== */
+.mask {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, .45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 900;
+}
+.modal {
+    width: 430px;
+    max-width: 92vw;
+    background: #fff;
+    border-radius: 16px;
+    padding: 20px;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, .25);
+}
+.modal h3 { font-size: 17px; margin-bottom: 4px; }
+.modal .sub { font-size: 12px; color: #94a3b8; margin-bottom: 16px; }
+.form-row { margin-bottom: 14px; }
+.form-row label { display: block; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 6px; }
+.form-row .hint { font-size: 11px; color: #94a3b8; font-weight: 400; margin-left: 6px; }
+.form-row input[type=text],
+.form-row input[type=number],
+.form-row input[type=time],
+.form-row select {
+    width: 100%;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    font-size: 14px;
+    font-family: inherit;
+    color: #1e293b;
+    background: #fff;
+}
+.form-row input:focus, .form-row select:focus { outline: none; border-color: #2563eb; }
+.seg { display: flex; gap: 8px; flex-wrap: wrap; }
+.seg button {
+    padding: 8px 14px;
+    border-radius: 9px;
+    border: 1px solid #e2e8f0;
+    background: #fff;
+    color: #64748b;
+    font-size: 13px;
+    cursor: pointer;
+}
+.seg button.on { border-color: #2563eb; background: #eaf1ff; color: #2563eb; font-weight: 600; }
+.switch-row { display: flex; align-items: center; justify-content: space-between; }
+.switch-row .sw { position: relative; width: 46px; height: 26px; flex-shrink: 0; }
+.switch-row .sw input { opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; position: relative; z-index: 2; }
+.switch-row .sw .track {
+    position: absolute; inset: 0;
+    background: #dbe3ec;
+    border-radius: 20px;
+    transition: .2s;
+}
+.switch-row .sw .track::after {
+    content: '';
+    position: absolute;
+    top: 3px; left: 3px;
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: #fff;
+    transition: .2s;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .2);
+}
+.switch-row .sw input:checked + .track { background: #ff7a2f; }
+.switch-row .sw input:checked + .track::after { transform: translateX(20px); }
+.modal-actions { display: flex; gap: 10px; margin-top: 18px; }
+.modal-actions button { flex: 1; height: 44px; border-radius: 11px; font-size: 15px; cursor: pointer; border: none; }
+.btn-cancel { background: #f1f5f9; color: #475569; font-weight: 600; }
+.btn-ok { background: linear-gradient(135deg, #ff9a3c, #ff7a2f); color: #fff; font-weight: 700; }
+.btn-ok:disabled { opacity: .5; }
+
+/* 网络状态小灯 */
+.network-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #64748b;
+    cursor: pointer;
+}
+.network-status .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #cbd5e1;
+}
+.network-status .status-text { white-space: nowrap; }
+
+/* 并台（合台）标记：从桌「已并入 X」，主桌「合并 N 桌 · 合计」 */
+.merge-badge {
+    margin-top: 6px;
+    padding: 3px 8px;
+    border-radius: 8px;
+    font-size: 11px;
+    line-height: 1.4;
+    font-weight: 600;
+    display: inline-block;
+}
+.merge-badge.master { background: #eef2ff; color: #4f46e5; border: 1px solid #c7d2fe; }
+.merge-badge.slave  { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }

@@ -1,0 +1,253 @@
+<template>
+  <view class="page">
+    <!-- #ifdef H5 -->
+    <fullscreen-btn />
+    <!-- #endif -->
+    <view class="topbar">
+      <view class="back" @click="goBack">‹</view>
+      <text class="title">确认下单</text>
+      <view class="row right">
+        <view class="tag tag-green big">就餐中</view>
+        <text class="table-chip">{{ payload.tableNo }} 桌 · {{ payload.people }} 人</text>
+      </view>
+    </view>
+
+    <view class="main">
+      <!-- 左：本次新增菜品 -->
+      <view class="left-col">
+        <view class="row lh-head">
+          <text class="lh-title">本次新增菜品</text>
+          <text class="lh-sub">{{ items.length }} 件 · {{ distinctCount }} 项</text>
+        </view>
+        <scroll-view scroll-y class="lh-list">
+          <view v-for="(it, i) in items" :key="i" class="li-row">
+            <view class="li-icon" :style="{ background: iconBg(it.name) }">
+              <view class="li-ball" :style="{ background: iconColor(it.name) }"></view>
+            </view>
+            <view class="li-info">
+              <text class="li-name ellipsis">{{ it.name }}</text>
+              <text class="li-spec ellipsis" v-if="it.spec">{{ it.spec }}</text>
+            </view>
+            <view class="li-ctrl">
+              <view class="li-btn" @click="qtyMinus(i)">−</view>
+              <text class="li-qty">{{ it.qty }}</text>
+              <view class="li-btn plus" @click="qtyPlus(i)">＋</view>
+            </view>
+            <text class="li-price">¥{{ money(it.price * it.qty) }}</text>
+          </view>
+        </scroll-view>
+
+        <view class="stall-box">
+          <text class="stall-title">下单后自动分发档口</text>
+          <view class="stall-row">
+            <view class="stall-card" v-for="(st, i) in stallPreview" :key="i">
+              <text class="stall-name">{{ st.name }}</text>
+              <text class="stall-items">{{ st.text }}</text>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 右：下单信息 -->
+      <view class="right-col">
+        <view class="panel">
+          <text class="p-title">下单信息</text>
+          <view class="p-row"><text class="p-label">桌台</text><text class="p-val">{{ payload.tableNo }} 桌{{ payload.area ? ' · ' + payload.area : '' }}</text></view>
+          <view class="p-row"><text class="p-label">就餐人数</text><text class="p-val">{{ payload.people }} 人</text></view>
+          <view class="p-row"><text class="p-label">服务员</text><text class="p-val">{{ user.name }} {{ user.employeeNo }}</text></view>
+          <view class="p-row"><text class="p-label">下单时间</text><text class="p-val">{{ nowText }}</text></view>
+        </view>
+
+        <view class="panel">
+          <text class="p-title">整单备注</text>
+          <textarea class="remark-input" v-model="remark" placeholder="先上凉菜，热菜一起上…" :maxlength="200" />
+        </view>
+
+        <view class="panel">
+          <text class="p-title">打印设置</text>
+          <view class="switch-row">
+            <view class="col">
+              <text class="sw-name">打印后厨小票</text>
+              <text class="sw-sub">锅底档口 + 荤菜档口</text>
+            </view>
+            <switch :checked="printKitchen" @change="e => printKitchen = e.detail.value" color="#2563EB" />
+          </view>
+          <view class="switch-row">
+            <view class="col">
+              <text class="sw-name">打印前台小票</text>
+              <text class="sw-sub">同步到主收银的前台打印机</text>
+            </view>
+            <switch :checked="printFront" @change="e => printFront = e.detail.value" color="#2563EB" />
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 底部 -->
+    <view class="footer">
+      <view class="col">
+        <text class="f-label">本次新增（{{ totalQty }} 件）</text>
+        <text class="f-amount">¥{{ money(totalAmount) }}</text>
+      </view>
+      <view class="row" style="gap: 14px;">
+        <view class="btn-ghost f-btn" @click="goBack"><text>继续点菜</text></view>
+        <view class="btn-primary f-btn" :class="{ disabled: submitting }" @click="submit"><text>{{ submitting ? '下单中…' : '确认下单' }}</text></view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script>
+import { table } from '@/api/index.js'
+import { formatMoney } from '@/utils/money.js'
+import storage from '@/utils/storage.js'
+
+export default {
+  data() {
+    return {
+      payload: { items: [] },
+      remark: '',
+      printKitchen: true,
+      printFront: true,
+      submitting: false,
+      nowText: ''
+    }
+  },
+  computed: {
+    user() { return storage.user.get() || {} },
+    items() { return this.payload.items || [] },
+    distinctCount() { return this.items.length },
+    totalQty() { return this.items.reduce((s, i) => s + i.qty, 0) },
+    totalAmount() { return this.items.reduce((s, i) => s + i.price * i.qty, 0) },
+    // 档口预览：按分类关键词粗分（锅底/荤菜/水吧/其它）
+    stallPreview() {
+      const groups = { '锅底档口': [], '荤菜档口': [], '水吧档口': [], '素菜/主食': [] }
+      this.items.forEach(it => {
+        const n = it.name || ''
+        const cat = it.category || ''
+        if (/锅/.test(n) || /锅底/.test(cat)) groups['锅底档口'].push(it)
+        else if (/肉|鱼|虾|牛|羊|排/.test(n)) groups['荤菜档口'].push(it)
+        else if (/饮|茶|汁|奶|水|可乐|雪碧|酒/.test(n)) groups['水吧档口'].push(it)
+        else groups['素菜/主食'].push(it)
+      })
+      return Object.keys(groups)
+        .filter(k => groups[k].length)
+        .map(k => ({ name: k, text: groups[k].map(i => `${i.name} ×${i.qty}`).join('\n') }))
+    }
+  },
+  onLoad() {
+    this.payload = uni.getStorageSync('order_confirm_payload') || { items: [] }
+    const d = new Date()
+    this.nowText = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')
+  },
+  methods: {
+    money: formatMoney,
+    iconBg(name) {
+      return ['#FEF3E2', '#FDE8E8', '#E8F5EE', '#EEF2FF', '#F3E8FF'][(name || '?').charCodeAt(0) % 5]
+    },
+    iconColor(name) {
+      return ['#F59E0B', '#EF4444', '#10B981', '#6366F1', '#A855F7'][(name || '?').charCodeAt(0) % 5]
+    },
+    qtyMinus(i) {
+      this.items[i].qty -= 1
+      if (this.items[i].qty <= 0) this.items.splice(i, 1)
+    },
+    qtyPlus(i) { this.items[i].qty += 1 },
+    goBack() { uni.navigateBack() },
+    async submit() {
+      if (!this.items.length || this.submitting) return
+      this.submitting = true
+      try {
+        const res = await table.orderSubmit({
+          orderId: this.payload.orderId,
+          items: this.items.map(i => ({ productId: i.id, qty: i.qty, spec: i.spec || '' })),
+          remark: this.remark
+        })
+        this.submitting = false
+        if (res.success) {
+          uni.showToast({ title: '下单成功', icon: 'success' })
+          // 清空点餐页购物车（payload 复位）
+          uni.removeStorageSync('order_confirm_payload')
+          setTimeout(() => uni.navigateBack({ delta: 2 }), 900)
+        } else {
+          uni.showToast({ title: res.message || '下单失败', icon: 'none' })
+        }
+      } catch (e) {
+        this.submitting = false
+      }
+    }
+  }
+}
+</script>
+
+<style scoped>
+.page { width: 100vw; height: 100vh; display: flex; flex-direction: column; background: #F4F6FA; }
+.topbar {
+  background: #fff; padding: 12px 20px;
+  display: flex; align-items: center; gap: 14px;
+}
+.back {
+  width: 34px; height: 34px; border-radius: 50%;
+  background: #F4F6FA; color: #475569;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px; font-weight: 600;
+}
+.title { font-size: 18px; font-weight: 700; }
+.right { margin-left: auto; gap: 12px; }
+.tag.big { font-size: 13px; padding: 5px 12px; }
+.table-chip { font-size: 13px; color: #64748B; }
+
+.main { flex: 1; display: flex; gap: 14px; padding: 14px 20px; overflow: hidden; }
+.left-col { flex: 1.4; background: #fff; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; overflow: hidden; }
+.lh-head { justify-content: space-between; }
+.lh-title { font-size: 16px; font-weight: 700; }
+.lh-sub { font-size: 13px; color: #8A94A6; }
+.lh-list { flex: 1; margin-top: 8px; }
+.li-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #F1F4F9; }
+.li-icon { width: 40px; height: 40px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; }
+.li-ball { width: 16px; height: 16px; border-radius: 50%; }
+.li-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.li-name { font-size: 14px; font-weight: 600; }
+.li-spec { font-size: 12px; color: #8A94A6; }
+.li-ctrl { display: flex; align-items: center; gap: 8px; }
+.li-btn {
+  width: 24px; height: 24px; border-radius: 50%;
+  border: 1.5px solid #CBD5E1; color: #64748B; font-size: 14px;
+  display: flex; align-items: center; justify-content: center;
+}
+.li-btn.plus { background: #2563EB; border-color: #2563EB; color: #fff; }
+.li-qty { font-size: 14px; font-weight: 600; min-width: 20px; text-align: center; }
+.li-price { width: 70px; text-align: right; font-size: 14px; font-weight: 700; color: #DC2626; }
+
+.stall-box { border-top: 1px solid #F1F4F9; padding-top: 12px; margin-top: 8px; }
+.stall-title { font-size: 13px; color: #64748B; }
+.stall-row { display: flex; gap: 10px; margin-top: 8px; }
+.stall-card { flex: 1; background: #F8FAFC; border-radius: 10px; padding: 10px 12px; }
+.stall-name { font-size: 13px; font-weight: 600; color: #374151; }
+.stall-items { display: block; font-size: 12px; color: #8A94A6; margin-top: 4px; white-space: pre-line; }
+
+.right-col { flex: 1; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+.panel { background: #fff; border-radius: 14px; padding: 16px; }
+.p-title { font-size: 15px; font-weight: 700; }
+.p-row { display: flex; justify-content: space-between; padding: 9px 0; }
+.p-label { font-size: 13px; color: #8A94A6; }
+.p-val { font-size: 14px; color: #1F2937; font-weight: 500; }
+.remark-input {
+  margin-top: 10px; width: 100%; min-height: 56px;
+  border: 1.5px solid #E1E6EF; border-radius: 10px;
+  padding: 10px 14px; font-size: 14px; box-sizing: border-box;
+  background: #F8FAFC;
+}
+.switch-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; }
+.sw-name { font-size: 14px; font-weight: 600; }
+.sw-sub { font-size: 12px; color: #8A94A6; margin-top: 2px; }
+
+.footer {
+  background: #fff; padding: 12px 20px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.f-label { font-size: 12px; color: #8A94A6; }
+.f-amount { font-size: 24px; font-weight: 700; color: #111827; }
+.f-btn { padding: 13px 36px; }
+.btn-primary.disabled { opacity: 0.6; }
+</style>

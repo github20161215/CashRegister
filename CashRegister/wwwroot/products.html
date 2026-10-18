@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>商品管理</title>
+    <link rel="stylesheet" href="products.css">
+</head>
+<body>
+    <!-- 顶栏 -->
+    <div class="admin-header">
+        <div class="header-left">
+            <button class="btn-back" onclick="goBack()" title="返回">←</button>
+            <h2>商品管理</h2>
+            <span class="stat">在售 <b id="statOnSale">-</b> · 停售 <b id="statOffSale">-</b> · 今日临时改价 <b id="statTemp">-</b></span>
+        </div>
+        <div class="header-right">
+            <button class="btn-ghost" onclick="openCategoryModal()">🗂 分类管理</button>
+            <button class="btn-ghost" onclick="openCombo()">🍽 套餐设置</button>
+            <button class="btn-ghost" onclick="syncCloud()">⟳ 同步云端</button>
+            <button class="btn-primary" onclick="openDishForm(0)">+ 新建菜品</button>
+        </div>
+    </div>
+
+    <!-- 筛选栏 -->
+    <div class="filter-bar">
+        <div class="category-tabs" id="categoryTabs"></div>
+        <div class="filter-right">
+            <div class="search-box">
+                <span class="search-ic">🔍</span>
+                <input type="text" id="searchInput" placeholder="搜索商品">
+            </div>
+            <button class="btn-ghost" onclick="openBatchModal()">批量改价</button>
+        </div>
+    </div>
+
+    <!-- 列表 -->
+    <div class="table-container">
+        <table class="product-table">
+            <thead>
+                <tr>
+                    <th class="col-name">商品名称</th>
+                    <th>分类</th>
+                    <th>售价</th>
+                    <th>库存</th>
+                    <th>状态</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody id="productTableBody">
+                <tr><td colspan="6" class="empty-cell">加载中…</td></tr>
+            </tbody>
+        </table>
+        <div class="page-bar" id="pageBar"></div>
+    </div>
+
+    <!-- 新建/修改菜品 抽屉（图34） -->
+    <div class="drawer-overlay" id="dishOverlay" hidden>
+        <div class="drawer">
+            <div class="drawer-head">
+                <div>
+                    <h3 id="dishTitle">新建菜品</h3>
+                    <div class="drawer-sub">带 <i>*</i> 为必填；保存后同步到收银台、点餐宝、扫码点餐三端</div>
+                </div>
+                <button class="drawer-close" onclick="closeDishForm()" title="关闭">✕</button>
+            </div>
+
+            <div class="drawer-body">
+                <div class="dish-img-row">
+                    <div class="dish-img-box" id="dishImgBox">
+                        <img id="dishImgPreview" alt="" hidden>
+                        <span class="dish-img-ph" id="dishImgPh">🍳</span>
+                    </div>
+                    <div class="dish-img-ops">
+                        <div class="dish-img-title">菜品图片</div>
+                        <div class="dish-img-tip">支持 JPG / PNG，建议 800×800 以上，单张 ≤2MB</div>
+                        <div class="dish-img-btns">
+                            <button class="btn-ghost" onclick="pickDishImage()">⬆ 上传图片</button>
+                            <button class="btn-ghost" onclick="removeDishImage()">删除</button>
+                        </div>
+                    </div>
+                    <input type="file" id="dishFile" accept="image/jpeg,image/png" hidden>
+                </div>
+
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>菜品名称 <i>*</i></label>
+                        <input type="text" id="dishName" maxlength="60" placeholder="如：招牌烤鱼（草鱼）">
+                    </div>
+                    <div class="form-group">
+                        <label>菜品编号</label>
+                        <input type="text" id="dishCode" placeholder="自动生成" disabled>
+                    </div>
+                    <div class="form-group">
+                        <label>所属分类 <i>*</i></label>
+                        <select id="dishCategory"></select>
+                    </div>
+                    <div class="form-group">
+                        <label>计价单位</label>
+                        <div class="seg" id="dishUnit">
+                            <button type="button" data-v="份" class="on">份</button>
+                            <button type="button" data-v="称重">份（称重）</button>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>售价（元） <i>*</i></label>
+                        <input type="number" id="dishPrice" step="0.01" min="0" placeholder="0.00">
+                    </div>
+                    <div class="form-group">
+                        <label>会员价（自填）</label>
+                        <input type="number" id="dishMemberPrice" step="0.01" min="0" placeholder="空则按等级折扣">
+                    </div>
+                    <div class="form-group">
+                        <label>商品税 <i>*</i></label>
+                        <select id="dishTax"></select>
+                        <div class="fg-tip">必选一项税率方案</div>
+                    </div>
+                    <div class="form-group">
+                        <label>计税方式</label>
+                        <div class="seg" id="dishTaxType">
+                            <button type="button" data-v="价内含税" class="on">价内含税</button>
+                            <button type="button" data-v="价外加税">价外加税</button>
+                            <button type="button" data-v="固定金额">固定金额</button>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>规格说明</label>
+                        <input type="text" id="dishSpec" maxlength="50" placeholder="如：标准份 / 大份；中杯 / 大杯">
+                    </div>
+                    <div class="form-group">
+                        <label>库存</label>
+                        <input type="number" id="dishStock" step="1" min="0" placeholder="0">
+                    </div>
+                    <div class="form-group">
+                        <label>库存预警值</label>
+                        <input type="number" id="dishAlertQty" step="1" min="0" placeholder="10">
+                    </div>
+                    <div class="form-group form-group-full">
+                        <label class="checkbox-label" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                            <input type="checkbox" id="dishUseStock">
+                            <span>启用库存（进货 / 退货 / 盘点，库存不足时库存页预警）</span>
+                        </label>
+                        <div class="fg-tip">不启用库存的菜只管售卖，不参与进货与盘点；随时可开关，不影响历史销售数据。</div>
+                    </div>
+                    <div class="form-group form-group-full">
+                        <label>菜品标签</label>
+                        <div class="seg" id="dishTag">
+                            <button type="button" data-v="" class="on">无</button>
+                            <button type="button" data-v="招牌">招牌推荐</button>
+                            <button type="button" data-v="新品">新品</button>
+                        </div>
+                        <div class="fg-tip">选后点首页「招牌 / 新品」筛选与菜品自动生效</div>
+                    </div>
+                </div>
+
+                <div class="disc-section">
+                    <div class="disc-head">折扣规则 <span class="disc-warn">固定价格可不参与折扣</span></div>
+                    <label class="disc-row">
+                        <span class="switch"><input type="checkbox" id="dishMemberDiscount" checked><i></i></span>
+                        <span class="disc-txt"><b>参与会员等级折扣</b><em>关闭 = 固定价格菜品（如特价引流菜），任何会员等级都不打折</em></span>
+                    </label>
+                    <label class="disc-row">
+                        <span class="switch"><input type="checkbox" id="dishPromoDiscount" checked><i></i></span>
+                        <span class="disc-txt"><b>参与优惠活动</b><em>满减 / 折扣活动是否作用于本菜；与会员价互不影响</em></span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="drawer-foot">
+                <div class="form-tip" id="dishTip"></div>
+                <div class="drawer-btns">
+                    <button class="btn-ghost" onclick="closeDishForm()">取消</button>
+                    <button class="btn-primary" id="dishSaveBtn" onclick="saveDish()">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 改价弹窗 -->
+    <div class="modal-overlay" id="priceOverlay" hidden>
+        <div class="modal modal-sm">
+            <h3>改价</h3>
+            <div class="cur-info" id="priceCurInfo"></div>
+            <div class="form-group">
+                <label>新售价（¥）<i>*</i></label>
+                <input type="number" id="priceInput" step="0.01" min="0">
+            </div>
+            <div class="form-tip">改价后原价自动保留，状态变为「临时价」；确认新价长期生效可用「转为正式价」。</div>
+            <div class="modal-actions">
+                <button class="btn-warn" id="priceRestoreBtn" onclick="restorePrice()" hidden>恢复原价</button>
+                <button class="btn-ok" id="priceConfirmBtn" onclick="confirmPrice()" hidden>转为正式价</button>
+                <span class="flex-fill"></span>
+                <button class="btn-ghost" onclick="closeModal('priceOverlay')">取消</button>
+                <button class="btn-primary" onclick="submitPrice()">确认改价</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 改库存弹窗 -->
+    <div class="modal-overlay" id="stockOverlay" hidden>
+        <div class="modal modal-sm">
+            <h3>改库存</h3>
+            <div class="cur-info" id="stockCurInfo"></div>
+            <div class="form-group">
+                <label>新库存 <i>*</i></label>
+                <input type="number" id="stockInput" step="1" min="0">
+            </div>
+            <div class="quick-chips">
+                <button onclick="stockQuick(0)">清零</button>
+                <button onclick="stockQuick(10)">+10</button>
+                <button onclick="stockQuick(50)">+50</button>
+            </div>
+            <div class="form-tip">库存补到大于 0 时，沽清 / 停售的商品自动恢复在售。</div>
+            <div class="modal-actions">
+                <button class="btn-ghost" onclick="closeModal('stockOverlay')">取消</button>
+                <button class="btn-primary" onclick="submitStock()">确认</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 批量改价弹窗 -->
+    <div class="modal-overlay" id="batchOverlay" hidden>
+        <div class="modal modal-sm">
+            <h3>批量改价</h3>
+            <div class="form-group">
+                <label>应用范围</label>
+                <select id="batchCategory"></select>
+            </div>
+            <div class="form-group">
+                <label>调整方式</label>
+                <div class="seg" id="batchMode">
+                    <button data-m="percent" class="on">按比例 ±%</button>
+                    <button data-m="amount">按金额 ±¥</button>
+                </div>
+            </div>
+            <div class="form-group">
+                <label>调整幅度 <i>*</i></label>
+                <input type="number" id="batchValue" step="0.01" placeholder="如 10 或 -5">
+            </div>
+            <label class="check-line"><input type="checkbox" id="batchPermanent"> 直接作为正式价（不留原价、不显示「临时价」）</label>
+            <div class="form-tip">仅对在售商品生效；负数 = 降价。不勾选时原价会保留，可单品「转为正式价」或「恢复原价」。</div>
+            <div class="modal-actions">
+                <button class="btn-ghost" onclick="closeModal('batchOverlay')">取消</button>
+                <button class="btn-primary" onclick="submitBatch()">确认调整</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 分类管理弹窗 -->
+    <div class="modal-overlay" id="catOverlay" hidden>
+        <div class="modal">
+            <h3>分类管理</h3>
+            <div class="cat-list" id="catList"></div>
+            <div class="cat-add">
+                <input type="text" id="catNewName" maxlength="10" placeholder="新分类名称（10 字内）">
+                <button class="btn-primary" onclick="addCategory()">新增分类</button>
+            </div>
+            <div class="modal-actions">
+                <button class="btn-ghost" onclick="closeModal('catOverlay')">完成</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="products.js"></script>
+</body>
+</html>

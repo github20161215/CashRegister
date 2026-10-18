@@ -1,0 +1,927 @@
+<?php
+
+namespace app\controllers;
+
+/**
+ * TblgoodsController 业务域拆分 — Kds
+ * 后厨 KDS（kds-*）：设备登录/配置/出票轮询/划菜/回退/催单/退菜回执/补打。
+ *
+ * 本 trait 合并进 TblgoodsController（方法间 private 交叉调用不受影响）；
+ * 路由、鉴权壳（AuthGate / publicRoutes / tokenRoutes / orderKeyRoutes）见 TblgoodsController.php。
+ * 由拆分工具按语义方法块生成，增量修改正常进行。
+ */
+trait TblgoodsKdsTrait
+{
+
+
+
+	/* ==================== KDS 后厨显示系统 ==================== */
+
+	/** 取当前 KDS 设备（X-Kds-Token + X-Machine-Code），无效返回 null */
+	private function kdsDevice()
+	{
+		$token = trim((string)\Yii::$app->request->headers->get('X-Kds-Token', ''));
+		$code = trim((string)\Yii::$app->request->headers->get('X-Machine-Code', ''));
+		if ($token === '' || $code === '') {
+			$body = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+			$token = $token !== '' ? $token : trim((string)($body['token'] ?? ''));
+			$code = $code !== '' ? $code : trim((string)($body['deviceCode'] ?? ''));
+		}
+		if ($token === '' || $code === '') {
+			return null;
+		}
+		$row = \Yii::$app->db->createCommand(
+			'SELECT * FROM tbl_kds_devices WHERE device_code = :d AND login_token = :t AND status = 1 LIMIT 1',
+			[':d' => $code, ':t' => $token])->queryOne();
+		return $row ?: null;
+	}
+
+
+	/** 模式数组 → 首个环节状态（未配模式默认从配菜开始） */
+	private function kdsFirstState($modes)
+	{
+		if (in_array('prep', $modes, true)) return 'pending_prep';
+		if (in_array('cook', $modes, true)) return 'pending_cook';
+		if (in_array('serve', $modes, true)) return 'pending_serve';
+		return 'pending_prep';
+	}
+
+
+	/** 划菜后状态推进（按设备启用环节链） */
+	private function kdsNextState($state, $modes)
+	{
+		if ($state === 'pending_prep') {
+			if (in_array('cook', $modes, true)) return 'pending_cook';
+			if (in_array('serve', $modes, true)) return 'pending_serve';
+			return 'done';
+		}
+		if ($state === 'pending_cook') {
+			if (in_array('serve', $modes, true)) return 'pending_serve';
+			return 'done';
+		}
+		if ($state === 'pending_serve') {
+			return 'done';
+		}
+		return 'done';
+	}
+
+
+	/** 票行输出映射（camelCase） */
+	private function kdsTicketRow($r)
+	{
+		$done = (int)$r['done_qty'];
+		$total = (int)$r['total_qty'];
+		$returned = (int)$r['returned'];
+		$left = max(0, $total - $done);
+		$orderTime = (string)($r['order_time'] ?? '');
+		$waitMin = $orderTime !== '' ? max(0, (int)floor((time() - strtotime($orderTime)) / 60)) : 0;
+		return [
+			'id'          => (int)$r['id'],
+			'orderId'     => (int)$r['order_id'],
+			'orderNo'     => (string)$r['order_no'],
+			'itemId'      => (int)$r['item_id'],
+			'name'        => (string)$r['product_name'],
+			'totalQty'    => $total,
+			'doneQty'     => $done,
+			'leftQty'     => $returned ? 0 : $left,
+			'spec'        => (string)$r['spec'],
+			'taste'       => (string)$r['taste'],
+			'addon'       => (string)$r['addon'],
+			'itemNote'    => (string)$r['item_note'],
+			'orderRemark' => (string)$r['order_remark'],
+			'tableNo'     => (string)$r['table_no'],
+			'orderType'   => (string)$r['order_type'],
+			'source'      => (string)$r['source'],
+			'packed'      => (bool)$r['packed'],
+			'stallId'     => (int)$r['stall_id'],
+			'state'       => (string)$r['state'],
+			'lastStage'   => (string)$r['last_stage'],
+			'callFlag'    => (bool)$r['call_flag'],
+			'cookFlag'    => (bool)$r['cook_flag'],
+			'rushFlag'    => (bool)$r['rush_flag'],
+			'returned'    => (bool)$r['returned'],
+			'returnQty'   => (int)$r['return_qty'],
+			'orderTime'   => $orderTime,
+			'waitMin'     => $waitMin,
+		];
+	}
+
+
+	/**
+	 * KDS：连通探测（免鉴权，手动输 IP 时用）
+	 * 路由：index.php?r=tblgoods/kds-ping
+	 */
+	public function actionKdsPing()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$shop = \Yii::$app->db->createCommand(
+			'SELECT shop_name, shop_code FROM tbl_sys_shop_info ORDER BY id ASC LIMIT 1')->queryOne();
+		return ['ok' => true, 'shop' => (string)($shop['shop_name'] ?? '立收富'),
+			'shopCode' => (string)($shop['shop_code'] ?? ''), 'serverTime' => date('Y-m-d H:i:s')];
+	}
+
+
+	/**
+	 * KDS：账号密码登录（复用收银账号体系），绑定/更新设备并签发设备令牌
+	 * POST JSON: { phone, password, deviceCode, deviceName? }
+	 * 路由：index.php?r=tblgoods/kds-login
+	 */
+	public function actionKdsLogin()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$phone = preg_replace('/\D/', '', (string)($data['phone'] ?? ''));
+		$password = (string)($data['password'] ?? '');
+		$deviceCode = trim((string)($data['deviceCode'] ?? ''));
+		$deviceName = trim((string)($data['deviceName'] ?? ''));
+
+		if (!preg_match('/^1[3-9]\d{9}$/', $phone)) return $this->bossFail('请输入正确的手机号');
+		if ($password === '') return $this->bossFail('请输入密码');
+		if ($deviceCode === '') return $this->bossFail('缺少设备标识');
+
+		$cashier = \app\models\TblCashiers::find()
+			->where(['phone' => $phone])->orderBy(['id' => SORT_ASC])->one();
+		if (!$cashier) return $this->bossFail('账号不存在');
+		if ($cashier->status !== '正常') return $this->bossFail('该账号已被停用，请联系管理员');
+		if (!password_verify($password, $cashier->password_hash)) {
+			return $this->bossFail('账号或密码错误');
+		}
+
+		$shop = (string)$cashier->shop_code;
+		$token = bin2hex(random_bytes(16));
+		$exists = \Yii::$app->db->createCommand(
+			'SELECT id FROM tbl_kds_devices WHERE shop_code = :c AND device_code = :d LIMIT 1',
+			[':c' => $shop, ':d' => $deviceCode])->queryScalar();
+		if ($exists) {
+			\Yii::$app->db->createCommand()->update('tbl_kds_devices', [
+				'login_token' => $token, 'logged_phone' => $phone, 'status' => 1,
+			], ['id' => (int)$exists])->execute();
+			$deviceId = (int)$exists;
+		} else {
+			\Yii::$app->db->createCommand()->insert('tbl_kds_devices', [
+				'shop_code' => $shop, 'device_code' => $deviceCode,
+				'name' => $deviceName !== '' ? $deviceName : ('KDS-' . substr($deviceCode, -4)),
+				'modes' => 'prep,cook,serve', 'login_token' => $token, 'logged_phone' => $phone,
+			])->execute();
+			$deviceId = (int)\Yii::$app->db->getLastInsertID();
+		}
+		$device = \Yii::$app->db->createCommand(
+			'SELECT * FROM tbl_kds_devices WHERE id = :i LIMIT 1', [':i' => $deviceId])->queryOne();
+
+		$shopRow = \Yii::$app->db->createCommand(
+			'SELECT shop_name, shop_code FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+			[':c' => $shop])->queryOne() ?: [];
+
+		$this->writeOpLog((string)$cashier->employee_no, 'KDS 登录', (string)$device['name'],
+			'设备 ' . $deviceCode, '', 'KDS', (string)$cashier->name);
+
+		return $this->bossOk([
+			'token' => $token,
+			'device' => $this->kdsDevicePayload($device),
+			'shop' => ['name' => (string)($shopRow['shop_name'] ?? ''), 'code' => $shop],
+			'user' => ['name' => (string)$cashier->name, 'phone' => $phone],
+		], '登录成功');
+	}
+
+
+	/** 设备配置输出（json 字段解码） */
+	private function kdsDevicePayload($d)
+	{
+		return [
+			'id'         => (int)$d['id'],
+			'deviceCode' => (string)$d['device_code'],
+			'name'       => (string)$d['name'],
+			'modes'      => array_values(array_filter(explode(',', (string)$d['modes']))),
+			'stalls'     => array_values(array_filter(explode(',', (string)$d['stalls']), 'strlen')),
+			'sources'    => array_values(array_filter(explode(',', (string)$d['sources']))),
+			'rangeHours' => (int)$d['range_hours'],
+			'voice'      => (bool)$d['voice'],
+			'voiceConf'  => json_decode((string)($d['voice_conf'] ?? ''), true) ?: ['newOrder' => true, 'addOrder' => true, 'times' => 1, 'volume' => 80],
+			'returnNotify' => (bool)$d['return_notify'],
+			'timeout1'   => (int)$d['timeout1'],
+			'timeout2'   => (int)$d['timeout2'],
+			'sortBy'     => (string)$d['sort_by'],
+			'prepConf'   => json_decode((string)($d['prep_conf'] ?? ''), true) ?: null,
+			'cookConf'   => json_decode((string)($d['cook_conf'] ?? ''), true) ?: null,
+			'serveConf'  => json_decode((string)($d['serve_conf'] ?? ''), true) ?: null,
+			'printConf'  => $this->kdsPrintConf($d),
+		];
+	}
+
+
+	/** KDS 打印配置（缺省：仅配菜环节自动打印、自动择优打印机、1 份、按档口分单） */
+	private function kdsPrintConf($d)
+	{
+		$def = ['auto' => ['prep' => true, 'cook' => false, 'serve' => false], 'printerId' => 0, 'copies' => 1, 'stallRoute' => true];
+		$raw = json_decode((string)($d['print_conf'] ?? ''), true);
+		if (!is_array($raw)) return $def;
+		$auto = isset($raw['auto']) && is_array($raw['auto']) ? $raw['auto'] : [];
+		return [
+			'auto' => [
+				'prep'  => !empty($auto['prep']),
+				'cook'  => !empty($auto['cook']),
+				'serve' => !empty($auto['serve']),
+			],
+			'printerId'  => max(0, (int)($raw['printerId'] ?? 0)),
+			'copies'     => max(1, min(5, (int)($raw['copies'] ?? 1))),
+			'stallRoute' => array_key_exists('stallRoute', $raw) ? !empty($raw['stallRoute']) : true,
+		];
+	}
+
+
+	/** KDS 可选的网络打印机列表（仅网口/有地址，供设置页下拉） */
+	private function kdsPrinterOptions($shopCode)
+	{
+		$out = [];
+		try {
+			foreach (\Yii::$app->db->createCommand(
+				"SELECT id, name, type, connection, address, is_default
+				   FROM tbl_printers
+				  WHERE shop_code = :c AND enabled = 1
+				    AND address IS NOT NULL AND address <> ''
+				  ORDER BY is_default DESC, id ASC",
+				[':c' => (string)$shopCode])->queryAll() as $p) {
+				$addr = $this->parseNetAddress((string)$p['address']);
+				if (!$addr) continue;                       // 蓝牙 MAC / 虚拟端口不参与服务端直打
+				$out[] = [
+					'id'        => (int)$p['id'],
+					'name'      => (string)$p['name'],
+					'type'      => (string)$p['type'],
+					'connection'=> (string)$p['connection'],
+					'address'   => $addr[0] . ':' . $addr[1],
+					'isDefault' => (int)$p['is_default'] === 1,
+				];
+			}
+		} catch (\Throwable $e) {
+			\Yii::warning('KDS 读打印机列表失败：' . $e->getMessage(), 'print');
+		}
+		return $out;
+	}
+
+
+	/**
+	 * KDS：拉取设备配置 + 档口列表
+	 * 路由：index.php?r=tblgoods/kds-device-get
+	 */
+	public function actionKdsDeviceGet()
+	{
+		$device = $this->kdsDevice();
+		if (!$device) return $this->bossFail('设备未登录或登录已过期', 401);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$stalls = \Yii::$app->db->createCommand(
+			"SELECT id, name, code FROM tbl_stalls WHERE shop_code = :c ORDER BY id",
+			[':c' => (string)$device['shop_code']])->queryAll();
+		return $this->bossOk([
+			'device' => $this->kdsDevicePayload($device),
+			'stalls' => array_map(function ($s) {
+				return ['id' => (int)$s['id'], 'name' => (string)$s['name'], 'code' => (string)$s['code']];
+			}, $stalls),
+			'printers' => $this->kdsPrinterOptions((string)$device['shop_code']),
+		]);
+	}
+
+
+	/**
+	 * KDS：保存设备配置（部分更新）
+	 * POST JSON: { name?, modes?, stalls?, sources?, rangeHours?, voice?, voiceConf?, returnNotify?, timeout1?, timeout2?, sortBy?, prepConf?, cookConf?, serveConf? }
+	 * 路由：index.php?r=tblgoods/kds-device-save
+	 */
+	public function actionKdsDeviceSave()
+	{
+		$device = $this->kdsDevice();
+		if (!$device) return $this->bossFail('设备未登录或登录已过期', 401);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$upd = [];
+		if (array_key_exists('name', $data))       $upd['name'] = mb_substr(trim((string)$data['name']), 0, 50);
+		if (array_key_exists('modes', $data))      $upd['modes'] = implode(',', array_intersect((array)$data['modes'], ['prep', 'cook', 'serve']));
+		if (array_key_exists('stalls', $data))     $upd['stalls'] = implode(',', array_map('strval', (array)$data['stalls']));
+		if (array_key_exists('sources', $data))    $upd['sources'] = implode(',', array_map('strval', (array)$data['sources']));
+		if (array_key_exists('rangeHours', $data)) $upd['range_hours'] = max(1, min(24, (int)$data['rangeHours']));
+		if (array_key_exists('voice', $data))      $upd['voice'] = !empty($data['voice']) ? 1 : 0;
+		if (array_key_exists('voiceConf', $data))  $upd['voice_conf'] = json_encode($data['voiceConf'], JSON_UNESCAPED_UNICODE);
+		if (array_key_exists('returnNotify', $data)) $upd['return_notify'] = !empty($data['returnNotify']) ? 1 : 0;
+		if (array_key_exists('timeout1', $data))   $upd['timeout1'] = max(1, min(120, (int)$data['timeout1']));
+		if (array_key_exists('timeout2', $data))   $upd['timeout2'] = max(1, min(240, (int)$data['timeout2']));
+		if (array_key_exists('sortBy', $data))     $upd['sort_by'] = in_array($data['sortBy'], ['time', 'table'], true) ? $data['sortBy'] : 'time';
+		if (array_key_exists('prepConf', $data))   $upd['prep_conf'] = json_encode($data['prepConf'], JSON_UNESCAPED_UNICODE);
+		if (array_key_exists('cookConf', $data))   $upd['cook_conf'] = json_encode($data['cookConf'], JSON_UNESCAPED_UNICODE);
+		if (array_key_exists('serveConf', $data))  $upd['serve_conf'] = json_encode($data['serveConf'], JSON_UNESCAPED_UNICODE);
+		if (array_key_exists('printConf', $data) && is_array($data['printConf'])) {
+			$auto = isset($data['printConf']['auto']) && is_array($data['printConf']['auto']) ? $data['printConf']['auto'] : [];
+			$upd['print_conf'] = json_encode([
+				'auto' => [
+					'prep'  => !empty($auto['prep']),
+					'cook'  => !empty($auto['cook']),
+					'serve' => !empty($auto['serve']),
+				],
+				'printerId'  => max(0, (int)($data['printConf']['printerId'] ?? 0)),
+				'copies'     => max(1, min(5, (int)($data['printConf']['copies'] ?? 1))),
+				'stallRoute' => array_key_exists('stallRoute', $data['printConf']) ? !empty($data['printConf']['stallRoute']) : true,
+			], JSON_UNESCAPED_UNICODE);
+		}
+		if ($upd) {
+			\Yii::$app->db->createCommand()->update('tbl_kds_devices', $upd, ['id' => (int)$device['id']])->execute();
+		}
+		$this->writeOpLog((string)$device['logged_phone'], 'KDS 保存设置', (string)$device['name'],
+			implode(',', array_keys($upd)), '', 'KDS');
+		$fresh = \Yii::$app->db->createCommand(
+			'SELECT * FROM tbl_kds_devices WHERE id = :i LIMIT 1', [':i' => (int)$device['id']])->queryOne();
+		return $this->bossOk(['device' => $this->kdsDevicePayload($fresh)], '设置已保存');
+	}
+
+
+	/**
+	 * KDS：本店菜品名列表（设置页「不合并菜品」等选项用）。
+	 * 脱敏：只回 name，不含价格/图片/成本——设置页此前误调 boss-goods-list 被鉴权拒绝。
+	 * 路由：index.php?r=tblgoods/kds-goods-names
+	 */
+	public function actionKdsGoodsNames()
+	{
+		$device = $this->kdsDevice();
+		if (!$device) return $this->bossFail('设备未登录或登录已过期', 401);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$rows = \Yii::$app->db->createCommand(
+			'SELECT name FROM tbl_products WHERE shop_code = :c ORDER BY category, id',
+			[':c' => (string)$device['shop_code']])->queryAll();
+		return $this->bossOk(['names' => array_values(array_filter(array_column($rows, 'name'), 'strlen'))]);
+	}
+
+
+	/**
+	 * KDS：轮询拉单（惰性建票 + 退菜同步 + 各环节计数）
+	 * 路由：index.php?r=tblgoods/kds-poll
+	 */
+	public function actionKdsPoll()
+	{
+		$device = $this->kdsDevice();
+		if (!$device) return $this->bossFail('设备未登录或登录已过期', 401);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$shop = (string)$device['shop_code'];
+		$modes = array_values(array_filter(explode(',', (string)$device['modes'])));
+		if (!$modes) $modes = ['prep', 'cook', 'serve'];
+		$rangeHours = max(1, (int)$device['range_hours']);
+		$since = date('Y-m-d H:i:s', time() - $rangeHours * 3600);
+		$db = \Yii::$app->db;
+		$firstState = $this->kdsFirstState($modes);
+
+		// 1) 时间范围内订单（排除作废/取消；Time 为 varchar，仅取标准 'Y-m-d H:i:s' 格式，跳过历史脏数据）
+		// 注意：时间窗锚在「订单开台时间」，而加菜是后发生的事 —— 桌台开得久（超过 range_hours）时
+		// 整单会滑出窗口，加菜的明细就永远不建票、后厨屏看不到。故额外兜两层：
+		// ① 进行中订单只要有「尚未建票的明细」，无论开台多早都纳入（后厨确实还没看到这张单）；
+		// ② 老订单只要有「窗口内的票」（即刚补建的加菜票），也必须留在列表里 —— 否则票建好后
+		//    本条件①立即失效、订单掉出列表，下面的空列表提前返回会把刚显示的票全部抹掉
+		//    （实测现象：加菜出票 → 刷新后消失）。
+		$orders = $db->createCommand(
+			"SELECT o.Id, o.OrderNo, o.TableNo, o.Status, o.Time, o.Remark, o.Dishes
+			   FROM tbl_orders o
+			  WHERE o.shop_code = :c
+			    AND o.Status NOT IN ('已作废', '已取消', '已退款')
+			    AND o.Time REGEXP '^20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$'
+			    AND ( o.Time >= :s
+			          OR ( o.Status = '进行中'
+			               AND EXISTS (SELECT 1 FROM tbl_order_items oi
+			                            LEFT JOIN tbl_kds_tickets t ON t.item_id = oi.id
+			                           WHERE oi.order_id = o.Id AND oi.shop_code = :c2 AND t.id IS NULL) )
+			          OR EXISTS (SELECT 1 FROM tbl_order_items oi2
+			                       JOIN tbl_kds_tickets t2 ON t2.item_id = oi2.id
+			                      WHERE oi2.order_id = o.Id AND t2.shop_code = :c3 AND t2.order_time >= :s2) )
+			  ORDER BY o.Time ASC",
+			[':c' => $shop, ':s' => $since, ':c2' => $shop, ':c3' => $shop, ':s2' => $since])->queryAll();
+		if (!$orders) {
+			return $this->bossOk(['counts' => [], 'tickets' => [], 'returns' => [], 'serverTime' => date('Y-m-d H:i:s')]);
+		}
+		$orderMap = [];
+		$orderIds = [];
+		foreach ($orders as $o) {
+			$orderMap[(int)$o['Id']] = $o;
+			$orderIds[] = (int)$o['Id'];
+		}
+
+		// 2) 订单明细
+		$ph = [];
+		$bind = [':c' => $shop];
+		foreach ($orderIds as $i => $oid) {
+			$ph[] = ':o' . $i;
+			$bind[':o' . $i] = $oid;
+		}
+		$items = $db->createCommand(
+			'SELECT id, order_id, product_id, product_name, qty, spec, return_qty
+			   FROM tbl_order_items WHERE shop_code = :c AND order_id IN (' . implode(',', $ph) . ')',
+			$bind)->queryAll();
+
+		// 3) 已有票行
+		$existMap = [];
+		if ($items) {
+			$ph2 = [];
+			$bind2 = [':c' => $shop];
+			foreach ($items as $i => $it) {
+				$ph2[] = ':i' . $i;
+				$bind2[':i' . $i] = (int)$it['id'];
+			}
+			foreach ($db->createCommand(
+				'SELECT id, item_id, total_qty, returned, return_qty FROM tbl_kds_tickets
+				  WHERE shop_code = :c AND item_id IN (' . implode(',', $ph2) . ')', $bind2)->queryAll() as $t) {
+				$existMap[(int)$t['item_id']] = $t;
+			}
+		}
+
+		// 4) 惰性建票 + 退菜/加菜同步
+		$stallCache = [];
+		foreach ($items as $it) {
+			$itemId = (int)$it['id'];
+			$oid = (int)$it['order_id'];
+			$o = $orderMap[$oid];
+			$exist = $existMap[$itemId] ?? null;
+			if (!$exist) {
+				$pid = (int)$it['product_id'];
+				if (!isset($stallCache[$pid])) {
+					$stallCache[$pid] = (int)$db->createCommand(
+						'SELECT stall_id FROM tbl_products WHERE id = :p LIMIT 1', [':p' => $pid])->queryScalar() ?: 0;
+				}
+				$tableNo = (string)$o['TableNo'];
+				$orderType = $tableNo !== '' ? '堂食' : '自取';
+				$dishes = json_decode((string)$o['Dishes'], true) ?: [];
+				$src = '收银机';
+				foreach ($dishes as $d) {
+					if ((string)($d['name'] ?? '') === (string)$it['product_name'] && !empty($d['source'])) {
+						$src = (string)$d['source'];
+						break;
+					}
+				}
+				// 票的时间 = 「进入后厨的时刻」：老订单（开台已超窗口）的加菜/补票用当前时间，
+				// 否则票一出生就落在窗口外，后厨屏照样看不到。
+				$tOrderTime = ((string)$o['Time'] >= $since) ? (string)$o['Time'] : date('Y-m-d H:i:s');
+				$db->createCommand()->insert('tbl_kds_tickets', [
+					'shop_code' => $shop, 'order_id' => $oid, 'order_no' => (string)$o['OrderNo'],
+					'item_id' => $itemId, 'product_id' => $pid, 'product_name' => (string)$it['product_name'],
+					'total_qty' => max(1, (int)$it['qty']), 'done_qty' => 0,
+					'spec' => (string)$it['spec'], 'order_remark' => mb_substr((string)$o['Remark'], 0, 200),
+					'table_no' => $tableNo, 'order_type' => $orderType, 'source' => $src,
+					'stall_id' => $stallCache[$pid], 'state' => $firstState,
+					'order_time' => $tOrderTime,
+				])->execute();
+			} else {
+				$rq = (int)$it['return_qty'];
+				$newTotal = max(1, (int)$it['qty']);
+				$need = [];
+				if ($rq > 0 && !(int)$exist['returned']) {
+					$need['returned'] = 1;
+					$need['return_qty'] = $rq;
+				}
+				if ($newTotal > (int)$exist['total_qty']) {
+					$need['total_qty'] = $newTotal;
+				}
+				if ($need) {
+					$db->createCommand()->update('tbl_kds_tickets', $need, ['id' => (int)$exist['id']])->execute();
+				}
+			}
+		}
+
+		// 5) 查询全部相关票行（档口过滤：未分配档口的菜品所有屏可见）
+		$stallFilter = array_values(array_filter(explode(',', (string)$device['stalls']), 'strlen'));
+		$where = 'shop_code = :c AND order_time >= :s';
+		$bind3 = [':c' => $shop, ':s' => $since];
+		if ($stallFilter) {
+			$ph3 = [];
+			foreach ($stallFilter as $i => $sid) {
+				$ph3[] = ':st' . $i;
+				$bind3[':st' . $i] = (int)$sid;
+			}
+			$where .= ' AND (stall_id IN (' . implode(',', $ph3) . ') OR stall_id = 0)';
+		}
+		$tickets = $db->createCommand(
+			"SELECT * FROM tbl_kds_tickets WHERE {$where} ORDER BY order_time ASC, id ASC", $bind3)->queryAll();
+
+		$counts = ['prep' => 0, 'cook' => 0, 'serve' => 0, 'done' => 0, 'call' => 0, 'cookFlag' => 0, 'rush' => 0, 'pack' => 0];
+		$returns = [];
+		$list = [];
+		foreach ($tickets as $r) {
+			$row = $this->kdsTicketRow($r);
+			if ($row['state'] === 'pending_prep') $counts['prep']++;
+			elseif ($row['state'] === 'pending_cook') $counts['cook']++;
+			elseif ($row['state'] === 'pending_serve') $counts['serve']++;
+			elseif ($row['state'] === 'done') $counts['done']++;
+			if ($row['callFlag']) $counts['call']++;
+			if ($row['cookFlag']) $counts['cookFlag']++;
+			if ($row['rushFlag']) $counts['rush']++;
+			if ($row['packed']) $counts['pack']++;
+			if ($row['returned'] && !(int)$r['return_notified']) {
+				$returns[] = $row;
+			}
+			$list[] = $row;
+		}
+
+		return $this->bossOk([
+			'counts' => $counts,
+			'tickets' => $list,
+			'returns' => $returns,
+			'serverTime' => date('Y-m-d H:i:s'),
+		]);
+	}
+
+
+	/**
+	 * KDS：划菜（支持分批：每行带本次数量）
+	 * POST JSON: { stage: prep|cook|serve, items: [{id, qty}] }
+	 * 路由：index.php?r=tblgoods/kds-prep
+	 */
+	public function actionKdsPrep()
+	{
+		$device = $this->kdsDevice();
+		if (!$device) return $this->bossFail('设备未登录或登录已过期', 401);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$stage = (string)($data['stage'] ?? '');
+		$items = (array)($data['items'] ?? []);
+		$stateMap = ['prep' => 'pending_prep', 'cook' => 'pending_cook', 'serve' => 'pending_serve'];
+		if (!isset($stateMap[$stage])) return $this->bossFail('环节参数错误');
+		$fromState = $stateMap[$stage];
+		$modes = array_values(array_filter(explode(',', (string)$device['modes'])));
+		if (!$modes) $modes = ['prep', 'cook', 'serve'];
+		$nextState = $this->kdsNextState($fromState, $modes);
+		$db = \Yii::$app->db;
+		$shop = (string)$device['shop_code'];
+		$affected = 0;
+
+		foreach ($items as $it) {
+			$id = (int)($it['id'] ?? 0);
+			$qty = (int)($it['qty'] ?? 0);
+			if ($id <= 0 || $qty <= 0) continue;
+			$row = $db->createCommand(
+				'SELECT id, total_qty, done_qty, state FROM tbl_kds_tickets WHERE id = :i AND shop_code = :c LIMIT 1',
+				[':i' => $id, ':c' => $shop])->queryOne();
+			if (!$row || $row['state'] !== $fromState) continue;
+			$newDone = min((int)$row['total_qty'], (int)$row['done_qty'] + $qty);
+			$upd = ['done_qty' => $newDone];
+			if ($newDone >= (int)$row['total_qty']) {
+				$upd['state'] = $nextState;
+				$upd['last_stage'] = $stage;
+				// done_qty 是「本环节已划数量」（remaining = total_qty - done_qty），
+				// 推进到下一环节时必须归零，否则下一环节剩余量 = total - total = 0，
+				// 卡片会显示「×0」（客户反馈：点 3 份的菜，划菜后变成 0 份）。
+				// 与 actionKdsRevert 的换状态归零保持一致。
+				$upd['done_qty'] = 0;
+			}
+			$db->createCommand()->update('tbl_kds_tickets', $upd, ['id' => $id])->execute();
+			$affected++;
+		}
+		if ($affected > 0) {
+			$this->writeOpLog((string)$device['logged_phone'], 'KDS 划菜', (string)$device['name'],
+				"环节 {$stage}，{$affected} 个菜品", '', 'KDS');
+		}
+		return $this->bossOk(['affected' => $affected, 'nextState' => $nextState], '划菜成功');
+	}
+
+
+	/**
+	 * KDS：撤销划菜（整行回退到指定环节待处理状态）
+	 * POST JSON: { to: pending_prep|pending_cook|pending_serve, items: [{id}] }
+	 * 路由：index.php?r=tblgoods/kds-revert
+	 */
+	public function actionKdsRevert()
+	{
+		$device = $this->kdsDevice();
+		if (!$device) return $this->bossFail('设备未登录或登录已过期', 401);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$to = (string)($data['to'] ?? '');
+		$valid = ['pending_prep', 'pending_cook', 'pending_serve'];
+		if (!in_array($to, $valid, true)) return $this->bossFail('回退目标错误');
+		$modes = array_values(array_filter(explode(',', (string)$device['modes'])));
+		$need = ['pending_prep' => 'prep', 'pending_cook' => 'cook', 'pending_serve' => 'serve'];
+		if (!in_array($need[$to], $modes, true)) return $this->bossFail('本机未启用该环节');
+		$shop = (string)$device['shop_code'];
+		$db = \Yii::$app->db;
+		$affected = 0;
+		foreach ((array)($data['items'] ?? []) as $it) {
+			$id = (int)($it['id'] ?? 0);
+			if ($id <= 0) continue;
+			$row = $db->createCommand(
+				'SELECT id, state, last_stage FROM tbl_kds_tickets WHERE id = :i AND shop_code = :c LIMIT 1',
+				[':i' => $id, ':c' => $shop])->queryOne();
+			if (!$row) continue;
+			if ($row['state'] === $to) continue;
+			$db->createCommand()->update('tbl_kds_tickets', ['state' => $to, 'done_qty' => 0], ['id' => $id])->execute();
+			$affected++;
+		}
+		if ($affected > 0) {
+			$this->writeOpLog((string)$device['logged_phone'], 'KDS 撤销划菜', (string)$device['name'],
+				"回退到 {$to}，{$affected} 个菜品", '', 'KDS');
+		}
+		return $this->bossOk(['affected' => $affected], '已撤销');
+	}
+
+
+	/**
+	 * KDS/收银：等叫 · 起菜 · 催菜 标记
+	 * POST JSON: { flag: call|cook|rush|none, on: 0|1, items: [{id}] }
+	 * 路由：index.php?r=tblgoods/kds-flag
+	 */
+	public function actionKdsFlag()
+	{
+		// 设备令牌 或 收银端 Bearer 令牌均可调用
+		$device = $this->kdsDevice();
+		$operator = '';
+		$shop = '';
+		if ($device) {
+			$shop = (string)$device['shop_code'];
+			$operator = (string)$device['logged_phone'];
+		} else {
+			$boss = $this->currentBoss();
+			if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+			$shop = (string)$boss->shop_code;
+			$operator = (string)$boss->employee_no;
+		}
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$flag = (string)($data['flag'] ?? '');
+		$on = !empty($data['on']);
+		$colMap = ['call' => 'call_flag', 'cook' => 'cook_flag', 'rush' => 'rush_flag'];
+		$db = \Yii::$app->db;
+		$affected = 0;
+
+		if ($flag === 'none') {
+			// 清除全部标记
+			foreach ((array)($data['items'] ?? []) as $it) {
+				$id = (int)($it['id'] ?? 0);
+				if ($id <= 0) continue;
+				$db->createCommand()->update('tbl_kds_tickets',
+					['call_flag' => 0, 'cook_flag' => 0, 'rush_flag' => 0, 'rush_at' => null],
+					['id' => $id, 'shop_code' => $shop])->execute();
+				$affected++;
+			}
+		} elseif (isset($colMap[$flag])) {
+			$upd = [$colMap[$flag] => $on ? 1 : 0];
+			if ($flag === 'rush') $upd['rush_at'] = $on ? date('Y-m-d H:i:s') : null;
+			if ($flag === 'call' && $on) $upd['cook_flag'] = 0;   // 等叫与起菜互斥
+			if ($flag === 'cook' && $on) $upd['call_flag'] = 0;
+			foreach ((array)($data['items'] ?? []) as $it) {
+				$id = (int)($it['id'] ?? 0);
+				if ($id <= 0) continue;
+				$db->createCommand()->update('tbl_kds_tickets', $upd, ['id' => $id, 'shop_code' => $shop])->execute();
+				$affected++;
+			}
+		} else {
+			return $this->bossFail('标记类型错误');
+		}
+		$flagText = ['call' => '等叫', 'cook' => '起菜', 'rush' => '催菜', 'none' => '清除标记'][$flag] ?? $flag;
+		$this->writeOpLog($operator, 'KDS ' . $flagText, (string)($data['deviceName'] ?? ''),
+			$on ? '标记 ' . $affected . ' 个菜品' : '取消标记 ' . $affected . ' 个菜品', '', $device ? 'KDS' : '老板助手');
+		return $this->bossOk(['affected' => $affected], $on ? '已标记' : '已取消');
+	}
+
+
+	/**
+	 * KDS：退菜通知确认
+	 * POST JSON: { items: [{id}] }
+	 * 路由：index.php?r=tblgoods/kds-return-ack
+	 */
+	public function actionKdsReturnAck()
+	{
+		$device = $this->kdsDevice();
+		if (!$device) return $this->bossFail('设备未登录或登录已过期', 401);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$shop = (string)$device['shop_code'];
+		$db = \Yii::$app->db;
+		foreach ((array)($data['items'] ?? []) as $it) {
+			$id = (int)($it['id'] ?? 0);
+			if ($id <= 0) continue;
+			$db->createCommand()->update('tbl_kds_tickets', ['return_notified' => 1],
+				['id' => $id, 'shop_code' => $shop])->execute();
+		}
+		return $this->bossOk([], '已确认');
+	}
+
+
+	/**
+	 * KDS：打印划菜单（后端直发网络打印机）
+	 * POST JSON: {
+	 *   items: [{id, qty}],          // 票行 id + 本次要打的数量（不传 qty 则打剩余未划数量）
+	 *   stage?: prep|cook|serve,     // 环节名，仅用于票面标注，默认 prep
+	 *   printerId?: int,             // 指定打印机，0/不传 = 按设备配置再择优
+	 *   copies?: int,                // 份数，1..5
+	 *   stallRoute?: bool,           // true=按档口分开打印；false=合并成一张
+	 *   preview?: bool               // true=只返回票面文本，不真正发送（调试/预览）
+	 * }
+	 * 路由：index.php?r=tblgoods/kds-print
+	 */
+	public function actionKdsPrint()
+	{
+		$device = $this->kdsDevice();
+		if (!$device) return $this->bossFail('设备未登录或登录已过期', 401);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$shop = (string)$device['shop_code'];
+		$db   = \Yii::$app->db;
+
+		$stage = (string)($data['stage'] ?? 'prep');
+		if (!in_array($stage, ['prep', 'cook', 'serve'], true)) $stage = 'prep';
+		$stageName = ['prep' => '配菜', 'cook' => '制作', 'serve' => '传菜'][$stage];
+
+		$conf = $this->kdsPrintConf($device);
+		$copies    = isset($data['copies']) ? max(1, min(5, (int)$data['copies'])) : (int)$conf['copies'];
+		$stallRoute = array_key_exists('stallRoute', $data) ? !empty($data['stallRoute']) : (bool)$conf['stallRoute'];
+		$printerId = isset($data['printerId']) ? max(0, (int)$data['printerId']) : (int)$conf['printerId'];
+		$preview   = !empty($data['preview']);
+
+		// 1) 收集票行
+		$want = [];
+		foreach ((array)($data['items'] ?? []) as $it) {
+			$id = (int)($it['id'] ?? 0);
+			if ($id <= 0) continue;
+			$want[$id] = isset($it['qty']) ? max(0, (int)$it['qty']) : -1;   // -1 = 未指定，取剩余
+		}
+		if (!$want) return $this->bossFail('请选择要打印的菜品');
+
+		$ids = array_keys($want);
+		$ph = [];
+		$pp = [':c' => $shop];
+		foreach ($ids as $i => $id) {
+			$ph[] = ':t' . $i;
+			$pp[':t' . $i] = $id;
+		}
+		$tickets = $db->createCommand(
+			'SELECT * FROM tbl_kds_tickets WHERE shop_code = :c AND id IN (' . implode(',', $ph) . ')',
+			$pp)->queryAll();
+		if (!$tickets) return $this->bossFail('未找到对应的菜品');
+
+		// 2) 订单信息（票面头：单号 / 桌台 / 备注）
+		$orderIds = array_values(array_unique(array_map('intval', array_column($tickets, 'order_id'))));
+		$orderMap = [];
+		if ($orderIds) {
+			$oh = [];
+			$op = [];
+			foreach ($orderIds as $i => $oid) {
+				$oh[] = ':o' . $i;
+				$op[':o' . $i] = $oid;
+			}
+			foreach ($db->createCommand(
+				'SELECT Id, OrderNo, TableNo, Remark FROM tbl_orders WHERE Id IN (' . implode(',', $oh) . ')',
+				$op)->queryAll() as $o) {
+				$orderMap[(int)$o['Id']] = $o;
+			}
+		}
+
+		// 3) 按档口分组（stallRoute=true）；否则全并入一组
+		$stallNames = [];
+		foreach ($db->createCommand('SELECT id, name FROM tbl_stalls WHERE shop_code = :c',
+			[':c' => $shop])->queryAll() as $s) {
+			$stallNames[(int)$s['id']] = (string)$s['name'];
+		}
+
+		$groups = [];   // key => ['stallId'=>int, 'stallName'=>string, 'orderId'=>int, 'items'=>[]]
+		foreach ($tickets as $t) {
+			$id  = (int)$t['id'];
+			$qty = $want[$id] === -1
+				? max(1, (int)$t['total_qty'] - (int)$t['done_qty'])     // 剩余未划数量
+				: $want[$id];
+			if ($qty <= 0) continue;
+			$sid = (int)$t['stall_id'];
+			$key = $stallRoute
+				? ('o' . (int)$t['order_id'] . '-s' . $sid)
+				: ('o' . (int)$t['order_id'] . '-all');
+			if (!isset($groups[$key])) {
+				$groups[$key] = [
+					'stallId'   => $sid,
+					'stallName' => $stallRoute ? ($stallNames[$sid] ?? '后厨') : '后厨合计',
+					'orderId'   => (int)$t['order_id'],
+					'items'     => [],
+				];
+			}
+			$spec = trim((string)$t['spec']);
+			if ($spec !== '' && trim((string)$t['taste']) !== '') $spec .= ' / ' . trim((string)$t['taste']);
+			elseif ($spec === '') $spec = trim((string)$t['taste']);
+			$groups[$key]['items'][] = [
+				'qty'          => $qty,
+				'product_name' => (string)$t['product_name'],
+				'spec'         => $spec,
+				'note'         => trim((string)$t['item_note']),
+			];
+		}
+		if (!$groups) return $this->bossFail('所选菜品可打印数量为 0');
+
+		// 4) 解析打印机
+		$printer = $this->resolveNetPrinter($shop, $printerId);
+		if (!$printer) {
+			return $this->bossFail('指定的打印机不可用（未启用或无网络地址）', 400);
+		}
+
+		// 5) 逐组出票
+		$results = [];
+		$okCount = 0;
+		foreach ($groups as $g) {
+			$order = $orderMap[$g['orderId']] ?? ['OrderNo' => '-', 'TableNo' => '-', 'Remark' => ''];
+			$body  = $this->kdsTicketBody($g['stallName'], $stageName, $device, $order, $g['items']);
+			if ($preview) {
+				$results[] = [
+					'stallName' => $g['stallName'],
+					'tableNo'   => (string)$order['TableNo'],
+					'orderNo'   => (string)$order['OrderNo'],
+					'count'     => count($g['items']),
+					'ok'        => true,
+					'preview'   => array_map(function ($ln) { return $ln['t']; }, $body),
+				];
+				$okCount++;
+				continue;
+			}
+			$bytes = $this->buildEscPosReceipt($body);
+			if ($copies > 1) $bytes = str_repeat($bytes, $copies);
+			$err = '';
+			if ($this->dispatchNetPrint($shop, 'kds', (string)$order['OrderNo'], (int)$printer['id'], $printer['ip'], $printer['port'], $bytes, $err)) {
+				$okCount++;
+				$results[] = [
+					'stallName' => $g['stallName'],
+					'tableNo'   => (string)$order['TableNo'],
+					'orderNo'   => (string)$order['OrderNo'],
+					'count'     => count($g['items']),
+					'ok'        => true,
+					'error'     => '',
+				];
+			} else {
+				$results[] = [
+					'stallName' => $g['stallName'],
+					'tableNo'   => (string)$order['TableNo'],
+					'orderNo'   => (string)$order['OrderNo'],
+					'count'     => count($g['items']),
+					'ok'        => false,
+					'error'     => $err,
+				];
+			}
+		}
+
+		if (!$preview && $okCount > 0 && !$this->printModeIsCloud($shop)) {
+			$db->createCommand(
+				'UPDATE tbl_printers SET today_prints = CASE WHEN prints_date = :d THEN today_prints + 1 ELSE 1 END,
+				        prints_date = :d, last_online_at = :t, status = :s, status_detail = :sd, last_check_at = :t
+				  WHERE id = :i',
+				[':d' => date('Y-m-d'), ':t' => date('Y-m-d H:i:s'), ':s' => '在线', ':sd' => 'KDS 直打正常',
+					':i' => (int)$printer['id']])->execute();
+		}
+
+		$failMsg = [];
+		foreach ($results as $r) {
+			if (!$r['ok']) $failMsg[] = $r['stallName'] . '（' . $r['error'] . '）';
+		}
+		$this->writeOpLog((string)$device['logged_phone'], 'KDS 打印', (string)$device['name'],
+			$stageName . '环节 ' . count($results) . ' 张 → ' . $printer['name']
+			. ($failMsg ? '；失败：' . implode('；', $failMsg) : ''), '', 'KDS');
+
+		return $this->bossOk([
+			'printer'    => ['id' => (int)$printer['id'], 'name' => (string)$printer['name'],
+				'ip' => $printer['ip'] . ':' . $printer['port']],
+			'copies'     => $copies,
+			'stage'      => $stage,
+			'stageName'  => $stageName,
+			'total'      => count($results),
+			'success'    => $okCount,
+			'results'    => $results,
+		], $okCount > 0 ? ('已发送 ' . $okCount . ' 张到 ' . $printer['name']) : '打印失败');
+	}
+
+
+	/**
+	 * KDS 划菜单票面（与档口厨打单同风格，多一行环节标注）
+	 * @param string $stallName 档口名 / 合计
+	 * @param string $stageName 环节名（配菜/制作/传菜）
+	 * @param array  $device    KDS 设备行
+	 * @param array  $order     订单行（OrderNo/TableNo/Remark）
+	 * @param array  $items     [{qty,product_name,spec,note}]
+	 */
+	private function kdsTicketBody($stallName, $stageName, $device, $order, $items)
+	{
+		$COL = self::RECEIPT_COLS;
+		$hr  = str_repeat('-', $COL);
+		$body = [
+			['t' => '【' . $stallName . '】', 'a' => 'c', 'big' => true],
+			['t' => $stageName . '单 · ' . (string)$device['name'], 'a' => 'c', 'big' => false],
+			['t' => '单号 ' . (string)($order['OrderNo'] ?? '-'), 'a' => 'l', 'big' => false],
+			['t' => '桌台 ' . (string)($order['TableNo'] ?? '-'), 'a' => 'l', 'big' => false],
+			['t' => '时间 ' . date('m-d H:i:s'), 'a' => 'l', 'big' => false],
+			['t' => $hr, 'a' => 'l', 'big' => false],
+		];
+		$total = 0;
+		foreach ($items as $it) {
+			$qty = (int)$it['qty'];
+			$total += $qty;
+			$line = $qty . ' x ' . (string)$it['product_name'];
+			if (!empty($it['spec'])) $line .= '（' . $it['spec'] . '）';
+			foreach ($this->wrapByWidth($line, $COL) as $t) {
+				$body[] = ['t' => $t, 'a' => 'l', 'big' => false];
+			}
+			if (!empty($it['note'])) {
+				foreach ($this->wrapByWidth('  * ' . $it['note'], $COL) as $t) {
+					$body[] = ['t' => $t, 'a' => 'l', 'big' => false];
+				}
+			}
+		}
+		$body[] = ['t' => $hr, 'a' => 'l', 'big' => false];
+		$body[] = ['t' => '共 ' . $total . ' 件 / ' . count($items) . ' 个菜品', 'a' => 'l', 'big' => false];
+		$remark = trim((string)($order['Remark'] ?? ''));
+		if ($remark !== '') {
+			$body[] = ['t' => '备注：' . $remark, 'a' => 'l', 'big' => false];
+		}
+		$body[] = ['t' => '立收富 · ' . $stageName . '单', 'a' => 'c', 'big' => false];
+		return $body;
+	}}

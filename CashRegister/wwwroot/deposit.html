@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>订金管理</title>
+    <link rel="stylesheet" href="deposit.css">
+</head>
+<body>
+    <!-- 顶部 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <span class="page-title">订金管理</span>
+            <span class="summary">今日收取 <b id="sumToday">¥0.00</b> · 待核销 <b id="sumPending">0</b> 笔</span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost" onclick="openLedger()">📋 订金台账</button>
+            <button class="btn-primary" onclick="addDeposit()">+ 新增订金</button>
+        </div>
+    </header>
+
+    <!-- 统计卡片 -->
+    <section class="stats-row">
+        <div class="stat-card dark">
+            <div class="stat-label">今日收取订金</div>
+            <div class="stat-value"><span class="currency">¥</span><span id="statToday">0.00</span></div>
+            <div class="stat-sub" id="todaySub">共 0 笔</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">待核销（未到店）</div>
+            <div class="stat-value"><span id="statPendingCount">0</span> <span class="unit">笔</span> · <span id="statPendingAmount">¥0.00</span></div>
+            <div class="stat-sub" id="pendingLast">—</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">本月已核销 / 已退</div>
+            <div class="stat-value"><span id="statDone">0</span> <span class="unit">笔</span> / <span id="statRefund">0</span> <span class="unit">笔</span></div>
+            <div class="stat-sub">已退合计 <b id="refundAmount">¥0.00</b></div>
+        </div>
+    </section>
+
+    <!-- 订金记录 -->
+    <section class="list-section">
+        <div class="list-header">
+            <div class="list-title">订金记录</div>
+            <div class="list-sub">按预订时间排序</div>
+            <div class="list-actions">
+                <input type="text" id="searchInput" placeholder="🔍 搜索客户 / 电话 / 单号">
+                <div class="filter-tabs" id="filterTabs">
+                    <button class="tab active" data-filter="">全部 <span id="countAll">0</span></button>
+                    <button class="tab" data-filter="待核销">待核销 <span id="countPending">0</span></button>
+                    <button class="tab" data-filter="已核销">已核销 <span id="countVerified">0</span></button>
+                    <button class="tab" data-filter="已退">已退 <span id="countRefunded">0</span></button>
+                </div>
+            </div>
+        </div>
+
+        <table class="deposit-table">
+            <thead>
+                <tr>
+                    <th>客户 / 事由</th>
+                    <th>联系电话</th>
+                    <th>预订时间</th>
+                    <th>桌 / 人数</th>
+                    <th>订金金额</th>
+                    <th>状态</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody id="depositTableBody"></tbody>
+        </table>
+
+        <div class="pager" id="pager" hidden>
+            <span id="pgInfo"></span>
+            <button id="pgPrev" onclick="turnPage(-1)">‹ 上一页</button>
+            <div class="pg-nums" id="pgNums"></div>
+            <button id="pgNext" onclick="turnPage(1)">下一页 ›</button>
+        </div>
+    </section>
+
+    <!-- 取消预订弹窗（设计稿 58） -->
+    <div class="modal-mask" id="cancelModal" hidden onclick="maskClose(event,'cancelModal')">
+        <div class="modal cancel-modal">
+            <div class="modal-head">
+                <span>⏪ 取消预订 <small class="head-tag">定金需指定去向</small></span>
+                <button class="modal-close" onclick="closeModal('cancelModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="resv-summary" id="cancelSummary"></div>
+
+                <div class="sec-label" id="destLabel">定金去向 <i>*</i></div>
+                <div class="dest-list" id="destList">
+                    <label class="dest-item active" data-v="原路退回">
+                        <input type="radio" name="dest" value="原路退回" checked>
+                        <div><b>原路退回</b><small>微信/支付宝原路退回，1-3 个工作日到账</small></div>
+                    </label>
+                    <label class="dest-item" data-v="转门店储值">
+                        <input type="radio" name="dest" value="转门店储值">
+                        <div><b>转门店储值</b><small>转成会员储值余额，下次到店可用（推荐）</small></div>
+                    </label>
+                    <label class="dest-item" data-v="违约金没收">
+                        <input type="radio" name="dest" value="违约金没收">
+                        <div><b>违约金没收</b><small>距用餐不足 2 小时取消，定金不退</small></div>
+                    </label>
+                </div>
+
+                <div class="sec-label">取消原因 <i>*</i></div>
+                <div class="chip-group" id="reasonChips">
+                    <button class="chip active" data-v="顾客改期">顾客改期</button>
+                    <button class="chip" data-v="人数减少">人数减少</button>
+                    <button class="chip" data-v="临时有事">临时有事</button>
+                    <button class="chip" data-v="其他">其他</button>
+                </div>
+
+                <div class="sec-label">备注 <small>（选填 · 会记录在预订台账里）</small></div>
+                <textarea id="cancelRemark" rows="2" placeholder="选填 · 会记录在预订台账里"></textarea>
+            </div>
+            <div class="modal-foot">
+                <span class="foot-tip">ⓘ 取消后该桌台立即释放，可再次预订</span>
+                <div class="foot-btns">
+                    <button class="btn-ghost" onclick="closeModal('cancelModal')">取消</button>
+                    <button class="btn-primary" onclick="submitCancel()">✔ 确定</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 订金台账弹窗 -->
+    <div class="modal-mask" id="ledgerModal" hidden onclick="maskClose(event,'ledgerModal')">
+        <div class="modal ledger-modal">
+            <div class="modal-head">
+                <span>📋 订金台账</span>
+                <button class="modal-close" onclick="closeModal('ledgerModal')">✕</button>
+            </div>
+            <div class="modal-body" id="ledgerBody"></div>
+            <div class="ledger-pager" id="ledgerPager" hidden>
+                <span id="lgInfo"></span>
+                <button id="lgPrev" onclick="turnLedgerPage(-1)">‹ 上一页</button>
+                <div class="pg-nums" id="lgNums"></div>
+                <button id="lgNext" onclick="turnLedgerPage(1)">下一页 ›</button>
+            </div>
+            <div class="modal-foot">
+                <span class="foot-tip">数据来源于本店全部预订/订金操作，服务端已记录操作日志</span>
+                <div class="foot-btns">
+                    <button class="btn-primary" onclick="closeModal('ledgerModal')">关闭</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="deposit.js"></script>
+</body>
+</html>

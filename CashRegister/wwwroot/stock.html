@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>库存管理</title>
+    <link rel="stylesheet" href="stock.css">
+</head>
+<body>
+    <!-- 顶栏 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="App.back()">←</button>
+            <span class="page-title">库存管理</span>
+            <span class="store-info" id="storeInfo">立收富 · 启用库存菜品 <b>0</b> 道 · 未启用 <b>0</b> 道不参与</span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost" onclick="openFlowModal()">🕘 库存流水</button>
+            <button class="btn-ghost" onclick="exportStock()">⬆ 导出</button>
+            <button class="btn-ghost" onclick="goCount()">✓ 库存盘点</button>
+            <button class="btn-ghost" onclick="goSuppliers()">▦ 供应商</button>
+            <button class="btn-ghost" onclick="openReturnModal()">↺ 退货</button>
+            <button class="btn-primary" onclick="goPurchase()">＋ 进货</button>
+        </div>
+    </header>
+
+    <main class="content">
+        <!-- 统计卡片 -->
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-label">库存总金额（按加权进价）</div>
+                <div class="stat-value" id="kpiAmount">¥0.00</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">启用库存菜品</div>
+                <div class="stat-value"><span id="kpiUse">0</span> 道 <small id="kpiNoUse">· 其余 0 道不管库存</small></div>
+            </div>
+            <div class="stat-card danger">
+                <div class="stat-label">库存不足（低于预警值）</div>
+                <div class="stat-value red"><span id="kpiLow">0</span> 项 <small>建议今日进货</small></div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">今日进货</div>
+                <div class="stat-value"><span id="kpiTodayCount">0</span> 单 <small id="kpiTodayAmt">¥0.00</small></div>
+            </div>
+        </div>
+
+        <!-- 提示条 -->
+        <div class="notice-bar">
+            <span class="notice-icon">📋</span>
+            <span class="notice-text">本表只显示已启用库存的菜品。未启用的菜（如现制酸梅汤）只管售卖，不出现在这里，也不能进货；<b>后期想管库存，随时去「商品管理 → 编辑菜品」打开「启用库存」开关，不影响历史销售数据。</b></span>
+            <label class="hard-switch" id="hardSwitch" title="开启后：点餐时下单数量超过剩余库存将直接被拒绝，收银员需先补货；关闭则允许超卖，仅做提示">
+                <span class="hard-text" id="hardLabel">库存不足禁止下单</span>
+                <input type="checkbox" id="hardBlockChk" onchange="toggleHardBlock(this.checked)">
+                <span class="hard-track"><span class="hard-thumb"></span></span>
+            </label>
+        </div>
+
+        <!-- 筛选栏 -->
+        <div class="filter-bar">
+            <div class="filter-left">
+                <input type="text" id="searchInput" placeholder="菜品编号 / 名称" onkeydown="if(event.key==='Enter')onSearch()">
+                <button class="btn-primary" onclick="onSearch()">查询</button>
+                <button class="btn-ghost" onclick="openAdvFilter()">高级查询<span id="advDot" class="adv-dot" hidden></span></button>
+            </div>
+            <div class="filter-right" id="filterTabs">
+                <button class="tab active" data-filter="all" onclick="switchFilter('all')">全部 <span id="countAll">0</span></button>
+                <button class="tab" data-filter="low" onclick="switchFilter('low')">库存不足 <span id="countLow">0</span></button>
+                <button class="tab" data-filter="normal" onclick="switchFilter('normal')">库存正常 <span id="countNormal">0</span></button>
+            </div>
+        </div>
+
+        <!-- 库存表格 -->
+        <div class="table-container">
+            <table class="stock-table">
+                <thead>
+                    <tr>
+                        <th>菜品编号</th>
+                        <th>菜品名称</th>
+                        <th>规格</th>
+                        <th>菜品类型</th>
+                        <th>库存数量</th>
+                        <th>预警值</th>
+                        <th>平均加权进价</th>
+                        <th>库存总金额</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="stockTableBody">
+                    <tr><td colspan="9" class="empty-tip">加载中…</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- 分页 -->
+        <div class="pager" id="pager" hidden>
+            <button class="pg-btn" id="pgPrev" onclick="goPage(-1)">‹</button>
+            <span class="pg-info" id="pgInfo">1 / 1</span>
+            <button class="pg-btn" id="pgNext" onclick="goPage(1)">›</button>
+        </div>
+    </main>
+
+    <!-- ============ 退货弹窗 ============ -->
+    <div class="modal-mask" id="returnModal" hidden onclick="if(event.target===this)closeReturnModal()">
+        <div class="modal">
+            <div class="modal-head">
+                <span class="modal-title">↺ 库存退货</span>
+                <button class="modal-close" onclick="closeReturnModal()">⊘</button>
+            </div>
+            <div class="form-grid">
+                <div class="form-group form-group-full">
+                    <label>退货菜品 *</label>
+                    <select id="retProduct"></select>
+                </div>
+                <div class="form-group">
+                    <label>退货数量 * <small id="retStockTip" style="color:#999;"></small></label>
+                    <input type="number" id="retQty" min="0" step="0.01" placeholder="0">
+                </div>
+                <div class="form-group">
+                    <label>退货原因</label>
+                    <select id="retReason">
+                        <option>破损变质</option>
+                        <option>临期处理</option>
+                        <option>供货商召回</option>
+                        <option>其他</option>
+                    </select>
+                </div>
+                <div class="fg-tip form-group-full">退货会立刻扣减库存并生成退货流水；进价按当前平均加权进价计。</div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn-ghost" onclick="closeReturnModal()">取消</button>
+                <button class="btn-primary" id="retOkBtn" onclick="confirmReturn()">确认退货</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 库存流水弹窗（售卖出库 / 退单回补 / 进货 / 退货 / 盘盈 / 盘亏） ============ -->
+    <div class="modal-mask" id="flowModal" hidden onclick="if(event.target===this)closeFlowModal()">
+        <div class="modal modal-wide">
+            <div class="modal-head">
+                <span class="modal-title">🕘 库存流水</span>
+                <span class="flow-sum" id="flowSum"></span>
+                <button class="modal-close" onclick="closeFlowModal()">⊘</button>
+            </div>
+            <div class="flow-bar">
+                <div class="flow-tabs" id="flowTabs"></div>
+                <div class="flow-search">
+                    <input type="text" id="flowKeyword" placeholder="菜品名称" onkeydown="if(event.key==='Enter')searchFlow()">
+                    <button class="btn-ghost" onclick="searchFlow()">查询</button>
+                </div>
+            </div>
+            <div class="flow-table-wrap">
+                <table class="flow-table">
+                    <thead>
+                        <tr>
+                            <th>时间</th>
+                            <th>菜品</th>
+                            <th>类型</th>
+                            <th>变动数量</th>
+                            <th>变动前</th>
+                            <th>变动后</th>
+                            <th>关联单号 / 原因</th>
+                            <th>操作人</th>
+                        </tr>
+                    </thead>
+                    <tbody id="flowBody">
+                        <tr><td colspan="8" class="empty-tip">加载中…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="pager" id="flowPager" hidden>
+                <button class="pg-btn" id="flowPrev" onclick="flowPage(-1)">‹</button>
+                <span class="pg-info" id="flowInfo">1 / 1</span>
+                <button class="pg-btn" id="flowNext" onclick="flowPage(1)">›</button>
+            </div>
+            <div class="modal-foot">
+                <button class="btn-ghost" onclick="closeFlowModal()">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 高级查询弹窗 ============ -->
+    <div class="modal-mask" id="advModal" hidden onclick="if(event.target===this)closeAdvFilter()">
+        <div class="modal modal-sm">
+            <div class="modal-head">
+                <span class="modal-title">🔍 高级查询</span>
+                <button class="modal-close" onclick="closeAdvFilter()">⊘</button>
+            </div>
+            <div class="form-grid">
+                <div class="form-group form-group-full">
+                    <label>菜品分类</label>
+                    <select id="advCategory"><option value="">全部分类</option></select>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn-ghost" onclick="resetAdvFilter()">重置</button>
+                <button class="btn-primary" onclick="applyAdvFilter()">应用</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="stock.js"></script>
+</body>
+</html>

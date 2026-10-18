@@ -1,0 +1,54 @@
+/**
+ * common.css — 收银端所有页面共用的基础样式
+ * 引入顺序：common.css 在最前，页面自己的 css 在后（页面可覆盖）
+ */
+
+/* ===== 全局 Toast 提示（由 common.js 的 App.toast 使用）===== */
+.toast {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(0, 0, 0, 0.75);
+    color: white;
+    padding: 12px 24px;
+    border-radius: 8px;
+    font-size: 14px;
+    max-width: 60%;
+    text-align: center;
+    line-height: 1.5;
+    z-index: 9999;
+    opacity: 0;
+    transition: opacity 0.3s;
+    pointer-events: none;
+}
+.toast.show { opacity: 1; }
+.toast.info { background: rgba(0, 0, 0, 0.75); }
+.toast.error { background: rgba(239, 68, 68, 0.9); }
+.toast.success { background: rgba(16, 185, 129, 0.9); }
+.toast.warn { background: rgba(255, 122, 0, 0.92); }
+
+/* ===================== hidden 属性兜底 =====================
+   .bind-mask 等元素设了 display:flex，会盖掉浏览器默认的 [hidden]{display:none}，
+   导致 el.hidden = true 关不掉弹窗。这里统一让 hidden 属性始终生效。 */
+[hidden] { display: none !important; }
+
+/* ===== 全屏模式：右上角「关闭软件」按钮（common.js 注入，全站生效） ===== */
+#appCloseBtn {
+    position: fixed;
+    top: 8px;
+    right: 8px;
+    z-index: 99999;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.28);
+    color: #fff;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+}
+#appCloseBtn:hover { background: #f54a45; border-color: #f54a45; }

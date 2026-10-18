@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>挂账管理</title>
+    <link rel="stylesheet" href="credit.css">
+</head>
+<body>
+    <!-- 顶部 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()">←</button>
+            <span class="page-title">挂账管理</span>
+            <span class="summary">未结清 <b id="sumCount">0</b> 笔 · 合计 <b id="sumAmount">¥0.00</b></span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost" onclick="batchRemind()">📋 批量催收</button>
+            <button class="btn-primary" onclick="openAdd()">+ 新增挂账</button>
+        </div>
+    </header>
+
+    <!-- 统计卡片 -->
+    <section class="stats-row">
+        <div class="stat-card dark">
+            <div class="stat-label">挂账总额（未结清）</div>
+            <div class="stat-value"><span class="currency">¥</span><span id="statTotal">0.00</span></div>
+            <div class="stat-sub">本月累计挂账 <b id="statMonthCredit">¥0</b> · 已结清 <b id="statMonthSettled">¥0</b></div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">未结清笔数</div>
+            <div class="stat-value"><span id="statCount">0</span> <span class="unit">笔</span></div>
+            <div class="stat-sub">涉及 <b id="statCustomers">0</b> 位客户 / 企业</div>
+        </div>
+        <div class="stat-card danger">
+            <div class="stat-label">已超期</div>
+            <div class="stat-value red"><span id="statOverdue">0</span> <span class="unit">笔</span> · <span id="statOverdueAmount">¥0</span></div>
+            <div class="stat-sub" id="statOverdueSub">暂无超期</div>
+        </div>
+    </section>
+
+    <!-- 挂账明细 -->
+    <section class="list-section">
+        <div class="list-header">
+            <div class="list-title">挂账明细</div>
+            <div class="list-sub">按约定结清日排序，超期置顶 · 每页 10 条</div>
+            <div class="list-actions">
+                <input type="text" id="searchInput" placeholder="搜索客户 / 联系人 / 单号">
+            </div>
+        </div>
+
+        <div class="table-wrap">
+            <table class="credit-table">
+                <thead>
+                    <tr>
+                        <th>客户 / 单号</th>
+                        <th>联系人</th>
+                        <th>挂账金额</th>
+                        <th>挂账时间</th>
+                        <th>约定结清</th>
+                        <th>状态</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="creditTableBody"></tbody>
+            </table>
+        </div>
+
+        <div class="pager" id="pager" hidden>
+            <button id="pgPrev" onclick="turnPage(-1)">‹ 上一页</button>
+            <span id="pgInfo"></span>
+            <div class="pg-nums" id="pgNums"></div>
+            <button id="pgNext" onclick="turnPage(1)">下一页 ›</button>
+        </div>
+    </section>
+
+    <!-- 新增挂账弹窗 -->
+    <div class="modal-mask" id="addMask" hidden>
+        <div class="modal">
+            <div class="modal-head">
+                <span>新增挂账</span>
+                <button class="modal-close" onclick="closeAdd()">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-grid">
+                    <div class="form-item span2">
+                        <label>客户名称 <i>*</i></label>
+                        <input type="text" id="fCustomer" placeholder="个人或企业名称">
+                    </div>
+                    <div class="form-item">
+                        <label>联系人</label>
+                        <input type="text" id="fContact" placeholder="选填">
+                    </div>
+                    <div class="form-item">
+                        <label>联系电话</label>
+                        <input type="text" id="fPhone" placeholder="选填">
+                    </div>
+                    <div class="form-item">
+                        <label>挂账金额（¥） <i>*</i></label>
+                        <input type="number" id="fAmount" min="0.01" step="0.01" placeholder="0.00">
+                    </div>
+                    <div class="form-item">
+                        <label>约定结清日 <i>*</i></label>
+                        <input type="date" id="fDue">
+                    </div>
+                    <div class="form-item span2">
+                        <label>备注</label>
+                        <input type="text" id="fRemark" placeholder="如：生日宴 3 桌、月结等">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn-ghost" onclick="closeAdd()">取消</button>
+                <button class="btn-primary" onclick="submitAdd()">确认挂账</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="credit.js"></script>
+</body>
+</html>

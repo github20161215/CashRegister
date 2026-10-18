@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+	<meta charset="UTF-8">
+	<link rel="stylesheet" href="common.css">
+	<title>系统设置</title>
+	<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+	<header class="topbar">
+		<div class="topbar-left">
+			<button class="btn-back" onclick="goBack()">←</button>
+			<span class="page-title" id="secTitle">系统设置</span>
+			<span class="summary" id="topSummary">加载中…</span>
+		</div>
+		<div class="top-actions" id="topActions">
+			<button class="btn-ghost" onclick="resetDefault()">恢复默认</button>
+			<button class="btn-primary" onclick="saveSettings()">✓ 保存设置</button>
+		</div>
+	</header>
+
+	<main class="content">
+		<aside class="sidebar" id="sideMenu">
+			<div class="menu-item active" data-section="shop" onclick="switchSection(this)">🏪 门店信息</div>
+			<div class="menu-item" data-section="cashier" onclick="switchSection(this)">💳 收银设置</div>
+			<div class="menu-item" data-section="hours" onclick="switchSection(this)">🕐 营业时间</div>
+			<div class="menu-item" data-section="display" onclick="switchSection(this)">🖼️ 点单显示</div>
+			<div class="menu-item" data-section="homecards" onclick="switchSection(this)">🏠 卡片管理</div>
+			<div class="menu-item" data-section="payment" onclick="switchSection(this)">💰 支付方式</div>
+			<div class="menu-item" data-section="servicefee" onclick="switchSection(this)">💴 服务费</div>
+			<div class="menu-item" data-section="printer" onclick="switchSection(this)">🖨️ 打印设置</div>
+			<div class="menu-item" data-section="staff" onclick="switchSection(this)">👤 账号与权限</div>
+			<div class="menu-item" data-section="upgrade" onclick="switchSection(this)">⬆️ 系统升级</div>
+			<div class="menu-item" data-section="sync" onclick="switchSection(this)">☁️ 数据与同步</div>
+			<div class="menu-item" data-section="license" onclick="switchSection(this)">👑 版本与续费</div>
+			<div class="menu-item" data-section="about" onclick="switchSection(this)">🖥️ 关于本机</div>
+		</aside>
+
+		<section class="settings-panel" id="settingsPanel">
+			<div class="module-title">正在加载设置…</div>
+		</section>
+
+		<!-- 隐藏的资质上传控件 -->
+		<input type="file" id="fileLogo" accept="image/*" hidden onchange="uploadQual(this,'logo')">
+		<input type="file" id="fileLicense" accept="image/*" hidden onchange="uploadQual(this,'license')">
+		<input type="file" id="fileFood" accept="image/*" hidden onchange="uploadQual(this,'food')">
+	</main>
+
+	<!-- 续费弹窗（设计稿 71） -->
+	<div class="modal-mask" id="renewMask" hidden>
+		<div class="renew-modal">
+			<div class="renew-head">
+				<span>👑 续费 / 升级 <small>扫码支付 · 热线兜底</small></span>
+				<button class="modal-close" onclick="closeRenew()">✕</button>
+			</div>
+			<div class="renew-body">
+				<div class="renew-left">
+					<div class="renew-block-title">选择套餐</div>
+					<div class="plan-pick" data-plan="year" onclick="pickPlan('year')">
+						<div class="pp-radio"></div>
+						<div class="pp-main"><b>年费版 <em>¥1,280 / 年</em></b><small>含全部功能 · 一年内版本升级</small></div>
+					</div>
+					<div class="plan-pick selected" data-plan="life" onclick="pickPlan('life')">
+						<div class="pp-radio"></div>
+						<div class="pp-main"><b>终身版 <em>¥3,980 一次性</em></b><small>永久可用 + 终身免费升级</small></div>
+						<span class="pp-recommend">推荐</span>
+					</div>
+					<div class="plan-pick" data-plan="trial" onclick="pickPlan('trial')">
+						<div class="pp-radio"></div>
+						<div class="pp-main"><b>续费 30 天试用 <em>¥0</em></b><small>仅限首次到期后申请一次</small></div>
+					</div>
+					<div class="renew-block-title" style="margin-top:14px;">应付金额</div>
+					<div class="price-rows">
+						<div class="pr-row"><span id="prName">套餐原价</span><b id="prOrigin">¥3,980.00</b></div>
+						<div class="pr-row green"><span>老客户续费优惠</span><b id="prDiscount">- ¥400.00</b></div>
+						<div class="pr-row total"><span>实付</span><b id="prTotal">¥3,580.00</b></div>
+					</div>
+				</div>
+				<div class="renew-right">
+					<div class="renew-block-title">扫码支付</div>
+					<div class="qr-box">
+						<div class="qr-fake"><div class="qr-grid"></div></div>
+						<div class="qr-tip">微信 / 支付宝扫码</div>
+						<div class="qr-amount" id="qrAmount">¥3,580.00</div>
+					</div>
+					<div class="renew-contact">
+						<div class="rc-row"><span>📞 服务热线</span><b>400-000-0000</b></div>
+						<div class="rc-row"><span>📶 商务合作</span><b>400-000-0001</b></div>
+					</div>
+					<div class="renew-warn">🔒 联系电话由厂商维护，门店不可修改；任何要求改号码的"客服"都是诈骗。</div>
+				</div>
+			</div>
+			<div class="renew-foot">
+				<span class="renew-note">⏱ 付款完成后约 1 分钟自动激活，无需重启</span>
+				<div>
+					<button class="btn-ghost" onclick="closeRenew()">取消</button>
+					<button class="btn-primary" onclick="confirmRenew()">✓ 确定</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<script src="common.js"></script>
+	<script src="settings.js"></script>
+</body>
+</html>

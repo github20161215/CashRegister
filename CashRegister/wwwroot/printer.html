@@ -1,0 +1,194 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="common.css">
+    <title>打印机管理</title>
+    <link rel="stylesheet" href="printer.css">
+</head>
+<body>
+    <!-- 顶部 -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="btn-back" onclick="goBack()" title="返回">←</button>
+            <span class="page-title">打印机管理</span>
+            <span class="summary" id="summary">读取中…</span>
+        </div>
+        <div class="top-actions">
+            <button class="btn-ghost" id="detectBtn" onclick="detectAll()">↻ 全部检测</button>
+            <button class="btn-primary" onclick="openForm('')">+ 添加设备</button>
+        </div>
+    </header>
+
+    <!-- 统计卡片 -->
+    <section class="stats-row">
+        <div class="stat-card dark">
+            <div class="stat-label">设备总数</div>
+            <div class="stat-value"><span id="statTotal">-</span> <span class="unit">台</span></div>
+            <div class="stat-sub" id="statTypeSub">—</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">在线</div>
+            <div class="stat-value green"><span id="statOnline">-</span> <span class="unit">台</span></div>
+            <div class="stat-sub">在线率 <b id="statOnlineRate">—</b></div>
+        </div>
+        <div class="stat-card danger">
+            <div class="stat-label">离线 / 异常</div>
+            <div class="stat-value red"><span id="statOffline">-</span> <span class="unit">台</span></div>
+            <div class="stat-sub" id="offlineDetail">—</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">今日打印</div>
+            <div class="stat-value"><span id="statPrints">-</span> <span class="unit">张</span></div>
+            <div class="stat-sub" id="checkAtSub">尚未检测</div>
+        </div>
+    </section>
+
+    <!-- 设备列表 -->
+    <section class="list-section">
+        <div class="list-header">
+            <div class="list-title">设备列表</div>
+            <div class="list-sub" id="listSub">—</div>
+        </div>
+
+        <div class="receipt-bar" id="receiptBar" hidden>
+            <span class="rb-ic">🧾</span>
+            <span class="rb-text" id="receiptText">—</span>
+            <button class="rb-btn" id="receiptClearBtn" onclick="clearReceipt()" hidden>恢复自动选择</button>
+        </div>
+
+        <!-- 顾客显示屏（背面 LED 客显，串口） -->
+        <div class="receipt-bar" id="cdBar" hidden>
+            <span class="rb-ic">🔢</span>
+            <span class="rb-text" id="cdText">—</span>
+            <button class="rb-btn" onclick="cdTest()">测试</button>
+            <button class="rb-btn" onclick="cdOpen()">配置</button>
+        </div>
+
+        <div class="filter-bar">
+            <div class="tabs" id="tabs"></div>
+            <div class="filter-right">
+                <label class="chk"><input type="checkbox" id="showVirtual" onchange="toggleVirtual()"> 显示虚拟设备</label>
+                <div class="search-box">
+                    <span class="search-ic">🔍</span>
+                    <input type="text" id="searchInput" placeholder="搜索设备名 / 地址 / 端口">
+                </div>
+            </div>
+        </div>
+
+        <div id="printerList" class="printer-list">
+            <div class="empty-tip">读取设备列表…</div>
+        </div>
+    </section>
+
+    <!-- 新增 / 编辑设备弹窗 -->
+    <div class="modal-overlay" id="formOverlay" hidden>
+        <div class="modal">
+            <h3 id="formTitle">添加设备</h3>
+
+            <div class="form-group">
+                <label>设备名称 <i>*</i></label>
+                <input type="text" id="formName" maxlength="50" placeholder="如：前台小票机">
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>设备类型 <i>*</i></label>
+                    <select id="formType">
+                        <option value="小票机">小票机</option>
+                        <option value="厨打机">厨打机</option>
+                        <option value="标签机">标签机</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>连接方式 <i>*</i></label>
+                    <select id="formConn" onchange="onConnChange()">
+                        <option value="USB">USB（本机打印机）</option>
+                        <option value="网口">网口（IP 直连）</option>
+                        <option value="蓝牙">蓝牙（MAC）</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="form-group" id="grpLocal">
+                <label>本机打印机 <i>*</i></label>
+                <select id="formLocal"></select>
+                <div class="hint">列表来自本机系统已安装的打印机（Windows 打印队列实时枚举）。</div>
+            </div>
+
+            <div class="form-group" id="grpNet">
+                <label>通信地址 <i>*</i></label>
+                <input type="text" id="formAddress" maxlength="100" placeholder="如 192.168.1.143:9100（不填端口默认 9100）">
+                <div class="hint">网口打印机靠 IP 直连（RAW 9100）；端口不通时会显示为离线。</div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>纸张规格</label>
+                    <input type="text" id="formPaper" maxlength="30" placeholder="如：80mm 热敏">
+                </div>
+                <div class="form-group">
+                    <label>用途 / 备注</label>
+                    <input type="text" id="formExtra" maxlength="100" placeholder="如：负责主食分单">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>关联打印档口</label>
+                <div class="stall-pick" id="formStalls"></div>
+                <div class="hint">勾选后，这台设备负责所选档口的厨房单（下单时按「菜品分类 → 档口」自动分单）；不勾选则只作为默认 / 备用设备。</div>
+            </div>
+
+            <label class="check-line"><input type="checkbox" id="formDefault"> 设为默认打印机</label>
+            <label class="check-line"><input type="checkbox" id="formEnabled" checked> 启用该设备</label>
+
+            <div class="form-tip" id="formTip"></div>
+            <div class="modal-actions">
+                <button class="btn-ghost" onclick="closeModal('formOverlay')">取消</button>
+                <button class="btn-primary" id="formSaveBtn" onclick="saveForm()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 顾客显示屏配置弹窗 -->
+    <div class="modal-overlay" id="cdOverlay" hidden>
+        <div class="modal">
+            <h3>顾客显示屏配置</h3>
+            <label class="check-line"><input type="checkbox" id="cdEnabled" checked> 启用顾客显示屏（结账时向顾客展示金额）</label>
+
+            <div class="form-group">
+                <label>串口号 <i>*</i></label>
+                <select id="cdPort"></select>
+                <div class="hint">在收银机上：设备管理器 → 端口(COM 和 LPT)，客人显示屏占用的那个 COM 口；USB 转串口线也会列在这里。本机检测到的串口会自动填入下拉。</div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>波特率</label>
+                    <select id="cdBaud">
+                        <option value="2400">2400（最常见）</option>
+                        <option value="4800">4800</option>
+                        <option value="9600">9600</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>指令协议</label>
+                    <select id="cdProto">
+                        <option value="escpos">ESC/POS 客显（PD-800 兼容）</option>
+                        <option value="plain">纯文本（老款）</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="form-tip" id="cdTip"></div>
+            <div class="modal-actions">
+                <button class="btn-ghost" onclick="closeModal('cdOverlay')">取消</button>
+                <button class="btn-primary" onclick="cdSave()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="common.js"></script>
+    <script src="printer.js"></script>
+</body>
+</html>
