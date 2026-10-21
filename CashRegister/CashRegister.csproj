@@ -15,6 +15,8 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- 程序/任务栏图标（收银端品牌 logo；FormBorderStyle=None，任务栏直接取 exe 图标） -->
+    <ApplicationIcon>CashRegister.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -27,6 +29,8 @@
 	 <Content Include="wwwroot\**\*">
 		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 	 </Content>
+	 <!-- 自动升级脚本：UpdateService 从 exe 旁读取，必须随构建复制（否则新环境一键升级缺脚本） -->
+	 <None Include="upgrade.ps1" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

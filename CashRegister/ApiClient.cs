@@ -114,6 +114,27 @@ namespace CashRegister
             return await response.Content.ReadFromJsonAsync<SaveResultDto>();
         }
 
+        //桌台：撤台（进行中订单整单作废 + 释放桌台）
+        public async Task<SaveResultDto> TableOrderCancelAsync(object data)
+        {
+            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/table-order-cancel", data);
+            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+        }
+
+        //后厨：等叫 / 起菜 / 催菜 标记（收银端催菜用）
+        public async Task<SaveResultDto> KdsFlagAsync(object data)
+        {
+            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/kds-flag", data);
+            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+        }
+
+        //点餐：按明细行退菜
+        public async Task<SaveResultDto> OrderItemReturnAsync(object data)
+        {
+            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/order-item-return", data);
+            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+        }
+
         //点餐：桌台订单明细（已下单菜品 + 桌台/订单信息）
         public async Task<TableOrderDetailResponseDto> GetTableOrderDetailAsync(object data)
         {

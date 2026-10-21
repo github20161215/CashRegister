@@ -365,8 +365,17 @@ export default {
             overText: isDone ? '' : this.overTextOf(t),
             tags: this.tagsOf(t)
           }
-          cards.push(card)
-          if (mergeKey) keyMap[mergeKey] = card
+          // 不合并的票按份拆卡：一张票 3 份 → 3 张卡片，每张划 1 份。
+          // 只有「未进入合并键」的卡才拆（mergeKey 为空 = 设置里关了合并，或该菜在 noMergeList 里），
+          // 已完成页签保持原样，不做拆分。
+          if (!mergeKey && !isDone && card.qty > 1) {
+            for (let n = 1; n <= card.qty; n++) {
+              cards.push(Object.assign({}, card, { key: card.key + '-' + n, qty: 1 }))
+            }
+          } else {
+            cards.push(card)
+            if (mergeKey) keyMap[mergeKey] = card
+          }
         }
       }
       return cards

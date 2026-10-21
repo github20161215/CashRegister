@@ -136,8 +136,8 @@ class TblgoodsController extends \yii\web\Controller
 	protected function tokenRoutes()
 	{
 		return [
-			// 退款 / 退卡 / 退菜（资金冲退）
-			'pos-order-refund', 'pos-refund-approve', 'order-item-return',
+			// 退款 / 退卡 / 退菜 / 撤台（资金冲退与订单作废）
+			'pos-order-refund', 'pos-refund-approve', 'order-item-return', 'table-order-cancel',
 			// 员工与权限管理
 			'staff-create', 'staff-delete', 'staff-toggle', 'staff-reset-pwd', 'staff-perms-save',
 			'role-delete', 'role-save', 'level-save', 'level-reset',

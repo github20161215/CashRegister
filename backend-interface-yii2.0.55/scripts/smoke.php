@@ -514,9 +514,10 @@ try {
     /* ---------- G6 订单列表口径一致性 ---------- */
     section('G6 订单列表口径一致性');
 
-    // a) 收银端列表的 all 计数必须等于库内本店订单总数（店铺隔离 / 过滤条件回归）
+    // a) 收银端列表的 all 计数必须等于库内本店订单总数（店铺隔离 / 过滤条件回归）。
+    //    口径与 actionPosOrderList 一致：「全部」排除已作废（zombieSweep 产物，0 菜品无资金意义）
     $r = req('tblgoods/pos-order-list', ['page' => 1, 'pageSize' => 5], ['X-Machine-Code' => MC]);
-    $dbAll = (int)db()->query("SELECT COUNT(*) FROM tbl_orders WHERE shop_code = " . db()->quote(shopCode()))->fetchColumn();
+    $dbAll = (int)db()->query("SELECT COUNT(*) FROM tbl_orders WHERE shop_code = " . db()->quote(shopCode()) . " AND Status <> '已作废'")->fetchColumn();
     chk('收银端订单列表 all 计数 = 库内本店订单数',
         (int)($r['body']['data']['counts']['all'] ?? -1) === $dbAll,
         'api=' . json_encode($r['body']['data']['counts'] ?? null, JSON_UNESCAPED_UNICODE) . ' db=' . $dbAll);

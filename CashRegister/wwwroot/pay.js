@@ -613,7 +613,8 @@
         });
 
         // 快捷收款模式：收银快单（桌号 0000）无菜品、金额由收银员现场输入 → 显示快捷收款面板
-        state.quick = !!(state.data && state.data.orderId &&
+        // 2026.10.21.5 起进入时不再预建订单（orderId=0），由「确认收款」时服务端建单
+        state.quick = !!(state.data && state.data.tableNo === '0000' &&
             !(state.data.items || []).length && !(Number(state.data.totalAmount) > 0));
 
         if (!state.data || (!(state.data.totalAmount > 0) && !state.quick)) {
@@ -836,6 +837,25 @@
         }).join('');
         $('payGrid').querySelectorAll('.pm').forEach(function (el) {
             el.onclick = function () {
+                // 会员余额收款必须先选会员且余额可用（后端同步硬校验，2026-10-21）
+                if (el.dataset.key === '会员余额') {
+                    if (!state.member) {
+                        App.toast('会员余额收款需先在左侧输入手机号选择会员', 'warn');
+                        var ph = $('memberPhone');
+                        if (ph && !ph.disabled) ph.focus();
+                        return;
+                    }
+                    if (!(Number(state.member.balance) > 0)) {
+                        App.toast('该会员余额不足，无法使用会员余额收款', 'warn');
+                        return;
+                    }
+                    // 选「会员余额」即视为使用余额抵扣，自动勾上
+                    var chk0 = $('useBalanceChk');
+                    if (chk0 && !chk0.disabled && !chk0.checked) {
+                        chk0.checked = true;
+                        state.useBalance = true;
+                    }
+                }
                 state.payMethod = el.dataset.key;
                 renderMethods();
                 renderMemberTip();
@@ -1117,6 +1137,8 @@
     // ===================== 确认收款（主面板，一次收清剩余） =====================
     function confirmPay() {
         if (state.done || state.paying) return;
+        // 快捷收款模式（含 2026.10.21.5 起的未建单上下文）：统一走 quickPay，避免落到遗留 checkout 链路
+        if (state.quick) { quickPay(); return; }
         if (!state.data || !(state.total > 0)) { App.toast('缺少订单数据，请从点餐页进入', 'warn'); return; }
 
         var rm = remain();
@@ -1132,6 +1154,12 @@
         if (aaActive() && aaLeftCount() > 0) {
             App.toast('AA 分账还有 ' + aaLeftCount() + ' 位未收清（待收 ' + money(totalLeftShares()) +
                 '），请点右上「AA制账」逐位收款', 'warn');
+            return;
+        }
+
+        // 会员余额收款兜底：必须已选会员且真实发生余额抵扣（与后端硬校验对应，2026-10-21）
+        if (state.payMethod === '会员余额' && (!state.member || used <= 0.001)) {
+            App.toast('会员余额收款需先选择会员并勾选「使用会员余额」', 'warn');
             return;
         }
 
@@ -2393,9 +2421,10 @@
 
     // ===================== 快捷收款（收银快单 0000） =====================
     // 无菜品订单：收银员直接输入实收金额，服务端以首笔申报值作为本单应收（实收即应收）
+    // 2026.10.21.5 起：进入页面不预建订单；orderId=0 → 服务端在收款这一刻原子建单（createQuick）
     function quickPay() {
         if (state.paying) return;
-        if (!state.data || !state.data.orderId) { App.toast('缺少订单数据', 'warn'); return; }
+        if (!state.data) { App.toast('缺少订单数据', 'warn'); return; }
         var amt = round2(parseFloat(($('quickAmount') || {}).value) || 0);
         if (!(amt > 0)) { App.toast('请先输入收款金额', 'warn'); return; }
         if (amt > 100000) { App.toast('收款金额不能超过 ¥100,000', 'warn'); return; }
@@ -2407,7 +2436,8 @@
         App.post({
             action: 'orderPay',
             data: {
-                orderId: state.data.orderId,
+                orderId: state.data.orderId || 0,
+                createQuick: !state.data.orderId,
                 method: m,
                 amount: amt,
                 balanceUsed: 0,

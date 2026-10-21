@@ -265,12 +265,19 @@
             '</div>';
 
         // ---- 金额 ----
+        // 应收口径必须与结账内核一致：菜品金额 + 服务费 − 活动让利 − 会员折扣 − 优惠券
+        // 原先直接显示 Amount（只有菜品原价），服务费与会员折扣没计入合计，
+        // 导致「应收合计」和下面「收款记录」对不上（差额 = 服务费 − 折扣）。
+        var fee = Number(d.serviceFee) || 0;
+        var totalDue = round2(Number(d.amount) + fee
+            - (Number(d.promoAmount) || 0) - (Number(d.memberDiscount) || 0) - (Number(d.couponDiscount) || 0));
         html += '<div class="dp-amounts">';
         html += arow('菜品小计', money(d.subtotal));
+        if (fee > 0.005) html += arow('服务费', '+' + money(fee));
         if (d.promoAmount > 0.005) html += arow('优惠活动（' + esc(d.promoName || '') + '）', '-' + money(d.promoAmount), 'red');
         if (d.memberDiscount > 0.005) html += arow('会员折扣' + (d.memberLevel ? '（' + esc(d.memberLevel) + '）' : ''), '-' + money(d.memberDiscount), 'red');
         if (d.couponDiscount > 0.005) html += arow('优惠券（' + esc(d.couponName || '券') + '）', '-' + money(d.couponDiscount), 'red');
-        html += arow('应收合计', money(d.amount), 'big blue');
+        html += arow('应收合计', money(totalDue), 'big blue');
         html += '</div>';
 
         // ---- 菜品明细 ----
@@ -367,6 +374,11 @@
             return { method: p.method, amount: p.amount, balanceUsed: p.balanceUsed, changeAmount: p.changeAmount, payerName: p.payerName };
         });
         var received = (d.payments || []).reduce(function (s, p) { return s + (Number(p.amount) - Number(p.changeAmount || 0) + Number(p.balanceUsed || 0)); }, 0);
+        // 补打小票的应收必须与详情页同口径（菜品 + 服务费 − 各类优惠），
+        // 否则小票上「应收金额」会小于下面「收款明细」的合计
+        var fee = Number(d.serviceFee) || 0;
+        var totalDue = round2(Number(d.amount) + fee
+            - (Number(d.promoAmount) || 0) - (Number(d.memberDiscount) || 0) - (Number(d.couponDiscount) || 0));
         var opName = App.operatorName ? App.operatorName() : '';
         var opNo = App.operatorNo ? App.operatorNo() : '';
         var receipt = {
@@ -383,7 +395,10 @@
             remark: d.remark || '',
             items: (d.dishes || []).map(function (x) { return { name: x.name, spec: x.spec, price: x.price, qty: x.qty }; }),
             payments: payments,
-            totalAmount: Number(d.amount) || 0,
+            totalAmount: totalDue,
+            serviceFee: fee,
+            serviceMode: d.serviceMode || '',
+            serviceRate: Number(d.serviceRate) || 0,
             promoName: d.promoName || '',
             promoAmount: Number(d.promoAmount) || 0,
             memberLevel: d.memberLevel || '',
@@ -519,10 +534,21 @@
 
     // chips 单选样式（事件委托）
     document.addEventListener('click', function (ev) {
+        // 退单原因卡片：卡片里没有 .chip，必须放在 .chip 提前 return 之前，
+        // 否则永远走不到 —— 线上「退单原因点不动」就是这个顺序问题
+        var reason = ev.target.closest('.reason');
+        if (reason) {
+            document.querySelectorAll('#reasonGrid .reason').forEach(function (b) { b.classList.remove('on'); });
+            reason.classList.add('on');
+            var input = reason.querySelector('input');
+            if (input) input.checked = true;
+            return;
+        }
         var chip = ev.target.closest('.chip');
         if (!chip) return;
         var group = chip.parentElement;
-        if (group && group.classList.contains('chips')) {
+        // fund-tabs（退单弹窗的资金处理）和 chips（筛选弹窗）都是单选 chip 组
+        if (group && (group.classList.contains('chips') || group.classList.contains('fund-tabs'))) {
             group.querySelectorAll('.chip').forEach(function (b) { b.classList.remove('on'); });
             chip.classList.add('on');
             if (chip.getAttribute('data-preset')) {
@@ -537,14 +563,6 @@
             if (chip.closest('#reasonGrid') === null && chip.getAttribute('data-status')) {
                 $('appliedText').textContent = appliedText();
             }
-        }
-        // 退单原因卡片
-        var reason = ev.target.closest('.reason');
-        if (reason) {
-            document.querySelectorAll('#reasonGrid .reason').forEach(function (b) { b.classList.remove('on'); });
-            reason.classList.add('on');
-            var input = reason.querySelector('input');
-            if (input) input.checked = true;
         }
     });
 

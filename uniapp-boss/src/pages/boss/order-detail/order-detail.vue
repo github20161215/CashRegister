@@ -14,7 +14,7 @@
       <view class="hero" v-if="o.id">
         <view class="hero-glow"></view>
         <text class="hero-label">实收金额（元）</text>
-        <view class="hero-amount">¥{{ fmt(o.amount) }}</view>
+        <view class="hero-amount">¥{{ fmt(received) }}</view>
         <view class="hero-sub">
           <text class="hero-order">订单号 #{{ shortNo(o.orderNo) }}</text>
           <text class="hero-table">· {{ o.source }} {{ o.tableNo }}</text>
@@ -45,7 +45,7 @@
         </view>
         <view class="dish-total">
           <text>应收合计</text>
-          <text class="total-val">¥{{ fmt(o.amount) }}</text>
+          <text class="total-val">¥{{ fmt(totalDue) }}</text>
         </view>
       </view>
 
@@ -83,6 +83,27 @@ export default {
     lastPaidAt() {
       const ps = this.o.payments || []
       return ps.length ? ps[ps.length - 1].paidAt : ''
+    },
+    // 应收口径与结账内核一致：菜品金额 + 服务费 − 各项让利。
+    // 优惠只在 discounts[] 里（后端不返回顶层 promoAmount/memberDiscount/couponDiscount），
+    // 直接按让利明细汇总，避免读不存在字段导致优惠单应收虚高
+    totalDue() {
+      const o = this.o || {}
+      const n = v => Number(v) || 0
+      const disc = (o.discounts || []).reduce((s, d) => s + (Number(d && d.amount) || 0), 0)
+      return Math.round((
+        n(o.amount) + n(o.serviceFee) - disc
+      ) * 100) / 100
+    },
+    // 实收：按实际收款记录汇总（含会员余额抵扣、扣除找零）；无收款记录（进行中）回退应收。
+    // 已退单订单原支付记录仍保留，需扣除退款金额
+    received() {
+      const o = this.o || {}
+      const ps = o.payments || []
+      if (!ps.length) return this.totalDue
+      let sum = ps.reduce((s, p) => s + (Number(p.amount) || 0) - (Number(p.changeAmount) || 0) + (Number(p.balanceUsed) || 0), 0)
+      if ((Number(o.refundAmount) || 0) > 0) sum -= Number(o.refundAmount) || 0
+      return Math.round(sum * 100) / 100
     }
   },
   onLoad(q) {

@@ -1191,7 +1191,8 @@ trait TblgoodsBossTrait
 			$params[':r' . $i] = $n;
 		}
 		$rows = \Yii::$app->db->createCommand(
-			'SELECT id, employee_no, name, phone, role, status, last_login_at, token, token_expires_at, created_at
+			'SELECT id, employee_no, name, phone, role, status, last_login_at, token, token_expires_at, created_at,
+			        return_password_hash
 			   FROM tbl_cashiers
 			  WHERE role IN (' . implode(',', $ph) . ') AND shop_code = :shop
 			  ORDER BY status ASC, id ASC', $params)->queryAll();
@@ -1215,6 +1216,8 @@ trait TblgoodsBossTrait
 				'online'      => $isOn,
 				'lastLoginAt' => (string)($r['last_login_at'] ?: ''),
 				'createdAt'   => (string)($r['created_at'] ?: ''),
+				// 只回是否已设置，绝不回哈希本身
+				'hasReturnPwd' => (string)($r['return_password_hash'] ?? '') !== '',
 			];
 		}
 
@@ -1233,8 +1236,9 @@ trait TblgoodsBossTrait
 
 	/**
 	 * 员工账号保存（新增 / 修改）
-	 * POST JSON: { id?, employeeNo?, name, phone, password?, role, status? }
+	 * POST JSON: { id?, employeeNo?, name, phone, password?, role, status?, returnPassword?, clearReturnPassword? }
 	 * employeeNo 仅新增时生效（自定义工号，留空则自动生成 GX 编号）；工号是账号唯一标识，创建后不可改。
+	 * returnPassword：收银退菜密码（4-8 位数字）。留空=不修改；clearReturnPassword=true=清除。
 	 * 路由：index.php?r=tblgoods/boss-staff-save
 	 */
 	public function actionBossStaffSave()
@@ -1255,6 +1259,8 @@ trait TblgoodsBossTrait
 		$role     = trim((string)($data['role'] ?? ''));
 		$status   = ($data['status'] ?? '') === '停用' ? '停用' : '正常';
 		$employeeNo = trim((string)($data['employeeNo'] ?? ''));
+		$returnPwd  = trim((string)($data['returnPassword'] ?? ''));
+		$clearReturnPwd = !empty($data['clearReturnPassword']);
 
 		if ($name === '' || mb_strlen($name) > 12) {
 			return $this->bossFail('请输入姓名（12 字以内）');
@@ -1271,6 +1277,10 @@ trait TblgoodsBossTrait
 		}
 		if ($password !== '' && strlen($password) < 6) {
 			return $this->bossFail('密码至少 6 位');
+		}
+		// 收银退菜密码：4-8 位纯数字（收银机触摸屏便于输入），与登录密码相互独立
+		if ($returnPwd !== '' && !preg_match('/^\d{4,8}$/', $returnPwd)) {
+			return $this->bossFail('退菜密码只能是 4-8 位数字');
 		}
 		if (!in_array($role, $this->staffRoles(), true)) {
 			return $this->bossFail('请选择正确的岗位角色');
@@ -1312,13 +1322,20 @@ trait TblgoodsBossTrait
 				$upd['fail_count'] = 0;
 				$upd['locked_until'] = null;
 			}
+			// 退菜密码：清除 / 重新设置 / 留空不动，三种情况分开处理
+			if ($clearReturnPwd) {
+				$upd['return_password_hash'] = null;
+			} elseif ($returnPwd !== '') {
+				$upd['return_password_hash'] = password_hash($returnPwd, PASSWORD_DEFAULT);
+			}
 			$db->createCommand()->update('tbl_cashiers', $upd, ['id' => $id])->execute();
 			if ($status === '停用') {
 				$db->createCommand()->update('tbl_cashiers', ['token' => ''], ['id' => $id])->execute();
 			}
 
+			$rpLog = $clearReturnPwd ? '，清除退菜密码' : ($returnPwd !== '' ? '，设置退菜密码' : '');
 			$this->writeOpLog($boss->employee_no, '修改员工账号', $row['employee_no'],
-				"修改「{$name}」（{$role}）" . ($password !== '' ? '并重置密码' : ''), '重要', '老板助手');
+				"修改「{$name}」（{$role}）" . ($password !== '' ? '并重置密码' : '') . $rpLog, '重要', '老板助手');
 
 			return $this->bossOk(['id' => $id], '账号已保存');
 		}
@@ -1347,6 +1364,7 @@ trait TblgoodsBossTrait
 			'name'          => $name,
 			'phone'         => $phone,
 			'password_hash' => password_hash($password !== '' ? $password : (string)random_int(100000, 999999), PASSWORD_DEFAULT),
+			'return_password_hash' => $returnPwd !== '' ? password_hash($returnPwd, PASSWORD_DEFAULT) : null,
 			'role'          => $role,
 			'parttime'      => 0,
 			'shop_code'     => $shop,
@@ -1357,7 +1375,7 @@ trait TblgoodsBossTrait
 		$newId = (int)$db->getLastInsertID();
 
 		$this->writeOpLog($boss->employee_no, '新建员工账号', $newNo,
-			"新增「{$name}」（{$role}），手机号 {$phone}", '重要', '老板助手');
+			"新增「{$name}」（{$role}），手机号 {$phone}" . ($returnPwd !== '' ? '，已设退菜密码' : ''), '重要', '老板助手');
 
 		return $this->bossOk(['id' => $newId, 'employeeNo' => $newNo], '账号已创建');
 	}
@@ -2704,6 +2722,15 @@ trait TblgoodsBossTrait
 		if (!$this->currentBoss()) return $this->bossFail('登录已过期，请重新登录', 401);
 		$shop = $this->currentShopCode();
 		$db = \Yii::$app->db;
+
+		// 顺带清扫 0 菜品超时单：不再只依赖收银端轮询，老板/店长打开订单列表也会触发（60 秒节流），
+		// 避免收银机一关、空壳单就挂在「进行中」（2026-10-21）
+		static $lastBossSweep = [];
+		if (($lastBossSweep[$shop] ?? 0) + 60 <= time()) {
+			$lastBossSweep[$shop] = time();
+			try { $this->zombieSweep($db, $shop); } catch (\Throwable $e) { /* 不影响列表 */ }
+		}
+
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$tab = (string)($data['tab'] ?? 'all');
 		$page = max(1, (int)($data['page'] ?? 1));

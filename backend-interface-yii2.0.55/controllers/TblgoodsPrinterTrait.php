@@ -591,8 +591,11 @@ trait TblgoodsPrinterTrait
 	 * 「所辖档口未绑定可用网口机」，改投本店默认网口厨打机——门店只有一台
 	 * 厨打机、还没逐个档口绑定时，下单同样能出单，不再一张都打不出来。
 	 * 每个菜品只会落到唯一目标，不会重复出单。
+	 *
+	 * @param string $device 下单来源（收银台 / 点餐宝 / H5扫码点餐…）。
+	 *        手机、平板这类端没有本地小票机，客单只能由服务端出，见 $autoGuest。
 	 */
-	private function stallKitchenPrint($db, $shopCode, $order, $newItems)
+	private function stallKitchenPrint($db, $shopCode, $order, $newItems, $device = '')
 	{
 		try {
 			list(, $byCat) = $this->stallMapLoad($db, $shopCode);
@@ -703,7 +706,11 @@ trait TblgoodsPrinterTrait
 			foreach ($jobs as $j) {
 				if (!empty($j['guest'])) { $needFull = true; break; }
 			}
-			$fullItems = $needFull ? $db->createCommand(
+			// 手机/平板端（点餐宝、扫码点餐）下单：本机没有小票机，客单只能由服务端出。
+			// 收银端自己会用本机驱动打客单，这里不重复出，避免一张单两张纸。
+			$mobileSrc = (bool)preg_match('/点餐宝|H5|扫码|手机|pad|Pad|平板/u', (string)$device);
+			$autoGuest = (!$needFull && $mobileSrc);
+			$fullItems = ($needFull || $autoGuest) ? $db->createCommand(
 				'SELECT product_name, price, qty, spec FROM tbl_order_items
 				  WHERE order_id = :o AND shop_code = :c ORDER BY id ASC',
 				[':o' => (int)$order['Id'], ':c' => $shopCode])->queryAll() : [];
@@ -731,6 +738,19 @@ trait TblgoodsPrinterTrait
 					}
 				} else {
 					$okStalls[] = (string)$j['label'];
+				}
+			}
+			// 手机/平板端下单的整单客单：档口都没勾「客单」时，用本店默认网口机补一张，
+			// 否则服务员在平板上点完单，顾客手上什么凭证都没有。
+			if ($autoGuest && $fullItems && $fb) {
+				$gerr = '';
+				$glayout = $this->ticketLayout($db, $shopCode, 0, 'guest');
+				if ($this->dispatchNetPrint($shopCode, 'guest', (string)$order['OrderNo'],
+					(int)$fb['printer_id'], $fb['ip'], $fb['port'],
+					$this->buildEscPosReceipt($this->guestTicketBody('前台', $order, $fullItems, $glayout)), $gerr, 1)) {
+					$okStalls[] = '客单（整单）';
+				} else {
+					$fails[] = '客单（' . $gerr . '）';
 				}
 			}
 			if ($okStalls || $fails) {

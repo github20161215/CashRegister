@@ -913,10 +913,108 @@ trait TblgoodsCommonTrait
 	}
 
 
+	/**
+	 * 废弃桌台清理（T-01）：开台后长时间零菜品 → 自动释放桌台并作废订单。
+	 *
+	 * 判定（四条同时满足才动）：桌台「用餐中」+ 订单「进行中」+ ItemCount=0 + 未挂单；
+	 * 并台从桌（MergeTo>0）跳过，交给主桌结账流程。
+	 * - 20 分钟（zombie_warn_minutes，默认 20，0=关闭）：只提示不动数据；
+	 * - 40 分钟（zombie_release_minutes，默认 40，0=关闭）：订单置「已作废」、桌台复位空闲，
+	 *   写操作日志（级别=重要）。0 菜品无资金影响，误释放重新开台即可。
+	 */
+	private function zombieSweep($db, $shopCode)
+	{
+		$warnMin = 20;
+		$releaseMin = 40;
+		foreach ($db->createCommand(
+			"SELECT skey, svalue FROM tbl_shop_settings
+			  WHERE shop_code = :c AND skey IN ('zombie_warn_minutes','zombie_release_minutes')",
+			[':c' => $shopCode])->queryAll() as $s) {
+			$v = (int)$s['svalue'];
+			if ($v < 0) continue;
+			if ($s['skey'] === 'zombie_warn_minutes') $warnMin = $v;
+			if ($s['skey'] === 'zombie_release_minutes') $releaseMin = $v;
+		}
+		$out = ['released' => [], 'warn' => []];
+		if ($releaseMin <= 0 && $warnMin <= 0) return $out;
+
+		$rows = $db->createCommand(
+			"SELECT t.Id tid, t.TableNo, t.Area, o.Id oid, o.OrderNo, o.Time
+			   FROM tbl_tables t JOIN tbl_orders o ON o.Id = t.OrderId
+			  WHERE t.shop_code = :c AND t.Status = '用餐中' AND t.MergeTo = 0
+			    AND o.shop_code = :c2 AND o.Status = '进行中' AND o.ItemCount = 0 AND o.HoldFlag = 0
+			    AND NOT EXISTS (SELECT 1 FROM tbl_order_items oi
+			                     WHERE oi.order_id = o.Id AND oi.shop_code = o.shop_code)",
+			[':c' => $shopCode, ':c2' => $shopCode])->queryAll();
+
+		$now = time();
+		foreach ($rows as $r) {
+			$ts = strtotime((string)$r['Time']);
+			if (!$ts || $ts > $now) continue;
+			$min = (int)floor(($now - $ts) / 60);
+			if ($releaseMin > 0 && $min >= $releaseMin) {
+				$db->createCommand()->update('tbl_orders',
+					['Status' => '已作废'], ['Id' => (int)$r['oid']])->execute();
+				$db->createCommand()->update('tbl_tables', [
+					'Status' => '空闲', 'OrderedCount' => 0, 'ServedCount' => 0,
+					'Amount' => 0, 'Duration' => 0, 'OrderId' => 0, 'MergeTo' => 0,
+				], ['Id' => (int)$r['tid']])->execute();
+				$this->writeOpLog(0, '废弃桌台自动释放',
+					(string)$r['Area'] . '-' . (string)$r['TableNo'],
+					'开台 ' . $min . ' 分钟未点单 · 单号 ' . (string)$r['OrderNo'] . ' 自动作废（0 菜品，无资金影响）',
+					'重要', '系统');
+				$out['released'][] = [
+					'area'    => (string)$r['Area'],
+					'tableNo' => (string)$r['TableNo'],
+					'orderNo' => (string)$r['OrderNo'],
+					'minutes' => $min,
+				];
+			} elseif ($warnMin > 0 && $min >= $warnMin) {
+				$out['warn'][] = [
+					'area'    => (string)$r['Area'],
+					'tableNo' => (string)$r['TableNo'],
+					'minutes' => $min,
+				];
+			}
+		}
+
+		// 0000 快捷台：单不挂桌（OrderId 不写桌台），废弃单同样按 0 菜品超时作废
+		if ($releaseMin > 0) {
+			$cut = date('Y-m-d H:i:s', $now - $releaseMin * 60);
+			$old = $db->createCommand(
+				"SELECT Id, OrderNo, Time FROM tbl_orders
+				  WHERE shop_code = :c AND TableNo = '0000' AND Status = '进行中'
+				    AND ItemCount = 0 AND HoldFlag = 0
+				    AND NOT EXISTS (SELECT 1 FROM tbl_order_items oi
+				                     WHERE oi.order_id = tbl_orders.Id AND oi.shop_code = tbl_orders.shop_code)",
+				[':c' => $shopCode])->queryAll();
+			foreach ($old as $o) {
+				$ts = strtotime((string)$o['Time']);
+				if (!$ts || $ts > $now || $ts > strtotime($cut)) continue;
+				$db->createCommand()->update('tbl_orders',
+					['Status' => '已作废'], ['Id' => (int)$o['Id']])->execute();
+				$min = (int)floor(($now - $ts) / 60);
+				$this->writeOpLog(0, '废弃桌台自动释放',
+					'默认-0000',
+					'快捷单 ' . $min . ' 分钟未下单 · 单号 ' . (string)$o['OrderNo'] . ' 自动作废（0 菜品，无资金影响）',
+					'重要', '系统');
+				$out['released'][] = [
+					'area'    => '默认',
+					'tableNo' => '0000',
+					'orderNo' => (string)$o['OrderNo'],
+					'minutes' => $min,
+				];
+			}
+		}
+		return $out;
+	}
+
 	/** 桌台列表数据（区域 + 状态 + 汇总 + 本店员工） */
 	private function tableListCore($shopCode)
 	{
 		$db = \Yii::$app->db;
+		// 废弃桌台清理（T-01）：每次拉全量桌台图时先扫一遍，零菜品超时的自动释放
+		$zombie = $this->zombieSweep($db, $shopCode);
 		$rows = $db->createCommand(
 			'SELECT Id, TableNo, Area, People, Status, Waiter, OrderedCount, ServedCount, Amount,
 			        Duration, OrderId, MergeTo, CustomerName, ReservedTime, RemainingTime, Deposit,
@@ -1037,7 +1135,7 @@ trait TblgoodsCommonTrait
 				$list[count($list) - 1]['holdDue'] = $hold['HoldReminderAt'] !== null && strtotime((string)$hold['HoldReminderAt']) <= time();
 			}
 		}
-		return ['areas' => $areas, 'list' => $list, 'summary' => $summary, 'staff' => $staff];
+		return ['areas' => $areas, 'list' => $list, 'summary' => $summary, 'staff' => $staff, 'zombie' => $zombie];
 	}
 
 
@@ -1271,6 +1369,89 @@ trait TblgoodsCommonTrait
 			"{$row['Area']}-{$row['TableNo']}",
 			$isCancel ? "取消「{$row['CustomerName']}」的预订" : '已恢复空闲', '重要', $ctx['device'], $ctx['opName']);
 		return ['ok' => true, 'message' => $isCancel ? '预订已取消' : '已清台'];
+	}
+
+
+	/**
+	 * 撤台（手动作废进行中的订单并释放桌台）
+	 * 与「清台」不同：清台只认「待清台/已预订」，撤台用于进行中订单整单作废
+	 * （客人走了 / 开错台 / 重复开台），并台组会一起作废。
+	 * 路由：index.php?r=tblgoods/table-order-cancel
+	 * 入参：{ orderId? | tableId?, reason? }
+	 */
+	private function tableOrderCancelCore($ctx, $data)
+	{
+		$db = \Yii::$app->db;
+		$shopCode = $ctx['shopCode'];
+		$orderId = (int)($data['orderId'] ?? 0);
+		$tableId = (int)($data['tableId'] ?? 0);
+		$reason  = mb_substr(trim((string)($data['reason'] ?? '')), 0, 100);
+		if ($reason === '') $reason = '手动撤台';
+
+		if ($orderId <= 0 && $tableId > 0) {
+			$row = $db->createCommand('SELECT OrderId FROM tbl_tables WHERE Id = :id AND shop_code = :c',
+				[':id' => $tableId, ':c' => $shopCode])->queryOne();
+			$orderId = $row ? (int)$row['OrderId'] : 0;
+		}
+		if ($orderId <= 0) {
+			return ['ok' => false, 'message' => '该桌台没有进行中的订单'];
+		}
+
+		$order = $db->createCommand('SELECT * FROM tbl_orders WHERE Id = :i AND shop_code = :c',
+			[':i' => $orderId, ':c' => $shopCode])->queryOne();
+		if (!$order) {
+			return ['ok' => false, 'message' => '订单不存在'];
+		}
+		if ((string)$order['Status'] !== '进行中') {
+			return ['ok' => false, 'message' => '只有「进行中」的订单可以撤台（当前：' . $order['Status'] . '）'];
+		}
+
+		// 并台组：主单 + 全部进行中的从单，一起作废，避免留下半张单
+		$rootId = (int)($order['merged_into_id'] ?? 0) > 0 ? (int)$order['merged_into_id'] : (int)$order['Id'];
+		$ids = [$rootId];
+		foreach ($db->createCommand(
+			"SELECT Id FROM tbl_orders WHERE shop_code = :c AND merged_into_id = :r AND Status = '进行中'",
+			[':c' => $shopCode, ':r' => $rootId])->queryAll() as $g) {
+			$ids[] = (int)$g['Id'];
+		}
+		$ids = array_values(array_unique($ids));
+
+		$totalAmount = 0;
+		foreach ($ids as $oid) {
+			$o = $db->createCommand('SELECT Amount FROM tbl_orders WHERE Id = :i AND shop_code = :c',
+				[':i' => $oid, ':c' => $shopCode])->queryOne();
+			$totalAmount += $o ? (float)$o['Amount'] : 0;
+			$db->createCommand()->update('tbl_orders',
+				['Status' => '已作废', 'Remark' => $reason],
+				['Id' => $oid, 'shop_code' => $shopCode])->execute();
+		}
+
+		// 释放桌台：按 OrderId 找（并台后子桌的 OrderId 仍指向自己的单）
+		$ph = [];
+		$bind = [':c' => $shopCode];
+		foreach ($ids as $i => $oid) {
+			$ph[] = ':o' . $i;
+			$bind[':o' . $i] = $oid;
+		}
+		$db->createCommand(
+			"UPDATE tbl_tables SET Status='空闲', People=0, OrderedCount=0, ServedCount=0, Amount=0,
+			        Duration=0, OrderId=0, MergeTo=0, CustomerName='', ReservedTime='', RemainingTime='', Deposit=0
+			  WHERE shop_code = :c AND OrderId IN (" . implode(',', $ph) . ")", $bind)->execute();
+		if ($tableId > 0) {
+			$db->createCommand(
+				"UPDATE tbl_tables SET Status='空闲', People=0, OrderedCount=0, ServedCount=0, Amount=0,
+				        Duration=0, OrderId=0, MergeTo=0, CustomerName='', ReservedTime='', RemainingTime='', Deposit=0
+				  WHERE Id = :id AND shop_code = :c", [':id' => $tableId, ':c' => $shopCode])->execute();
+		}
+
+		// 后厨票一并撤掉：作废单的菜不该还挂在后厨屏上
+		$db->createCommand(
+			"DELETE FROM tbl_kds_tickets WHERE shop_code = :c AND order_id IN (" . implode(',', $ph) . ")", $bind)->execute();
+
+		$this->writeOpLog($ctx['opNo'], '撤台',
+			(string)$order['TableNo'], "作废订单 #{$order['OrderNo']}（{$reason}），合计 {$totalAmount} 元",
+			'重要', $ctx['device'], $ctx['opName']);
+		return ['ok' => true, 'message' => '已撤台，订单已作废', 'data' => ['orderIds' => $ids]];
 	}
 
 
@@ -1521,10 +1702,12 @@ trait TblgoodsCommonTrait
 		$binds[':sc'] = $shopCode;
 		foreach ($db->createCommand(
 			"SELECT i.id, i.product_id, i.product_name, i.price, i.qty, i.spec, i.served_qty, i.return_qty,
-			        i.order_id, p.tax_rate AS tax_rate, p.tax_type AS tax_type
+			        i.order_id, p.tax_rate AS tax_rate, p.tax_type AS tax_type,
+			        t.id AS ticket_id, t.state AS kds_state, t.call_flag AS kds_call, t.rush_flag AS kds_rush
 			   FROM tbl_order_items i
 			   LEFT JOIN tbl_products p ON p.id = i.product_id
 			    AND p.shop_code = i.shop_code COLLATE utf8mb4_unicode_ci
+			   LEFT JOIN tbl_kds_tickets t ON t.item_id = i.id AND t.shop_code = i.shop_code
 			  WHERE i.order_id IN (" . implode(',', $ph) . ") AND i.shop_code = :sc ORDER BY i.id ASC",
 			$binds)->queryAll() as $r) {
 			$qty = (int)$r['qty'];
@@ -1545,6 +1728,11 @@ trait TblgoodsCommonTrait
 				'servedQty' => (int)$r['served_qty'],
 				'amount'    => $amount,
 				'tableNo'   => $groupOrders[(int)$r['order_id']] ?? '',   // 来源桌号（并台后标在菜品行上）
+				// 后厨票号与标记：点餐页勾选「催菜」直接用它，不用再按菜名反查
+				'ticketId'  => (int)($r['ticket_id'] ?? 0),
+				'kdsState'  => (string)($r['kds_state'] ?? ''),
+				'called'    => (int)($r['kds_call'] ?? 0),
+				'rushed'    => (int)($r['kds_rush'] ?? 0),
 				'taxRate'   => round((float)($r['tax_rate'] ?? 6), 2),
 				'taxType'   => (string)($r['tax_type'] ?? '价内含税'),
 			];
@@ -1725,6 +1913,29 @@ trait TblgoodsCommonTrait
 		$itemsIn = isset($data['items']) && is_array($data['items']) ? $data['items'] : [];
 		$remark = mb_substr(trim((string)($data['remark'] ?? '')), 0, 200);
 
+		// 快捷点单（0000）延迟建单（收银端 2026.10.21.5 起）：进入点餐页不再预建空单，
+		// 第一次提交菜品时在此原子建单；不点菜退出 = 不产生任何订单。
+		// 老版本收银端仍走 table-default 预建（orderId>0），两条链路兼容。
+		if ($orderId <= 0 && trim((string)($data['quickTable'] ?? '')) === '0000') {
+			if (empty($itemsIn)) {
+				return ['ok' => false, 'message' => '请先选择菜品'];
+			}
+			$db->createCommand()->insert('tbl_orders', [
+				'shop_code' => $shopCode,
+				'OrderNo'   => date('YmdHis') . mt_rand(100, 999),
+				'TableNo'   => '0000',
+				'People'    => 1,
+				'Status'    => '进行中',
+				'Time'      => date('Y-m-d H:i:s'),
+				'Waiter'    => (string)$ctx['opName'],
+				'Amount'    => 0, 'Subtotal' => 0, 'Discount' => 0,
+				'ItemCount' => 0, 'QtyCount' => 0, 'Dishes' => '[]',
+			])->execute();
+			$orderId = (int)$db->getLastInsertID();
+			$this->writeOpLog($ctx['opNo'], '收银快捷点单', '默认-0000',
+				"首次下单建单 · 单号 {$orderId}", '', $ctx['device'], $ctx['opName']);
+		}
+
 		$order = $db->createCommand('SELECT * FROM tbl_orders WHERE Id = :id AND shop_code = :c',
 			[':id' => $orderId, ':c' => $shopCode])->queryOne();
 		if (!$order) {
@@ -1895,24 +2106,28 @@ trait TblgoodsCommonTrait
 				[':o' => $orderId, ':c' => $shopCode])->queryAll();
 			$subtotal = 0;
 			$qtyCount = 0;
-			$names = [];
-			$dishes = [];
+			$dishMap = [];
 			foreach ($rows as $r) {
 				$subtotal += (float)$r['price'] * (int)$r['qty'];
 				// 套餐子菜行（price=0）不另计件数：套餐按主行算 1 件，否则「已下单 N 件」会虚高
 				if ((int)$r['combo_id'] === 0 || (float)$r['price'] > 0) $qtyCount += (int)$r['qty'];
-				if (!isset($names[$r['product_name']])) {
-					$names[$r['product_name']] = true;
-					$dishes[] = ['name' => $r['product_name'], 'price' => round((float)$r['price'], 2), 'qty' => (int)$r['qty']];
+				// 与退菜重算同口径：按 菜名+单价 聚合，数量累加。
+				// 只按菜名取首行会让同名多行的 Dishes 数量丢失，且与退菜后的聚合结果对不上
+				$nm = (string)$r['product_name'];
+				$key = $nm . '|' . round((float)$r['price'], 2);
+				if (!isset($dishMap[$key])) {
+					$dishMap[$key] = ['name' => $nm, 'price' => round((float)$r['price'], 2), 'qty' => 0];
 				}
+				$dishMap[$key]['qty'] += (int)$r['qty'];
 			}
+			$dishes = array_values($dishMap);
 			$subtotal = round($subtotal, 2);
 
 			$attrs = [
 				'Subtotal' => $subtotal,
 				'Amount' => $subtotal,
 				'Discount' => 0,
-				'ItemCount' => count($names),
+				'ItemCount' => count($dishes),
 				'QtyCount' => $qtyCount,
 				'Dishes' => json_encode($dishes, JSON_UNESCAPED_UNICODE),
 				'Cashier' => $ctx['opName'],
@@ -1945,7 +2160,7 @@ trait TblgoodsCommonTrait
 			'', $ctx['device'], $ctx['opName']);
 		// 档口自动出单：按 分类→档口 分配，网口厨打机服务端直发（失败不影响下单）
 		if ($newItems) {
-			$this->stallKitchenPrint($db, $shopCode, $order, $newItems);
+			$this->stallKitchenPrint($db, $shopCode, $order, $newItems, (string)($ctx['device'] ?? ''));
 		}
 		$msg = count($newItems) === 0 ? '备注已保存'
 			: ($isNewOrder ? '下单成功' : '加菜成功');
@@ -1960,7 +2175,7 @@ trait TblgoodsCommonTrait
 		if ($soldNames) $stockTip .= implode('、', $soldNames) . ' 已售罄，已自动估清';
 		if ($lowNames) $stockTip .= ($stockTip !== '' ? '；' : '') . implode('、', $lowNames);
 		return ['ok' => true, 'message' => $msg,
-			'data' => ['orderedAmount' => $subtotal, 'dishCount' => $qtyCount,
+			'data' => ['orderId' => $orderId, 'orderedAmount' => $subtotal, 'dishCount' => $qtyCount,
 				'stockAlerts' => $stockAlerts, 'stockTip' => $stockTip]];
 	}
 
@@ -2254,7 +2469,31 @@ trait TblgoodsCommonTrait
 		$remark = mb_substr(trim((string)($data['remark'] ?? '')), 0, 200);
 
 		if ($orderId <= 0) {
-			return ['ok' => false, 'message' => '缺少订单号'];
+			// 快捷收款延迟建单（收银端 2026.10.21.5 起）：进入收银点单不再预建 0000 空单，
+			// 由「确认收款」这一刻原子建单并收款；收银员不收款退出则不产生任何订单。
+			$quickOpen = round((float)($data['quickTotal'] ?? 0), 2);
+			if (!empty($data['createQuick']) && $quickOpen > 0.001) {
+				if ($quickOpen > 100000) {
+					return ['ok' => false, 'message' => '收款金额不能超过 ¥100,000'];
+				}
+				$db->createCommand()->insert('tbl_orders', [
+					'shop_code' => $shopCode,
+					'OrderNo'   => date('YmdHis') . mt_rand(100, 999),
+					'TableNo'   => '0000',
+					'People'    => 1,
+					'Status'    => '进行中',
+					'Time'      => date('Y-m-d H:i:s'),
+					'Waiter'    => (string)$ctx['opName'],
+					'Amount'    => $quickOpen, 'Subtotal' => $quickOpen, 'Discount' => 0,
+					'ItemCount' => 0, 'QtyCount' => 0, 'Dishes' => '[]',
+				])->execute();
+				$orderId = (int)$db->getLastInsertID();
+				$this->writeOpLog($ctx['opNo'], '收银快捷点单', '默认-0000',
+					"首次收款建单 · 单号 {$orderId} · ¥" . number_format($quickOpen, 2),
+					'', $ctx['device'], $ctx['opName']);
+			} else {
+				return ['ok' => false, 'message' => '缺少订单号'];
+			}
 		}
 		if (!in_array($method, ['现金', '扫码支付', '银行卡', '会员余额'], true)) {
 			$method = '扫码支付';
@@ -2273,6 +2512,11 @@ trait TblgoodsCommonTrait
 		}
 		if ($balanceUsed > 0 && $memberId <= 0) {
 			return ['ok' => false, 'message' => '使用会员余额抵扣需先选择会员'];
+		}
+		// 会员余额收款硬校验：选了「会员余额」就必须真实抵扣余额并关联会员，
+		// 否则会落出 member_id=0、没扣任何人钱的「空挂会员余额」收款（2026-10-21 修复）
+		if ($method === '会员余额' && ($memberId <= 0 || $balanceUsed <= 0.001)) {
+			return ['ok' => false, 'message' => '会员余额收款需先选择会员，且本笔须有余额抵扣金额'];
 		}
 
 		$tx = $db->beginTransaction();
@@ -2826,6 +3070,13 @@ trait TblgoodsCommonTrait
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$c = $this->currentShopCode();
+		// 废弃桌台清理随 1.5 秒轮询顺带执行：按店铺节流到 60 秒一次，平时几乎零开销；
+		// 真有释放时指纹会变，收银端自动拉全量桌台图并弹出提示
+		static $lastSweep = [];
+		if (($lastSweep[$c] ?? 0) + 60 <= time()) {
+			$lastSweep[$c] = time();
+			try { $this->zombieSweep(\Yii::$app->db, $c); } catch (\Throwable $e) { /* 不影响指纹 */ }
+		}
 		$r = \Yii::$app->db->createCommand(
 			"SELECT
 			   (SELECT COALESCE(MAX(id),0)   FROM tbl_order_items WHERE shop_code = :c1) AS it,
@@ -2864,6 +3115,16 @@ trait TblgoodsCommonTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$r = $this->tableCleanCore($this->posTableCtx($data), $data);
+		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
+	}
+
+
+	/** 撤台（进行中订单整单作废） 路由：index.php?r=tblgoods/table-order-cancel */
+	public function actionTableOrderCancel()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$r = $this->tableOrderCancelCore($this->posTableCtx($data), $data);
 		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
 	}
 
@@ -2936,9 +3197,9 @@ trait TblgoodsCommonTrait
 
 	/**
 	 * 退菜（点餐宝/收银端：进行中订单按行退菜） 路由：index.php?r=tblgoods/order-item-return
-	 * POST JSON: { orderId, itemId, qty, reason, operatorNo, device }
+	 * POST JSON: { orderId, itemId, qty, reason, operatorNo, device, returnPassword? }
 	 * 规则：
-	 *   - 仅「进行中」订单可退；店长/管理员才可操作（服务员提示找店长）
+	 *   - 仅「进行中」订单可退；店长/管理员/老板免密，其余角色须带本人退菜密码（店长端员工账号中设置）
 	 *   - 已上桌数量（served_qty）不可退；退菜后重算订单金额并回补库存
 	 *   - 写操作日志，所有端（收银机/点餐宝）共享同一份账
 	 */
@@ -2954,10 +3215,19 @@ trait TblgoodsCommonTrait
 		$qty     = (int)($data['qty'] ?? 0);
 		$reason  = mb_substr(trim((string)($data['reason'] ?? '顾客改单')), 0, 100);
 
-		// 权限：店长/管理员
+		// 权限：店长/管理员免密；收银员等须输入本人退菜密码
 		$op = $this->findCashier($ctx['opNo']);
-		if (!$op || !in_array($op->role, ['店长', '管理员'], true)) {
-			return ['success' => false, 'message' => '退菜需要店长账号操作，请联系店长'];
+		if (!$op) {
+			return ['success' => false, 'code' => 'NO_OPERATOR', 'message' => '未识别到操作员，请重新登录'];
+		}
+		$rpState = $this->checkReturnPassword($op, (string)($data['returnPassword'] ?? ''));
+		if ($rpState !== true) {
+			$msgMap = [
+				'NO_RETURN_PWD'  => '该账号尚未设置退菜密码，请让店长在员工账号中设置',
+				'NEED_RETURN_PWD' => '退菜需要输入退菜密码',
+				'BAD_RETURN_PWD' => '退菜密码不正确',
+			];
+			return ['success' => false, 'code' => $rpState, 'message' => $msgMap[$rpState] ?? '退菜未授权'];
 		}
 
 		if ($orderId <= 0 || $itemId <= 0 || $qty <= 0) {
@@ -2985,13 +3255,54 @@ trait TblgoodsCommonTrait
 				throw new \Exception('「' . $item['product_name'] . '」最多可退 ' . $returnable . ' 份');
 			}
 
-			// 退菜标记 + 重算订单金额
+			// 退菜标记 + 重算订单金额/件数/菜品数/Dishes（四处口径必须一起动，否则报表与桌台会虚高）
 			$db->createCommand()->update('tbl_order_items',
 				['return_qty' => (int)$item['return_qty'] + $qty], ['id' => $itemId])->execute();
-			$newAmount = round((float)$db->createCommand(
-				'SELECT COALESCE(SUM(price * (qty - return_qty)), 0) FROM tbl_order_items WHERE order_id = :o AND shop_code = :c',
-				[':o' => $orderId, ':c' => $ctx['shopCode']])->queryScalar(), 2);
-			$db->createCommand()->update('tbl_orders', ['Amount' => $newAmount], ['Id' => $orderId])->execute();
+
+			$rows = $db->createCommand(
+				'SELECT product_name, price, qty, return_qty, combo_id FROM tbl_order_items
+				  WHERE order_id = :o AND shop_code = :c ORDER BY id ASC',
+				[':o' => $orderId, ':c' => $ctx['shopCode']])->queryAll();
+			$newAmount = 0.0;
+			$newQty = 0;
+			$dishMap = [];
+			foreach ($rows as $r) {
+				$eff = (int)$r['qty'] - (int)$r['return_qty'];
+				if ($eff < 0) $eff = 0;
+				$newAmount += (float)$r['price'] * $eff;
+				// 套餐子菜行（price=0）不另计件数，与下单时的口径保持一致
+				if ((int)$r['combo_id'] === 0 || (float)$r['price'] > 0) $newQty += $eff;
+				if ($eff > 0) {
+					// 与下单汇总同口径：按 菜名+单价 聚合，数量累加
+					$nm = (string)$r['product_name'];
+					$key = $nm . '|' . round((float)$r['price'], 2);
+					if (!isset($dishMap[$key])) {
+						$dishMap[$key] = ['name' => $nm, 'price' => round((float)$r['price'], 2), 'qty' => 0];
+					}
+					$dishMap[$key]['qty'] += $eff;
+				}
+			}
+			$newAmount = round($newAmount, 2);
+			$dishes = array_values($dishMap);
+
+			$db->createCommand()->update('tbl_orders', [
+				'Amount' => $newAmount,
+				'Subtotal' => $newAmount,
+				'QtyCount' => $newQty,
+				'ItemCount' => count($dishes),
+				'Dishes' => json_encode($dishes, JSON_UNESCAPED_UNICODE),
+			], ['Id' => $orderId])->execute();
+
+			// 同步桌台（否则桌台卡片金额/件数会停在退菜前，与订单对不上）
+			$tableId = (int)$db->createCommand(
+				'SELECT Id FROM tbl_tables WHERE OrderId = :o AND shop_code = :c ORDER BY Id ASC LIMIT 1',
+				[':o' => $orderId, ':c' => $ctx['shopCode']])->queryScalar();
+			if ($tableId > 0) {
+				$db->createCommand()->update('tbl_tables', [
+					'OrderedCount' => $newQty,
+					'Amount' => $newAmount,
+				], ['Id' => $tableId])->execute();
+			}
 
 			// 库存回补（启用库存管控的菜品）
 			$this->stockReturnBackCore($db, $ctx['shopCode'],
@@ -3015,7 +3326,33 @@ trait TblgoodsCommonTrait
 	}
 
 
+	/**
+	 * 校验退菜密码（员工个人密码，店长端员工账号中设置，4-8 位数字）
+	 * - 店长 / 管理员 / 老板：免密（与原「店长/管理员才可退菜」的放行范围一致，老板权限最高不额外卡）
+	 * - 其余角色：比对本人 return_password_hash
+	 * @return true|string true=通过，其余为失败原因码（NO_RETURN_PWD / NEED_RETURN_PWD / BAD_RETURN_PWD）
+	 */
+	private function checkReturnPassword($op, $pwd)
+	{
+		if (in_array((string)$op->role, ['店长', '管理员', '老板'], true)) {
+			return true;
+		}
+		$hash = (string)\Yii::$app->db->createCommand(
+			'SELECT return_password_hash FROM tbl_cashiers WHERE id = :id LIMIT 1',
+			[':id' => (int)$op->id])->queryScalar();
+		if ($hash === '') {
+			return 'NO_RETURN_PWD';
+		}
+		$pwd = trim($pwd);
+		if ($pwd === '') {
+			return 'NEED_RETURN_PWD';
+		}
+		return password_verify($pwd, $hash) ? true : 'BAD_RETURN_PWD';
+	}
+
+
 	/** 桌台结账 / 收款（一次性收清剩余） 路由：index.php?r=tblgoods/table-checkout */
+
 	public function actionTableCheckout()
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
@@ -4927,6 +5264,10 @@ trait TblgoodsCommonTrait
 			'amount'       => round((float)$r['Amount'], 2),
 			'subtotal'     => round((float)$r['Subtotal'], 2),
 			'discount'     => round((float)$r['Discount'], 2),
+			// 仅用于单据展示「应收合计 = 菜品 + 服务费 − 各类优惠」；金额计算仍以结账内核为准
+			'serviceFee'   => round((float)($r['ServiceFee'] ?? 0), 2),
+			'serviceMode'  => (string)($r['ServiceMode'] ?? ''),
+			'serviceRate'  => round((float)($r['ServiceRate'] ?? 0), 2),
 			'itemCount'    => (int)$r['ItemCount'],
 			'qtyCount'     => (int)$r['QtyCount'],
 			'memberName'   => (string)$r['MemberName'],
@@ -6119,6 +6460,8 @@ trait TblgoodsCommonTrait
 		$status = trim((string)($data['status'] ?? ''));
 
 		$where = $this->posOrderWhere($data, $params);
+		// 「全部」不显示已作废（废弃桌台自动释放产生，0 菜品无资金意义；追溯走操作日志）
+		if ($status === '') $where[] = "o.Status <> '已作废'";
 		$w = ' WHERE ' . implode(' AND ', $where);
 
 		// ---- 待审批 tab：退单申请单 ----
@@ -6155,7 +6498,7 @@ trait TblgoodsCommonTrait
 			return $this->bossOk([
 				'list' => $list, 'total' => $pendingCount, 'page' => 1, 'pageSize' => $pageSize,
 				'pages' => 1,
-				'counts' => ['all' => (int)$db->createCommand('SELECT COUNT(*) FROM tbl_orders WHERE shop_code = :c', [':c' => $shopCode])->queryScalar(),
+				'counts' => ['all' => (int)$db->createCommand("SELECT COUNT(*) FROM tbl_orders WHERE shop_code = :c AND Status <> '已作废'", [':c' => $shopCode])->queryScalar(),
 					'ongoing' => (int)$db->createCommand("SELECT COUNT(*) FROM tbl_orders WHERE shop_code = :c AND Status = '进行中'", [':c' => $shopCode])->queryScalar(),
 					'done' => 0, 'pending' => 0, 'refunded' => 0, 'approval' => $pendingCount],
 				'today' => ['count' => (int)$st['done'], 'amount' => round((float)$st['total'], 2)],
@@ -6587,6 +6930,7 @@ trait TblgoodsCommonTrait
 		$db = \Yii::$app->db;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$where = $this->posOrderWhere($data, $params);
+		if (trim((string)($data['status'] ?? '')) === '') $where[] = "o.Status <> '已作废'";
 		$w = ' WHERE ' . implode(' AND ', $where);
 		$rows = $db->createCommand('SELECT o.* FROM tbl_orders o' . $w . ' ORDER BY o.Id DESC LIMIT 2000', $params)->queryAll();
 		$out = [];

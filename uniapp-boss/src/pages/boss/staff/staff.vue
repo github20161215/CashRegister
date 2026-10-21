@@ -90,6 +90,8 @@
                 <text class="mono">工号 {{ it.employeeNo }}</text>
                 <text v-if="it.phone" class="dot">·</text>
                 <text v-if="it.phone">{{ it.phone }}</text>
+                <text v-if="it.hasReturnPwd" class="dot">·</text>
+                <text v-if="it.hasReturnPwd" class="rp-tag">退菜密码已设</text>
               </view>
             </view>
             <view class="right">
@@ -173,6 +175,18 @@
           </view>
         </view>
 
+        <view class="fl">
+          收银退菜密码
+          <text class="fl-hint">4-8 位数字，收银员退菜时输入</text>
+        </view>
+        <view class="pwd-wrap">
+          <input class="ipt" v-model="form.returnPassword" type="number" maxlength="8"
+            :placeholder="returnPwdPh" placeholder-class="ph" />
+          <view v-if="form.hasReturnPwd && !form.clearReturnPwd" class="clear-pwd" @click="doClearReturnPwd">清除</view>
+        </view>
+        <view v-if="form.hasReturnPwd && !form.clearReturnPwd" class="fl-tip">已设置，留空则不修改</view>
+        <view v-else-if="form.clearReturnPwd" class="fl-tip warn">保存后清除，收银员将退不了菜</view>
+
         <view class="dlg-btns">
           <view class="dbtn ghost" @click="closeForm">取消</view>
           <view class="dbtn main" :class="{ dim: form.saving }" @click="save">
@@ -212,7 +226,10 @@ export default {
         phone: '',
         password: '',
         role: '',
-        showPwd: false
+        showPwd: false,
+        returnPassword: '',
+        hasReturnPwd: false,
+        clearReturnPwd: false
       }
     }
   },
@@ -220,6 +237,10 @@ export default {
     filteredList() {
       if (!this.filter) return this.list
       return this.list.filter(it => it.role === this.filter)
+    },
+    returnPwdPh() {
+      if (this.form.hasReturnPwd && !this.form.clearReturnPwd) return '已设置，留空不修改'
+      return this.form.id ? '不填则不修改' : '可不填，4-8 位数字'
     }
   },
   onLoad() {
@@ -306,8 +327,16 @@ export default {
         phone: '',
         password: '',
         role: it ? it.role : (this.roles[0] || '店长'),
-        showPwd: false
+        showPwd: false,
+        returnPassword: '',
+        hasReturnPwd: !!(it && it.hasReturnPwd),
+        clearReturnPwd: false
       }
+    },
+
+    doClearReturnPwd() {
+      this.form.returnPassword = ''
+      this.form.clearReturnPwd = true
     },
 
     closeForm() {
@@ -339,6 +368,11 @@ export default {
         uni.showToast({ title: '新密码至少 6 位', icon: 'none' })
         return
       }
+      const returnPwd = (this.form.returnPassword || '').trim()
+      if (returnPwd && !/^\d{4,8}$/.test(returnPwd)) {
+        uni.showToast({ title: '退菜密码只能是 4-8 位数字', icon: 'none' })
+        return
+      }
 
       this.form.saving = true
       try {
@@ -348,6 +382,8 @@ export default {
           name,
           phone,
           password,
+          returnPassword: returnPwd,
+          clearReturnPassword: !!this.form.clearReturnPwd,
           role: this.form.role,
           status: '启用'
         })
@@ -599,6 +635,7 @@ export default {
 }
 .mono { font-family: 'SF Mono', Consolas, monospace; }
 .dot { color: #CBD5E1; }
+.rp-tag { color: #16A34A; }
 
 .right {
   flex: 0 0 auto;
@@ -709,6 +746,17 @@ export default {
   color: #8A94A6;
   margin: 13px 0 7px 3px;
 }
+.fl-hint {
+  font-size: 11.5px;
+  color: #B6C0CE;
+  margin-left: 4px;
+}
+.fl-tip {
+  font-size: 11.5px;
+  color: #98A2B3;
+  margin: 6px 0 0 3px;
+}
+.fl-tip.warn { color: #EA580C; }
 .ipt {
   height: 47px;
   border-radius: 12px;
@@ -728,6 +776,15 @@ export default {
   top: 50%;
   transform: translateY(-50%);
   color: #8A94A6;
+}
+.clear-pwd {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 12.5px;
+  color: #DC2626;
+  padding: 5px 6px;
 }
 .dlg-btns { display: flex; gap: 11px; margin-top: 22px; }
 .dbtn {

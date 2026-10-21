@@ -641,11 +641,22 @@ trait TblgoodsKdsTrait
 		$db = \Yii::$app->db;
 		$affected = 0;
 
+		// 票号解析：KDS 屏传票号 id；收银端点餐页只有明细行号，传 itemId。
+		// 两种都支持，避免为了催菜再让前端反查一次。
+		$ids = [];
+		foreach ((array)($data['items'] ?? []) as $it) {
+			$id = (int)($it['id'] ?? 0);
+			if ($id <= 0 && (int)($it['itemId'] ?? 0) > 0) {
+				$id = (int)$db->createCommand(
+					'SELECT id FROM tbl_kds_tickets WHERE item_id = :i AND shop_code = :c LIMIT 1',
+					[':i' => (int)$it['itemId'], ':c' => $shop])->queryScalar();
+			}
+			if ($id > 0) $ids[] = $id;
+		}
+
 		if ($flag === 'none') {
 			// 清除全部标记
-			foreach ((array)($data['items'] ?? []) as $it) {
-				$id = (int)($it['id'] ?? 0);
-				if ($id <= 0) continue;
+			foreach ($ids as $id) {
 				$db->createCommand()->update('tbl_kds_tickets',
 					['call_flag' => 0, 'cook_flag' => 0, 'rush_flag' => 0, 'rush_at' => null],
 					['id' => $id, 'shop_code' => $shop])->execute();
@@ -656,9 +667,7 @@ trait TblgoodsKdsTrait
 			if ($flag === 'rush') $upd['rush_at'] = $on ? date('Y-m-d H:i:s') : null;
 			if ($flag === 'call' && $on) $upd['cook_flag'] = 0;   // 等叫与起菜互斥
 			if ($flag === 'cook' && $on) $upd['call_flag'] = 0;
-			foreach ((array)($data['items'] ?? []) as $it) {
-				$id = (int)($it['id'] ?? 0);
-				if ($id <= 0) continue;
+			foreach ($ids as $id) {
 				$db->createCommand()->update('tbl_kds_tickets', $upd, ['id' => $id, 'shop_code' => $shop])->execute();
 				$affected++;
 			}

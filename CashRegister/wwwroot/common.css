@@ -33,22 +33,47 @@
    导致 el.hidden = true 关不掉弹窗。这里统一让 hidden 属性始终生效。 */
 [hidden] { display: none !important; }
 
-/* ===== 全屏模式：右上角「关闭软件」按钮（common.js 注入，全站生效） ===== */
-#appCloseBtn {
+/* ===== 全屏模式：右上角窗口按钮（common.js 注入，全站生效）=====
+   无边框全屏下没有系统标题栏，这里自绘一组「最小化 / 向下还原 / 退出」。
+   整体做成一个深色胶囊，与弹窗里那个浅色圆形 ✕ 在颜色和形状上明显区分，
+   避免收银员把「关弹窗」点成「退软件」。 */
+#appWinBtns {
     position: fixed;
     top: 8px;
     right: 8px;
     z-index: 99999;
-    width: 28px;
-    height: 28px;
+    display: flex;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.45);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+#appWinBtns .app-win-btn {
+    width: 26px;
+    height: 26px;
     padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    border-radius: 8px;
-    background: rgba(0, 0, 0, 0.28);
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
     color: #fff;
     font-size: 13px;
     line-height: 1;
     cursor: pointer;
-    transition: background 0.2s, border-color 0.2s;
+    transition: background 0.2s;
 }
-#appCloseBtn:hover { background: #f54a45; border-color: #f54a45; }
+#appWinBtns .app-win-btn:hover { background: rgba(255, 255, 255, 0.22); }
+#appWinBtns #appCloseBtn:hover { background: #f54a45; }
+
+/* 弹窗/抽屉标题栏右侧让位：窗口按钮胶囊固定占 right 8 + 宽约 92px，
+   标题栏右侧留 108px，弹窗的 ✕ 永远落在胶囊左边，两者不会再重合。 */
+.modal-head,
+.modal-header,
+.dialog-head,
+.dialog-header,
+.drawer-head { padding-right: 108px !important; }
+
+/* 页面顶栏右侧同样让位：几乎每页右上角都有操作按钮（保存/导出/新增…），
+   不让位会被悬浮的窗口按钮胶囊压住。 */
+.topbar,
+.admin-header { padding-right: 104px !important; }

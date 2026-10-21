@@ -100,6 +100,11 @@
 
     /** 返回上一页（由 C# 宿主执行 WebView 后退） */
     App.back = function () {
+        // 防连点：700ms 内只发一次。宿主侧也有防抖，这里先挡一道，
+        // 免得连点把「尚未完成的导航」打断（表现为白屏）。
+        var now = Date.now();
+        if (App._backAt && now - App._backAt < 700) return;
+        App._backAt = now;
         App.post({ action: 'goBack' });
     };
 
@@ -413,24 +418,51 @@ window.addEventListener('load', function () {
     setInterval(App.cdClock, 60000);
 });
 
-/* ===== 全屏模式：右上角「关闭软件」按钮（所有页面注入，登录页也有） ===== */
+/* ===== 全屏模式：右上角窗口按钮（所有页面注入，登录页也有）=====
+ * 无边框全屏下没有系统标题栏，收银机又不一定配键盘鼠标，
+ * 这里自绘「最小化 / 向下还原 / 退出」三个按钮，走 C# 宿主动作。
+ * 形状做成深色胶囊，与弹窗里的浅色圆形 ✕ 区分开（见 common.css）。 */
 (function () {
-    function injectCloseBtn() {
-        if (document.getElementById('appCloseBtn')) return;
-        var b = document.createElement('button');
-        b.id = 'appCloseBtn';
-        b.type = 'button';
-        b.title = '关闭收银系统';
-        b.innerHTML = '&#10005;';
-        b.addEventListener('click', function () {
+    function injectWinBtns() {
+        if (document.getElementById('appWinBtns')) return;
+        var wrap = document.createElement('div');
+        wrap.id = 'appWinBtns';
+        wrap.innerHTML =
+            '<button type="button" class="app-win-btn" id="appMinBtn" title="最小化到任务栏">&#8212;</button>' +
+            '<button type="button" class="app-win-btn" id="appRestoreBtn" title="向下还原">&#10064;</button>' +
+            '<button type="button" class="app-win-btn" id="appCloseBtn" title="关闭收银系统">&#10005;</button>';
+        document.body.appendChild(wrap);
+
+        // 最小化：窗口收到任务栏，桌面露出来（对应「不配键鼠也能回桌面」）
+        wrap.querySelector('#appMinBtn').addEventListener('click', function () {
+            App.post({ action: 'appMinimize' });
+        });
+
+        // 向下还原 / 最大化：无边框模式下来回切，避免出现系统标题栏与自绘按钮重复
+        wrap.querySelector('#appRestoreBtn').addEventListener('click', function () {
+            App.post({ action: 'appRestoreDown' });
+        });
+
+        // 退出：二次确认，防止误触直接关掉收银台
+        wrap.querySelector('#appCloseBtn').addEventListener('click', function () {
             if (window.confirm('确定退出收银系统吗？')) App.post({ action: 'appClose' });
         });
-        document.body.appendChild(b);
+
+        // 宿主回报窗口状态后同步按钮文案（向下还原 ↔ 最大化）
+        App.onMessage(function (e) {
+            var m = e && e.data;
+            if (!m || m.action !== 'appWindowState') return;
+            var btn = document.getElementById('appRestoreBtn');
+            if (!btn) return;
+            var max = !!(m.data && m.data.maximized);
+            btn.title = max ? '向下还原' : '最大化';
+            btn.innerHTML = max ? '&#10064;' : '&#9633;';
+        });
     }
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', injectCloseBtn);
+        document.addEventListener('DOMContentLoaded', injectWinBtns);
     } else {
-        injectCloseBtn();
+        injectWinBtns();
     }
 })();
 

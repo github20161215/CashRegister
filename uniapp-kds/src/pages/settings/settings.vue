@@ -120,7 +120,7 @@
             <view class="row-card" @click="openModal('merge')">
               <view class="row-main">
                 <view class="row-title-row"><text class="row-title">同一订单，合并相同菜</text>
-                  <view class="switch" :class="{ on: conf.mergeSameOrder }"><view class="dot"></view></view>
+                  <view class="switch" :class="{ on: conf.mergeSameOrder !== false }"><view class="dot"></view></view>
                 </view>
                 <view class="row-sub">同一订单内同一次或多次下单的同一菜品，五项完全相同则合并</view>
               </view>

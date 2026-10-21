@@ -70,11 +70,16 @@ function initHomeStatus() {
         pull();
         setInterval(pull, 60000);
 
-        // 「桌台点餐」卡片：与桌台图同源（复用宿主已有的 loadTables → renderTables 通道，
-        // 因此顾客扫码下单/其它端开台后首页数字也会跟着走，不再写死）。每 30 秒拉一次。
+        // 「桌台点餐」卡片：与桌台图同源（复用宿主 loadTables → renderTables 通道）。
+        // 实时性升级：改为与桌台图一致的 1.5 秒 table-ping 指纹轮询，指纹变化才拉一次
+        // 全量 loadTables——顾客扫码开台/下单约 1.5 秒内反映到首页数字，不再等 30 秒。
         const pullTables = () => App.post({ action: 'loadTables' });
+        const pingTables = () => {
+            if (document.hidden) return;
+            App.post({ action: 'tablePing' });
+        };
         pullTables();
-        setInterval(pullTables, 30000);
+        setInterval(pingTables, 1500);
     } else {
         // 浏览器调试：占位
         renderHomeStatus({ success: false, revenue: 0, orders: 0, avg: 0, revPrevWeek: 0, printer: null });
@@ -170,21 +175,23 @@ function goToShift()    { App.navTo('shift'); }
 function goToMore()     { App.navTo('more'); }
 
 /**
- * 收银点单：快捷收款 —— 不进桌台、不进点菜页，直接打开结账页。
- * 服务端 table-default 每次生成一笔 0000 新单（不占桌、不续旧单），
- * 回执 → defaultTableResult → 写入结账上下文（无菜品、金额由收银员在结账页输入）→ 跳结账页。
+ * 收银点单：快捷单（桌号 0000），先进点餐页点菜，点完再结账。
+ * 2026.10.21.7 起：首页主卡片改为「先点餐、后结账」；纯输金额收款保留在点餐页「直接收款」按钮里。
+ * 进来时本地写 0000 上下文（覆盖遗留桌台），首次提交菜品时服务端才建单——
+ * 不点菜退出 = 不产生任何订单（2026.10.21.5 的延迟建单规则不变）。
  */
-var enteringCashier = false;
 function goToCashier() {
-    if (!App.isWebView) { App.navTo('pay'); return; }   // 浏览器调试：直接进结账页
-    if (enteringCashier) return;
-    enteringCashier = true;
-    App.toast('正在打开收银结账…');
-    App.post({
-        action: 'loadDefaultTable',
-        data: { operatorNo: App.operatorNo(), device: App.deviceName() }
-    });
+    try {
+        sessionStorage.setItem('currentTable', JSON.stringify({
+            tableId: 0, tableNo: '0000', area: '默认', people: 1,
+            waiter: '', orderId: 0, state: 'new'
+        }));
+    } catch (e) { /* 忽略 */ }
+    App.post({ action: 'navigate', page: 'diancan' });
 }
+
+// 首页桌台指纹（table-ping 回执记录；与 tables.js 同一策略：变化才拉全量）
+var homeTablePing = '';
 
 App.onMessage(function (event) {
     var msg = event && event.data ? event.data : {};
@@ -192,6 +199,14 @@ App.onMessage(function (event) {
     // 首页营业统计 + 小票机状态回执
     if (msg.action === 'homeStatusResult') {
         renderHomeStatus(msg.data || {});
+        return;
+    }
+
+    // 桌台变更指纹回执：与上次不同 → 拉一次全量 loadTables 刷新卡片数字
+    if (msg.action === 'tablePingResult') {
+        const fp = (msg.data && msg.data.success && msg.data.data && msg.data.data.fingerprint) || '';
+        if (fp && homeTablePing && homeTablePing !== fp) App.post({ action: 'loadTables' });
+        if (fp) homeTablePing = fp;
         return;
     }
 
@@ -211,24 +226,4 @@ App.onMessage(function (event) {
         renderShopInfo(d);
         return;
     }
-
-    if (msg.action !== 'defaultTableResult') return;
-    enteringCashier = false;
-    var d = msg.data || {};
-    if (!d.success) {
-        App.toast(d.message || '无法进入收银结账，请检查收银服务', 'error');
-        return;
-    }
-    var t = d.data || {};
-    try {
-        // 快捷收款上下文：无菜品、金额由收银员在结账页输入（结账页据此显示「快捷收款」面板）
-        sessionStorage.setItem('checkoutData', JSON.stringify({
-            items: [], totalAmount: 0,
-            orderId: t.orderId || 0, orderNo: '',
-            tableNo: t.tableNo || '0000', area: t.area || '',
-            people: t.people || 1, waiter: t.waiter || '',
-            openTime: '', durationMin: 0, remark: '', dishCount: 0
-        }));
-    } catch (e) { /* 忽略 */ }
-    App.post({ action: 'navigate', page: 'pay' });
 });

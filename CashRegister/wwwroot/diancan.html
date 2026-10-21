@@ -63,7 +63,13 @@
 
                 <div class="panel-scroll">
                     <div id="orderedSection" hidden>
-                        <div class="section-title gray">已下单 · 只读（上错 / 多上走「64退单确认」）</div>
+                        <div class="section-head">
+                            <span class="section-title gray">已下单（勾选可催菜 / 退菜）</span>
+                            <span class="ordered-tools">
+                                <button class="mini-btn" id="btnRush" onclick="rushSelected()" disabled>催菜</button>
+                                <button class="mini-btn danger" id="btnReturn" onclick="returnSelected()" disabled>退菜</button>
+                            </span>
+                        </div>
                         <div id="orderedList"></div>
                     </div>
 
@@ -81,6 +87,17 @@
                     </div>
                     <div class="total-line">
                         <span>整单合计</span><span id="totalAmount" class="total-price">¥0.00</span>
+                    </div>
+                    <div class="more-row">
+                        <button class="btn-mini-ghost" onclick="focusMenu()">＋ 加菜</button>
+                        <button class="btn-mini-ghost" onclick="goQuickPay()" title="不点菜，直接输金额收款">💳 直接收款</button>
+                        <button class="btn-mini-ghost" id="btnMore" onclick="toggleMore()">⋯ 更多操作</button>
+                    </div>
+                    <div id="moreMenu" class="more-menu" hidden>
+                        <button onclick="pickTable('move')">转台</button>
+                        <button onclick="pickTable('merge')">并台</button>
+                        <button onclick="cancelOrder()">撤台（整单作废）</button>
+                        <button onclick="printPrebill()">打印预结单</button>
                     </div>
                     <div class="footer-btns">
                         <button class="btn-ghost2" id="btnCheckout" onclick="goPay()">去结账 · ¥0.00</button>
@@ -139,6 +156,44 @@
             <div class="dialog-btns">
                 <button class="btn-plain" onclick="closeModal('remarkMask')">取消</button>
                 <button class="btn-primary" onclick="saveRemark()">保存备注</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 转台 / 并台：目标桌台选择 -->
+    <div id="pickMask" class="mask" hidden>
+        <div class="dialog">
+            <div class="dialog-title" id="pickTitle">选择目标桌台</div>
+            <div class="pick-list" id="pickList"></div>
+            <div class="dialog-btns">
+                <button class="btn-plain" onclick="closeModal('pickMask')">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 通用确认（退菜 / 撤台） -->
+    <div id="confirmMask" class="mask" hidden>
+        <div class="dialog">
+            <div class="dialog-title" id="confirmTitle">确认</div>
+            <div class="confirm-text" id="confirmText"></div>
+            <div class="dialog-btns">
+                <button class="btn-plain" onclick="closeModal('confirmMask')">取消</button>
+                <button class="btn-primary" id="confirmOk" onclick="confirmYes()">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 退菜授权：收银员输退菜密码（店长/管理员免密） -->
+    <div id="pwdMask" class="mask" hidden>
+        <div class="dialog">
+            <div class="dialog-title">退菜授权<span class="sub">需退菜密码</span></div>
+            <div class="pwd-tip" id="pwdTip"></div>
+            <input id="pwdInput" class="dialog-input pwd-input" type="password"
+                   inputmode="numeric" maxlength="8" autocomplete="off" placeholder="退菜密码" />
+            <div class="pwd-err" id="pwdErr" hidden></div>
+            <div class="dialog-btns">
+                <button class="btn-plain" onclick="closePwdModal()">取消</button>
+                <button class="btn-primary" onclick="submitReturnPwd()">确定</button>
             </div>
         </div>
     </div>

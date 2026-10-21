@@ -7,7 +7,7 @@
  *   暂存     App.post({action:'stockCountSave', data:{id,items:[{productId,actualQty}]}}) → stockCountSaveResult
  *   提交     App.post({action:'stockCountSubmit', data:{id,items,operatorNo}}) → stockCountSubmitResult
  *   记录     App.post({action:'stockCountList', data:{page}}) → stockCountListResult
- *   分类     App.post({action:'categoryList'}) → categoryListResult（复用商品分类接口）
+ *   分类     App.post({action:'stockList'}) → stockListResult 取 data.categories 填分类下拉（无独立分类接口）
  */
 (function () {
     'use strict';

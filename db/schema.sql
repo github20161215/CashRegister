@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS `tbl_cashiers` (
   `name` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '姓名',
   `phone` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '手机号',
   `password_hash` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '密码哈希',
+  `return_password_hash` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '收银退菜密码哈希（NULL=未设置）',
   `role` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '收银员' COMMENT '角色：收银员/店长/管理员',
   `parttime` tinyint(1) NOT NULL DEFAULT '0' COMMENT '是否兼职收银',
   `shop_code` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '所属门店编号',
@@ -712,6 +713,7 @@ CREATE TABLE IF NOT EXISTS `tbl_orders` (
   `TableNo` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '桌号',
   `People` tinyint DEFAULT '0' COMMENT '就餐人数',
   `Status` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '订单状态',
+  `merged_into_id` int unsigned NOT NULL DEFAULT '0' COMMENT '并入的主订单 Id（0=独立单）',
   `Time` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '下单时间',
   `Cashier` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '收银员',
   `Waiter` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '服务员',
@@ -747,6 +749,7 @@ CREATE TABLE IF NOT EXISTS `tbl_orders` (
   `HoldReminderAt` datetime DEFAULT NULL COMMENT '稍后提醒时间',
   `RefundAmount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '退款金额',
   `RefundAt` datetime DEFAULT NULL,
+  KEY `idx_merge_group` (`shop_code`,`merged_into_id`),
   PRIMARY KEY (`Id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=52 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='订单';
 
@@ -1462,6 +1465,7 @@ CREATE TABLE IF NOT EXISTS `tbl_tables` (
   `Amount` double DEFAULT '0' COMMENT '消费金额当前桌累计消费',
   `Duration` int DEFAULT '0' COMMENT '用餐时长单位：分钟',
   `OrderId` int DEFAULT '0' COMMENT '关联订单 ID绑定主订单编号',
+  `MergeTo` int NOT NULL DEFAULT '0' COMMENT '已并入的主桌 Id（0=未并台）',
   `CustomerName` varchar(100) DEFAULT NULL COMMENT '客户姓名预订人姓名',
   `ReservedTime` varchar(100) DEFAULT NULL COMMENT '预订时间预定到店时间',
   `RemainingTime` varchar(100) DEFAULT NULL COMMENT '剩余等待时间预订倒计时',

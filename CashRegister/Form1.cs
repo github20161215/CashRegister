@@ -4,6 +4,7 @@ using System.Drawing.Printing;
 using System.IO;
 using System.Net.NetworkInformation;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -39,6 +40,13 @@ namespace CashRegister
         // ===== 网络状态监测 =====
         private System.Windows.Forms.Timer netTimer;   // 定时轮询（默认 10 秒）
         private string _lastNetState = null;           // 上次推送的状态，避免同一状态重复刷
+
+        // ===== 页面导航防抖（连点返回白屏）=====
+        // 连点两次返回，第二次 GoBack 会打断第一次尚未完成的导航，WebView2 停在半截 → 白屏。
+        // 三处保护：600ms 防抖、导航进行中忽略、拦下「返回登录页」。
+        private int _navInFlight = 0;                   // 1 = 有导航未完成
+        private DateTime _navStartedAt = DateTime.MinValue;
+        private DateTime _lastBackAt = DateTime.MinValue;
 
         public Form1()
         {
@@ -144,10 +152,26 @@ namespace CashRegister
 
             // 加载失败时给出提示，并写入日志便于排查
             webView.CoreWebView2.NavigationStarting += (s, e) =>
+            {
                 Log("开始导航: " + e.Uri);
+                _navInFlight = 1;
+                _navStartedAt = DateTime.UtcNow;
+
+                // 返回操作落到登录页时拦下来：登录页会自动跳转，来回弹容易白屏。
+                bool fromBack = _lastBackAt != DateTime.MinValue
+                                && (DateTime.UtcNow - _lastBackAt).TotalMilliseconds < 1000;
+                if (fromBack
+                    && (e.Uri ?? "").IndexOf("/login.html", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    e.Cancel = true;
+                    Log("返回目标是登录页，已改为回工作台");
+                    BeginInvoke(new Action(() => webView.CoreWebView2.Navigate("http://app.local/main.html")));
+                }
+            };
 
             webView.CoreWebView2.NavigationCompleted += async (s, e) =>
             {
+                _navInFlight = 0;
                 Log($"导航完成: IsSuccess={e.IsSuccess}, Status={e.WebErrorStatus}");
                 if (!e.IsSuccess)
                 {
@@ -564,6 +588,37 @@ namespace CashRegister
                 this.FormBorderStyle = FormBorderStyle.None;
                 this.WindowState = FormWindowState.Maximized;
             }
+            PushWindowState();
+        }
+
+        /// <summary>
+        /// 「向下还原」：最大化 → 居中窗口（桌面露出来，方便不配键鼠的收银员回到 Windows）；
+        /// 窗口态 → 重新最大化。全程保持无边框，避免系统标题栏和页面自绘按钮重复。
+        /// </summary>
+        private void SetRestoreDown(bool restore)
+        {
+            if (restore)
+            {
+                var wa = Screen.FromControl(this).WorkingArea;
+                int w = Math.Max(640, Math.Min(1200, wa.Width - 80));
+                int h = Math.Max(480, Math.Min(760, wa.Height - 80));
+                this.FormBorderStyle = FormBorderStyle.None;
+                this.WindowState = FormWindowState.Normal;
+                this.Size = new Size(w, h);
+                this.Location = new Point(wa.Left + (wa.Width - w) / 2, wa.Top + (wa.Height - h) / 2);
+            }
+            else
+            {
+                this.FormBorderStyle = FormBorderStyle.None;
+                this.WindowState = FormWindowState.Maximized;
+            }
+            PushWindowState();
+        }
+
+        /// <summary>把当前「是否最大化」回报给页面，页面据此切换「向下还原 / 最大化」按钮文案</summary>
+        private void PushWindowState()
+        {
+            PushToPage("appWindowState", new { maximized = this.WindowState == FormWindowState.Maximized });
         }
 
         // 简易日志（写在 exe 目录下 webview.log）
@@ -603,6 +658,92 @@ namespace CashRegister
                     new { action = "renderTables", data }, JsonOpts));
             }
             catch (Exception ex) { Log("刷新桌台数据失败: " + ex.Message); }
+        }
+
+        // ===== 自动升级（设置 → 系统升级）=====
+        private bool _updating;
+
+        /// <summary>
+        /// 下载并安装最新增量包。成功后由 upgrade.ps1 关掉本程序、覆盖文件并重新启动，
+        /// 所以这里只负责「检查 → 下载 → 校验 md5 → 拉起安装脚本 → 退出」。
+        /// </summary>
+        private async Task RunUpdateAsync()
+        {
+            if (_updating) return;
+            _updating = true;
+            void Send(string action, object data) => PushToPage(action, data);
+
+            try
+            {
+                Send("updateResult", new { success = true, message = "正在检查更新…", phase = "check" });
+                var info = await UpdateService.CheckAsync(api.BaseUrl, 10);
+                if (!info.Ok)
+                {
+                    Send("updateResult", new { success = false, message = info.Message, phase = "check" });
+                    return;
+                }
+                if (!info.HasUpdate)
+                {
+                    Send("updateResult", new { success = false, message = "当前已是最新版本（" + info.Current + "）", phase = "check" });
+                    return;
+                }
+                if (!info.CanApply || string.IsNullOrWhiteSpace(info.Url))
+                {
+                    Send("updateResult", new { success = false, message = info.BlockReason.Length > 0 ? info.BlockReason : "没有可用的增量包", phase = "check" });
+                    return;
+                }
+
+                Send("updateResult", new { success = true, message = "正在下载 " + info.Latest + "…", phase = "download" });
+                var last = 0;
+                var progress = new Progress<(long got, long total)>(p =>
+                {
+                    int pct = p.total > 0 ? (int)(p.got * 100 / p.total) : 0;
+                    if (pct == last) return;          // 1% 粒度，避免刷爆页面
+                    last = pct;
+                    Send("updateProgress", new { percent = pct, got = p.got, total = p.total });
+                });
+                string zip = await UpdateService.DownloadAsync(info.Url, info.Size, progress);
+
+                if (info.Size > 0)
+                {
+                    long real = new FileInfo(zip).Length;
+                    if (real != info.Size)
+                    {
+                        try { File.Delete(zip); } catch { }
+                        Send("updateResult", new { success = false, message = $"安装包大小不符（应为 {info.Size} 字节，实际 {real}），请重试", phase = "verify" });
+                        return;
+                    }
+                }
+                if (!string.IsNullOrWhiteSpace(info.Md5))
+                {
+                    string realMd5 = UpdateService.Md5OfFile(zip);
+                    if (!string.Equals(realMd5, info.Md5, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { File.Delete(zip); } catch { }
+                        Send("updateResult", new { success = false, message = "安装包校验失败（md5 不一致），已删除，请重试", phase = "verify" });
+                        return;
+                    }
+                }
+
+                Send("updateResult", new { success = true, message = "正在安装，程序会自动重启…", phase = "install" });
+                UpdateService.StartInstaller(zip, force: true);
+                Log("自动升级：已拉起 upgrade.ps1，包 " + zip);
+
+                await Task.Delay(1500);              // 让页面把提示显示完整
+                BeginInvoke((Action)(() =>
+                {
+                    try { Application.Exit(); } catch { }
+                }));
+            }
+            catch (Exception ex)
+            {
+                Log("自动升级失败: " + ex.Message);
+                Send("updateResult", new { success = false, message = "升级失败：" + ex.Message, phase = "error" });
+            }
+            finally
+            {
+                _updating = false;
+            }
         }
 
         // 处理网页发来的消息
@@ -965,6 +1106,27 @@ namespace CashRegister
                     await PostTableResult(tableMergeResult);
                     break;
 
+                //桌台：撤台（进行中订单整单作废）
+                case "cancelTableOrder":
+                    var tableCancelResult = await api.TableOrderCancelAsync(JsonSerializer.Deserialize<Dictionary<string, object>>(
+                        root.GetProperty("data").GetRawText())!);
+                    await PostTableResult(tableCancelResult);
+                    break;
+
+                //后厨：催菜 / 等叫 / 起菜
+                case "kdsFlag":
+                    var kdsFlagResult = await api.KdsFlagAsync(JsonSerializer.Deserialize<Dictionary<string, object>>(
+                        root.GetProperty("data").GetRawText())!);
+                    await PostTableResult(kdsFlagResult);
+                    break;
+
+                //点餐：按明细行退菜
+                case "orderItemReturn":
+                    var itemReturnResult = await api.OrderItemReturnAsync(JsonSerializer.Deserialize<Dictionary<string, object>>(
+                        root.GetProperty("data").GetRawText())!);
+                    await PostTableResult(itemReturnResult);
+                    break;
+
                 //点餐：加载菜单（tbl_products + 菜品规格组 + 在售套餐）
                 case "loadPosMenu":
                     var posMenu = await api.GetPosMenuAsync();
@@ -997,6 +1159,7 @@ namespace CashRegister
                     bool orderOk = false;
                     string orderMsg = "网络异常，请检查收银服务";
                     string stockTip = "";
+                    long newOrderId = 0;
                     try
                     {
                         var raw = await api.PostRawAsync("table-order-submit", orderReq);
@@ -1005,21 +1168,31 @@ namespace CashRegister
                         orderOk = oroot.TryGetProperty("success", out var okEl) && okEl.ValueKind == JsonValueKind.True;
                         if (oroot.TryGetProperty("message", out var msgEl) && msgEl.ValueKind == JsonValueKind.String)
                             orderMsg = msgEl.GetString() ?? "";
-                        if (oroot.TryGetProperty("data", out var dEl) && dEl.ValueKind == JsonValueKind.Object &&
-                            dEl.TryGetProperty("stockTip", out var tipEl) && tipEl.ValueKind == JsonValueKind.String)
-                            stockTip = tipEl.GetString() ?? "";
+                        if (oroot.TryGetProperty("data", out var dEl) && dEl.ValueKind == JsonValueKind.Object)
+                        {
+                            if (dEl.TryGetProperty("stockTip", out var tipEl) && tipEl.ValueKind == JsonValueKind.String)
+                                stockTip = tipEl.GetString() ?? "";
+                            // 快捷单延迟建单：首次下单由服务端建新单，回执带新 orderId。
+                            // 不透传的话前端写回分支永远不成立，二次下单会重复建单。
+                            if (dEl.TryGetProperty("orderId", out var oidEl) && oidEl.ValueKind == JsonValueKind.Number)
+                                newOrderId = oidEl.GetInt64();
+                        }
                     }
                     catch (Exception ex)
                     {
                         Log("点餐下单失败: " + ex.Message);
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
-                        new { action = "tableActionResult", data = new { success = orderOk, message = orderMsg, stockTip } }, JsonOpts));
+                        new { action = "tableActionResult", data = new { success = orderOk, message = orderMsg, stockTip, orderId = newOrderId } }, JsonOpts));
                     if (orderOk)
                     {
                         try
                         {
-                            var orderRefresh = await api.GetTableOrderDetailAsync(orderReq);
+                            // 快捷单首次下单后 orderReq.orderId 仍是 0，刷新明细必须改用回执新单号，
+                            // 否则后端按桌台找不到进行中订单，明细刷新必然报「桌台尚未开台」。
+                            var refreshReq = new Dictionary<string, object>(orderReq);
+                            if (newOrderId > 0) refreshReq["orderId"] = newOrderId;
+                            var orderRefresh = await api.GetTableOrderDetailAsync(refreshReq);
                             webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                                 new { action = "renderTableOrder", data = orderRefresh }, JsonOpts));
                         }
@@ -1170,7 +1343,21 @@ namespace CashRegister
                         break;
                     }
 
-                // ---------- 全屏模式：关闭软件 / 软键盘弹出收回 ----------
+                // ---------- 全屏模式：窗口控制 / 软键盘弹出收回 ----------
+                // 无边框全屏没有系统标题栏，页面上那组自绘按钮（common.js 注入）走这三个动作。
+                case "appMinimize":
+                    this.BeginInvoke((Action)(() => { try { this.WindowState = FormWindowState.Minimized; } catch { } }));
+                    break;
+
+                // 向下还原 ↔ 最大化来回切（无边框，不切出系统标题栏）
+                case "appRestoreDown":
+                    this.BeginInvoke((Action)(() =>
+                    {
+                        try { SetRestoreDown(this.WindowState == FormWindowState.Maximized); }
+                        catch (Exception ex) { Log("窗口还原失败：" + ex.Message); }
+                    }));
+                    break;
+
                 case "appClose":
                     this.BeginInvoke((Action)(() => { try { this.Close(); } catch { } }));
                     break;
@@ -1402,10 +1589,6 @@ namespace CashRegister
 
                 case "stockCountList":
                     await RelayPosApi("stock-count-list", CaseData(root), "stockCountListResult");
-                    break;
-
-                case "stockCountDetail":
-                    await RelayPosApi("stock-count-detail", CaseData(root), "stockCountDetailResult");
                     break;
 
                 case "stockSupplierList":
@@ -2083,6 +2266,19 @@ namespace CashRegister
                         break;
                     }
 
+                // 自动升级：检查清单（只读，不改任何文件）
+                case "checkUpdate":
+                    {
+                        var r = await UpdateService.CheckAsync(api.BaseUrl);
+                        PushToPage("checkUpdateResult", r);
+                        break;
+                    }
+
+                // 自动升级：下载 → 校验 → 交给 upgrade.ps1 安装（成功后本程序自动退出并重启）
+                case "doUpdate":
+                    _ = RunUpdateAsync();
+                    break;
+
                 // 登录
                 case "login":
                     {
@@ -2347,11 +2543,28 @@ namespace CashRegister
 
                 // 返回工作台
                 case "goBack":
-                    if (webView.CoreWebView2.CanGoBack)
-                        webView.CoreWebView2.GoBack();
-                    else
-                        webView.CoreWebView2.Navigate("http://app.local/main.html");
-                    break;
+                    {
+                        // 防连点：600ms 内只认一次；导航未完成时忽略（导航超过 3 秒视为卡死放行）。
+                        var nowUtc = DateTime.UtcNow;
+                        if (_lastBackAt != DateTime.MinValue
+                            && (nowUtc - _lastBackAt).TotalMilliseconds < 600)
+                        {
+                            Log("返回被防抖忽略（600ms 内重复点击）");
+                            break;
+                        }
+                        if (Volatile.Read(ref _navInFlight) == 1
+                            && (nowUtc - _navStartedAt).TotalMilliseconds < 3000)
+                        {
+                            Log("返回被忽略（上一次导航尚未完成）");
+                            break;
+                        }
+                        _lastBackAt = nowUtc;
+                        if (webView.CoreWebView2.CanGoBack)
+                            webView.CoreWebView2.GoBack();
+                        else
+                            webView.CoreWebView2.Navigate("http://app.local/main.html");
+                        break;
+                    }
 
                 // 统一导航（推荐用这个）
                 case "navigate":

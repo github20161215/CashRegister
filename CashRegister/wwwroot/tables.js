@@ -108,12 +108,33 @@
         state.list = data.list || [];
         state.summary = data.summary || state.summary;
         state.staff = data.staff || [];
+        announceZombie(data.zombie);
         if (state.activeArea !== '全部' && state.areas.indexOf(state.activeArea) < 0) {
             state.activeArea = '全部';
         }
         renderHead();
         renderAreas();
         renderGrid();
+    }
+
+    /** 废弃桌台（T-01）服务端提示：40 分钟零菜品自动释放、20 分钟零菜品提醒。
+     *  按内容去重：同一条提示只弹一次，防止 1.5 秒轮询反复打扰收银员。 */
+    function announceZombie(z) {
+        if (!z) return;
+        var rel = z.released || [], warn = z.warn || [];
+        var sig = rel.map(function (r) { return r.tableNo + '@' + r.minutes; }).join(',') +
+                  '|' + warn.map(function (w) { return w.tableNo + '@' + w.minutes; }).join(',');
+        if (sig === state.zombieSig) return;
+        var first = state.zombieSig === undefined;
+        state.zombieSig = sig;
+        if (first) return;   // 首次进页面不翻旧账，只提示「本次会话里新发生」的变化
+        rel.forEach(function (r) {
+            App.toast(App.escapeHtml(r.tableNo) + ' 空台已自动释放（开台 ' + r.minutes +
+                ' 分钟未点单，单据已作废）', 'warn');
+        });
+        warn.forEach(function (w) {
+            App.toast(App.escapeHtml(w.tableNo) + ' 已开台 ' + w.minutes + ' 分钟未点单，请确认', 'warn');
+        });
     }
 
     function visibleList() {

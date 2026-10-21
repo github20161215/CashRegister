@@ -124,7 +124,8 @@ export const boss = {
 
   /**
    * 员工账号保存（新增 / 修改）
-   * @param {object} acc { id?, name, phone, password?, role, status? }
+   * @param {object} acc { id?, name, phone, password?, role, status?, returnPassword?, clearReturnPassword? }
+   *   returnPassword：收银退菜密码（4-8 位数字），留空不修改；clearReturnPassword=true 清除
    */
   staffSave(acc) {
     return post('tblgoods/boss-staff-save', acc)

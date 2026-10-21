@@ -64,7 +64,9 @@ function chk(name, cond, extra) {
   r = await post('product/save', { name: '黑客商品', price: 0.01 })
   chk('product/save(改价/加菜) 拒绝', r.body.code === 401, JSON.stringify(r.body).slice(0, 80))
   r = await post('table/delete', { id: 1 })
-  chk('table/delete 拒绝', r.body.code === 401, JSON.stringify(r.body).slice(0, 80))
+  // 路由已随旧版下线（TbltablesController 无 actionDelete）→ Yii 返回 404；
+  // 若将来恢复该路由，则必须落防火墙返回 401 deny，二者都算合规
+  chk('table/delete 拒绝（401 或路由已下线 404）', r.body.code === 401 || r.status === 404, JSON.stringify(r.body).slice(0, 80))
   r = await post('tblgoods/pos-order-refund', { orderId: 1 })
   chk('pos-order-refund 拒绝', r.body.code === 401, JSON.stringify(r.body).slice(0, 80))
   r = await post('tblgoods/settings-save', { key: 'stock_hard_block', value: '0' })

@@ -7,6 +7,13 @@ let device = null;        // C# 本机信息
 let currentSection = 'shop';
 let renewPlan = 'life';
 
+// 自动升级状态（C# 真实查询结果）
+// loading=正在查；hasUpdate=有新版；canApply=本机版本有对应增量包；phase 非空表示升级进行中
+let updateState = {
+    loading: true, ok: false, current: '', latest: '', hasUpdate: false, canApply: false,
+    notes: [], message: '', releasedAt: '', blockReason: '', percent: -1, phase: '', error: ''
+};
+
 const DEFAULT_POS = {
     cashier: { autoEnter: false, autoCashbox: true, receiptCount: 1, roundMode: 'jiao', maxDiscount: 20, callPrefix: 'A-', allowNegative: false, forceCashCheck: true },
     hours: {
@@ -48,10 +55,20 @@ App.onMessage((event) => {
         if (d.success === false) { $('settingsPanel').innerHTML = '<div class="module-title">加载失败：' + esc(d.message) + '</div>'; return; }
         data = d.data;
         renderSection(currentSection);
+        // 设置读到后再决定要不要自动检查（升级设置里可关），避免和 settingsGet 抢请求
+        if (((data.pos || {}).upgrade || {}).autoCheck !== false) checkUpdate(false);
     } else if (msg.action === 'deviceInfoResult') {
         device = msg.data || {};
         updateTopSummary();
         if (currentSection === 'about' || currentSection === 'sync') renderSection(currentSection);
+    } else if (msg.action === 'checkUpdateResult') {
+        onUpdateChecked(msg.data || {});
+    } else if (msg.action === 'updateProgress') {
+        const d = msg.data || {};
+        updateState.percent = Number(d.percent) || 0;
+        if (currentSection === 'upgrade') renderSection('upgrade');
+    } else if (msg.action === 'updateResult') {
+        onUpdateResult(msg.data || {});
     } else if (msg.action === 'settingsSaveResult') {
         const d = msg.data || {};
         if (d.success === false) { App.toast(d.message || '保存失败', 'error'); return; }
@@ -73,9 +90,87 @@ App.onMessage((event) => {
 
 function updateTopSummary() {
     const shopName = (data && data.shop && data.shop.shop_name) || '';
-    const ver = device && device.appVersion ? '版本 v' + device.appVersion + '（已是最新）' : '';
+    const ver = updateState.current ? '版本 v' + updateState.current + (updateState.hasUpdate ? '（有新版本）' : '（已是最新）') : '';
     $('topSummary').textContent = [shopName, ver].filter(Boolean).join(' · ');
+    updateMenuBadge();
 }
+
+/** 左侧「系统升级」菜单的红点 */
+function updateMenuBadge() {
+    const item = document.querySelector('.menu-item[data-section="upgrade"]');
+    if (!item) return;
+    let dot = item.querySelector('.up-dot');
+    if (updateState.hasUpdate && !updateState.phase) {
+        if (!dot) {
+            dot = document.createElement('span');
+            dot.className = 'up-dot';
+            item.appendChild(dot);
+        }
+        dot.textContent = '有新版本';
+    } else if (dot) {
+        dot.remove();
+    }
+}
+
+/** 检查更新（manual=true 时给用户提示，否则静默） */
+function checkUpdate(manual) {
+    updateState.loading = true;
+    updateState.error = '';
+    App.post({ action: 'checkUpdate', data: {} });
+    if (manual) App.toast('正在检查更新…', 'info', 1200);
+    if (currentSection === 'upgrade') renderSection('upgrade');
+}
+window.checkUpdate = checkUpdate;
+
+function onUpdateChecked(d) {
+    updateState.loading = false;
+    if (d.ok === false) {
+        updateState.error = d.message || '检查更新失败';
+        updateState.ok = false;
+        // 检查失败时旧「有新版本」状态已不可信，一并清掉，避免红点残留
+        updateState.hasUpdate = false;
+        updateState.canApply = false;
+    } else {
+        updateState.ok = true;
+        updateState.error = '';
+        updateState.current = d.current || updateState.current;
+        updateState.latest = d.latest || '';
+        updateState.hasUpdate = !!d.hasUpdate;
+        updateState.canApply = !!d.canApply;
+        updateState.notes = d.notes || [];
+        updateState.releasedAt = d.releasedAt || '';
+        updateState.blockReason = d.blockReason || '';
+        updateState.message = d.message || '';
+        // 没在升级流程里时，百分比重置
+        if (!updateState.phase) updateState.percent = -1;
+    }
+    updateTopSummary();
+    if (currentSection === 'upgrade') renderSection('upgrade');
+}
+
+function onUpdateResult(d) {
+    updateState.phase = d.phase || '';
+    updateState.message = d.message || '';
+    if (d.success === false) {
+        updateState.phase = '';
+        updateState.percent = -1;
+        updateTopSummary(); // phase 清掉后同步菜单红点（否则停留在「升级中」态）
+        App.toast(d.message || '升级失败', 'error', 4000);
+    }
+    if (currentSection === 'upgrade') renderSection('upgrade');
+}
+
+/** 点「立即升级」：确认后交给 C# 下载安装，程序会自己重启 */
+window.startUpdate = function () {
+    if (updateState.phase) { App.toast('正在升级，请稍候…', 'warn'); return; }
+    const tip = '升级到 v' + (updateState.latest || '') + ' 后收银机会自动关闭并重新打开。\n请确认当前没有正在结账的订单，升级过程中不要断电。\n\n现在开始升级吗？';
+    if (!(App.confirm ? App.confirm(tip) : window.confirm(tip))) return;
+    updateState.phase = 'check';
+    updateState.message = '正在检查更新…';
+    updateState.percent = -1;
+    renderSection('upgrade');
+    App.post({ action: 'doUpdate', data: {} });
+};
 
 function switchSection(el) {
     document.querySelectorAll('.menu-item').forEach(m => m.classList.remove('active'));
@@ -616,44 +711,103 @@ function renderJump(title, desc, page) {
 }
 window.openPage = function (page) { App.post({ action: 'navigate', page }); };
 
-// ============ 系统升级（设计稿 43） ============
+// ============ 系统升级（真实：查清单 → 下载 → 校验 → 调 upgrade.ps1 安装） ============
 function renderUpgrade() {
     const u = pos().upgrade || {};
-    const ver = device && device.appVersion ? 'v' + device.appVersion : '';
-    return `
-        <div class="module-title">升级方式</div>
-        <div class="module-sub">默认策略：自动下载、凌晨闲时安装、升级前先备份</div>
-        <div class="upgrade-ok">
-            <span class="uo-check">✓</span>
+    const cur = updateState.current || (device && device.appVersion) || '—';
+    const pct = updateState.percent;
+    const latest = updateState.latest || '';
+    let banner = '';
+
+    if (updateState.phase) {
+        const phaseText = {
+            check: '正在检查最新版本…',
+            download: '正在下载安装包…',
+            verify: '正在校验安装包…',
+            install: '正在安装，收银机会自动重启…'
+        }[updateState.phase] || updateState.message || '正在升级…';
+        banner = `
+        <div class="up-banner busy">
+            <span class="up-ico">⬇</span>
             <div style="flex:1;">
-                <div style="font-weight:600;">当前已是最新版本 ${esc(ver)}</div>
-                <div style="font-size:13px;color:#10b981;margin-top:4px;">上次检查：今天 06:30 · 下次自动检查：今晚打烊后</div>
+                <div class="up-t">${esc(phaseText)}</div>
+                <div class="up-s">${pct >= 0 ? '已下载 ' + pct + '% · 请勿关闭程序或断电' : '请勿关闭程序或断电'}</div>
+                ${pct >= 0 ? `<div class="up-bar"><i style="width:${pct}%"></i></div>` : ''}
             </div>
-            <button class="btn-ghost" onclick="App.toast('已是最新版本', 'success')">⟳ 立即检查</button>
+        </div>`;
+    } else if (updateState.loading) {
+        banner = `
+        <div class="up-banner busy">
+            <span class="up-ico">⟳</span>
+            <div style="flex:1;">
+                <div class="up-t">正在检查最新版本…</div>
+                <div class="up-s">正在连接升级服务器</div>
+            </div>
+        </div>`;
+    } else if (updateState.error) {
+        banner = `
+        <div class="up-banner error">
+            <span class="up-ico">!</span>
+            <div style="flex:1;">
+                <div class="up-t">检查更新失败</div>
+                <div class="up-s">${esc(updateState.error)}</div>
+            </div>
+            <button class="btn-ghost" onclick="checkUpdate(true)">⟳ 重试</button>
+        </div>`;
+    } else if (updateState.hasUpdate && updateState.canApply) {
+        banner = `
+        <div class="up-banner new">
+            <span class="up-ico">🎉</span>
+            <div style="flex:1;">
+                <div class="up-t">发现新版本 v${esc(latest)}</div>
+                <div class="up-s">当前 v${esc(cur)}${updateState.releasedAt ? ' · 发布于 ' + esc(updateState.releasedAt) : ''} · 一键升级，装完自动重启</div>
+            </div>
+            <button class="btn-primary" onclick="startUpdate()">立即升级</button>
+        </div>`;
+    } else if (updateState.hasUpdate && !updateState.canApply) {
+        banner = `
+        <div class="up-banner warn">
+            <span class="up-ico">!</span>
+            <div style="flex:1;">
+                <div class="up-t">有新版本 v${esc(latest)}，但这台机器不能一键升级</div>
+                <div class="up-s">${esc(updateState.blockReason || '请下载完整安装包升级')}</div>
+            </div>
+            <button class="btn-ghost" onclick="checkUpdate(true)">⟳ 重新检查</button>
+        </div>`;
+    } else {
+        banner = `
+        <div class="up-banner ok">
+            <span class="up-ico">✓</span>
+            <div style="flex:1;">
+                <div class="up-t">当前已是最新版本 v${esc(cur)}</div>
+                <div class="up-s">有新版本时这里会自动提醒，点一下就能升级</div>
+            </div>
+            <button class="btn-ghost" onclick="checkUpdate(true)">⟳ 立即检查</button>
+        </div>`;
+    }
+
+    const notes = (updateState.notes || []).map(n => `<li>${esc(n)}</li>`).join('');
+
+    return `
+        <div class="module-title">版本更新</div>
+        <div class="module-sub">进入本页会自动检查；有新版本时左侧菜单亮红点</div>
+        ${banner}
+
+        <div class="form-row-item">
+            <div class="form-label-block"><div class="form-label">自动检查更新</div><div class="form-desc">每次打开设置页自动查一次；关闭后只能手动点「立即检查」</div></div>
+            <div class="form-control"><label class="switch"><input type="checkbox" id="upAutoCheck" ${u.autoCheck !== false ? 'checked' : ''}><span class="slider"></span></label></div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">升级通道</div><div class="form-desc">内测版功能新但可能有瑕疵，门店建议稳定版</div></div>
-            <div class="form-control"><div class="segment" id="upChannel">${['稳定版', '内测版'].map(v => `<button data-v="${v}" class="${(u.channel || '稳定版') === v ? 'active' : ''}" onclick="segPick(this)">${v}</button>`).join('')}</div></div>
+            <div class="form-label-block"><div class="form-label">升级前自动备份</div><div class="form-desc">升级前把门店后端地址备份到安装目录 backups\，旧版本文件保留可回滚</div></div>
+            <div class="form-control"><span class="status-tag opened">始终开启</span></div>
         </div>
-        <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">自动下载更新包</div><div class="form-desc">有新版本时后台下载，下完提示，不自动装</div></div>
-            <div class="form-control"><label class="switch"><input type="checkbox" id="upAutoDl" ${u.autoDownload ? 'checked' : ''}><span class="slider"></span></label></div>
-        </div>
-        <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">闲时自动安装</div><div class="form-desc">打烊后凌晨安装并重启，营业高峰绝不升级</div></div>
-            <div class="form-control"><input type="text" id="upInstallAt" value="${esc(u.installAt || '03:00')}" style="width:100px;"> <span style="color:#999;">点</span></div>
-        </div>
-        <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">升级前自动备份</div><div class="form-desc">升级失败可一键回滚到上一版本和数据</div></div>
-            <div class="form-control"><label class="switch"><input type="checkbox" id="upBackup" ${u.backupFirst ? 'checked' : ''}><span class="slider"></span></label></div>
-        </div>
-        <div class="module-title" style="margin-top:30px;">更新记录</div>
-        <div class="module-sub">每次升级都写清「了什么」，出问题好对照版本</div>
+
+        <div class="module-title" style="margin-top:30px;">更新内容</div>
+        <div class="module-sub">升级包附带说明，出问题好对照版本</div>
         <div class="changelog">
-            <div class="cl-item"><span class="cl-tag current">当前</span><b>${esc(ver)}</b><span class="cl-date">2026-10-03</span><div class="cl-desc">设置中心真实化：门店资料 / 营业时间 / 点单显示 / 支付方式 落库</div></div>
-            <div class="cl-item"><span class="cl-tag">历史</span><b>v1.9.0</b><span class="cl-date">2026-10-02</span><div class="cl-desc">库存管理上线：启用库存开关 / 进货 / 盘点 / 供应商</div></div>
-            <div class="cl-item"><span class="cl-tag">历史</span><b>v1.8.0</b><span class="cl-date">2026-10-01</span><div class="cl-desc">会员 / 交接班 / 券积分短信 / 订单报表</div></div>
-            <div class="cl-item"><span class="cl-tag">初装</span><b>v1.0.0</b><span class="cl-date">2026-09-29</span><div class="cl-desc">门店初装版本：点单 / 结账 / 会员 / 打印 / 交接班</div></div>
+            <div class="cl-item"><span class="cl-tag current">当前</span><b>v${esc(cur)}</b><span class="cl-date">${esc(updateState.releasedAt || '')}</span>
+                <div class="cl-desc">${notes ? '<ul class="up-notes">' + notes + '</ul>' : '暂无新版本说明'}</div>
+            </div>
         </div>
     `;
 }
@@ -922,7 +1076,8 @@ function collectSection(section) {
         // 同步给点单页（localStorage，点单页下次进入生效）
         try { localStorage.setItem('posDisplay', JSON.stringify(out.pos.display)); } catch (e) { }
     } else if (section === 'upgrade') {
-        out.pos = { upgrade: { channel: segV('upChannel'), autoDownload: chk('upAutoDl'), installAt: g('upInstallAt') || '03:00', backupFirst: chk('upBackup') } };
+        // 只保留真实生效的开关；升级方式由 C# UpdateService + upgrade.ps1 决定
+        out.pos = { upgrade: { channel: '稳定版', autoCheck: chk('upAutoCheck') !== false } };
     } else if (section === 'sync') {
         out.pos = { sync: { auto: chk('syAuto'), freq: segV('syFreq'), wifiOnly: chk('syWifi'), offlineSave: chk('syOffline'), retry: parseInt(g('syRetry')) || 3, autoBak: chk('syBak'), keepDays: parseInt(segV('syKeep')) || 15 } };
     } else if (section === 'license') {
