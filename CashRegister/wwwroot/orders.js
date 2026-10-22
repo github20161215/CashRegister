@@ -291,7 +291,7 @@
             html += '<div class="dp-card"><div class="dp-card-title">收款记录（' + d.payments.length + ' 笔）</div>';
             d.payments.forEach(function (p) {
                 html += '<div class="dish-row"><span>' + esc(PAY_NAMES[p.method] || p.method) +
-                    (p.payerName ? ' · ' + esc(p.payerName) : '') + ' <small>' + esc((p.paidAt || '').substring(5, 16)) + '</small></span><b>' + money(p.amount - p.changeAmount + p.balanceUsed) + '</b></div>';
+                    (p.payerName ? ' · ' + esc(p.payerName) : '') + ' <small>' + esc((p.paidAt || '').substring(5, 16)) + '</small></span><b>' + money(p.amount + p.balanceUsed) + '</b></div>';
             });
             html += '</div>';
         }
@@ -373,7 +373,7 @@
         var payments = (d.payments || []).map(function (p) {
             return { method: p.method, amount: p.amount, balanceUsed: p.balanceUsed, changeAmount: p.changeAmount, payerName: p.payerName };
         });
-        var received = (d.payments || []).reduce(function (s, p) { return s + (Number(p.amount) - Number(p.changeAmount || 0) + Number(p.balanceUsed || 0)); }, 0);
+        var received = (d.payments || []).reduce(function (s, p) { return s + (Number(p.amount) + Number(p.balanceUsed || 0)); }, 0);
         // 补打小票的应收必须与详情页同口径（菜品 + 服务费 − 各类优惠），
         // 否则小票上「应收金额」会小于下面「收款明细」的合计
         var fee = Number(d.serviceFee) || 0;
@@ -424,7 +424,7 @@
         if (d.status !== '已结账') { App.toast('仅已结账订单可以退单', 'warn'); return; }
         state.refundOrderId = d.id;
         state.refundAmount = (d.payments && d.payments.length)
-            ? d.payments.reduce(function (s, p) { return s + p.amount - p.changeAmount + p.balanceUsed; }, 0)
+            ? d.payments.reduce(function (s, p) { return s + p.amount + p.balanceUsed; }, 0)
             : d.amount;
         $('rfOrderNo').textContent = '#' + d.orderNo;
         $('rfTable').textContent = (d.tableNo || '—') + ' · ' + (d.people || 0) + ' 人';

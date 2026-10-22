@@ -95,13 +95,14 @@ export default {
         n(o.amount) + n(o.serviceFee) - disc
       ) * 100) / 100
     },
-    // 实收：按实际收款记录汇总（含会员余额抵扣、扣除找零）；无收款记录（进行中）回退应收。
+    // 实收：按实际收款记录汇总（含会员余额抵扣）。amount 本身已是本笔实收净额
+    // （收银/服务员端传 min(实付, 应收)），changeAmount 只是现金找零的展示信息，不可再减，否则重复扣找零。
     // 已退单订单原支付记录仍保留，需扣除退款金额
     received() {
       const o = this.o || {}
       const ps = o.payments || []
       if (!ps.length) return this.totalDue
-      let sum = ps.reduce((s, p) => s + (Number(p.amount) || 0) - (Number(p.changeAmount) || 0) + (Number(p.balanceUsed) || 0), 0)
+      let sum = ps.reduce((s, p) => s + (Number(p.amount) || 0) + (Number(p.balanceUsed) || 0), 0)
       if ((Number(o.refundAmount) || 0) > 0) sum -= Number(o.refundAmount) || 0
       return Math.round(sum * 100) / 100
     }

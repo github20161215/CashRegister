@@ -2484,7 +2484,7 @@ trait TblgoodsBossTrait
 	 * 老板端经营总览（设计稿 02-经营总览）
 	 * 路由：index.php?r=tblgoods/boss-dashboard
 	 * 返回：今日营收卡（较昨日增幅）+ 订单数/客单价/退款单 + 近7天营业额 + 今日支付构成
-	 * 口径与 reportsummary 一致：营业日起 08:00，实收 = amount - change_amount + balance_used，不含已退单
+	 * 口径与 reportsummary 一致：营业日起 08:00，实收 = amount + balance_used，不含已退单
 	 */
 	public function actionBossDashboard()
 	{
@@ -2516,7 +2516,7 @@ trait TblgoodsBossTrait
 		// —— 近 7 天营业额（自然日聚合，今天到当前时刻）——
 		$wStart = strtotime(date('Y-m-d 00:00:00', strtotime('-6 days')));
 		$wRows = \Yii::$app->db->createCommand(
-			"SELECT DATE_FORMAT(p.paid_at, '%Y-%m-%d') d, ROUND(SUM(p.amount - p.change_amount + p.balance_used), 2) amt
+			"SELECT DATE_FORMAT(p.paid_at, '%Y-%m-%d') d, ROUND(SUM(p.amount + p.balance_used), 2) amt
 			 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
 			 WHERE p.status='success' AND p.shop_code=:shop AND o.Status<>'已退单'
 			   AND p.paid_at >= :s AND p.paid_at < :e
@@ -2539,7 +2539,7 @@ trait TblgoodsBossTrait
 
 		// —— 今日支付构成（实收流水，口径同 reportsummary）——
 		$payRows = \Yii::$app->db->createCommand(
-			"SELECT p.method m, ROUND(SUM(p.amount - p.change_amount + p.balance_used), 2) amt
+			"SELECT p.method m, ROUND(SUM(p.amount + p.balance_used), 2) amt
 			 FROM tbl_order_payment p
 			 WHERE p.status='success' AND p.shop_code=:shop AND p.paid_at BETWEEN :s AND :e
 			 GROUP BY m",
@@ -2617,7 +2617,7 @@ trait TblgoodsBossTrait
 
 		// —— 核心指标（实收流水口径）——
 		$rev = (float)$db->createCommand(
-			"SELECT COALESCE(SUM(p.amount - p.change_amount + p.balance_used),0) FROM tbl_order_payment p
+			"SELECT COALESCE(SUM(p.amount + p.balance_used),0) FROM tbl_order_payment p
 			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
 			[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryScalar();
 		$recv = (float)$db->createCommand(
@@ -2636,13 +2636,13 @@ trait TblgoodsBossTrait
 
 		// —— 较上期增幅（等长前置区间）——
 		$prevRev = (float)$db->createCommand(
-			"SELECT COALESCE(SUM(p.amount - p.change_amount + p.balance_used),0) FROM tbl_order_payment p
+			"SELECT COALESCE(SUM(p.amount + p.balance_used),0) FROM tbl_order_payment p
 			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
 			[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s - ($e - $s)), ':e' => date('Y-m-d H:i:s', $s)])->queryScalar();
 		$growth = null;
 		if ($range === 'today') {
 			$prevRev = (float)$db->createCommand(
-				"SELECT COALESCE(SUM(p.amount - p.change_amount + p.balance_used),0) FROM tbl_order_payment p
+				"SELECT COALESCE(SUM(p.amount + p.balance_used),0) FROM tbl_order_payment p
 				 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
 				[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s - 86400), ':e' => date('Y-m-d H:i:s', $s - 86400 + ($e - $s))])->queryScalar();
 		}
@@ -2651,7 +2651,7 @@ trait TblgoodsBossTrait
 		// —— 支付构成 ——
 		$payments = ['scan' => 0.0, 'cash' => 0.0, 'card' => 0.0, 'member' => 0.0, 'group' => 0.0];
 		foreach ($db->createCommand(
-			"SELECT p.method m, ROUND(SUM(p.amount - p.change_amount + p.balance_used), 2) amt
+			"SELECT p.method m, ROUND(SUM(p.amount + p.balance_used), 2) amt
 			 FROM tbl_order_payment p
 			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e GROUP BY m",
 			[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryAll() as $r) {
@@ -2669,7 +2669,7 @@ trait TblgoodsBossTrait
 		if ($range === 'today') {
 			$map = [];
 			foreach ($db->createCommand(
-				"SELECT DATE_FORMAT(p.paid_at, '%H') h, ROUND(SUM(p.amount - p.change_amount + p.balance_used),2) amt
+				"SELECT DATE_FORMAT(p.paid_at, '%H') h, ROUND(SUM(p.amount + p.balance_used),2) amt
 				 FROM tbl_order_payment p
 				 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e GROUP BY h",
 				[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryAll() as $r) {
@@ -2682,7 +2682,7 @@ trait TblgoodsBossTrait
 		} else {
 			$map = [];
 			foreach ($db->createCommand(
-				"SELECT DATE_FORMAT(p.paid_at, '%Y-%m-%d') d, ROUND(SUM(p.amount - p.change_amount + p.balance_used),2) amt
+				"SELECT DATE_FORMAT(p.paid_at, '%Y-%m-%d') d, ROUND(SUM(p.amount + p.balance_used),2) amt
 				 FROM tbl_order_payment p
 				 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e GROUP BY d",
 				[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryAll() as $r) {
@@ -2901,12 +2901,12 @@ trait TblgoodsBossTrait
 			[':c' => $shop, ':s' => $s, ':e' => $e])->queryScalar();
 		// 实收合计（收款流水）
 		$received = (float)$db->createCommand(
-			"SELECT COALESCE(SUM(p.amount - p.change_amount + p.balance_used),0) FROM tbl_order_payment p
+			"SELECT COALESCE(SUM(p.amount + p.balance_used),0) FROM tbl_order_payment p
 			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
 			[':c' => $shop, ':s' => $s, ':e' => $e])->queryScalar();
 		// 退款
 		$refund = (float)$db->createCommand(
-			"SELECT COALESCE(SUM(p.amount - p.change_amount + p.balance_used),0) FROM tbl_order_payment p
+			"SELECT COALESCE(SUM(p.amount + p.balance_used),0) FROM tbl_order_payment p
 			 JOIN tbl_orders o ON o.Id = p.order_id
 			 WHERE p.status='success' AND p.shop_code=:c AND o.Status='已退单' AND p.paid_at BETWEEN :s AND :e",
 			[':c' => $shop, ':s' => $s, ':e' => $e])->queryScalar();
@@ -2919,7 +2919,7 @@ trait TblgoodsBossTrait
 		// 支付渠道分账
 		$channels = [];
 		foreach ($db->createCommand(
-			"SELECT p.method m, COUNT(*) n, ROUND(SUM(p.amount - p.change_amount + p.balance_used),2) amt
+			"SELECT p.method m, COUNT(*) n, ROUND(SUM(p.amount + p.balance_used),2) amt
 			 FROM tbl_order_payment p
 			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e GROUP BY m ORDER BY amt DESC",
 			[':c' => $shop, ':s' => $s, ':e' => $e])->queryAll() as $r) {

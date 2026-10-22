@@ -11,7 +11,7 @@ if (PHP_SAPI !== 'cli') exit("只能命令行运行\n");
 const MC   = 'A07C-95D8-5FF0-52D5-B6C1-345A-63F7-A3C8';
 const EMP  = 'GX1027';
 const MARK = 'SMOKE-QO快捷单回归';
-$BASE = 'http://127.0.0.1:8081';
+$BASE = getenv('TEST_BASE') ?: 'http://127.0.0.1:8081';   // 可用 TEST_BASE 指定（如后端挂在 8083）
 $KEEP = in_array('--keep', $argv, true);
 
 function db(): PDO {

@@ -6630,7 +6630,7 @@ trait TblgoodsCommonTrait
 	private function posOrderPaidTotal($db, $order)
 	{
 		$got = (float)$db->createCommand(
-			"SELECT COALESCE(SUM(amount - change_amount + balance_used),0) FROM tbl_order_payment
+			"SELECT COALESCE(SUM(amount + balance_used),0) FROM tbl_order_payment
 			  WHERE order_id = :i AND status = 'success'", [':i' => (int)$order['Id']])->queryScalar();
 		return round($got > 0.001 ? $got : (float)$order['Amount'], 2);
 	}
@@ -7041,7 +7041,7 @@ trait TblgoodsCommonTrait
 		foreach ($pays as $p) {
 			$key = $methodKey[(string)$p['method']] ?? 'scan';
 			// 本笔实收 = 收款金额 − 找零 + 会员余额抵扣
-			$got = round((float)$p['amount'] - (float)$p['change_amount'] + (float)$p['balance_used'], 2);
+			$got = round((float)$p['amount'] + (float)$p['balance_used'], 2);
 			$map[$key] = round($map[$key] + $got, 2);
 
 			$ono = (string)$p['order_no'];
@@ -7454,7 +7454,7 @@ trait TblgoodsCommonTrait
 		// 趋势：今日按小时（08:00–22:00），其余按日
 		if ($range === 'today') {
 			$rows = \Yii::$app->db->createCommand(
-				"SELECT DATE_FORMAT(p.paid_at, '%H:00') h, ROUND(SUM(p.amount - p.change_amount + p.balance_used), 2) amt
+				"SELECT DATE_FORMAT(p.paid_at, '%H:00') h, ROUND(SUM(p.amount + p.balance_used), 2) amt
 				 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
 				 WHERE p.status='success' AND p.shop_code=:shop AND o.Status<>'已退单'
 				   AND p.paid_at BETWEEN :s AND :e GROUP BY h",
@@ -7470,7 +7470,7 @@ trait TblgoodsCommonTrait
 			$granularity = 'hour';
 		} else {
 			$rows = \Yii::$app->db->createCommand(
-				"SELECT DATE_FORMAT(p.paid_at, '%m-%d') d, ROUND(SUM(p.amount - p.change_amount + p.balance_used), 2) amt
+				"SELECT DATE_FORMAT(p.paid_at, '%m-%d') d, ROUND(SUM(p.amount + p.balance_used), 2) amt
 				 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
 				 WHERE p.status='success' AND p.shop_code=:shop AND o.Status<>'已退单'
 				   AND p.paid_at BETWEEN :s AND :e GROUP BY d",
@@ -7488,7 +7488,7 @@ trait TblgoodsCommonTrait
 
 		// 支付方式构成（按实收流水）
 		$payRows = \Yii::$app->db->createCommand(
-			"SELECT p.method m, ROUND(SUM(p.amount - p.change_amount + p.balance_used), 2) amt
+			"SELECT p.method m, ROUND(SUM(p.amount + p.balance_used), 2) amt
 			 FROM tbl_order_payment p
 			 WHERE p.status='success' AND p.shop_code=:shop AND p.paid_at BETWEEN :s AND :e
 			 GROUP BY m",
@@ -7570,7 +7570,7 @@ trait TblgoodsCommonTrait
 	{
 		$row = \Yii::$app->db->createCommand(
 			"SELECT COUNT(DISTINCT p.order_id) orders,
-					ROUND(SUM(p.amount - p.change_amount + p.balance_used), 2) revenue,
+					ROUND(SUM(p.amount + p.balance_used), 2) revenue,
 					COUNT(DISTINCT CASE WHEN o.TableNo <> '' THEN p.order_id END) dine_cnt,
 					COUNT(DISTINCT CASE WHEN p.paid_at >= DATE_FORMAT(p.paid_at, '%Y-%m-%d 11:00:00')
 						  AND p.paid_at <  DATE_FORMAT(p.paid_at, '%Y-%m-%d 14:00:00') THEN p.order_id END) lunch_cnt
@@ -7638,7 +7638,7 @@ trait TblgoodsCommonTrait
 		if ($has('summary')) {
 			$out['summary'] = \Yii::$app->db->createCommand(
 				"SELECT DATE(p.paid_at) d, COUNT(DISTINCT p.order_id) orders,
-						ROUND(SUM(p.amount - p.change_amount + p.balance_used), 2) revenue
+						ROUND(SUM(p.amount + p.balance_used), 2) revenue
 				 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
 				 WHERE p.status='success' AND p.shop_code=:shop AND o.Status<>'已退单'
 				   AND p.paid_at BETWEEN :s AND :e
@@ -7652,7 +7652,7 @@ trait TblgoodsCommonTrait
 			$out['detail'] = \Yii::$app->db->createCommand(
 				"SELECT o.Time t, o.OrderNo no, o.TableNo tbl, o.Status st, o.PayMethod pm,
 						o.Cashier cashier, ROUND(CASE WHEN o.Status='已退单' THEN o.RefundAmount ELSE 0 END, 2) refund,
-						ROUND((SELECT SUM(p.amount - p.change_amount + p.balance_used)
+						ROUND((SELECT SUM(p.amount + p.balance_used)
 							   FROM tbl_order_payment p WHERE p.order_id = o.Id AND p.status='success'), 2) received
 				 FROM tbl_orders o
 				 WHERE o.shop_code=:shop
@@ -7678,7 +7678,7 @@ trait TblgoodsCommonTrait
 		// ④ 支付方式构成
 		if ($has('pay')) {
 			$out['pay'] = \Yii::$app->db->createCommand(
-				"SELECT p.method m, COUNT(*) cnt, ROUND(SUM(p.amount - p.change_amount + p.balance_used), 2) amt
+				"SELECT p.method m, COUNT(*) cnt, ROUND(SUM(p.amount + p.balance_used), 2) amt
 				 FROM tbl_order_payment p
 				 WHERE p.status='success' AND p.shop_code=:shop AND p.paid_at BETWEEN :s AND :e
 				 GROUP BY m ORDER BY amt DESC",
