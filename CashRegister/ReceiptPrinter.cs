@@ -189,6 +189,13 @@ namespace CashRegister
             if (!string.IsNullOrWhiteSpace(r.Phone)) y = Center(g, "电话：" + r.Phone, fSmall, L, W, y, 1f);
             y = Hr(g, L, W, y);
 
+            // 收银点餐：顾客小票与结账小票都打同一个取餐号，并醒目放在单据头部。
+            if (!string.IsNullOrWhiteSpace(r.PickupNo))
+            {
+                y = Center(g, "取餐号  " + r.PickupNo, fTitle, L, W, y, 2f);
+                y = Center(g, "请凭此号等待叫号取餐", fSmall, L, W, y, 2f);
+            }
+
             // ---------- 单据信息 ----------
             if (!string.IsNullOrWhiteSpace(r.OrderNo)) y = KV(g, "单号", "#" + r.OrderNo, fNorm, L, W, y);
             if (!string.IsNullOrWhiteSpace(r.TableNo))
@@ -202,7 +209,8 @@ namespace CashRegister
             {
                 y = KV(g, "人数", r.People + " 人", fNorm, L, W, y);
             }
-            if (!string.IsNullOrWhiteSpace(r.OpenTime)) y = KV(g, "开台", r.OpenTime, fNorm, L, W, y);
+            if (!string.IsNullOrWhiteSpace(r.OpenTime))
+                y = KV(g, string.IsNullOrWhiteSpace(r.PickupNo) ? "开台" : "下单", r.OpenTime, fNorm, L, W, y);
             if (!string.IsNullOrWhiteSpace(r.Waiter)) y = KV(g, "服务员", r.Waiter, fNorm, L, W, y);
             if (!string.IsNullOrWhiteSpace(r.Operator)) y = KV(g, "收银员", r.Operator, fNorm, L, W, y);
             y = KV(g, "打印时间", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), fSmall, L, W, y);
@@ -225,7 +233,7 @@ namespace CashRegister
                     double amt = Math.Round(it.Price * qty, 2);
                     qtySum += qty;
                     amtSum = Math.Round(amtSum + amt, 2);
-                    y = ItemRow(g, fNorm, L, W, y, it.Name, it.Spec, qty, it.Price, amt);
+                    y = ItemRow(g, fNorm, L, W, y, it.Name, it.Spec, qty, it.Price, amt, it.Addon, it.Taste);
                 }
             }
 
@@ -544,8 +552,13 @@ namespace CashRegister
             return y + sz.Height + 1.5f;
         }
 
+        /// <summary>
+        /// 菜品行。规格跟在菜名后面；加料与做法各起一行缩进显示 ——
+        /// 客单/结账单上如果把它们塞进规格括号里，顾客和后厨都会漏看。
+        /// </summary>
         private static float ItemRow(Graphics g, Font f, float L, float W, float y,
-                                     string name, string spec, double qty, double price, double amt)
+                                     string name, string spec, double qty, double price, double amt,
+                                     string addon = "", string taste = "", Font fSub = null)
         {
             float x1 = L;
             float w1 = W * ColName - 2f;
@@ -564,6 +577,25 @@ namespace CashRegister
             float h4 = RightAt(g, Money(amt), f, x4 + W * (1 - ColName - ColQty - ColPrice), y);
 
             float h = Math.Max(szn.Height, Math.Max(h2, Math.Max(h3, h4)));
+
+            float subY = y + h;
+            Font fs = fSub ?? f;
+            if (!string.IsNullOrWhiteSpace(addon))
+            {
+                string addonLine = "＋加料：" + addon.Trim();
+                var sza = g.MeasureString(addonLine, fs, new SizeF(w1, 10000));
+                g.DrawString(addonLine, fs, Brushes.Black, new RectangleF(x1, subY, w1, sza.Height));
+                subY += sza.Height;
+                h += sza.Height;
+            }
+            if (!string.IsNullOrWhiteSpace(taste))
+            {
+                string tasteLine = "　做法：" + taste.Trim();
+                var szt = g.MeasureString(tasteLine, fs, new SizeF(w1, 10000));
+                g.DrawString(tasteLine, fs, Brushes.Black, new RectangleF(x1, subY, w1, szt.Height));
+                h += szt.Height;
+            }
+
             return y + h + 1.5f;
         }
     }

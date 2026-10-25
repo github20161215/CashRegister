@@ -169,6 +169,48 @@ export const useOrderStore = defineStore('order', {
           memberPrice: g.memberPrice != null ? Number(g.memberPrice) : null,
           memberDiscount: !!g.memberDiscount,
           promoDiscount: !!g.promoDiscount,
+          // 规格 / 加料 / SKU：后端 pos-menu 已按「菜品-组」ID 关系下发，这里透传给详情页使用
+          skuMode: !!g.skuMode,
+          specGroups: (g.specGroups || []).map(sg => ({
+            id: Number(sg.id),
+            name: String(sg.name || ''),
+            multi: !!sg.multi,
+            required: !!sg.required,
+            inSku: !!sg.inSku,
+            minSel: Number(sg.minSel) || 0,
+            maxSel: Number(sg.maxSel) || 0,
+            legacy: false,
+            items: (sg.items || []).map(it => ({
+              id: Number(it.id),
+              name: String(it.name || ''),
+              priceDiff: Number(it.priceDiff) || 0,
+              isDefault: !!it.isDefault
+            }))
+          })),
+          addonGroups: (g.addonGroups || []).map(ag => ({
+            id: Number(ag.id),
+            name: String(ag.name || ''),
+            multi: !!ag.multi,
+            required: !!ag.required,
+            minSel: Number(ag.minSel) || 0,
+            maxSel: Number(ag.maxSel) || 0,
+            legacy: false,
+            items: (ag.items || []).map(it => ({
+              id: Number(it.id),
+              name: String(it.name || ''),
+              price: Number(it.price) || 0
+            }))
+          })),
+          skus: (g.skus || []).map(s => ({
+            id: Number(s.id),
+            comboKey: String(s.comboKey || ''),
+            specItemIds: (s.specItemIds || []).map(Number),
+            name: String(s.name || ''),
+            price: Number(s.price) || 0,
+            memberPrice: s.memberPrice != null ? Number(s.memberPrice) : null,
+            stockQty: Number(s.stockQty) || 0,
+            useStock: !!s.useStock
+          })),
           // 后端只回相对路径（uploads/products/...），这里一次性补成绝对地址，
           // 菜单/详情/首页三处模板都直接用 g.image 即可
           image: imgUrl(g.image)
@@ -177,12 +219,19 @@ export const useOrderStore = defineStore('order', {
       }
     },
 
-    /** 加购物车（同名同规格同备注合并；统一存标准价，会员折扣在结算页按服务端口径预估） */
+    /**
+     * 购物车分组键：同一「菜品 + SKU 组合 + 规格项 + 加料项 + 备注」才合并成一行。
+     * 以前只比 spec 文本，「大份」和「大份 + 加蛋」文本相近就串成一行、加料被吃掉；
+     * 现在按 ID 组合判断，与服务端计价口径一致。
+     */
+    cartKey(it) {
+      const ids = (it.specItemIds || []).slice().sort((a, b) => a - b).join(',')
+      const aids = (it.addonItemIds || []).slice().sort((a, b) => a - b).join(',')
+      return [it.productId != null ? it.productId : it.id, it.skuId || 0, ids, aids, it.remark || ''].join('|')
+    },
+    /** 加购物车（统一存标准价，会员折扣在结算页按服务端口径预估） */
     addCart(item, qty = 1) {
-      const hit = this.cart.find(i =>
-        i.productId === item.id && (i.spec || '') === (item.spec || '') && (i.remark || '') === (item.remark || ''))
-      if (hit) hit.qty += qty
-      else this.cart.push({
+      const row = {
         productId: item.id,
         name: item.name,
         category: item.category,
@@ -190,9 +239,16 @@ export const useOrderStore = defineStore('order', {
         qty,
         spec: item.spec || '',
         remark: item.remark || '',
+        specItemIds: item.specItemIds || [],
+        addonItemIds: item.addonItemIds || [],
+        skuId: item.skuId || 0,
+        skuName: item.skuName || '',
         mPrice: item.memberPrice != null ? item.memberPrice : null,
         mDiscount: !!item.memberDiscount
-      })
+      }
+      const hit = this.cart.find(i => this.cartKey(i) === this.cartKey(row))
+      if (hit) hit.qty += qty
+      else this.cart.push(row)
     },
     changeQty(index, delta) {
       const it = this.cart[index]
@@ -202,6 +258,10 @@ export const useOrderStore = defineStore('order', {
     },
     clearCart() {
       this.cart = []
+    },
+    /** 该菜品是否已加入购物车（列表角标用） */
+    inCart(productId) {
+      return this.cart.some(i => i.productId === productId)
     },
     removeAt(index) {
       this.cart.splice(index, 1)

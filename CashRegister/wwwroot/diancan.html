@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>桌台点餐</title>
+    <title>点餐</title>
     <link rel="stylesheet" href="diancan.css">
 </head>
 <body>
@@ -11,9 +11,12 @@
         <!-- 顶栏 -->
         <header class="topbar">
             <button class="btn-back" onclick="goBack()">←</button>
-            <span class="page-title" id="pageTitle">桌台点餐 · 点菜</span>
+            <span class="page-title" id="pageTitle">点餐</span>
             <span class="table-info" id="tableInfo">当前桌台 —</span>
             <div class="top-actions">
+                <button class="btn-ghost" onclick="goHome()">
+                    <span class="ic">⌂</span> 返回桌面
+                </button>
                 <button class="btn-ghost" onclick="openMember()">
                     <span class="ic">👤</span> 会员
                 </button>
@@ -89,14 +92,13 @@
                         <span>整单合计</span><span id="totalAmount" class="total-price">¥0.00</span>
                     </div>
                     <div class="more-row">
-                        <button class="btn-mini-ghost" onclick="focusMenu()">＋ 加菜</button>
                         <button class="btn-mini-ghost" onclick="goQuickPay()" title="不点菜，直接输金额收款">💳 直接收款</button>
                         <button class="btn-mini-ghost" id="btnMore" onclick="toggleMore()">⋯ 更多操作</button>
                     </div>
                     <div id="moreMenu" class="more-menu" hidden>
-                        <button onclick="pickTable('move')">转台</button>
-                        <button onclick="pickTable('merge')">并台</button>
-                        <button onclick="cancelOrder()">撤台（整单作废）</button>
+                        <button id="btnMoveTable" onclick="pickTable('move')">转台</button>
+                        <button id="btnMergeTable" onclick="pickTable('merge')">并台</button>
+                        <button id="btnCancelOrder" onclick="cancelOrder()">撤台（整单作废）</button>
                         <button onclick="printPrebill()">打印预结单</button>
                     </div>
                     <div class="footer-btns">
@@ -108,28 +110,17 @@
         </div>
     </div>
 
-    <!-- 单品做法备注弹窗 -->
+    <!-- 规格 / 加料 / 做法 统一弹窗（规格与加料决定价格，做法只作备注） -->
     <div id="specMask" class="mask" hidden>
-        <div class="dialog">
-            <div class="dialog-title">做法 / 口味备注 <span id="specItemName" class="sub"></span></div>
+        <div class="dialog spec-dialog">
+            <div class="dialog-title">规格与做法 <span id="specItemName" class="sub"></span></div>
+            <div class="size-groups" id="specPickGroups"></div>
             <div class="spec-tags" id="specTags"></div>
             <input type="text" id="specInput" class="dialog-input" maxlength="50" placeholder="其他要求，如：微辣·免葱">
+            <div class="size-summary" id="specSummary"></div>
             <div class="dialog-btns">
                 <button class="btn-plain" onclick="closeModal('specMask')">取消</button>
-                <button class="btn-primary" onclick="saveSpec()">确定</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 规格选择弹窗（份量/辣度等，带加价） -->
-    <div id="sizeMask" class="mask" hidden>
-        <div class="dialog">
-            <div class="dialog-title">选择规格 <span id="sizeItemName" class="sub"></span></div>
-            <div class="size-groups" id="sizeGroups"></div>
-            <div class="size-summary" id="sizeSummary"></div>
-            <div class="dialog-btns">
-                <button class="btn-plain" onclick="closeModal('sizeMask')">取消</button>
-                <button class="btn-primary" onclick="confirmSizePick()">加入待下单</button>
+                <button class="btn-primary" id="specOkBtn" onclick="confirmSpecPick()">加入待下单</button>
             </div>
         </div>
     </div>
@@ -199,6 +190,8 @@
     </div>
 
     <script src="common.js"></script>
+    <!-- 规格 / SKU 核心算法（与 H5、点餐宝共用同一份，由 tools/sync-spec-core.js 同步） -->
+    <script src="js/spec-sku-core.js"></script>
     <script src="diancan.js"></script>
 </body>
 </html>

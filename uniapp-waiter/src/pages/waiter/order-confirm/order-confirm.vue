@@ -160,7 +160,13 @@ export default {
       try {
         const res = await table.orderSubmit({
           orderId: this.payload.orderId,
-          items: this.items.map(i => ({ productId: i.id, qty: i.qty, spec: i.spec || '' })),
+          // 只上送 ID（规格项 / 加料项 / SKU），金额一律由服务端重算，前端价不采信
+          items: this.items.map(i => ({
+            productId: i.id, qty: i.qty, spec: i.spec || '',
+            specItemIds: i.specItemIds || [],
+            addonItemIds: i.addonItemIds || [],
+            skuId: i.skuId || 0
+          })),
           remark: this.remark
         })
         this.submitting = false

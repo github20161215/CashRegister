@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS `tbl_addon_group` (
   `name` varchar(100) NOT NULL COMMENT '加料组名称',
   `multi` tinyint DEFAULT '1' COMMENT '1多选 0单选(必选1项)',
   `required` tinyint DEFAULT '0' COMMENT '是否必选',
+  `min_sel` int NOT NULL DEFAULT '0' COMMENT '最少选择数，0=不限制',
+  `max_sel` int NOT NULL DEFAULT '0' COMMENT '最多选择数，0=不限制',
   `sort` int DEFAULT '0',
   `status` tinyint DEFAULT '1',
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
@@ -364,6 +366,9 @@ CREATE TABLE IF NOT EXISTS `tbl_goods_spec_group` (
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   `relate_note` varchar(100) DEFAULT NULL,
+  `in_sku` tinyint(1) NOT NULL DEFAULT '0' COMMENT '1=参与SKU组合（仅单选组可参与）',
+  `min_sel` int NOT NULL DEFAULT '0' COMMENT '最少选择数，0=不限制',
+  `max_sel` int NOT NULL DEFAULT '0' COMMENT '最多选择数，0=不限制',
   PRIMARY KEY (`id`),
   KEY `idx_store_id` (`store_id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='规格组';
@@ -374,6 +379,8 @@ CREATE TABLE IF NOT EXISTS `tbl_goods_spec_item` (
   `group_id` int NOT NULL COMMENT '规格组ID',
   `name` varchar(100) NOT NULL COMMENT '规格项名称（如：大、中、小）',
   `name_en` varchar(100) DEFAULT NULL COMMENT '英文名',
+  `image` varchar(255) DEFAULT NULL COMMENT '规格项图片相对路径',
+  `is_default` tinyint(1) NOT NULL DEFAULT '0' COMMENT '1=默认选中项',
   `price_diff` decimal(10,2) DEFAULT '0.00' COMMENT '加价金额',
   `sort` int DEFAULT '0' COMMENT '排序',
   `status` tinyint DEFAULT '1' COMMENT '状态',
@@ -630,6 +637,10 @@ CREATE TABLE IF NOT EXISTS `tbl_order_items` (
   `qty` int NOT NULL DEFAULT '1' COMMENT '数量',
   `spec` varchar(100) NOT NULL DEFAULT '' COMMENT '做法/口味备注',
   `combo_id` int unsigned NOT NULL DEFAULT '0' COMMENT '所属套餐 tbl_combos.id，0=单品',
+  `sku_id` int unsigned NOT NULL DEFAULT '0' COMMENT 'SKU tbl_product_sku.id，0=非SKU计价',
+  `sku_name` varchar(100) NOT NULL DEFAULT '' COMMENT 'SKU组合名快照',
+  `spec_item_ids` varchar(200) NOT NULL DEFAULT '' COMMENT '规格项ID快照，逗号分隔',
+  `addon_item_ids` varchar(200) NOT NULL DEFAULT '' COMMENT '加料项ID快照，逗号分隔',
   `served_qty` int NOT NULL DEFAULT '0' COMMENT '已上份数',
   `return_qty` int NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`),
@@ -811,7 +822,7 @@ CREATE TABLE IF NOT EXISTS `tbl_pickups` (
   `seq` int NOT NULL DEFAULT '0' COMMENT '当日号段序号',
   `order_id` int NOT NULL DEFAULT '0' COMMENT '关联订单ID 0=独立测试',
   `source` varchar(10) NOT NULL DEFAULT '堂食' COMMENT '来源 堂食/外带/线上',
-  `table_no` varchar(20) NOT NULL DEFAULT '' COMMENT '桌号 0000=外带',
+  `table_no` varchar(20) NOT NULL DEFAULT '' COMMENT '收银点餐不关联桌台，字段为空',
   `status` varchar(10) NOT NULL DEFAULT '制作中' COMMENT '制作中/待叫号/已叫号/已取餐',
   `call_count` int NOT NULL DEFAULT '0' COMMENT '叫号次数',
   `cooked_at` datetime DEFAULT NULL COMMENT '出餐时间',
@@ -891,6 +902,59 @@ CREATE TABLE IF NOT EXISTS `tbl_product_categories` (
   UNIQUE KEY `uk_shop_name` (`shop_code`,`name`)
 ) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='商品分类（收银端商品管理）';
 
+-- ---------------------------- tbl_product_addon_group ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_product_addon_group` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '所属店铺',
+  `product_id` int unsigned NOT NULL COMMENT '菜品 tbl_products.id',
+  `group_id` int unsigned NOT NULL COMMENT '加料组 tbl_addon_group.id',
+  `sort` int NOT NULL DEFAULT '0' COMMENT '组内展示排序',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_product_group` (`shop_code`,`product_id`,`group_id`),
+  KEY `idx_product` (`product_id`),
+  KEY `idx_group` (`group_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='菜品-加料组关系（按ID关联）';
+
+-- ---------------------------- tbl_product_sku ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_product_sku` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '所属店铺',
+  `product_id` int unsigned NOT NULL COMMENT '菜品 tbl_products.id',
+  `combo_key` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '参与SKU的规格项ID升序拼接，空=默认SKU',
+  `spec_item_ids` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '组合含全部规格项ID，逗号分隔',
+  `sku_name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '组合名快照（如 大份/大份+少糖）',
+  `sku_code` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT 'SKU编码',
+  `barcode` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '条码',
+  `price` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '售价（按SKU定价时以此为准）',
+  `member_price` decimal(10,2) DEFAULT NULL COMMENT '会员价（NULL=按等级折扣）',
+  `stock_qty` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT 'SKU 库存',
+  `use_stock` tinyint(1) NOT NULL DEFAULT '0' COMMENT '1=启用SKU级库存管控',
+  `status` tinyint(1) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架（售罄/停售不能下单）',
+  `sort` int NOT NULL DEFAULT '0' COMMENT '排序',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_combo` (`shop_code`,`product_id`,`combo_key`),
+  KEY `idx_product` (`product_id`),
+  KEY `idx_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='菜品SKU组合（独立售价/库存/条码）';
+
+-- ---------------------------- tbl_product_spec_group ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_product_spec_group` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '所属店铺',
+  `product_id` int unsigned NOT NULL COMMENT '菜品 tbl_products.id',
+  `group_id` int unsigned NOT NULL COMMENT '规格组 tbl_goods_spec_group.id',
+  `in_sku` tinyint(1) NOT NULL DEFAULT '0' COMMENT '1=该组参与SKU组合（仅单选组可参与）',
+  `sort` int NOT NULL DEFAULT '0' COMMENT '组内展示排序',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_product_group` (`shop_code`,`product_id`,`group_id`),
+  KEY `idx_product` (`product_id`),
+  KEY `idx_group` (`group_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='菜品-规格组关系（按ID关联）';
+
 -- ---------------------------- tbl_products ----------------------------
 CREATE TABLE IF NOT EXISTS `tbl_products` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
@@ -902,7 +966,8 @@ CREATE TABLE IF NOT EXISTS `tbl_products` (
   `soldout` tinyint(1) NOT NULL DEFAULT '0' COMMENT '是否沽清（1沽清 0在售）',
   `tag` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '标签:招牌/新品',
   `spec` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '规格说明',
-  `addons` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '关联加料组名，逗号分隔',
+  `addons` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '关联加料组名，逗号分隔（兼容字段，新逻辑走 tbl_product_addon_group）',
+  `price_mode` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'unit' COMMENT '定价模式 unit=统一价 sku=按SKU定价',
   `stall_id` int unsigned NOT NULL DEFAULT '0' COMMENT '后厨档口 tbl_stalls.id，0=未分配',
   `unit` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '份' COMMENT '计价单位:份/称重',
   `stock_qty` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '剩余份数',
@@ -1297,6 +1362,7 @@ CREATE TABLE IF NOT EXISTS `tbl_stock_flows` (
   `shop_code` varchar(30) NOT NULL,
   `product_id` int unsigned NOT NULL,
   `product_name` varchar(100) NOT NULL DEFAULT '',
+  `sku_id` int unsigned NOT NULL DEFAULT '0' COMMENT 'SKU tbl_product_sku.id，0=菜品级',
   `type` varchar(10) NOT NULL COMMENT '进货/退货/盘盈/盘亏',
   `change_qty` decimal(10,2) NOT NULL DEFAULT '0.00',
   `before_qty` decimal(10,2) NOT NULL DEFAULT '0.00',
@@ -1307,7 +1373,8 @@ CREATE TABLE IF NOT EXISTS `tbl_stock_flows` (
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_shop` (`shop_code`),
-  KEY `idx_product` (`product_id`)
+  KEY `idx_product` (`product_id`),
+  KEY `idx_sku` (`sku_id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=49 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- ---------------------------- tbl_stock_log ----------------------------

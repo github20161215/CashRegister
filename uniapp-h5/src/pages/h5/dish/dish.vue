@@ -20,6 +20,38 @@
         </view>
       </view>
 
+      <!-- 规格组（来自商家「商品 → 规格管理」，必选/多选/上下限/加价均以后端配置为准） -->
+      <view v-for="grp in specGroups" :key="grp.id" class="optgrp">
+        <view class="gt">{{ grp.name }} <text class="gtsub">{{ groupTag(grp) }}</text></view>
+        <view class="opts">
+          <view v-for="it in grp.items" :key="it.id"
+                class="opt" :class="{ on: isSpecOn(grp, it.id), off: isSoldout(it.id) }"
+                @click="toggleSpec(grp, it.id)">
+            {{ it.name }}<text v-if="it.priceDiff" class="optprice">{{ priceText(it.priceDiff) }}</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 加料组（以前 H5 完全选不到加料，只能写备注口头交代） -->
+      <view v-for="grp in addonGroups" :key="'a' + grp.id" class="optgrp addon">
+        <view class="gt">{{ grp.name }} <text class="gtsub">{{ groupTag(grp) }}</text></view>
+        <view class="opts">
+          <view v-for="it in grp.items" :key="it.id"
+                class="opt" :class="{ on: isAddonOn(grp, it.id) }"
+                @click="toggleAddon(grp, it.id)">
+            {{ it.name }}<text v-if="it.price" class="optprice">{{ priceText(it.price) }}</text>
+          </view>
+        </view>
+      </view>
+
+      <view v-if="g.skuMode" class="optgrp skuinfo">
+        <template v-if="sku">
+          <text class="skuname">{{ sku.name }}</text>
+          <text v-if="sku.useStock" class="gtsub">库存 {{ sku.stockQty }}</text>
+        </template>
+        <text v-else class="skuname warn">请选择规格组合</text>
+      </view>
+
       <view class="optgrp">
         <view class="gt">购买数量 <text v-if="g.useStock" class="gtsub">库存 {{ g.stockQty }}</text></view>
         <view class="stepper" style="margin-top: 12px;">
@@ -57,13 +89,17 @@
 
 <script>
 import { useOrderStore } from '@/store/index.js'
+// 规格 / SKU 核心算法：与收银端、点餐宝共用同一份（由 tools/sync-spec-core.js 同步）
+import SpecSkuCore from '@/common/spec-sku-core.js'
 
 export default {
   data() {
     return {
       productId: 0,
       qty: 1,
-      remark: ''
+      remark: '',
+      sel: {},        // 规格组 id → 规格项 id（单选）/ [规格项 id]（多选）
+      addonSel: {}
     }
   },
   computed: {
@@ -71,27 +107,113 @@ export default {
     g() {
       return this.st.menu.find(x => x.id === this.productId) || null
     },
-    priceNow() {
-      if (!this.g) return 0
-      return this.memberPrice != null ? this.memberPrice : this.g.price
+    specGroups() { return (this.g && this.g.specGroups) || [] },
+    addonGroups() { return (this.g && this.g.addonGroups) || [] },
+    /** 规格组 + 加料组的归一化结构（加价字段统一成 price，口味箔参加 SKU 定价的标记） */
+    coreGroups() { return SpecSkuCore.normalizeGroups(this.g) },
+    /** 规格选择 + 加料选择合成一张映射，按组 id 索引（共用模块的入参形状） */
+    allSel() { return Object.assign({}, this.sel, this.addonSel) },
+    /** 按 SKU 定价时：已选的「参与 SKU」规格项拼 comboKey 命中组合 */
+    sku() { return SpecSkuCore.findSelectedSku(this.g, this.allSel) },
+    /** 该规格项对应的所有组合都售罄 → 置灰，避免选完才发现没货 */
+    soldoutItems() { return SpecSkuCore.skuSoldoutMap(this.g) },
+    /** 单价：组合售价 / 菜品价 + 规格加价 + 加料价（会员价仅作展示，实收由服务端重算） */
+    priceInfo() {
+      return SpecSkuCore.calculateDisplayPrice(this.g, this.allSel, !!this.st.member)
     },
+    unitPrice() { return this.priceInfo.unitPrice },
+    priceNow() { return this.unitPrice },
     memberPrice() {
       if (!this.g || !this.st.member) return null
       return this.g.memberPrice
     },
     totalText() {
-      return (this.priceNow * this.qty).toFixed(2)
+      return (this.unitPrice * this.qty).toFixed(2)
     }
+  },
+  watch: {
+    // 菜单异步加载完成后才能建默认选中
+    g(val) { this.resetSel(val) }
   },
   onLoad(query) {
     this.productId = Number(query.productId) || 0
+    this.resetSel(this.g)
   },
   methods: {
+    resetSel(g) {
+      const sel = {}
+      ;((g && g.specGroups) || []).forEach(grp => {
+        if (grp.multi) { sel[grp.id] = []; return }
+        const def = grp.items.filter(it => it.isDefault)[0]
+        const zero = grp.items.filter(it => !it.priceDiff)[0]
+        sel[grp.id] = (def || zero) ? (def || zero).id : 0
+      })
+      this.sel = sel
+      const as = {}
+      ;((g && g.addonGroups) || []).forEach(grp => { as[grp.id] = grp.multi ? [] : 0 })
+      this.addonSel = as
+    },
+    priceText(d) {
+      const n = Number(d) || 0
+      if (!n) return ''
+      return n > 0 ? ' +¥' + n : ' -¥' + Math.abs(n)
+    },
+    groupTag(grp) {
+      let t = grp.multi ? '可多选' : (grp.required ? '必选 1 项' : '可选')
+      if (grp.minSel || grp.maxSel) t += '（' + (grp.minSel || 0) + '~' + (grp.maxSel || '不限') + '）'
+      if (grp.inSku) t += ' · 决定价格'
+      return t
+    },
+    isSpecOn(grp, id) {
+      const v = this.sel[grp.id]
+      return grp.multi ? (v || []).indexOf(id) >= 0 : v === id
+    },
+    isAddonOn(grp, id) {
+      const v = this.addonSel[grp.id]
+      return grp.multi ? (v || []).indexOf(id) >= 0 : v === id
+    },
+    isSoldout(id) { return !!this.soldoutItems[id] },
+    toggleSpec(grp, id) {
+      if (grp.multi) {
+        const arr = (this.sel[grp.id] || []).slice()
+        const i = arr.indexOf(id)
+        if (i >= 0) arr.splice(i, 1); else arr.push(id)
+        this.sel[grp.id] = arr
+      } else {
+        this.sel[grp.id] = this.sel[grp.id] === id ? 0 : id
+      }
+      this.sel = Object.assign({}, this.sel)
+    },
+    toggleAddon(grp, id) {
+      if (grp.multi) {
+        const arr = (this.addonSel[grp.id] || []).slice()
+        const i = arr.indexOf(id)
+        if (i >= 0) arr.splice(i, 1); else arr.push(id)
+        this.addonSel[grp.id] = arr
+      } else {
+        this.addonSel[grp.id] = this.addonSel[grp.id] === id ? 0 : id
+      }
+      this.addonSel = Object.assign({}, this.addonSel)
+    },
+    /** 必选 / 单选 / 上下限前置校验（服务端还会再拦一遍） */
+    validate() {
+      const v = SpecSkuCore.validateSelections(this.coreGroups, this.allSel, {
+        skuMode: SpecSkuCore.isSkuMode(this.g),
+        sku: this.sku
+      })
+      return v.ok ? '' : v.message
+    },
+    pickResult() {
+      return SpecSkuCore.collectSelectionIds(this.coreGroups, this.allSel)
+    },
     changeQty(d) {
       const v = this.qty + d
       if (v < 1) return
-      if (this.g && this.g.useStock && v > this.g.stockQty) {
-        uni.showToast({ title: '库存仅剩 ' + this.g.stockQty, icon: 'none' })
+      // 库存口径与服务端一致：SKU 自管库存优先，否则看菜品级
+      const lim = SpecSkuCore.stockLimitOf(this.g, this.allSel)
+      if (v > lim.left) {
+        const skuOn = !!(this.sku && this.sku.useStock)
+        uni.showToast({ title: (skuOn ? '该规格仅剩 ' : '库存仅剩 ') + lim.left, icon: 'none' })
         return
       }
       this.qty = v
@@ -102,9 +224,21 @@ export default {
         uni.showToast({ title: '「' + this.g.name + '」已估清', icon: 'none' })
         return
       }
+      const err = this.validate()
+      if (err) {
+        uni.showToast({ title: err, icon: 'none' })
+        return
+      }
+      const r = this.pickResult()
       this.st.addCart({
         id: this.g.id, name: this.g.name, category: this.g.category,
-        price: this.g.price, spec: '', remark: this.remark,
+        price: this.unitPrice,
+        spec: r.specNames.concat(r.addonNames).join(' · '),
+        remark: this.remark,
+        specItemIds: r.specItemIds,
+        addonItemIds: r.addonItemIds,
+        skuId: this.sku ? this.sku.id : 0,
+        skuName: this.sku ? this.sku.name : '',
         memberPrice: this.g.memberPrice, memberDiscount: this.g.memberDiscount
       }, this.qty)
       uni.showToast({ title: '已加入购物车', icon: 'success', duration: 700 })
@@ -160,6 +294,26 @@ export default {
 }
 .gt { font-size: 14px; font-weight: 600; color: #0F172A; }
 .gtsub { font-style: normal; font-size: 11px; font-weight: 400; color: #8A94A6; margin-left: 8px; }
+
+/* 规格 / 加料选项 */
+.opts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.opt {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1.5px solid #E8EDF5;
+  background: #fff;
+  font-size: 13.5px;
+  color: #334155;
+}
+.opt.on { border-color: #EA580C; background: #FFF3E8; color: #C2410C; font-weight: 600; }
+.opt.off { opacity: .45; text-decoration: line-through; }
+.optprice { font-size: 11.5px; color: #94A3B8; margin-left: 4px; }
+.opt.on .optprice { color: #C2410C; }
+/* 加料组与规格组视觉区分：加料只加钱，不参与组合定价 */
+.optgrp.addon .gt { color: #C2410C; }
+.skuinfo { display: flex; align-items: center; gap: 8px; }
+.skuname { font-size: 13px; color: #EA580C; font-weight: 600; }
+.skuname.warn { color: #D97706; font-weight: 400; }
 .remark {
   margin-top: 11px;
   background: #F4F6FA;

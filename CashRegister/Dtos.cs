@@ -140,9 +140,16 @@ namespace CashRegister
         public string Name { get; set; } = string.Empty;
         public double Price { get; set; }
         public int Qty { get; set; }
+        public int ReturnQty { get; set; }                    // 已退份数
+        public int EffQty { get; set; }                       // 有效份数 = 下单份数 - 已退份数
         public string Spec { get; set; } = string.Empty;     // 做法/口味备注
         public int ServedQty { get; set; }                    // 已上份数
         public double Amount { get; set; }
+        public string TableNo { get; set; } = string.Empty;  // 并台后的来源桌号
+        public int TicketId { get; set; }                     // 后厨票号（0 = 尚未建票）
+        public string KdsState { get; set; } = string.Empty; // 后厨票状态
+        public int Called { get; set; }                       // 后厨叫号标记
+        public int Rushed { get; set; }                       // 已催菜标记
         public double TaxRate { get; set; }                   // 税率%（价内拆分/价外加价）
         public string TaxType { get; set; } = string.Empty;   // 价内含税 | 价外加税
     }
@@ -151,11 +158,14 @@ namespace CashRegister
     {
         public int Id { get; set; }
         public string OrderNo { get; set; } = string.Empty;
+        public string OrderMode { get; set; } = string.Empty; // quick=收银点餐 / table=桌台点餐
+        public string PickupNo { get; set; } = string.Empty;  // 收银点餐取餐号
         public string TableNo { get; set; } = string.Empty;
         public int People { get; set; }
         public string Status { get; set; } = string.Empty;
         public string Waiter { get; set; } = string.Empty;
         public string Remark { get; set; } = string.Empty;
+        public string OrderTime { get; set; } = string.Empty; // 下单完整时间
         public string OpenTime { get; set; } = string.Empty;   // HH:mm
         public string OpenDate { get; set; } = string.Empty;   // yyyyMMdd
         public int DurationMin { get; set; }
@@ -163,6 +173,10 @@ namespace CashRegister
         public int DishCount { get; set; }
         public int ItemCount { get; set; }
         public int QtyCount { get; set; }
+        public int MergeRoot { get; set; }
+        public string MergeTableNo { get; set; } = string.Empty;
+        public List<string> MergeTables { get; set; } = new();
+        public bool IsMergeGroup { get; set; }
     }
 
     public class TableOrderTableDto
@@ -215,6 +229,7 @@ namespace CashRegister
         public int Id { get; set; }
         public string Name { get; set; } = string.Empty;
         public string Category { get; set; } = string.Empty;
+        public string Image { get; set; } = string.Empty;      // 菜品图片相对路径
         public double Price { get; set; }
         public double StockQty { get; set; }
         public int Sales { get; set; }
@@ -371,6 +386,7 @@ namespace CashRegister
     {
         public int OrderId { get; set; }
         public string OrderNo { get; set; } = string.Empty;
+        public string PickupNo { get; set; } = string.Empty;  // 收银点餐取餐号（下单客单/结账单共用）
         public string TableNo { get; set; } = string.Empty;
         public string Status { get; set; } = string.Empty;
         public double Total { get; set; }
@@ -1219,7 +1235,14 @@ namespace CashRegister
     public class ReceiptItemDto
     {
         public string Name { get; set; } = string.Empty;
+        /// <summary>规格（不含加料与做法），如「大份·微辣」</summary>
         public string Spec { get; set; } = string.Empty;
+        /// <summary>SKU 组合名（按 SKU 定价的菜品，如「大份·少冰」）</summary>
+        public string SkuName { get; set; } = string.Empty;
+        /// <summary>加料明细，如「加蛋·加肠」</summary>
+        public string Addon { get; set; } = string.Empty;
+        /// <summary>做法/口味备注，如「不要香菜·少油」</summary>
+        public string Taste { get; set; } = string.Empty;
         public double Price { get; set; }
         public double Qty { get; set; }
     }
@@ -1244,6 +1267,7 @@ namespace CashRegister
         public string Phone { get; set; } = string.Empty;
 
         public string OrderNo { get; set; } = string.Empty;
+        public string PickupNo { get; set; } = string.Empty;
         public string TableNo { get; set; } = string.Empty;
         public string Area { get; set; } = string.Empty;
         public int People { get; set; }

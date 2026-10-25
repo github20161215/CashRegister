@@ -21,9 +21,10 @@
         activeCat: '全部',
         activeTag: '全部',
         pendingSubmit: false,   // 本次回执是否来自「下单」按钮（成功后清空购物车）
-        specEditKey: null,      // 正在编辑做法的购物车项 key
+        // 统一「规格 / 加料 / 做法」弹窗：{ mode:'add'|'edit', product, item, sel, addonSel }
+        specPick: null,
+        specEditKey: null,      // 编辑模式下正在改的购物车项 key
         specTags: [],
-        sizePick: null,         // 正在选规格的菜品 { product, sel: { 组id: 规格项id | 规格项id[] } }
         combos: [],             // 在店在售套餐（随 loadPosMenu 一起下发）
         comboPick: null,        // 正在选菜的套餐 { combo, sel: { 组id: [套餐项id...] } }
         gifts: [],              // 买赠应赠清单（服务端算）
@@ -39,7 +40,11 @@
         selected: {},           // 已下单区勾选的明细行 itemId → 1
         tables: [],             // 桌台列表（转台/并台选目标用）
         pickMode: '',           // '' | move | merge
-        lastAction: ''          // 最近一次桌台类写操作，用于回执后决定去留
+        lastAction: '',         // 最近一次桌台类写操作，用于回执后决定去留
+        display: {              // 点单显示（服务端 pos_settings.display）
+            cardLayout: 'imgTop', perRow: 4, cardSize: '中', fontSize: '中',
+            showMonthSales: true, showStock: true
+        }
     };
     var SPEC_QUICK = ['微辣', '免葱', '少辣', '不要香菜', '加急'];
     var COMBO_CAT = '套餐';     // 虚拟分类：套餐专区（不是 tbl_product_categories 里的分类）
@@ -49,12 +54,22 @@
     function $(id) { return document.getElementById(id); }
     function esc(s) { return App.escapeHtml(String(s == null ? '' : s)); }
     function money(n) { return '¥' + (Math.round(n * 100) / 100).toFixed(2); }
+    function isQuickMode() {
+        return !!(state.table && (state.table.orderMode === 'quick'
+            || !state.table.tableNo || state.table.tableNo === '0000'));
+    }
 
     // ===================== 初始化 =====================
     function boot() {
         try {
             state.table = JSON.parse(sessionStorage.getItem('currentTable') || 'null');
         } catch (e) { state.table = null; }
+        if (state.table && (state.table.orderMode === 'quick' || state.table.tableNo === '0000')) {
+            state.table.orderMode = 'quick';
+            state.table.tableNo = '';
+            state.table.tableId = 0;
+            state.table.area = state.table.area || '收银点餐';
+        }
 
         // 已下单区：点行即勾选/取消（事件委托，列表重绘后依然有效）
         var ol = $('orderedList');
@@ -90,8 +105,14 @@
                 renderProducts();
             } else if (msg.action === 'renderTableOrder') {
                 applyOrder(msg.data || {});
+            } else if (msg.action === 'settingsGetResult') {
+                var sd = msg.data || {};
+                if (sd.success !== false && sd.data && sd.data.pos && sd.data.pos.display) {
+                    applyDisplaySettings(sd.data.pos.display);
+                    try { localStorage.setItem('posDisplay', JSON.stringify(state.display)); } catch (e) { /* 忽略 */ }
+                }
             } else if (msg.action === 'defaultTableResult') {
-                // 默认桌台 0000 回执（首页「收银点单」直连 / 本页兜底）
+                // 旧版宿主兼容：收银点餐只接收快餐上下文，不再使用默认桌台。
                 var dt = msg.data || {};
                 if (!dt.success) {
                     $('tableInfo').textContent = '当前桌台 —（' + (dt.message || '获取默认桌台失败') + '）';
@@ -100,9 +121,10 @@
                 }
                 var tt = dt.data || {};
                 state.table = {
-                    tableId: tt.tableId || 0, tableNo: tt.tableNo || '0000', area: tt.area || '',
-                    people: tt.people || 1, waiter: tt.waiter || '',
-                    orderId: tt.orderId || 0, state: tt.state || 'dining'
+                    orderMode: 'quick', pickupNo: tt.pickupNo || '',
+                    tableId: 0, tableNo: '', area: tt.area || '收银点餐',
+                    people: 0, waiter: tt.waiter || '',
+                    orderId: tt.orderId || 0, state: tt.state || 'new'
                 };
                 try { sessionStorage.setItem('currentTable', JSON.stringify(state.table)); } catch (e) { /* 忽略 */ }
                 startWithTable();
@@ -120,9 +142,10 @@
             } else if (msg.action === 'tableActionResult') {
                 var d = msg.data || {};
                 // 首次下单由服务端建单（快捷单延迟建单）：把新 orderId 写回上下文，后续明细/结账/打印都要用
-                if (d.success && d.data && Number(d.data.orderId) > 0 &&
-                    state.table && !(Number(state.table.orderId) > 0)) {
-                    state.table.orderId = Number(d.data.orderId);
+                if (d.success && d.data && state.table) {
+                    if (Number(d.data.orderId) > 0) state.table.orderId = Number(d.data.orderId);
+                    if (d.data.orderMode) state.table.orderMode = String(d.data.orderMode);
+                    if (d.data.pickupNo) state.table.pickupNo = String(d.data.pickupNo);
                     try { sessionStorage.setItem('currentTable', JSON.stringify(state.table)); } catch (e) { /* 忽略 */ }
                 }
                 App.toast(d.message || (d.success ? '操作成功' : '操作失败'),
@@ -140,9 +163,8 @@
                     reloadOrderDetail();
                 } else if (d.success && (state.lastAction === 'cancelTableOrder'
                            || state.lastAction === 'moveTable' || state.lastAction === 'mergeTable')) {
-                    // 桌台关系已变：回桌台图看结果，避免停在一张已不存在的单上
                     state.lastAction = '';
-                    App.navTo('tables');
+                    App.navTo(isQuickMode() ? 'main' : 'tables');
                     return;
                 }
                 if (d.success && state.pendingSubmit) {
@@ -191,26 +213,27 @@
         });
         $('searchInput').addEventListener('input', renderProducts);
         // 遮罩点击关闭
-        ['specMask', 'remarkMask', 'sizeMask', 'comboMask'].forEach(function (id) {
+        ['specMask', 'remarkMask', 'comboMask'].forEach(function (id) {
             $(id).addEventListener('click', function (e) {
                 if (e.target === this) closeModal(id);
             });
         });
 
         if (!state.table || (!state.table.orderId && !state.table.tableId)) {
-            // 收银点单直连 / 无桌台上下文：2026.10.21.5 起不再预建 0000 空单，
-            // 本地直接进入「未点单」状态，第一次提交菜品时才由服务端建单（不点菜退出 = 不产生订单）
             state.table = {
-                tableId: 0, tableNo: '0000', area: '默认', people: 1,
+                orderMode: 'quick', pickupNo: '',
+                tableId: 0, tableNo: '', area: '收银点餐', people: 0,
                 waiter: '', orderId: 0, state: 'new'
             };
             try { sessionStorage.setItem('currentTable', JSON.stringify(state.table)); } catch (e) { /* 忽略 */ }
         }
+        loadDisplaySettings();
         startWithTable();
     }
 
     /** 桌台上下文就绪后：渲染桌台信息 + 拉菜单 / 订单明细 / 库存设置 */
     function startWithTable() {
+        syncModeUi();
         renderTableBase();
         App.post({ action: 'loadPosMenu' });
         App.post({ action: 'stockSettings' });
@@ -241,12 +264,30 @@
     // ===================== 桌台信息（先渲染，明细回来后补充） =====================
     function renderTableBase() {
         var t = state.table;
+        if (isQuickMode()) {
+            $('pageTitle').textContent = '收银点餐 · 点菜';
+            $('ohTableNo').textContent = t.pickupNo || '收银';
+            $('tableInfo').textContent = '快餐 · 不关联桌台' +
+                (t.pickupNo ? ' · 取餐号 ' + t.pickupNo : '');
+            $('ohLine1').textContent = '收银点餐 · 快餐自取';
+            return;
+        }
         $('ohTableNo').textContent = t.tableNo || '—';
         $('tableInfo').textContent = '当前桌台 ' + (t.tableNo || '—') +
             (t.area ? ' · ' + t.area : '') +
             ' · ' + (t.people || 0) + '人' +
             (t.waiter ? ' · 服务员 ' + t.waiter : '');
         $('ohLine1').textContent = '堂食 · ' + (t.people || 0) + ' 人 · 点菜';
+    }
+
+    function syncModeUi() {
+        var quick = isQuickMode();
+        ['btnMoveTable', 'btnMergeTable'].forEach(function (id) {
+            var b = $(id);
+            if (b) b.hidden = quick;
+        });
+        var cancel = $('btnCancelOrder');
+        if (cancel) cancel.textContent = quick ? '取消订单（整单作废）' : '撤台（整单作废）';
     }
 
     // ===================== 订单明细 =====================
@@ -262,6 +303,9 @@
         var d = res.data || {};
         state.order = d.order || null;
         state.ordered = d.items || [];
+        if (state.order && state.order.orderMode) state.table.orderMode = state.order.orderMode;
+        if (state.order && state.order.pickupNo) state.table.pickupNo = state.order.pickupNo;
+        if (state.table && isQuickMode()) state.table.tableNo = '';
         if (d.order && d.order.remark) state.remark = d.order.remark;
         if (d.table) {
             state.table.tableNo = d.table.tableNo;
@@ -290,8 +334,11 @@
         var o = state.order;
         if (!o) return;
         var isAdd = (o.dishCount || 0) > 0;
-        $('pageTitle').textContent = '桌台点餐 · ' + (isAdd ? '加菜' : '点菜');
-        $('ohLine1').textContent = '堂食 · ' + (o.people || 0) + ' 人 · ' + (isAdd ? '加菜' : '点菜');
+        var quick = isQuickMode() || o.orderMode === 'quick';
+        $('pageTitle').textContent = (quick ? '收银点餐' : '桌台点餐') + ' · ' + (isAdd ? '加菜' : '点菜');
+        $('ohLine1').textContent = quick ? ('收银点餐 · 快餐自取 · ' + (isAdd ? '加菜' : '点菜'))
+            : ('堂食 · ' + (o.people || 0) + ' 人 · ' + (isAdd ? '加菜' : '点菜'));
+        $('ohTableNo').textContent = quick ? (o.pickupNo || state.table.pickupNo || '收银') : (state.table.tableNo || '—');
         var badge = $('ohBadge');
         if (isAdd) {
             badge.textContent = '已下单 ' + o.dishCount + ' 道 · 已送后厨';
@@ -299,15 +346,30 @@
         } else {
             badge.hidden = true;
         }
-        var dur = o.durationMin || 0;
-        var durText = dur < 60 ? dur + ' 分钟' : Math.floor(dur / 60) + ' 小时 ' + (dur % 60) + ' 分钟';
-        var line2 = '单号 #' + (o.orderNo || o.id) +
-            ' · ' + (o.openTime || '') + ' 开台 · 已用餐 ' + durText;
+        var line2;
+        if (quick) {
+            line2 = '单号 #' + (o.orderNo || o.id) + ' · ' + (o.openTime || '') + ' 下单';
+            if (o.pickupNo) line2 += ' · 取餐号 ' + o.pickupNo;
+        } else {
+            var dur = o.durationMin || 0;
+            var durText = dur < 60 ? dur + ' 分钟' : Math.floor(dur / 60) + ' 小时 ' + (dur % 60) + ' 分钟';
+            line2 = '单号 #' + (o.orderNo || o.id) +
+                ' · ' + (o.openTime || '') + ' 开台 · 已用餐 ' + durText;
+        }
         // 并台组：提示整组桌号，结账按组合计收
         if (o.isMergeGroup && (o.mergeTables || []).length) {
             line2 += ' · ⇄ 并台 ' + o.mergeTables.join('+') + '（统一结账）';
         }
         $('ohLine2').textContent = line2;
+    }
+
+    /** 可退份数只包含尚未上桌的部分（后端同样禁止退已上桌份数）。 */
+    function returnableQty(it) {
+        var eff = Number(it && it.effQty);
+        var served = Number(it && it.servedQty);
+        if (!isFinite(eff) || eff < 0) eff = 0;
+        if (!isFinite(served) || served < 0) served = 0;
+        return Math.max(0, eff - served);
     }
 
     function renderOrderedList() {
@@ -321,11 +383,11 @@
             return;
         }
         var grouped = !!(state.order && state.order.isMergeGroup);
-        // 明细刷新后清掉已退完/已不存在的勾选：退成功的行 effQty 归零自动取消勾选，
-        // 退失败（如密码错）的行 effQty 不变 → 勾选保留，用户直接再点退菜即可重试
+        // 明细刷新后清掉已退完/已全部上桌/已不存在的勾选；仍可退的行保留，
+        // 退失败（如密码错）时用户可以直接再点退菜重试。
         var usable = {};
         state.ordered.forEach(function (it) {
-            if ((Number(it.effQty) || 0) > 0) usable[it.id] = 1;
+            if (returnableQty(it) > 0) usable[it.id] = 1;
         });
         Object.keys(state.selected).forEach(function (k) {
             if (!usable[k]) delete state.selected[k];
@@ -334,10 +396,13 @@
             var sub = [];
             if (it.spec) sub.push(esc(it.spec));
             sub.push('×' + it.qty + (it.servedQty > 0 ? ' · 已上 ' + it.servedQty + ' 份' : ' · 待上'));
+            var canReturn = returnableQty(it);
+            if (canReturn > 0 && it.servedQty > 0) sub.push('可退 ' + canReturn + ' 份');
+            if (canReturn <= 0 && (Number(it.effQty) || 0) > 0) sub.push('已上桌，不可退');
             if (it.rushed) sub.push('<span class="tag-rush">已催菜</span>');
             if (grouped && it.tableNo) sub.push(esc(it.tableNo));   // 并台后标明菜品来自哪张桌
             var on = !!state.selected[it.id];
-            var off = (Number(it.effQty) || 0) <= 0;                // 已全退的行不可再操作
+            var off = canReturn <= 0;                               // 已全退或已全部上桌的行不可再操作
             return '<div class="ordered-item' + (on ? ' checked' : '') + (off ? ' is-off' : '') +
                     '" data-item="' + it.id + '">' +
                 '<span class="ck">✓</span>' +
@@ -391,14 +456,14 @@
         renderOrderedList();
     }
 
-    /** 退菜：整行剩余份数退掉（份数 >1 时在确认框里写明）
+    /** 退菜：退掉该行尚未上桌的剩余份数（已在确认框写明数量）
      *  店长/管理员 → 确认后直接退；其余角色 → 先输本人退菜密码（店长端员工账号里设置） */
     function returnSelected() {
         var list = selectedItems();
         if (!list.length) return;
         var total = 0;
-        list.forEach(function (it) { total += Number(it.effQty) || 0; });
-        if (total <= 0) { App.toast('选中的菜品已全部退完', 'warn'); return; }
+        list.forEach(function (it) { total += returnableQty(it); });
+        if (total <= 0) { App.toast('选中的菜品已全部退完或已上桌，不能退菜', 'warn'); return; }
         var names = returnSummary(list);
         if (!noReturnPwdNeeded()) {
             askReturnPwd('将退掉：' + names + '\n请输入退菜密码授权', '', function (pwd) {
@@ -421,7 +486,7 @@
             var payload = {
                 orderId: (state.order && state.order.id) || 0,
                 itemId: Number(it.id),
-                qty: Number(it.effQty) || 0,
+                qty: returnableQty(it),
                 reason: '点餐页手动退菜',
                 operatorNo: App.operatorNo ? App.operatorNo() : '',
                 device: '收银机'
@@ -433,21 +498,11 @@
         })();
     }
 
-    // ===================== 更多操作：加菜 / 转台 / 并台 / 撤台 / 预结单 =====================
+    // ===================== 更多操作：转台 / 并台 / 撤台 / 预结单 =====================
     function toggleMore() {
         var m = $('moreMenu');
         if (!m) return;
         m.hidden = !m.hidden;
-    }
-
-    /** 加菜：回到左侧菜单，直接选菜后点「下单」即可（本页就是点餐页） */
-    function focusMenu() {
-        $('moreMenu').hidden = true;
-        var grid = $('productGrid');
-        if (grid) grid.closest('.main').scrollTop = 0;
-        var kw = $('searchInput');
-        if (kw) { try { kw.focus(); } catch (e) {} }
-        App.toast('在左侧选菜，选完点「下单」即为加菜', 'info', 2200);
     }
 
     function pickTable(mode) {
@@ -493,8 +548,10 @@
         $('moreMenu').hidden = true;
         var no = (state.order && state.order.orderNo) || '';
         if (!state.order || !state.order.id) { App.toast('没有进行中的订单', 'warn'); return; }
-        askConfirm('确认撤台',
-            '订单 #' + no + ' 将整单作废，菜品与后厨票一并撤销，桌台释放为空闲。\n撤台不可撤销。',
+        var quick = isQuickMode();
+        askConfirm(quick ? '确认取消订单' : '确认撤台',
+            '订单 #' + no + ' 将整单作废，菜品、后厨票和取餐队列一并撤销。'
+                + (quick ? '' : '\n桌台将释放为空闲。') + '\n操作不可撤销。',
             function () {
                 state.lastAction = 'cancelTableOrder';
                 App.post({
@@ -502,7 +559,7 @@
                     data: {
                         orderId: Number(state.order.id),
                         tableId: (state.table && state.table.tableId) || 0,
-                        reason: '点餐页手动撤台'
+                        reason: quick ? '收银点餐手动取消' : '点餐页手动撤台'
                     }
                 });
             });
@@ -545,7 +602,7 @@
 
     function returnSummary(list) {
         return list.map(function (it) {
-            return '「' + it.name + '」×' + (Number(it.effQty) || 0);
+            return '「' + it.name + '」×' + returnableQty(it);
         }).join('、');
     }
 
@@ -730,6 +787,47 @@
         return list;
     }
 
+    function loadDisplaySettings() {
+        try {
+            var local = JSON.parse(localStorage.getItem('posDisplay') || 'null');
+            if (local) applyDisplaySettings(local);
+        } catch (e) { /* 忽略损坏缓存 */ }
+        // 服务端配置为最终口径，便于多台收银机保持一致
+        App.post({ action: 'loadAllSettings', data: {} });
+    }
+
+    function applyDisplaySettings(raw) {
+        var d = raw || {};
+        var layout = ['imgTop', 'imgLeft', 'textOnly'].indexOf(d.cardLayout) >= 0 ? d.cardLayout : 'imgTop';
+        var perRow = Math.max(3, Math.min(6, parseInt(d.perRow, 10) || 4));
+        var cardSize = ['大', '中', '小'].indexOf(d.cardSize) >= 0 ? d.cardSize : '中';
+        var fontSize = ['大', '中', '小'].indexOf(d.fontSize) >= 0 ? d.fontSize : '中';
+        state.display = {
+            cardLayout: layout,
+            perRow: perRow,
+            cardSize: cardSize,
+            fontSize: fontSize,
+            showMonthSales: d.showMonthSales !== false,
+            showStock: d.showStock !== false
+        };
+        var grid = $('productGrid');
+        if (!grid) return;
+        var cardScale = { '大': 1.18, '中': 1, '小': 0.82 }[cardSize];
+        var fontScale = { '大': 1.16, '中': 1, '小': 0.86 }[fontSize];
+        grid.style.gridTemplateColumns = 'repeat(' + perRow + ', minmax(0, 1fr))';
+        grid.dataset.layout = layout;
+        grid.dataset.cardSize = cardSize;
+        grid.dataset.fontSize = fontSize;
+        grid.style.setProperty('--card-img-h', Math.round(104 * cardScale) + 'px');
+        grid.style.setProperty('--card-img-w', Math.round(92 * cardScale) + 'px');
+        grid.style.setProperty('--card-pad', Math.round(10 * cardScale) + 'px');
+        grid.style.setProperty('--card-name-size', Math.round(14 * fontScale * 10) / 10 + 'px');
+        grid.style.setProperty('--card-price-size', Math.round(16 * fontScale * 10) / 10 + 'px');
+        grid.style.setProperty('--card-desc-size', Math.round(11 * fontScale * 10) / 10 + 'px');
+        grid.style.setProperty('--card-sales-size', Math.round(11 * fontScale * 10) / 10 + 'px');
+        if (state.menu.length || state.combos.length) renderProducts();
+    }
+
     function renderProducts() {
         var grid = $('productGrid');
         if (state.activeCat === COMBO_CAT) { renderCombos(); return; }
@@ -745,21 +843,27 @@
                 badge = '<span class="badge">' + (p.useStock && Number(p.stockQty) <= 0 ? '已售罄' : '已估清') + '</span>';
             } else if (inCart(p.id)) {
                 badge = '<span class="badge new">新加</span>';
-            } else if (p.useStock && p.stockQty > 0 && (p.stockQty <= 20 || state.hardBlock)) {
+            } else if (state.display.showStock && p.useStock && p.stockQty > 0 && (p.stockQty <= 20 || state.hardBlock)) {
                 // 开启「库存不足禁止下单」时，剩余数即下单上限 → 明确标注「限购」
                 badge = '<span class="badge">' + (state.hardBlock ? '限购 ' + p.stockQty : '剩 ' + p.stockQty) + '</span>';
             }
             var desc = esc(p.category) + ' · 现做';
             var mTag = (p.memberPrice != null && Number(p.memberPrice) > 0 && Number(p.memberPrice) < Number(p.price))
                 ? '<span class="m-price">会员 ¥' + p.memberPrice + '</span>' : '';
+            var imgHtml = '<span class="pemoji">' + emojiOf(p.name) + '</span>';
+            if (p.image) {
+                // 后端已把历史绝对地址收敛为 uploads/... 相对路径，统一由 App.imgUrl 补当前后端基址。
+                imgHtml += '<img class="pimg" src="' + esc(App.imgUrl(p.image)) +
+                    '" alt="" loading="lazy" onerror="this.remove()">';
+            }
             return '<div class="pcard' + (p.soldout ? ' soldout' : '') + '" data-id="' + p.id + '">' +
                 '<div class="img" style="background:' + PALETTE[i % PALETTE.length] + '">' +
-                    emojiOf(p.name) + badge + '</div>' +
+                    imgHtml + badge + '</div>' +
                 '<div class="info">' +
                     '<div class="name">' + esc(p.name) + '</div>' +
                     '<div class="desc">' + desc + '</div>' +
                     '<div class="bottom"><span class="price">' + p.price + '</span>' + mTag +
-                    '<span class="sales">月售 ' + (p.sales || 0) + '</span></div>' +
+                    (state.display.showMonthSales ? '<span class="sales">月售 ' + (p.sales || 0) + '</span>' : '') + '</div>' +
                 '</div>' +
             '</div>';
         }).join('');
@@ -773,8 +877,8 @@
                         : '「' + p.name + '」已估清，暂时不能下单', 'warn');
                     return;
                 }
-                // 带规格的菜品（大/中/小份、辣度…）先选规格再入单，加价随规格项走
-                if (hasSizeSpec(p)) { openSizePick(p); return; }
+                // 带规格 / 加料的菜品先弹「规格做法」窗，价格与加价随所选项走（服务端重算为准）
+                if (hasSpecPick(p)) { openSpecPick(p, 'add'); return; }
                 addToCart(p);
             };
         });
@@ -826,7 +930,13 @@
     }
 
     // ===================== 购物车（新加待下单） =====================
-    function cartKey(pid, spec) { return pid + '|' + (spec || ''); }
+    /**
+     * 购物车分组键：同一「菜品 + SKU 组合 + 规格项 + 加料项 + 做法备注」才合并成一行。
+     * 以前只按「菜品 + 规格文字」合并，导致「大份」和「大份+加蛋」写法相近就会串成一行，
+     * 加料和不同规格组合都被吃掉。现在一律按 ID 组合判断，与服务端计价口径一致。
+     */
+    // 购物车键由三端共用模块给出，保证「哪些选择算同一行」在收银端 / H5 / 点餐宝口径一致
+    function cartKey(c) { return SpecSkuCore.buildCartKey(c); }
     function inCart(pid) {
         return state.cart.some(function (c) { return c.productId === pid; });
     }
@@ -839,28 +949,51 @@
         return null;
     }
 
-    function addToCart(p, size, extra, itemIds) {
-        size = size || '';
-        extra = Math.round((Number(extra) || 0) * 100) / 100;
-        var key = cartKey(p.id, size);
-        var exist = state.cart.filter(function (c) { return cartKey(c.productId, c.spec) === key; })[0];
+    /**
+     * 加入购物车
+     * @param {object} p    菜品（menu 里的对象）
+     * @param {object} pick 统一弹窗结果，缺省={}：
+     *   { spec, specSize, specExtra, extra, specItemIds, addonItemIds, skuId, skuName }
+     */
+    function addToCart(p, pick) {
+        pick = pick || {};
+        var extra = Math.round((Number(pick.extra) || 0) * 100) / 100;
+        var row = {
+            productId: p.id, name: p.name,
+            price: Math.round(((Number(pick.unitPrice != null ? pick.unitPrice : p.price) || 0) + extra) * 100) / 100,
+            qty: 1,
+            spec: pick.spec || '',
+            specSize: pick.specSize || '',
+            specExtra: pick.specExtra || '',
+            // 规格 / 加料分开留底：预结单与结账单要把加料单独一行打出来
+            specText: pick.specText || '',
+            addonText: pick.addonText || '',
+            specItemIds: pick.specItemIds || [],
+            addonItemIds: pick.addonItemIds || [],
+            skuId: pick.skuId || 0,
+            skuName: pick.skuName || '',
+            taxRate: p.taxRate, taxType: p.taxType
+        };
+        var key = cartKey(row);
+        var exist = state.cart.filter(function (c) { return cartKey(c) === key; })[0];
         // 启用库存管控：超出剩余库存时，按门店开关决定「拦截」还是「仅提示」
-        if (p.useStock) {
+        // 按 SKU 定价时看 SKU 自己的库存，否则看菜品级库存
+        var stockOn = p.useStock, stockLeft = Number(p.stockQty);
+        var sku = pick.skuId ? skuOf(p, pick.skuId) : null;
+        if (sku && sku.useStock) { stockOn = true; stockLeft = Number(sku.stockQty); }
+        if (stockOn) {
             var wantQty = (exist ? exist.qty : 0) + 1;
-            if (wantQty > Number(p.stockQty)) {
+            if (wantQty > stockLeft) {
+                var label = '「' + p.name + (sku && sku.name ? '（' + sku.name + '）' : '') + '」';
                 if (state.hardBlock) {
-                    App.toast('「' + p.name + '」仅剩 ' + p.stockQty + ' 份，库存不足禁止下单', 'error');
+                    App.toast(label + '仅剩 ' + stockLeft + ' 份，库存不足禁止下单', 'error');
                     return;
                 }
-                App.toast('「' + p.name + '」库存只剩 ' + p.stockQty + ' 份，继续下单会超卖', 'warn');
+                App.toast(label + '库存只剩 ' + stockLeft + ' 份，继续下单会超卖', 'warn');
             }
         }
         if (exist) exist.qty++;
-        else state.cart.push({
-            productId: p.id, name: p.name, price: Math.round(((Number(p.price) || 0) + extra) * 100) / 100,
-            qty: 1, spec: size, specSize: size, specItemIds: itemIds || [],
-            taxRate: p.taxRate, taxType: p.taxType
-        });
+        else state.cart.push(row);
         renderCart();
         renderProducts();
         requestGiftMatch();
@@ -869,19 +1002,24 @@
     function changeQty(key, delta) {
         var idx = -1;
         for (var i = 0; i < state.cart.length; i++) {
-            if (cartKey(state.cart[i].productId, state.cart[i].spec) === key) { idx = i; break; }
+            if (cartKey(state.cart[i]) === key) { idx = i; break; }
         }
         if (idx < 0) return;
         var item = state.cart[idx];
         // 加量时同样受库存约束（赠品行不占库存）
         if (delta > 0 && !item.isGift) {
+            // SKU 管库存的行看 SKU 库存，其余看菜品级库存
             var mp = menuOf(item.productId);
-            if (mp && mp.useStock && (item.qty + delta) > Number(mp.stockQty)) {
+            var sk = (mp && item.skuId) ? skuOf(mp, item.skuId) : null;
+            var on = mp && (sk ? sk.useStock : mp.useStock);
+            var left = sk ? Number(sk.stockQty) : (mp ? Number(mp.stockQty) : 0);
+            if (on && (item.qty + delta) > left) {
+                var label = '「' + item.name + (sk && sk.name ? '（' + sk.name + '）' : '') + '」';
                 if (state.hardBlock) {
-                    App.toast('「' + item.name + '」仅剩 ' + mp.stockQty + ' 份，库存不足禁止下单', 'error');
+                    App.toast(label + '仅剩 ' + left + ' 份，库存不足禁止下单', 'error');
                     return;
                 }
-                App.toast('「' + item.name + '」库存只剩 ' + mp.stockQty + ' 份，继续下单会超卖', 'warn');
+                App.toast(label + '库存只剩 ' + left + ' 份，继续下单会超卖', 'warn');
             }
         }
         state.cart[idx].qty += delta;
@@ -893,11 +1031,11 @@
 
     function removeItem(key) {
         state.cart.forEach(function (c) {
-            if (cartKey(c.productId, c.spec) === key && c.isGift && c.giftKey) {
+            if (cartKey(c) === key && c.isGift && c.giftKey) {
                 state.giftAck[c.giftKey] = true;   // 收银员不要这份赠品 → 本单不再自动加回
             }
         });
-        state.cart = state.cart.filter(function (c) { return cartKey(c.productId, c.spec) !== key; });
+        state.cart = state.cart.filter(function (c) { return cartKey(c) !== key; });
         renderCart();
         renderProducts();
         requestGiftMatch();
@@ -934,7 +1072,7 @@
                 (isAdd ? '还没有新加菜品，点击左侧菜品加菜' : '点击左侧菜品开始点菜') + '</div>';
         } else {
             list.innerHTML = state.cart.map(function (c) {
-                var key = cartKey(c.productId, c.spec);
+                var key = cartKey(c);
                 if (c.isGift) {
                     return '<div class="cart-item gift">' +
                         '<div class="row1"><span class="dot"></span><span>' + esc(c.name) + '</span>' +
@@ -968,7 +1106,7 @@
                 b.onclick = function () { removeItem(b.dataset.key); };
             });
             list.querySelectorAll('.spec-chip').forEach(function (b) {
-                b.onclick = function () { openSpec(b.dataset.key); };
+                b.onclick = function () { openSpecEdit(b.dataset.key); };
             });
         }
 
@@ -999,20 +1137,137 @@
         }
     }
 
-    // ===================== 单品做法 =====================
-    function openSpec(key) {
-        var item = null;
-        for (var i = 0; i < state.cart.length; i++) {
-            if (cartKey(state.cart[i].productId, state.cart[i].spec) === key) { item = state.cart[i]; break; }
+    // ===================== 统一「规格 / 加料 / 做法」弹窗 =====================
+    /** 菜品是否需要弹窗：有规格组或有加料组都要弹（加料以前收银端根本选不到） */
+    function hasSpecPick(p) {
+        return !!(p && ((p.specGroups && p.specGroups.length) || (p.addonGroups && p.addonGroups.length)));
+    }
+
+    /** 明细显示文本：规格 + 加料 + 做法，如「大份·加蛋·免葱」 */
+    function composeSpec(size, extra) {
+        return [size, extra].filter(function (x) { return x; }).join('·').slice(0, 100);
+    }
+
+    /** 按 id 取菜品下的 SKU */
+    function skuOf(p, skuId) {
+        var list = p.skus || [];
+        for (var i = 0; i < list.length; i++) if (list[i].id === skuId) return list[i];
+        return null;
+    }
+
+    /** 已选的「参与 SKU」规格项 → comboKey 命中组合；统一价模式返回 null */
+    function skuOfSelection(p, sel) { return SpecSkuCore.findSelectedSku(p, sel); }
+
+    /** 按 SKU 定价时：某规格项对应的所有组合都售罄 → 该项置灰，避免选了才发现没货 */
+    function soldoutSpecItems(p) { return SpecSkuCore.skuSoldoutMap(p); }
+
+    /** 打开弹窗：mode='add' 菜品入车；mode='edit' 改购物车已有行 */
+    function openSpecPick(p, mode, item) {
+        var sel = {}, addonSel = {};
+        (p.specGroups || []).forEach(function (g) {
+            if (g.multi) { sel[g.id] = []; return; }
+            // 单选组默认落在「默认项」，其次「不加价」那一档（如 标准），都没有就留空由收银员选
+            var def = g.items.filter(function (it) { return it.isDefault; })[0];
+            var zero = g.items.filter(function (it) { return Math.abs(Number(it.priceDiff) || 0) < 0.005; })[0];
+            sel[g.id] = (def || zero) ? (def || zero).id : 0;
+        });
+        (p.addonGroups || []).forEach(function (g) { addonSel[g.id] = g.multi ? [] : 0; });
+
+        var tags = [];
+        if (mode === 'edit' && item) {
+            // 编辑：把购物车行已选的规格 / 加料 / 做法回填，免得收银员重选一遍
+            (p.specGroups || []).forEach(function (g) {
+                var ids = item.specItemIds || [];
+                if (g.multi) {
+                    sel[g.id] = g.items.filter(function (it) { return ids.indexOf(it.id) >= 0; })
+                        .map(function (it) { return it.id; });
+                } else {
+                    var hit = g.items.filter(function (it) { return ids.indexOf(it.id) >= 0; })[0];
+                    sel[g.id] = hit ? hit.id : 0;
+                }
+            });
+            (p.addonGroups || []).forEach(function (g) {
+                var ids = item.addonItemIds || [];
+                if (g.multi) {
+                    addonSel[g.id] = g.items.filter(function (it) { return ids.indexOf(it.id) >= 0; })
+                        .map(function (it) { return it.id; });
+                } else {
+                    var hit2 = g.items.filter(function (it) { return ids.indexOf(it.id) >= 0; })[0];
+                    addonSel[g.id] = hit2 ? hit2.id : 0;
+                }
+            });
+            tags = item.specExtra ? item.specExtra.split('·').filter(Boolean) : [];
         }
-        if (!item) return;
-        state.specEditKey = key;
-        // 只编辑「做法/口味」，规格（份量等）留在 item.specSize 里不被冲掉
-        state.specTags = item.specExtra ? item.specExtra.split('·') : [];
-        $('specItemName').textContent = item.name;
+
+        state.specPick = { mode: mode || 'add', product: p, item: item || null, sel: sel, addonSel: addonSel };
+        state.specTags = tags.slice();
+        state.specEditKey = (mode === 'edit' && item) ? cartKey(item) : null;
+        $('specItemName').textContent = p.name;
         $('specInput').value = '';
-        renderSpecTags();
+        $('specOkBtn').textContent = mode === 'edit' ? '保存修改' : '加入待下单';
+        renderSpecPick();
         $('specMask').hidden = false;
+    }
+
+    /** 购物车「做法」按钮 → 打开弹窗改这一行 */
+    function openSpecEdit(key) {
+        for (var i = 0; i < state.cart.length; i++) {
+            if (cartKey(state.cart[i]) !== key) continue;
+            var p = menuOf(state.cart[i].productId);
+            if (!p) { App.toast('菜品已下架，无法修改做法', 'warn'); return; }
+            openSpecPick(p, 'edit', state.cart[i]);
+            return;
+        }
+    }
+
+    /** 一组选项的 HTML：规格组 / 加料组共用 */
+    function pickGroupHtml(g, kind, selMap, soldout) {
+        var sel = selMap[g.id];
+        var opts = g.items.map(function (it) {
+            var on = g.multi ? (sel || []).indexOf(it.id) >= 0 : sel === it.id;
+            var d = Number(kind === 'spec' ? it.priceDiff : it.price) || 0;
+            var cls = 'size-opt' + (on ? ' on' : '') + (soldout && soldout[it.id] ? ' off' : '');
+            return '<button class="' + cls + '" data-kind="' + kind + '" data-g="' + g.id + '" data-i="' + it.id + '">' +
+                esc(it.name) + (d ? (d > 0 ? ' +' + d : ' ' + d) : '') + '</button>';
+        }).join('');
+        var tag = g.multi ? '可多选' : (g.required ? '必选' : '可选');
+        if (g.minSel || g.maxSel) tag += '（' + (g.minSel || 0) + '~' + (g.maxSel || '不限') + '）';
+        if (kind === 'spec' && g.inSku) tag += ' · 决定价格';
+        return '<div class="size-group' + (kind === 'addon' ? ' addon' : '') + '"><div class="size-gname">' +
+            esc(g.name) + '<span class="size-req">' + tag + '</span></div>' +
+            '<div class="size-opts">' + opts + '</div></div>';
+    }
+
+    function renderSpecPick() {
+        var sp = state.specPick, p = sp.product;
+        var soldout = p.skuMode ? soldoutSpecItems(p) : {};
+        var html = '';
+        (p.specGroups || []).forEach(function (g) { html += pickGroupHtml(g, 'spec', sp.sel, soldout); });
+        (p.addonGroups || []).forEach(function (g) { html += pickGroupHtml(g, 'addon', sp.addonSel, null); });
+        $('specPickGroups').innerHTML = html;
+        $('specPickGroups').querySelectorAll('.size-opt').forEach(function (b) {
+            b.onclick = function () { toggleSpecOpt(b.dataset.kind, b.dataset.g, b.dataset.i); };
+        });
+        renderSpecTags();
+        updateSpecSummary();
+    }
+
+    function toggleSpecOpt(kind, gid, iid) {
+        var sp = state.specPick, p = sp.product;
+        var list = kind === 'spec' ? (p.specGroups || []) : (p.addonGroups || []);
+        var g = list.filter(function (x) { return x.id === Number(gid); })[0];
+        if (!g) return;
+        var map = kind === 'spec' ? sp.sel : sp.addonSel;
+        var gidN = Number(gid), iidN = Number(iid);
+        if (g.multi) {
+            var arr = map[gidN] || [];
+            var i = arr.indexOf(iidN);
+            if (i >= 0) arr.splice(i, 1); else arr.push(iidN);
+            map[gidN] = arr;
+        } else {
+            map[gidN] = map[gidN] === iidN ? 0 : iidN;   // 再点一下取消
+        }
+        renderSpecPick();
     }
 
     function renderSpecTags() {
@@ -1026,137 +1281,113 @@
                 var i = state.specTags.indexOf(t);
                 if (i >= 0) state.specTags.splice(i, 1); else state.specTags.push(t);
                 renderSpecTags();
+                updateSpecSummary();
             };
         });
     }
 
-    function saveSpec() {
-        var item = null, idx = -1;
-        for (var i = 0; i < state.cart.length; i++) {
-            if (cartKey(state.cart[i].productId, state.cart[i].spec) === state.specEditKey) { item = state.cart[i]; idx = i; break; }
-        }
-        if (!item) { closeModal('specMask'); return; }
-        var extra = $('specInput').value.trim();
-        var spec = state.specTags.slice();
-        if (extra) spec.push(extra);
-        var specExtra = spec.join('·').slice(0, 100);
-        var newSpec = composeSpec(item.specSize, specExtra);
-
-        var oldQty = item.qty;
-        state.cart.splice(idx, 1);
-        var dup = null;
-        for (var j = 0; j < state.cart.length; j++) {
-            if (cartKey(state.cart[j].productId, state.cart[j].spec) === cartKey(item.productId, newSpec)) { dup = state.cart[j]; break; }
-        }
-        if (dup) { dup.qty += oldQty; }
-        else {
-            state.cart.splice(idx, 0, {
-                productId: item.productId, name: item.name, price: item.price, qty: oldQty,
-                spec: newSpec, specSize: item.specSize, specExtra: specExtra,
-                specItemIds: item.specItemIds || [], taxRate: item.taxRate, taxType: item.taxType
-            });
-        }
-        closeModal('specMask');
-        renderCart();
-        renderProducts();
-    }
-
-    // ===================== 规格选择（份量/辣度等，带加价） =====================
-    /** 菜品是否配了规格组（后端 pos-menu 按菜品 spec 关联出 specGroups） */
-    function hasSizeSpec(p) { return !!(p && p.specGroups && p.specGroups.length); }
-
-    /** 明细显示文本：规格 + 做法，如「大份·特辣·免葱」 */
-    function composeSpec(size, extra) {
-        return [size, extra].filter(function (x) { return x; }).join('·').slice(0, 100);
-    }
-
-    function openSizePick(p) {
-        var sel = {};
-        p.specGroups.forEach(function (g) {
-            if (g.multi) { sel[g.id] = []; return; }
-            // 单选组默认落在「不加价」那一档（如 标准）；没有就先留空，由收银员选
-            var zero = g.items.filter(function (it) { return Math.abs(Number(it.priceDiff) || 0) < 0.005; })[0];
-            sel[g.id] = zero ? zero.id : 0;
-        });
-        state.sizePick = { product: p, sel: sel };
-        $('sizeItemName').textContent = p.name;
-        renderSizePick();
-        $('sizeMask').hidden = false;
-    }
-
-    function renderSizePick() {
-        var p = state.sizePick.product;
-        $('sizeGroups').innerHTML = p.specGroups.map(function (g) {
-            var sel = state.sizePick.sel[g.id];
-            var opts = g.items.map(function (it) {
-                var on = g.multi ? (sel || []).indexOf(it.id) >= 0 : sel === it.id;
-                var d = Number(it.priceDiff) || 0;
-                return '<button class="size-opt' + (on ? ' on' : '') + '" data-g="' + g.id + '" data-i="' + it.id + '">' +
-                    esc(it.name) + (d ? (d > 0 ? ' +' + d : ' ' + d) : '') + '</button>';
-            }).join('');
-            var tag = g.multi ? '可多选' : (g.required ? '必选' : '可选');
-            return '<div class="size-group"><div class="size-gname">' + esc(g.name) +
-                '<span class="size-req">' + tag + '</span></div><div class="size-opts">' + opts + '</div></div>';
-        }).join('');
-        $('sizeGroups').querySelectorAll('.size-opt').forEach(function (b) {
-            b.onclick = function () { toggleSizeOpt(b.dataset.g, b.dataset.i); };
-        });
-        updateSizeSummary();
-    }
-
-    function toggleSizeOpt(gid, iid) {
-        var gidN = Number(gid), iidN = Number(iid);
-        var g = state.sizePick.product.specGroups.filter(function (x) { return x.id === gidN; })[0];
-        if (!g) return;
-        if (g.multi) {
-            var arr = state.sizePick.sel[gidN] || [];
-            var i = arr.indexOf(iidN);
-            if (i >= 0) arr.splice(i, 1); else arr.push(iidN);
-            state.sizePick.sel[gidN] = arr;
-        } else {
-            state.sizePick.sel[gidN] = state.sizePick.sel[gidN] === iidN ? 0 : iidN;   // 再点一下取消
-        }
-        renderSizePick();
-    }
-
-    /** 已选规格 → 加价合计 / 规格名 / 规格项 id（下单时随明细上送，金额以服务端为准） */
-    function sizePickResult() {
-        var p = state.sizePick.product, extra = 0, names = [], itemIds = [];
-        p.specGroups.forEach(function (g) {
-            var sel = state.sizePick.sel[g.id];
-            var ids = g.multi ? (sel || []) : (sel ? [sel] : []);
-            g.items.forEach(function (it) {
-                if (ids.indexOf(it.id) < 0) return;
-                extra += Number(it.priceDiff) || 0;
-                names.push(it.name);
-                itemIds.push(it.id);
-            });
-        });
+    /** 已选 → { extra, specNames, addonNames, specItemIds, addonItemIds, skuId, skuName, unitPrice, total } */
+    function specPickResult() {
+        var sp = state.specPick, p = sp.product;
+        // 三重算法全部走共用模块：ID 收集、SKU 命中、单价累加（组合价里不再重复加规格差价）
+        var ctx = SpecSkuCore.buildContext(p, sp.sel, sp.addonSel);
+        var got = SpecSkuCore.collectSelectionIds(ctx.groups, ctx.selection);
+        // 收银端只展示会员价标签，实收由服务端重算，所以这里不传会员标识
+        var price = SpecSkuCore.calculateDisplayPrice(ctx, false);
+        var sku = skuOfSelection(p, sp.sel);
         return {
-            extra: Math.round(extra * 100) / 100,
-            names: names,
-            itemIds: itemIds,
-            total: Math.round(((Number(p.price) || 0) + extra) * 100) / 100
+            extra: price.extra,
+            specNames: got.specNames,
+            addonNames: got.addonNames,
+            specItemIds: got.specItemIds,
+            addonItemIds: got.addonItemIds,
+            skuId: price.skuId,
+            skuName: price.skuName,
+            unitPrice: price.base,
+            total: price.unitPrice,
+            sku: sku
         };
     }
 
-    function updateSizeSummary() {
-        var r = sizePickResult();
-        $('sizeSummary').innerHTML = '单价 ' + money(r.total) +
-            (r.extra ? '（含规格加价 ' + (r.extra > 0 ? '+' : '') + money(r.extra) + '）' : '（无加价）') +
-            (r.names.length ? ' · ' + esc(r.names.join('·')) : '');
+    function updateSpecSummary() {
+        var sp = state.specPick, r = specPickResult();
+        var txt = '单价 ' + money(r.total);
+        if (r.sku) {
+            txt += '（' + esc(r.sku.name) + '）';
+            if (r.sku.useStock) txt += ' · 库存 ' + r.sku.stockQty;
+        } else if (sp.product.skuMode) {
+            txt += '（未匹配到组合价，暂按菜品价）';
+        }
+        if (r.extra) txt += '（含加价 ' + (r.extra > 0 ? '+' : '') + money(r.extra) + '）';
+        var all = r.specNames.concat(r.addonNames).concat(state.specTags);
+        if (all.length) txt += ' · ' + esc(all.join('·'));
+        $('specSummary').innerHTML = txt;
     }
 
-    function confirmSizePick() {
-        var p = state.sizePick.product;
-        var miss = p.specGroups.filter(function (g) {
-            var sel = state.sizePick.sel[g.id];
-            return g.required && (g.multi ? !(sel || []).length : !sel);
+    /** 必选 / 单选 / 上下限 / 归属前置校验（服务端还会再拦一遍，这里只做即时提示） */
+    function specPickMiss() {
+        var sp = state.specPick, p = sp.product;
+        // 与 H5、点餐宝同一份校验（以前这里自己手写过一份，漏了选项归属、单选组多值、
+        // SKU 未命中组合三种情况，会把服务端最终要拒绝的东西先放过去）
+        var ctx = SpecSkuCore.buildContext(p, sp.sel, sp.addonSel);
+        var v = SpecSkuCore.validateSelections(ctx.groups, ctx.selection, {
+            skuMode: SpecSkuCore.isSkuMode(p),
+            sku: SpecSkuCore.findSelectedSku(p, ctx.selection)
         });
-        if (miss.length) { App.toast('请先选择「' + miss[0].name + '」', 'warn'); return; }
-        var r = sizePickResult();
-        addToCart(p, r.names.join('·'), r.extra, r.itemIds);
-        closeModal('sizeMask');
+        return v.ok ? '' : v.message;
+    }
+
+    function confirmSpecPick() {
+        var sp = state.specPick;
+        if (!sp) { closeModal('specMask'); return; }
+        var miss = specPickMiss();
+        if (miss) { App.toast(miss, 'warn'); return; }
+
+        var r = specPickResult();
+        var typed = $('specInput').value.trim();
+        var tags = state.specTags.slice();
+        if (typed) tags.push(typed);
+        var specExtra = tags.join('·').slice(0, 100);
+        var spec = composeSpec(r.specNames.concat(r.addonNames).join('·'), specExtra);
+
+        if (sp.mode === 'edit' && sp.item) {
+            saveSpecPickTo(sp.item, r, spec, specExtra);
+        } else {
+            addToCart(sp.product, {
+                spec: spec, specSize: r.specNames.join('·'), specExtra: specExtra,
+                specText: r.specNames.join('·'), addonText: r.addonNames.join('·'),
+                extra: r.extra, specItemIds: r.specItemIds, addonItemIds: r.addonItemIds,
+                skuId: r.skuId, skuName: r.skuName, unitPrice: r.unitPrice
+            });
+        }
+        closeModal('specMask');
+    }
+
+    /** 编辑模式落车：改完可能和另一行重合（如去掉了加料），重合就合并数量 */
+    function saveSpecPickTo(item, r, spec, specExtra) {
+        var idx = state.cart.indexOf(item);
+        if (idx < 0) return;
+        var row = {
+            productId: item.productId, name: item.name,
+            price: Math.round((r.unitPrice + r.extra) * 100) / 100,
+            qty: item.qty, spec: spec, specSize: r.specNames.join('·'), specExtra: specExtra,
+            specText: r.specNames.join('·'), addonText: r.addonNames.join('·'),
+            specItemIds: r.specItemIds, addonItemIds: r.addonItemIds,
+            skuId: r.skuId, skuName: r.skuName,
+            taxRate: item.taxRate, taxType: item.taxType
+        };
+        var key = cartKey(row), dup = null, dupIdx = -1;
+        for (var j = 0; j < state.cart.length; j++) {
+            if (j !== idx && cartKey(state.cart[j]) === key) { dup = state.cart[j]; dupIdx = j; break; }
+        }
+        if (dup) {
+            dup.qty += row.qty;
+            state.cart.splice(idx, 1);
+        } else {
+            state.cart[idx] = row;
+        }
+        renderCart();
+        renderProducts();
     }
 
     // ===================== 套餐选菜（分组 N 选 M） =====================
@@ -1248,8 +1479,8 @@
     /** 套餐入购物车：明细上只留「套餐」一行，价格=套餐价+换购加价，选菜清单进 spec 便于核对 */
     function addComboToCart(c, r) {
         var spec = '含：' + r.names.join('/');
-        var key = cartKey(0, spec);
-        var exist = state.cart.filter(function (x) { return cartKey(x.productId, x.spec) === key; })[0];
+        var key = cartKey({ comboId: c.id, spec: spec });
+        var exist = state.cart.filter(function (x) { return cartKey(x) === key; })[0];
         if (exist) exist.qty++;
         else state.cart.push({
             productId: 0, comboId: c.id, name: '套餐·' + c.name,
@@ -1286,7 +1517,10 @@
             }
             return {
                 productId: c.productId, qty: c.qty, spec: c.spec, isGift: !!c.isGift,
-                specItemIds: c.specItemIds || []   // 规格加价由服务端按规格项重算
+                // 只上送 ID，价格与加价一律由服务端按 SKU / 规格项 / 加料项重算
+                specItemIds: c.specItemIds || [],
+                addonItemIds: c.addonItemIds || [],
+                skuId: c.skuId || 0
             };
         });
         state.pendingSubmit = true;
@@ -1298,8 +1532,7 @@
             action: 'submitTableOrder',
             data: {
                 orderId: state.order ? state.order.id : (state.table.orderId || 0),
-                // 快捷单（0000）尚未建单时由服务端在首次提交处建单（2026.10.21.5）
-                quickTable: (state.table && state.table.tableNo === '0000') ? '0000' : '',
+                orderMode: isQuickMode() ? 'quick' : 'table',
                 items: items,
                 remark: remark || '',
                 operatorNo: App.operatorNo(),
@@ -1310,7 +1543,7 @@
 
     /**
      * 直接收款（不点菜）：保留原「收银点单」的快捷收款能力。
-     * 写空上下文跳结账页 → pay.js 判为快捷模式（0000 + 无菜品 + 无金额），输金额即收。
+     * 写 orderMode=quick 的空上下文跳结账页，输金额即收；不创建桌台和取餐号。
      * 本单已有菜品时不提供该入口，避免与当前单混在一起。
      */
     function goQuickPay() {
@@ -1322,8 +1555,9 @@
             sessionStorage.setItem('checkoutData', JSON.stringify({
                 items: [], totalAmount: 0,
                 orderId: 0, orderNo: '',
-                tableNo: '0000', area: '默认',
-                people: 1, waiter: '',
+                orderMode: 'quick', pickupNo: '',
+                tableNo: '', area: '收银点餐',
+                people: 0, waiter: '',
                 openTime: '', durationMin: 0, remark: '', dishCount: 0
             }));
         } catch (e) { /* 忽略 */ }
@@ -1352,11 +1586,15 @@
             var p = state.menu.filter(function (m) { return m.id === Number(pid); })[0];
             return p || {};
         };
+        // 规格 / 加料 / 做法随结账数据一起带过去：以前这里只传了 name/price/qty，
+        // 导致结账单与预结单上的菜品行完全没有规格，顾客核对不了、后厨也追溯不到。
         var all = state.ordered.map(function (it) {
             var meta = metaOf(it.productId);
             return {
                 productId: Number(it.productId) || 0, category: meta.category || '',
                 name: it.name, price: it.price, qty: it.qty, taxRate: it.taxRate, taxType: it.taxType,
+                spec: it.specText || it.spec || '',
+                addon: it.addonText || '', taste: it.tasteText || '', skuName: it.skuName || '',
                 memberPrice: meta.memberPrice != null ? Number(meta.memberPrice) : null,
                 memberDiscount: meta.memberDiscount !== false,
                 promoDiscount: meta.promoDiscount !== false
@@ -1366,6 +1604,8 @@
             return {
                 productId: Number(c.productId) || 0, category: meta.category || '',
                 name: c.name, price: c.price, qty: c.qty, taxRate: c.taxRate, taxType: c.taxType,
+                spec: c.specText || c.spec || '',
+                addon: c.addonText || '', taste: c.specExtra || '', skuName: c.skuName || '',
                 memberPrice: c.isGift ? 0 : (meta.memberPrice != null ? Number(meta.memberPrice) : null),
                 memberDiscount: c.isGift ? false : meta.memberDiscount !== false,
                 promoDiscount: c.isGift ? false : meta.promoDiscount !== false
@@ -1382,11 +1622,13 @@
                 mergeTables: o.mergeTables || [],
                 isMergeGroup: !!o.isMergeGroup,
                 orderNo: o.orderNo || '',
-                tableNo: state.table.tableNo || o.tableNo || '',
-                area: state.table.area || '',
+                orderMode: isQuickMode() ? 'quick' : 'table',
+                pickupNo: o.pickupNo || state.table.pickupNo || '',
+                tableNo: isQuickMode() ? '' : (state.table.tableNo || o.tableNo || ''),
+                area: isQuickMode() ? '收银点餐' : (state.table.area || ''),
                 people: o.people || state.table.people || 0,
                 waiter: o.waiter || state.table.waiter || '',
-                openTime: o.openTime || '',
+                openTime: o.orderTime || o.openTime || '',
                 durationMin: o.durationMin || 0,
                 remark: o.remark || state.remark || '',
                 dishCount: o.dishCount || state.ordered.length
@@ -1399,7 +1641,9 @@
     function openMember() { App.toast('会员功能即将上线，敬请期待'); }
     function goMemberRecharge() { App.navTo('member'); }   // 储值引导 → 会员管理页充值
     function closeModal(id) { $(id).hidden = true; }
-    function goBack() { App.back(); }
+    function goBack() {
+        App.navTo(isQuickMode() ? 'main' : 'tables');
+    }
 
     // ===================== 客单（点餐单）打印 =====================
     /** 门店信息（登录后缓存，与小票页同源） */
@@ -1417,10 +1661,14 @@
         var t = state.table || {};
         var o = state.order || {};
         var shop = shopMeta();
+        // 规格 / 加料 / 做法分开给宿主，客单上顾客能逐项核对（加料不再埋在规格括号里）
         var items = (state.ordered || []).map(function (it) {
             return {
                 name: it.name || '',
-                spec: it.spec || '',
+                spec: it.specText || it.spec || '',
+                addon: it.addonText || '',
+                taste: it.tasteText || '',
+                skuName: it.skuName || '',
                 price: Number(it.price) || 0,
                 qty: Number(it.qty) || 0
             };
@@ -1436,12 +1684,13 @@
             address: shop.address || '',
             phone: shop.phone || '',
             orderNo: String(o.orderNo || ''),
-            tableNo: String(t.tableNo || ''),
-            area: t.area || '',
-            people: Number(o.people || t.people) || 0,
+            pickupNo: String(o.pickupNo || t.pickupNo || ''),
+            tableNo: isQuickMode() ? '' : String(t.tableNo || ''),
+            area: isQuickMode() ? '收银点餐' : (t.area || ''),
+            people: isQuickMode() ? 0 : (Number(o.people || t.people) || 0),
             waiter: o.waiter || t.waiter || '',
             operator: opName ? (opName + (opNo ? '（' + opNo + '）' : '')) : opNo,
-            openTime: o.openTime || '',
+            openTime: o.orderTime || o.openTime || '',
             remark: state.remark || '',
             items: items,
             payments: [],
@@ -1469,14 +1718,12 @@
     window.submitOrder = submitOrder;
     window.goPay = goPay;
     window.goQuickPay = goQuickPay;
-    window.saveSpec = saveSpec;
-    window.confirmSizePick = confirmSizePick;
+    window.confirmSpecPick = confirmSpecPick;
     window.confirmComboPick = confirmComboPick;
     window.saveRemark = saveRemark;
     window.closeModal = closeModal;
     window.rushSelected = rushSelected;
     window.returnSelected = returnSelected;
-    window.focusMenu = focusMenu;
     window.toggleMore = toggleMore;
     window.pickTable = pickTable;
     window.cancelOrder = cancelOrder;

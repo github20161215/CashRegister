@@ -175,15 +175,14 @@ function goToShift()    { App.navTo('shift'); }
 function goToMore()     { App.navTo('more'); }
 
 /**
- * 收银点单：快捷单（桌号 0000），先进点餐页点菜，点完再结账。
- * 2026.10.21.7 起：首页主卡片改为「先点餐、后结账」；纯输金额收款保留在点餐页「直接收款」按钮里。
- * 进来时本地写 0000 上下文（覆盖遗留桌台），首次提交菜品时服务端才建单——
- * 不点菜退出 = 不产生任何订单（2026.10.21.5 的延迟建单规则不变）。
+ * 收银点单：独立快餐模式，不关联桌台。点菜后生成取餐号并进入叫号队列。
+ * 纯输金额收款保留在点餐页「直接收款」按钮里。
  */
 function goToCashier() {
     try {
         sessionStorage.setItem('currentTable', JSON.stringify({
-            tableId: 0, tableNo: '0000', area: '默认', people: 1,
+            orderMode: 'quick', pickupNo: '',
+            tableId: 0, tableNo: '', area: '收银点餐', people: 0,
             waiter: '', orderId: 0, state: 'new'
         }));
     } catch (e) { /* 忽略 */ }

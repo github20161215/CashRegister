@@ -39,6 +39,28 @@
       </view>
     </scroll-view>
 
+    <!-- 下单日期筛选：接口默认不再返回全部历史订单 -->
+    <view class="date-filter">
+      <view class="date-presets">
+        <text
+          v-for="p in datePresets"
+          :key="p.key"
+          class="date-chip"
+          :class="{ active: datePreset === p.key }"
+          @click="setDatePreset(p.key)"
+        >{{ p.name }}</text>
+      </view>
+      <view class="date-pickers">
+        <picker mode="date" :value="dateFrom" @change="changeDate('from', $event)">
+          <view class="date-pick">{{ dateFrom || '不限' }}</view>
+        </picker>
+        <text class="date-sep">至</text>
+        <picker mode="date" :value="dateTo" @change="changeDate('to', $event)">
+          <view class="date-pick">{{ dateTo || '不限' }}</view>
+        </picker>
+      </view>
+    </view>
+
     <!-- 合计行 -->
     <view class="sum-row">
       <text class="sum-date">{{ summaryText }}</text>
@@ -92,6 +114,15 @@ export default {
       ],
       counts: {},
       keyword: '',
+      datePreset: 'today',
+      dateFrom: '',
+      dateTo: '',
+      datePresets: [
+        { key: 'today', name: '今天' },
+        { key: 'yesterday', name: '昨天' },
+        { key: 'week', name: '近7天' },
+        { key: 'all', name: '全部' }
+      ],
       showSearch: false,
       list: [],
       sum: 0,
@@ -103,6 +134,7 @@ export default {
     }
   },
   onLoad() {
+    this.setDatePreset('today', false)
     this.reload()
   },
   onShow() {
@@ -123,6 +155,40 @@ export default {
     },
     clearKeyword() {
       this.keyword = ''
+      this.reload()
+    },
+    formatDate(d) {
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+    },
+    setDatePreset(key, reload = true) {
+      this.datePreset = key
+      const now = new Date()
+      if (key === 'today') {
+        this.dateFrom = this.dateTo = this.formatDate(now)
+      } else if (key === 'yesterday') {
+        now.setDate(now.getDate() - 1)
+        this.dateFrom = this.dateTo = this.formatDate(now)
+      } else if (key === 'week') {
+        const end = new Date()
+        const start = new Date()
+        start.setDate(start.getDate() - 6)
+        this.dateFrom = this.formatDate(start)
+        this.dateTo = this.formatDate(end)
+      } else {
+        this.dateFrom = ''
+        this.dateTo = ''
+      }
+      if (reload) this.reload()
+    },
+    changeDate(which, e) {
+      this.datePreset = 'custom'
+      if (which === 'from') this.dateFrom = e.detail.value
+      else this.dateTo = e.detail.value
+      if (this.dateFrom && this.dateTo && this.dateFrom > this.dateTo) {
+        const tmp = this.dateFrom
+        this.dateFrom = this.dateTo
+        this.dateTo = tmp
+      }
       this.reload()
     },
     switchTab(k) {
@@ -166,7 +232,14 @@ export default {
     async fetchPage() {
       this.loading = true
       try {
-        const res = await boss.orderList({ tab: this.tab, keyword: this.keyword, page: this.page, pageSize: 20 })
+        const res = await boss.orderList({
+          tab: this.tab,
+          keyword: this.keyword,
+          dateFrom: this.dateFrom,
+          dateTo: this.dateTo,
+          page: this.page,
+          pageSize: 20
+        })
         this.counts = res.counts || {}
         this.sum = res.sum || 0
         this.summaryText = res.summaryText || ''
@@ -238,6 +311,36 @@ export default {
     }
   }
 }
+
+.date-filter {
+  background: #fff;
+  padding: 0 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.date-presets { display: flex; gap: 6px; flex: none; }
+.date-chip {
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: #F1F5F9;
+  color: #64748B;
+  font-size: 12px;
+}
+.date-chip.active { background: #EFF4FF; color: #2563EB; font-weight: 600; }
+.date-pickers { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.date-pick {
+  flex: 1;
+  min-width: 82px;
+  padding: 5px 7px;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  color: #475569;
+  font-size: 11px;
+  text-align: center;
+  box-sizing: border-box;
+}
+.date-sep { color: #94A3B8; font-size: 11px; flex: none; }
 
 .sum-row {
   display: flex;

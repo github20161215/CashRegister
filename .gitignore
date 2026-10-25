@@ -14,11 +14,13 @@ backend-interface-yii2.0.55/web/assets/
 **/dist/
 **/.vite/
 **/unpackage/
+.pnpm-store/
 
 # 文档/临时
 文档/
 **/docs/
 temp-mock/
+work/
 *.log
 
 # 部署包

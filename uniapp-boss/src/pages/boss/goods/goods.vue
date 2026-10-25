@@ -42,9 +42,15 @@
     <!-- 统计行 -->
     <view class="stat-row">
       <text class="stat-text">共 {{ stats.total }} 个菜品 · 已上架 {{ stats.onShelf }}</text>
-      <view class="batch-link" @click="toggleBatchMode">
-        <text>{{ batchMode ? '完成' : '批量管理' }}</text>
-        <lsf-icon v-if="!batchMode" name="arrow-right" :size="12" color="#2563EB" />
+      <view class="stat-actions">
+        <view class="batch-link" @click="openSpecManage">
+          <text>规格管理</text>
+          <lsf-icon name="arrow-right" :size="12" color="#2563EB" />
+        </view>
+        <view class="batch-link" @click="toggleBatchMode">
+          <text>{{ batchMode ? '完成' : '批量管理' }}</text>
+          <lsf-icon v-if="!batchMode" name="arrow-right" :size="12" color="#2563EB" />
+        </view>
       </view>
     </view>
 
@@ -153,6 +159,9 @@ export default {
     clearSearch() {
       this.keyword = ''
       this.load()
+    },
+    openSpecManage() {
+      uni.navigateTo({ url: '/pages/boss/spec-manage/spec-manage' })
     },
     load(done) {
       this.loading = true
@@ -325,6 +334,12 @@ export default {
 .stat-text {
   font-size: 12px;
   color: #8a94a6;
+}
+.stat-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: none;
 }
 .batch-link {
   display: flex;

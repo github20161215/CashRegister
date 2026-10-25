@@ -76,6 +76,20 @@
             <lsf-icon name="arrow-right" :size="12" color="#C7CFDE" />
           </view>
         </view>
+        <view class="form-row">
+          <view class="f-label-col">
+            <text class="f-label">按 SKU 定价</text>
+            <text class="f-sub">开启后各规格组合单独定价、库存、条码</text>
+          </view>
+          <switch :checked="form.priceMode === 'sku'" color="#2563EB" style="transform: scale(0.8)" @change="(e) => (form.priceMode = e.detail.value ? 'sku' : 'unit')" />
+        </view>
+        <view class="form-row" v-if="form.priceMode === 'sku'" @click="openSkuManage">
+          <text class="f-label">SKU 组合管理</text>
+          <view class="f-right">
+            <text class="f-value ph">{{ skuCount ? '已配置 ' + skuCount + ' 个组合' : '去生成组合' }}</text>
+            <lsf-icon name="arrow-right" :size="12" color="#C7CFDE" />
+          </view>
+        </view>
         <view class="form-row last">
           <text class="f-label">菜品描述</text>
           <input class="f-input right" v-model="form.description" placeholder="简短介绍" placeholder-class="ph" />
@@ -113,10 +127,10 @@
       <view class="modal" @click.stop>
         <text class="modal-title">关联加料组</text>
         <text class="modal-sub">勾选后顾客点这道菜时可选对应加料</text>
-        <view class="ap-row" v-for="g in addonGroups" :key="g.id" @click="toggleAddon(g.name)">
+        <view class="ap-row" v-for="g in addonGroups" :key="g.id" @click="toggleAddon(g.id)">
           <text class="ap-name">{{ g.name }}（{{ (g.items || []).length }} 项）</text>
-          <view class="ap-check" :class="{ on: addonsSel.indexOf(g.name) >= 0 }">
-            <lsf-icon v-if="addonsSel.indexOf(g.name) >= 0" name="check" :size="12" color="#fff" />
+          <view class="ap-check" :class="{ on: addonsSel.indexOf(g.id) >= 0 }">
+            <lsf-icon v-if="addonsSel.indexOf(g.id) >= 0" name="check" :size="12" color="#fff" />
           </view>
         </view>
         <view class="ap-empty" v-if="!addonGroups.length">暂无加料组，请先到「设置 → 加料设置」新增</view>
@@ -131,11 +145,16 @@
     <view class="mask" v-if="showSpecPick" @click="showSpecPick = false">
       <view class="modal" @click.stop>
         <text class="modal-title">关联规格组</text>
-        <text class="modal-sub">勾选后点这道菜要先选规格，加价按「规格管理」里的设置</text>
-        <view class="ap-row" v-for="g in specGroups" :key="g.id" @click="toggleSpec(g.name)">
-          <text class="ap-name">{{ g.name }} · {{ specItemsText(g) }}</text>
-          <view class="ap-check" :class="{ on: specSel.indexOf(g.name) >= 0 }">
-            <lsf-icon v-if="specSel.indexOf(g.name) >= 0" name="check" :size="12" color="#fff" />
+        <text class="modal-sub">左侧勾选关联，右侧「SKU」标记该组是否决定价格与库存（仅单选组可标）</text>
+        <view class="ap-row" v-for="g in specGroups" :key="g.id">
+          <view class="ap-l" @click="toggleSpec(g.id)">
+            <view class="ap-check" :class="{ on: specSel.indexOf(g.id) >= 0 }">
+              <lsf-icon v-if="specSel.indexOf(g.id) >= 0" name="check" :size="12" color="#fff" />
+            </view>
+            <text class="ap-name">{{ g.name }} · {{ specItemsText(g) }}</text>
+          </view>
+          <view class="ap-sku" v-if="!g.multi && specSel.indexOf(g.id) >= 0" @click="toggleInSku(g.id)">
+            <text class="ap-sku-txt" :class="{ on: !!specInSku[g.id] }">SKU</text>
           </view>
         </view>
         <view class="ap-empty" v-if="!specGroups.length">暂无规格组，请先到「商品 → 规格管理」新增</view>
@@ -174,12 +193,16 @@ export default {
       addonsSel: [],
       showAddonPick: false,
       specGroups: [],
+      // 规格/加料一律按「组 ID」勾选（改名不断链）；specInSku 标记该组是否决定价格与库存
       specSel: [],
+      specInSku: {},
       showSpecPick: false,
+      skuCount: 0,
       form: {
         name: '', category: '', price: '', origPrice: '', memberPrice: '',
         unit: '份', tag: '', description: '', image: '',
-        useStock: false, stockQty: '', alertQty: '', soldoutAuto: false
+        useStock: false, stockQty: '', alertQty: '', soldoutAuto: false,
+        priceMode: 'unit'
       }
     }
   },
@@ -190,10 +213,14 @@ export default {
   },
   computed: {
     addonsText() {
-      return (this.addonsSel || []).join('、')
+      return (this.addonsSel || []).map((id) => this.nameOfGroup(this.addonGroups, id)).filter(Boolean).join('、')
     },
     specText() {
-      return (this.specSel || []).join('、')
+      const names = (this.specSel || []).map((id) => {
+        const n = this.nameOfGroup(this.specGroups, id)
+        return n + (this.specInSku[id] ? '(SKU)' : '')
+      }).filter(Boolean)
+      return names.join('、')
     }
   },
   methods: {
@@ -229,11 +256,48 @@ export default {
           useStock: !!g.useStock,
           stockQty: g.stockQty != null ? String(g.stockQty) : '',
           alertQty: g.alertQty != null ? String(g.alertQty) : '',
-          soldoutAuto: !!g.soldoutAuto
+          soldoutAuto: !!g.soldoutAuto,
+          priceMode: g.priceMode === 'sku' ? 'sku' : 'unit'
         }
-        this.addonsSel = String(g.addons || '').split(',').map((s) => s.trim()).filter(Boolean)
-        this.specSel = String(g.spec || '').split(',').map((s) => s.trim()).filter(Boolean)
+        // 优先按 ID 关系恢复勾选；老菜品（无关系）回落到 spec/addons 组名匹配
+        this.addonsSel = (g.addonGroupIds || []).map((x) => (typeof x === 'object' ? x.groupId : x)).filter(Boolean)
+        if (!this.addonsSel.length) {
+          this.addonsSel = String(g.addons || '').split(',').map((s) => s.trim()).filter(Boolean)
+            .map((n) => this.idOfGroup(this.addonGroups, n)).filter(Boolean)
+        }
+        this.specSel = (g.specGroupIds || []).map((x) => (typeof x === 'object' ? x.groupId : x)).filter(Boolean)
+        this.specInSku = {}
+        ;(g.specGroupIds || []).forEach((x) => {
+          if (typeof x === 'object' && x.groupId) this.$set(this.specInSku, x.groupId, !!x.inSku)
+        })
+        if (!this.specSel.length) {
+          this.specSel = String(g.spec || '').split(',').map((s) => s.trim()).filter(Boolean)
+            .map((n) => this.idOfGroup(this.specGroups, n)).filter(Boolean)
+        }
+        if (this.form.priceMode === 'sku') this.loadSkuCount()
       }).catch(() => uni.showToast({ title: '加载失败', icon: 'none' }))
+    },
+    /** 组 ID → 名称 */
+    nameOfGroup(list, id) {
+      const g = (list || []).find((x) => x.id === id)
+      return g ? g.name : ''
+    },
+    /** 组名 → 组 ID（老数据回落用） */
+    idOfGroup(list, name) {
+      const g = (list || []).find((x) => x.name === name)
+      return g ? g.id : 0
+    },
+    loadSkuCount() {
+      if (!this.id) return
+      boss.skuList(this.id).then((res) => {
+        this.skuCount = (res.skus || []).length
+      }).catch(() => {})
+    },
+    openSkuManage() {
+      if (!this.id) {
+        return uni.showToast({ title: '请先保存菜品，再配置 SKU 组合', icon: 'none' })
+      }
+      uni.navigateTo({ url: `/pages/boss/sku-manage/sku-manage?productId=${this.id}` })
     },
     pickCategory() {
       if (!this.categories.length) return
@@ -245,18 +309,29 @@ export default {
     openAddonPick() {
       this.showAddonPick = true
     },
-    toggleAddon(name) {
-      const i = this.addonsSel.indexOf(name)
+    toggleAddon(id) {
+      const i = this.addonsSel.indexOf(id)
       if (i >= 0) this.addonsSel.splice(i, 1)
-      else this.addonsSel.push(name)
+      else this.addonsSel.push(id)
     },
     openSpecPick() {
       this.showSpecPick = true
     },
-    toggleSpec(name) {
-      const i = this.specSel.indexOf(name)
-      if (i >= 0) this.specSel.splice(i, 1)
-      else this.specSel.push(name)
+    toggleSpec(id) {
+      const i = this.specSel.indexOf(id)
+      if (i >= 0) {
+        this.specSel.splice(i, 1)
+        this.$set(this.specInSku, id, false)
+      } else {
+        this.specSel.push(id)
+        // 默认沿用规格组自身在「规格管理」里的设置，省得每道菜再勾一次
+        const g = this.specGroups.find((x) => x.id === id)
+        this.$set(this.specInSku, id, !!(g && g.inSku) && !g.multi)
+      }
+    },
+    toggleInSku(id) {
+      this.specInSku[id] = !this.specInSku[id]
+      this.specInSku = Object.assign({}, this.specInSku)
     },
     /** 规格组一行摘要：小份 −10 / 标准 不加价 / 大份 +20；多选组只列名称 */
     specItemsText(g) {
@@ -316,9 +391,10 @@ export default {
         memberPrice: this.form.memberPrice === '' ? null : parseFloat(this.form.memberPrice),
         unit: String(this.form.unit || '份').trim() || '份',
         tag: String(this.form.tag || '').trim(),
-        // 规格关联：存规格组名（逗号分隔）。此前这里错写成 tag，保存一次就把规格关联冲掉了
-        spec: (this.specSel || []).join(','),
-        addons: (this.addonsSel || []).join(','),
+        // 规格/加料按「组 ID」整份提交（改名不断链）；文本字段由服务端回写，仅作兼容
+        specGroups: (this.specSel || []).map((id) => ({ groupId: id, inSku: !!this.specInSku[id] })),
+        addonGroups: (this.addonsSel || []).map((id) => ({ groupId: id })),
+        priceMode: this.form.priceMode === 'sku' ? 'sku' : 'unit',
         description: String(this.form.description || '').trim(),
         image: this.form.image,
         useStock: !!this.form.useStock,
@@ -560,6 +636,31 @@ export default {
   justify-content: space-between;
   min-height: 44px;
   border-bottom: 1px solid #f0f2f7;
+}
+.ap-l {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.ap-sku {
+  padding: 0 6px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+}
+.ap-sku-txt {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #f0f2f7;
+  font-size: 11px;
+  color: #8a94a6;
+}
+.ap-sku-txt.on {
+  background: #e6f6ee;
+  color: #1c9a5e;
+  font-weight: 600;
 }
 .ap-name {
   font-size: 14px;

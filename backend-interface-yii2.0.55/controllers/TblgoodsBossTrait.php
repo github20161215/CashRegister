@@ -237,7 +237,18 @@ trait TblgoodsBossTrait
 			$deviceCount = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_device_binds WHERE shop_code = :c AND status = :s', [':c' => $shopCode, ':s' => '正常'])->queryScalar();
 		}
 		$payCount    = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_payment_methods')->queryScalar();
-		$addonCount  = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_goods_addon')->queryScalar();
+		// 加料配置现在写在 tbl_addon_group / tbl_addon_item；tbl_goods_addon 是旧表，
+		// 继续统计它会让「已配置加料」的首页始终显示未配置
+		$addonCount  = $cross
+			? (int)$db->createCommand('SELECT COUNT(*) FROM tbl_addon_group WHERE status = 1')->queryScalar()
+			: (int)$db->createCommand('SELECT COUNT(*) FROM tbl_addon_group WHERE shop_code = :c AND status = 1',
+				[':c' => $shopCode])->queryScalar();
+		$addonItemCount = $cross
+			? (int)$db->createCommand('SELECT COUNT(*) FROM tbl_addon_item i JOIN tbl_addon_group g ON g.id = i.group_id WHERE i.status = 1 AND g.status = 1')->queryScalar()
+			: (int)$db->createCommand('SELECT COUNT(*) FROM tbl_addon_item i
+			                            JOIN tbl_addon_group g ON g.id = i.group_id
+			                           WHERE i.status = 1 AND g.status = 1 AND g.shop_code = :c',
+				[':c' => $shopCode])->queryScalar();
 		$promoCount  = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_marketing_campaign')->queryScalar();
 		// 门店管理入口：门店总数 + 有收银设备在线的营业中门店数
 		$shopCount      = (int)$db->createCommand('SELECT COUNT(*) FROM tbl_sys_shop_info')->queryScalar();
@@ -258,7 +269,7 @@ trait TblgoodsBossTrait
 					['key' => 'payments', 'icon' => 'pay',    'title' => '结账方式', 'desc' => '支付方式开关与排序',
 					 'right' => $payCount ? "{$payCount} 种" : '未配置', 'ready' => $payCount > 0],
 					['key' => 'addons',   'icon' => 'add-c',  'title' => '加料设置', 'desc' => '加料分组、加价',
-					 'right' => $addonCount ? "{$addonCount} 项" : '未配置', 'ready' => $addonCount > 0],
+					 'right' => $addonCount ? "{$addonCount} 组 · {$addonItemCount} 项" : '未配置', 'ready' => $addonCount > 0],
 				],
 			],
 			[
@@ -2540,8 +2551,9 @@ trait TblgoodsBossTrait
 		// —— 今日支付构成（实收流水，口径同 reportsummary）——
 		$payRows = \Yii::$app->db->createCommand(
 			"SELECT p.method m, ROUND(SUM(p.amount + p.balance_used), 2) amt
-			 FROM tbl_order_payment p
-			 WHERE p.status='success' AND p.shop_code=:shop AND p.paid_at BETWEEN :s AND :e
+			 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
+			 WHERE p.status='success' AND p.shop_code=:shop AND o.Status<>'已退单'
+			   AND p.paid_at BETWEEN :s AND :e
 			 GROUP BY m",
 			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $sToday), ':e' => date('Y-m-d H:i:s', $eToday)]
 		)->queryAll();
@@ -2736,6 +2748,13 @@ trait TblgoodsBossTrait
 		$page = max(1, (int)($data['page'] ?? 1));
 		$pageSize = (int)($data['pageSize'] ?? 20);
 		if ($pageSize < 1 || $pageSize > 50) $pageSize = 20;
+		$dateFrom = trim((string)($data['dateFrom'] ?? ''));
+		$dateTo = trim((string)($data['dateTo'] ?? ''));
+		if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) $dateFrom = '';
+		if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) $dateTo = '';
+		if ($dateFrom !== '' && $dateTo !== '' && strtotime($dateFrom) > strtotime($dateTo)) {
+			list($dateFrom, $dateTo) = [$dateTo, $dateFrom];
+		}
 
 		// 来源：POS 点餐（有收银员）= 堂食；无收银员 = 无收银员渠道（扫码点餐/点餐宝自助）；外卖暂无渠道
 		// 注意：Cashier 可能为 NULL（开台占位单多为 NULL），直接 `= ''` / `<> ''` 会让这些单
@@ -2749,13 +2768,25 @@ trait TblgoodsBossTrait
 		];
 		$tw = $tabWhere[$tab] ?? '1=1';
 
-		$base = "FROM tbl_orders o WHERE o.shop_code = :c AND $tw";
+		$dateWhere = [];
 		$params = [':c' => $shop];
+		$orderDate = "COALESCE(DATE(o.Time), DATE((SELECT MIN(opf.paid_at) FROM tbl_order_payment opf WHERE opf.order_id = o.Id AND opf.status = 'success')))";
+		if ($dateFrom !== '') {
+			$dateWhere[] = "{$orderDate} >= :bdf";
+			$params[':bdf'] = $dateFrom;
+		}
+		if ($dateTo !== '') {
+			$dateWhere[] = "{$orderDate} < :bdt";
+			$params[':bdt'] = date('Y-m-d', strtotime($dateTo) + 86400);
+		}
+		$dateSql = $dateWhere ? ' AND ' . implode(' AND ', $dateWhere) : '';
+		$baseNoTab = "FROM tbl_orders o WHERE o.shop_code = :c{$dateSql}";
+		$base = "{$baseNoTab} AND $tw";
 
 		$counts = [];
 		foreach ($tabWhere as $k => $w2) {
 			$counts[$k] = $k === 'takeout' ? 0 : (int)$db->createCommand(
-				"SELECT COUNT(*) FROM tbl_orders o WHERE o.shop_code = :c AND $w2", [':c' => $shop])->queryScalar();
+				"SELECT COUNT(*) {$baseNoTab} AND $w2", $params)->queryScalar();
 		}
 
 		$total = (int)$db->createCommand("SELECT COUNT(*) $base", $params)->queryScalar();
@@ -2764,10 +2795,14 @@ trait TblgoodsBossTrait
 		$rows = $db->createCommand(
 			"SELECT o.* $base ORDER BY o.Id DESC LIMIT " . (($page - 1) * $pageSize) . ', ' . $pageSize,
 			$params)->queryAll();
+		$liveDishes = $this->orderDishesByOrderIds($db, $shop, array_column($rows, 'Id'));
 		$list = [];
 		foreach ($rows as $r) {
 			// 菜品摘要：前两个菜名 × 数量
-			$dishes = json_decode((string)$r['Dishes'], true) ?: [];
+			$oid = (int)$r['Id'];
+			$dishes = array_key_exists($oid, $liveDishes)
+				? $liveDishes[$oid]
+				: (json_decode((string)$r['Dishes'], true) ?: []);
 			$names = [];
 			$qty = 0;
 			foreach ($dishes as $d) { $qty += (float)($d['qty'] ?? 0); }
@@ -2798,12 +2833,20 @@ trait TblgoodsBossTrait
 				'refundAmount' => round((float)$r['RefundAmount'], 2),
 			];
 		}
+		$dateLabel = '';
+		if ($dateFrom !== '' && $dateTo !== '') {
+			$dateLabel = $dateFrom === $dateTo ? $dateFrom : ($dateFrom . ' ~ ' . $dateTo);
+		} elseif ($dateFrom !== '') {
+			$dateLabel = $dateFrom . ' 起';
+		} elseif ($dateTo !== '') {
+			$dateLabel = '截至 ' . $dateTo;
+		}
 		return $this->bossOk([
 			'list' => $list, 'total' => $total, 'page' => $page, 'pageSize' => $pageSize,
 			'pages' => (int)ceil($total / max(1, $pageSize)),
 			'counts' => $counts,
 			'sum' => round($sum, 2),
-			'summaryText' => date('Y-m-d') . ' 全部订单',
+			'summaryText' => ($dateLabel !== '' ? $dateLabel . ' 下单' : '全部日期'),
 		]);
 	}
 
@@ -2825,7 +2868,11 @@ trait TblgoodsBossTrait
 			[':i' => $id, ':c' => $this->currentShopCode()])->queryOne();
 		if (!$row) return $this->bossFail('订单不存在');
 
-		$dishes = json_decode((string)$row['Dishes'], true) ?: [];
+		// 历史订单快照可能缺加菜；订单详情统一从真实明细行重建。
+		$liveDishMap = $this->orderDishesByOrderIds($db, $this->currentShopCode(), [$id]);
+		$dishes = array_key_exists($id, $liveDishMap)
+			? $liveDishMap[$id]
+			: (json_decode((string)$row['Dishes'], true) ?: []);
 		$payments = [];
 		foreach ($db->createCommand(
 			"SELECT method, amount, balance_used, change_amount, payer_name, paid_at
@@ -2944,23 +2991,25 @@ trait TblgoodsBossTrait
 			];
 		}
 
-		// 菜品销售（当日，从订单 Dishes JSON 聚合）
-		$dishMap = [];
+		// 菜品销售从真实明细聚合，不能读取历史订单可能残缺的 Dishes 快照。
+		$dishes = [];
 		foreach ($db->createCommand(
-			"SELECT Dishes FROM tbl_orders WHERE shop_code=:c AND Status<>'已退单' AND Time BETWEEN :s AND :e",
-			[':c' => $shop, ':s' => $s, ':e' => $e])->queryAll() as $row) {
-			foreach (json_decode((string)$row['Dishes'], true) ?: [] as $d) {
-				$key = (string)($d['name'] ?? '');
-				if ($key === '') continue;
-				if (!isset($dishMap[$key])) $dishMap[$key] = ['name' => $key, 'qty' => 0.0, 'amount' => 0.0];
-				$dishMap[$key]['qty'] += (float)($d['qty'] ?? 0);
-				$dishMap[$key]['amount'] += (float)($d['price'] ?? 0) * (float)($d['qty'] ?? 0);
-			}
+			"SELECT i.product_name name,
+			        SUM(GREATEST(i.qty - i.return_qty, 0)) qty,
+			        SUM(i.price * GREATEST(i.qty - i.return_qty, 0)) amount
+			   FROM tbl_order_items i
+			   JOIN tbl_orders o ON o.Id = i.order_id AND o.shop_code = i.shop_code
+			  WHERE o.shop_code = :c AND o.Status <> '已退单' AND o.Time BETWEEN :s AND :e
+			  GROUP BY i.product_name
+			 HAVING qty > 0",
+			[':c' => $shop, ':s' => $s, ':e' => $e])->queryAll() as $d) {
+			$dishes[] = [
+				'name' => (string)$d['name'],
+				'qty' => round((float)$d['qty'], 1),
+				'amount' => round((float)$d['amount'], 2),
+			];
 		}
-		$dishes = array_values($dishMap);
 		usort($dishes, function ($a, $b) { return $b['amount'] <=> $a['amount']; });
-		foreach ($dishes as &$d) { $d['qty'] = round($d['qty'], 1); $d['amount'] = round($d['amount'], 2); }
-		unset($d);
 
 		return $this->bossOk([
 			'Date' => $date,
@@ -3199,9 +3248,12 @@ trait TblgoodsBossTrait
 
 		$rows = $db->createCommand(
 			'SELECT id, code, name, category, image, description, price, orig_price, member_price,
-			        unit, tag, spec, addons, soldout, sales, use_stock, stock_qty, alert_qty, soldout_auto
+			        unit, tag, spec, addons, price_mode, soldout, sales, use_stock, stock_qty, alert_qty, soldout_auto
 			   FROM tbl_products WHERE shop_code = :c ORDER BY category, id',
 			[':c' => $shop])->queryAll();
+		// 规格/加料 ID 关系一次取全量，避免逐菜品 N+1
+		$specRelMap  = $this->shopProductSpecMap($shop);
+		$addonRelMap = $this->shopProductAddonMap($shop);
 
 		$cats = [];
 		$pyMap = [];
@@ -3217,7 +3269,12 @@ trait TblgoodsBossTrait
 				$hit = (mb_stripos($r['name'], $kw) !== false) || (stripos($pyMap[$r['id']] ?? '', strtoupper($kw)) === 0);
 				if (!$hit) continue;
 			}
-			$list[] = $this->goodsRowOf($r);
+			$row = $this->goodsRowOf($r);
+			// 规格/加料按 ID 关系下发（改名不断链）；前端勾选后整份回传
+			$pid = (int)$r['id'];
+			$row['specGroupIds']  = $specRelMap[$pid] ?? [];
+			$row['addonGroupIds'] = array_map('intval', $addonRelMap[$pid] ?? []);
+			$list[] = $row;
 		}
 
 		$tabs = [['name' => '全部', 'count' => count($rows)]];
@@ -3292,21 +3349,50 @@ trait TblgoodsBossTrait
 				[':c' => $shop, ':i' => $id])->queryOne();
 			if (!$g) return $this->bossFail('菜品不存在');
 			$db->createCommand()->delete('tbl_products', ['id' => $id])->execute();
+			// 规格/加料关系与 SKU 一并清理，避免留下孤儿数据
+			$db->createCommand()->delete('tbl_product_spec_group', ['shop_code' => $shop, 'product_id' => $id])->execute();
+			$db->createCommand()->delete('tbl_product_addon_group', ['shop_code' => $shop, 'product_id' => $id])->execute();
+			$db->createCommand()->delete('tbl_product_sku', ['shop_code' => $shop, 'product_id' => $id])->execute();
 			$this->writeOpLog($boss->employee_no, '删除菜品', (string)$g['name'], '', '', '老板助手', (string)$boss->name);
 			return $this->bossOk([], '已删除');
 		}
 
 		if ($action === 'batch') {
-			$ids = array_map('intval', (array)($body['ids'] ?? []));
+			$ids = array_values(array_unique(array_filter(array_map('intval', (array)($body['ids'] ?? [])))));
 			$op = (string)($body['op'] ?? '');
+			// 未知操作必须拒绝：以前缺少白名单时，任何 op 都会落到下面的删除分支语义
+			if (!in_array($op, ['on', 'off', 'delete'], true)) return $this->bossFail('未知的批量操作');
 			if (!$ids) return $this->bossFail('请选择菜品');
-			$conds = ['shop_code' => $shop];
-			if ($op === 'on')  $db->createCommand()->update('tbl_products', ['soldout' => 0, 'soldout_at' => null], $conds)->execute();
-			if ($op === 'off') $db->createCommand()->update('tbl_products', ['soldout' => 1, 'soldout_at' => date('Y-m-d H:i:s')], $conds)->execute();
-			if ($op === 'delete') $db->createCommand()->delete('tbl_products', $conds)->execute();
+
+			// 条件必须同时限制店铺与目标 ID，否则会作用于本店全部菜品
+			$conds = ['and', ['shop_code' => $shop], ['in', 'id', $ids]];
+			$relConds = ['and', ['shop_code' => $shop], ['in', 'product_id', $ids]];
+
+			$affected = 0;
+			$tx = $db->beginTransaction();
+			try {
+				if ($op === 'on') {
+					$affected = $db->createCommand()->update('tbl_products',
+						['soldout' => 0, 'soldout_at' => null], $conds)->execute();
+				} elseif ($op === 'off') {
+					$affected = $db->createCommand()->update('tbl_products',
+						['soldout' => 1, 'soldout_at' => date('Y-m-d H:i:s')], $conds)->execute();
+				} else {
+					// 规格/加料关系与 SKU 必须同批清理，否则留下孤儿数据
+					$db->createCommand()->delete('tbl_product_spec_group', $relConds)->execute();
+					$db->createCommand()->delete('tbl_product_addon_group', $relConds)->execute();
+					$db->createCommand()->delete('tbl_product_sku', $relConds)->execute();
+					$affected = $db->createCommand()->delete('tbl_products', $conds)->execute();
+				}
+				$tx->commit();
+			} catch (\Throwable $e) {
+				$tx->rollBack();
+				throw $e;
+			}
+
 			$this->writeOpLog($boss->employee_no, '批量' . ($op === 'on' ? '上架' : ($op === 'off' ? '下架' : '删除')),
-				count($ids) . '个菜品', '', '', '老板助手', (string)$boss->name);
-			return $this->bossOk([], '批量操作成功');
+				$affected . '个菜品', '', '', '老板助手', (string)$boss->name);
+			return $this->bossOk(['affected' => $affected], '批量操作成功');
 		}
 
 		if ($action === 'toggle') {
@@ -3329,6 +3415,11 @@ trait TblgoodsBossTrait
 		if ($name === '' || $category === '' || $price <= 0) {
 			return $this->bossFail('请填写菜品名称、分类与售价');
 		}
+		// 规格 / 加料：新逻辑按「组 ID」整份提交；不传表示不动（兼容老客户端仍走 spec/addons 文本）
+		$specGroupsIn  = array_key_exists('specGroups', $body)  ? (array)$body['specGroups']  : null;
+		$addonGroupsIn = array_key_exists('addonGroups', $body) ? (array)$body['addonGroups'] : null;
+		$priceMode     = ((string)($body['priceMode'] ?? '') === 'sku') ? 'sku' : 'unit';
+
 		$data = [
 			'name'         => $name,
 			'category'     => $category,
@@ -3345,6 +3436,7 @@ trait TblgoodsBossTrait
 			'stock_qty'    => round((float)($body['stockQty'] ?? 0), 2),
 			'alert_qty'    => round((float)($body['alertQty'] ?? 0), 2),
 			'soldout_auto' => (int)!empty($body['soldoutAuto']),
+			'price_mode'   => $priceMode,
 			'updated_at'   => date('Y-m-d H:i:s'),
 		];
 		if ($id > 0) {
@@ -3352,6 +3444,7 @@ trait TblgoodsBossTrait
 				[':c' => $shop, ':i' => $id])->queryOne();
 			if (!$old) return $this->bossFail('菜品不存在');
 			$db->createCommand()->update('tbl_products', $data, ['id' => $id])->execute();
+			$this->syncProductGroups($db, $shop, $id, $specGroupsIn, $addonGroupsIn);
 			$this->writeOpLog($boss->employee_no, '编辑菜品', (string)$old['name'],
 				$old['name'] . ' → ' . $name, '', '老板助手', (string)$boss->name);
 			return $this->bossOk(['id' => $id], '菜品已保存');
@@ -3363,9 +3456,88 @@ trait TblgoodsBossTrait
 		$data['created_at'] = date('Y-m-d H:i:s');
 		$db->createCommand()->insert('tbl_products', $data)->execute();
 		$newId = (int)$db->getLastInsertID();
+		$this->syncProductGroups($db, $shop, $newId, $specGroupsIn, $addonGroupsIn);
 		$this->writeOpLog($boss->employee_no, '新增菜品', $data['code'] . ' ' . $name,
 			'¥' . $price, '', '老板助手', (string)$boss->name);
 		return $this->bossOk(['id' => $newId, 'code' => $data['code']], '菜品已创建');
+	}
+
+
+	/**
+	 * 同步「菜品-规格组 / 加料组」ID 关系，并把组名回写到 spec / addons 文本字段做兼容。
+	 *
+	 * @param array|null $specGroups  [['groupId'=>int,'inSku'=>0|1], ...]；null=本次不处理
+	 * @param array|null $addonGroups [groupId, ...]；null=本次不处理
+	 */
+	private function syncProductGroups($db, $shop, $productId, $specGroups, $addonGroups)
+	{
+		if ($specGroups !== null) {
+			$wanted = [];
+			foreach ($specGroups as $sg) {
+				if (is_array($sg)) {
+					$gid = (int)($sg['groupId'] ?? $sg['id'] ?? 0);
+					$inSku = !empty($sg['inSku']) ? 1 : 0;
+				} else {
+					$gid = (int)$sg;
+					$inSku = 0;
+				}
+				if ($gid <= 0) continue;
+				$wanted[$gid] = $inSku;
+			}
+			$db->createCommand()->delete('tbl_product_spec_group',
+				['shop_code' => $shop, 'product_id' => $productId])->execute();
+			$names = [];
+			if ($wanted) {
+				$ids = implode(',', array_map('intval', array_keys($wanted)));
+				foreach ($db->createCommand(
+					'SELECT id, name, type FROM tbl_goods_spec_group
+					  WHERE shop_code = :c AND id IN (' . $ids . ') AND status = 1
+					  ORDER BY sort, id',
+					[':c' => $shop])->queryAll() as $g) {
+					$gid = (int)$g['id'];
+					// 多选组不能作为 SKU 维度：组合矩阵无法收敛
+					$inSku = ($wanted[$gid] && (int)$g['type'] === 1) ? 1 : 0;
+					$db->createCommand()->insert('tbl_product_spec_group', [
+						'shop_code'  => $shop,
+						'product_id' => $productId,
+						'group_id'   => $gid,
+						'in_sku'     => $inSku,
+						'sort'       => count($names),
+					])->execute();
+					$names[] = (string)$g['name'];
+				}
+			}
+			$db->createCommand()->update('tbl_products', ['spec' => implode(',', $names)],
+				['id' => $productId, 'shop_code' => $shop])->execute();
+		}
+
+		if ($addonGroups !== null) {
+			$aIds = [];
+			foreach ($addonGroups as $ag) {
+				$gid = (int)(is_array($ag) ? ($ag['groupId'] ?? $ag['id'] ?? 0) : $ag);
+				if ($gid > 0) $aIds[] = $gid;
+			}
+			$db->createCommand()->delete('tbl_product_addon_group',
+				['shop_code' => $shop, 'product_id' => $productId])->execute();
+			$names = [];
+			if ($aIds) {
+				foreach ($db->createCommand(
+					'SELECT id, name FROM tbl_addon_group
+					  WHERE shop_code = :c AND id IN (' . implode(',', $aIds) . ') AND status = 1
+					  ORDER BY sort, id',
+					[':c' => $shop])->queryAll() as $g) {
+					$db->createCommand()->insert('tbl_product_addon_group', [
+						'shop_code'  => $shop,
+						'product_id' => $productId,
+						'group_id'   => (int)$g['id'],
+						'sort'       => count($names),
+					])->execute();
+					$names[] = (string)$g['name'];
+				}
+			}
+			$db->createCommand()->update('tbl_products', ['addons' => implode(',', $names)],
+				['id' => $productId, 'shop_code' => $shop])->execute();
+		}
 	}
 
 
@@ -3521,26 +3693,40 @@ trait TblgoodsBossTrait
 		$shop = $this->currentShopCode();
 
 		$groups = $db->createCommand(
-			'SELECT id, name, type, required, sort FROM tbl_goods_spec_group
+			'SELECT id, name, type, required, sort, in_sku, min_sel, max_sel FROM tbl_goods_spec_group
 			  WHERE shop_code = :c AND status = 1 ORDER BY sort, id',
 			[':c' => $shop])->queryAll();
 		$list = [];
 		foreach ($groups as $g) {
 			$items = $db->createCommand(
-				'SELECT id, name, price_diff FROM tbl_goods_spec_item WHERE group_id = :g AND status = 1 ORDER BY sort, id',
+				'SELECT id, name, price_diff, image, is_default FROM tbl_goods_spec_item WHERE group_id = :g AND status = 1 ORDER BY sort, id',
 				[':g' => (int)$g['id']])->queryAll();
+			// 关联菜品数：优先按 ID 关系统计，未回填关系的老菜品仍按 spec 组名文本兜底
 			$relate = (int)$db->createCommand(
-				'SELECT COUNT(*) FROM tbl_products WHERE shop_code = :c AND spec LIKE :kw AND soldout = 0',
-				[':c' => $shop, ':kw' => '%' . $g['name'] . '%'])->queryScalar();
+				'SELECT COUNT(DISTINCT p.id) FROM tbl_products p
+				   LEFT JOIN tbl_product_spec_group r
+				          ON r.product_id = p.id AND r.group_id = :g AND r.shop_code = p.shop_code
+				  WHERE p.shop_code = :c AND p.soldout = 0
+				    AND (r.id IS NOT NULL OR p.spec LIKE :kw)',
+				[':c' => $shop, ':g' => (int)$g['id'], ':kw' => '%' . $g['name'] . '%'])->queryScalar();
 			$itemsOut = [];
 			foreach ($items as $it) {
-				$itemsOut[] = ['id' => (int)$it['id'], 'name' => (string)$it['name'], 'priceDiff' => (float)$it['price_diff']];
+				$itemsOut[] = [
+					'id'        => (int)$it['id'],
+					'name'      => (string)$it['name'],
+					'priceDiff' => (float)$it['price_diff'],
+					'image'     => $this->imagePath($it['image'] ?? ''),
+					'isDefault' => (int)($it['is_default'] ?? 0) === 1,
+				];
 			}
 			$list[] = [
 				'id'       => (int)$g['id'],
 				'name'     => (string)$g['name'],
 				'required' => (int)$g['required'],
 				'multi'    => (int)$g['type'] === 2,
+				'inSku'    => (int)($g['in_sku'] ?? 0) === 1,
+				'minSel'   => (int)($g['min_sel'] ?? 0),
+				'maxSel'   => (int)($g['max_sel'] ?? 0),
 				'relate'   => $relate,
 				'items'    => $itemsOut,
 			];
@@ -3574,6 +3760,11 @@ trait TblgoodsBossTrait
 		$name = trim((string)($body['name'] ?? ''));
 		$required = (int)!empty($body['required']);
 		$multi = (int)!empty($body['multi']);
+		// 参与 SKU 的组必须是单选组：多选组无法收敛成有限的组合矩阵
+		$inSku = (!$multi && !empty($body['inSku'])) ? 1 : 0;
+		$minSel = max(0, (int)($body['minSel'] ?? 0));
+		$maxSel = max(0, (int)($body['maxSel'] ?? 0));
+		if ($maxSel > 0 && $minSel > $maxSel) return $this->bossFail('最少选择数不能大于最多选择数');
 		if ($name === '') return $this->bossFail('请填写规格组名称');
 		$itemsIn = (array)($body['items'] ?? []);
 		if ($id === 0 && !$itemsIn) return $this->bossFail('请至少添加一个规格项');
@@ -3581,7 +3772,8 @@ trait TblgoodsBossTrait
 		$now = date('Y-m-d H:i:s');
 		if ($id > 0) {
 			$db->createCommand()->update('tbl_goods_spec_group',
-				['name' => $name, 'required' => $required, 'type' => $multi ? 2 : 1, 'updated_at' => $now],
+				['name' => $name, 'required' => $required, 'type' => $multi ? 2 : 1,
+				 'in_sku' => $inSku, 'min_sel' => $minSel, 'max_sel' => $maxSel, 'updated_at' => $now],
 				['id' => $id, 'shop_code' => $shop])->execute();
 		} else {
 			$maxSort = (int)$db->createCommand('SELECT IFNULL(MAX(sort), 0) FROM tbl_goods_spec_group WHERE shop_code = :c',
@@ -3589,22 +3781,48 @@ trait TblgoodsBossTrait
 			$db->createCommand()->insert('tbl_goods_spec_group', [
 				'store_id' => 0, 'shop_code' => $shop, 'name' => $name,
 				'type' => $multi ? 2 : 1, 'required' => $required,
+				'in_sku' => $inSku, 'min_sel' => $minSel, 'max_sel' => $maxSel,
 				'sort' => $maxSort + 1, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
 			])->execute();
 			$id = (int)$db->getLastInsertID();
 		}
-		// 重建规格项
-		$db->createCommand()->delete('tbl_goods_spec_item', ['group_id' => $id])->execute();
+		// 规格项：带 id 的走更新、不带 id 的新建，保证 SKU 组合键与历史订单引用的规格项 ID 稳定
+		$keepIds = [];
 		$sort = 0;
 		foreach ($itemsIn as $it) {
 			$iname = trim((string)($it['name'] ?? ''));
 			if ($iname === '') continue;
-			$db->createCommand()->insert('tbl_goods_spec_item', [
-				'group_id' => $id, 'name' => $iname,
+			$cols = [
+				'name'       => $iname,
 				'price_diff' => round((float)($it['priceDiff'] ?? 0), 2),
-				'sort' => $sort++, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
-			])->execute();
+				'image'      => $this->imagePath($it['image'] ?? ''),
+				'is_default' => (int)!empty($it['isDefault']),
+				'sort'       => $sort++,
+				'status'     => 1,
+				'updated_at' => $now,
+			];
+			$iid = (int)($it['id'] ?? 0);
+			$hit = 0;
+			if ($iid > 0) {
+				$hit = (int)$db->createCommand(
+					'SELECT id FROM tbl_goods_spec_item WHERE id = :i AND group_id = :g',
+					[':i' => $iid, ':g' => $id])->queryScalar();
+			}
+			if ($hit > 0) {
+				$db->createCommand()->update('tbl_goods_spec_item', $cols, ['id' => $hit])->execute();
+				$keepIds[] = $hit;
+			} else {
+				$cols['group_id']   = $id;
+				$cols['created_at'] = $now;
+				$db->createCommand()->insert('tbl_goods_spec_item', $cols)->execute();
+				$keepIds[] = (int)$db->getLastInsertID();
+			}
 		}
+		// 未保留的项软删除（status=0），不物理删除，避免 SKU 组合与历史订单引用悬空
+		$cond = ['group_id' => $id];
+		if ($keepIds) $cond = ['and', $cond, ['not in', 'id', $keepIds]];
+		$db->createCommand()->update('tbl_goods_spec_item',
+			['status' => 0, 'updated_at' => $now], $cond)->execute();
 		return $this->bossOk(['id' => $id], '规格组已保存');
 	}
 
@@ -3684,7 +3902,7 @@ trait TblgoodsBossTrait
 		$shop = $this->currentShopCode();
 
 		$groups = $db->createCommand(
-			'SELECT id, name, multi, required, sort FROM tbl_addon_group
+			'SELECT id, name, multi, required, sort, min_sel, max_sel FROM tbl_addon_group
 			  WHERE shop_code = :c AND status = 1 ORDER BY sort, id',
 			[':c' => $shop])->queryAll();
 		$list = [];
@@ -3692,10 +3910,16 @@ trait TblgoodsBossTrait
 			$items = $db->createCommand(
 				'SELECT id, name, price FROM tbl_addon_item WHERE group_id = :g AND status = 1 ORDER BY sort, id',
 				[':g' => (int)$g['id']])->queryAll();
+			// 关联菜品数：优先按 ID 关系，未回填关系的老菜品仍按 addons 组名文本兜底
 			$relate = (int)$db->createCommand(
-				'SELECT COUNT(*) FROM tbl_products WHERE shop_code = :c AND soldout = 0
-				   AND (addons = :a OR addons LIKE :l OR addons LIKE :r OR addons LIKE :b)',
-				[':c' => $shop, ':a' => $g['name'], ':l' => $g['name'] . ',%', ':r' => '%,' . $g['name'], ':b' => '%,' . $g['name'] . ',%'])->queryScalar();
+				'SELECT COUNT(DISTINCT p.id) FROM tbl_products p
+				   LEFT JOIN tbl_product_addon_group r
+				          ON r.product_id = p.id AND r.group_id = :g AND r.shop_code = p.shop_code
+				  WHERE p.shop_code = :c AND p.soldout = 0
+				    AND (r.id IS NOT NULL
+				         OR p.addons = :a OR p.addons LIKE :l OR p.addons LIKE :r OR p.addons LIKE :b)',
+				[':c' => $shop, ':g' => (int)$g['id'], ':a' => $g['name'],
+				 ':l' => $g['name'] . ',%', ':r' => '%,' . $g['name'], ':b' => '%,' . $g['name'] . ',%'])->queryScalar();
 			$itemsOut = [];
 			foreach ($items as $it) {
 				$itemsOut[] = ['id' => (int)$it['id'], 'name' => (string)$it['name'], 'price' => (float)$it['price']];
@@ -3705,6 +3929,8 @@ trait TblgoodsBossTrait
 				'name'     => (string)$g['name'],
 				'required' => (int)$g['required'],
 				'multi'    => (int)$g['multi'] === 1,
+				'minSel'   => (int)($g['min_sel'] ?? 0),
+				'maxSel'   => (int)($g['max_sel'] ?? 0),
 				'relate'   => $relate,
 				'items'    => $itemsOut,
 			];
@@ -3740,6 +3966,9 @@ trait TblgoodsBossTrait
 		$name = trim((string)($body['name'] ?? ''));
 		$multi = (int)!empty($body['multi']);
 		$required = (int)!empty($body['required']);
+		$minSel = max(0, (int)($body['minSel'] ?? 0));
+		$maxSel = max(0, (int)($body['maxSel'] ?? 0));
+		if ($maxSel > 0 && $minSel > $maxSel) return $this->bossFail('最少选择数不能大于最多选择数');
 		if ($name === '') return $this->bossFail('请填写加料组名称');
 		$itemsIn = (array)($body['items'] ?? []);
 		if ($id === 0 && !$itemsIn) return $this->bossFail('请至少添加一个加料项');
@@ -3747,30 +3976,374 @@ trait TblgoodsBossTrait
 		$now = date('Y-m-d H:i:s');
 		if ($id > 0) {
 			$db->createCommand()->update('tbl_addon_group',
-				['name' => $name, 'multi' => $multi, 'required' => $required, 'updated_at' => $now],
+				['name' => $name, 'multi' => $multi, 'required' => $required,
+				 'min_sel' => $minSel, 'max_sel' => $maxSel, 'updated_at' => $now],
 				['id' => $id, 'shop_code' => $shop])->execute();
 		} else {
 			$maxSort = (int)$db->createCommand('SELECT IFNULL(MAX(sort), 0) FROM tbl_addon_group WHERE shop_code = :c',
 				[':c' => $shop])->queryScalar();
 			$db->createCommand()->insert('tbl_addon_group', [
 				'shop_code' => $shop, 'name' => $name, 'multi' => $multi, 'required' => $required,
+				'min_sel' => $minSel, 'max_sel' => $maxSel,
 				'sort' => $maxSort + 1, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
 			])->execute();
 			$id = (int)$db->getLastInsertID();
 		}
-		$db->createCommand()->delete('tbl_addon_item', ['group_id' => $id])->execute();
+		// 加料项同样按 id 复用，保证历史订单里的加料项 ID 引用稳定
+		$keepIds = [];
 		$sort = 0;
 		foreach ($itemsIn as $it) {
 			$iname = trim((string)($it['name'] ?? ''));
 			if ($iname === '') continue;
-			$db->createCommand()->insert('tbl_addon_item', [
-				'group_id' => $id, 'name' => $iname,
-				'price' => round((float)($it['price'] ?? 0), 2),
-				'sort' => $sort++, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
-			])->execute();
+			$cols = [
+				'name'       => $iname,
+				'price'      => round((float)($it['price'] ?? 0), 2),
+				'sort'       => $sort++,
+				'status'     => 1,
+				'updated_at' => $now,
+			];
+			$iid = (int)($it['id'] ?? 0);
+			$hit = 0;
+			if ($iid > 0) {
+				$hit = (int)$db->createCommand(
+					'SELECT id FROM tbl_addon_item WHERE id = :i AND group_id = :g',
+					[':i' => $iid, ':g' => $id])->queryScalar();
+			}
+			if ($hit > 0) {
+				$db->createCommand()->update('tbl_addon_item', $cols, ['id' => $hit])->execute();
+				$keepIds[] = $hit;
+			} else {
+				$cols['group_id']   = $id;
+				$cols['created_at'] = $now;
+				$db->createCommand()->insert('tbl_addon_item', $cols)->execute();
+				$keepIds[] = (int)$db->getLastInsertID();
+			}
 		}
+		$cond = ['group_id' => $id];
+		if ($keepIds) $cond = ['and', $cond, ['not in', 'id', $keepIds]];
+		$db->createCommand()->update('tbl_addon_item',
+			['status' => 0, 'updated_at' => $now], $cond)->execute();
 		$this->writeOpLog($boss->employee_no, '保存加料组', $name, count($itemsIn) . ' 个加料项', '', '老板助手', (string)$boss->name);
 		return $this->bossOk(['id' => $id], '加料组已保存');
+	}
+
+
+	/** SKU 组合数上限：超出则拒绝生成，避免多维笛卡尔积炸出行数（如 5 组 ×10 项 = 10 万） */
+	private function skuComboLimit()
+	{
+		return 200;
+	}
+
+
+	/**
+	 * 老板端：菜品 SKU 列表（定价模式 + 参与 SKU 的规格组 + 组合清单）
+	 * 路由：index.php?r=tblgoods/boss-sku-list
+	 * 入参：{ productId }
+	 */
+	public function actionBossSkuList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+		$body = $this->requestBody();
+		$productId = (int)($body['productId'] ?? 0);
+		if ($productId <= 0) return $this->bossFail('缺少菜品 ID');
+
+		$p = $db->createCommand(
+			'SELECT id, name, price, price_mode FROM tbl_products WHERE id = :i AND shop_code = :c',
+			[':i' => $productId, ':c' => $shop])->queryOne();
+		if (!$p) return $this->bossFail('菜品不存在');
+
+		$rels = $db->createCommand(
+			'SELECT r.group_id, r.in_sku, g.name, g.type, g.required, g.min_sel, g.max_sel
+			   FROM tbl_product_spec_group r
+			   JOIN tbl_goods_spec_group g ON g.id = r.group_id AND g.status = 1
+			  WHERE r.shop_code = :c AND r.product_id = :p ORDER BY r.sort, r.id',
+			[':c' => $shop, ':p' => $productId])->queryAll();
+
+		$groups = [];
+		$comboSize = 1;
+		foreach ($rels as $r) {
+			$items = $db->createCommand(
+				'SELECT id, name, price_diff, image, is_default FROM tbl_goods_spec_item
+				  WHERE group_id = :g AND status = 1 ORDER BY sort, id',
+				[':g' => (int)$r['group_id']])->queryAll();
+			$itemsOut = [];
+			foreach ($items as $it) {
+				$itemsOut[] = [
+					'id'        => (int)$it['id'],
+					'name'      => (string)$it['name'],
+					'priceDiff' => round((float)$it['price_diff'], 2),
+					'image'     => $this->imagePath($it['image'] ?? ''),
+					'isDefault' => (int)($it['is_default'] ?? 0) === 1,
+				];
+			}
+			// 多选组（可同时勾多项）不能作为 SKU 维度，否则组合不可控
+			$inSku = (int)$r['in_sku'] === 1 && (int)$r['type'] === 1;
+			$groups[] = [
+				'id'       => (int)$r['group_id'],
+				'name'     => (string)$r['name'],
+				'multi'    => (int)$r['type'] === 2,
+				'required' => (int)$r['required'] === 1,
+				'minSel'   => (int)($r['min_sel'] ?? 0),
+				'maxSel'   => (int)($r['max_sel'] ?? 0),
+				'inSku'    => $inSku,
+				'items'    => $itemsOut,
+			];
+			if ($inSku) $comboSize *= max(1, count($itemsOut));
+		}
+
+		$nameOfItem = [];
+		foreach ($groups as $g) {
+			foreach ($g['items'] as $it) $nameOfItem[(int)$it['id']] = (string)$it['name'];
+		}
+		$skus = $db->createCommand(
+			'SELECT id, combo_key, spec_item_ids, sku_name, sku_code, barcode, price,
+			        member_price, stock_qty, use_stock, status, sort
+			   FROM tbl_product_sku WHERE shop_code = :c AND product_id = :p ORDER BY sort, id',
+			[':c' => $shop, ':p' => $productId])->queryAll();
+		$skuOut = [];
+		foreach ($skus as $s) {
+			$ids = array_values(array_filter(array_map('intval', explode(',', (string)$s['spec_item_ids']))));
+			$names = [];
+			foreach ($ids as $iid) {
+				if (isset($nameOfItem[$iid])) $names[] = $nameOfItem[$iid];
+			}
+			$skuOut[] = [
+				'id'          => (int)$s['id'],
+				'comboKey'    => (string)$s['combo_key'],
+				'specItemIds' => $ids,
+				'name'        => (string)$s['sku_name'],
+				'specNames'   => $names,
+				'skuCode'     => (string)$s['sku_code'],
+				'barcode'     => (string)$s['barcode'],
+				'price'       => round((float)$s['price'], 2),
+				'memberPrice' => $s['member_price'] !== null ? round((float)$s['member_price'], 2) : null,
+				'stockQty'    => round((float)$s['stock_qty'], 2),
+				'useStock'    => (int)$s['use_stock'] === 1,
+				'status'      => (int)$s['status'],
+			];
+		}
+
+		return $this->bossOk([
+			'productId'   => $productId,
+			'productName' => (string)$p['name'],
+			'priceMode'   => ((string)($p['price_mode'] ?? 'unit') === 'sku') ? 'sku' : 'unit',
+			'basePrice'   => round((float)$p['price'], 2),
+			'specGroups'  => $groups,
+			'comboSize'   => $comboSize,
+			'comboLimit'  => $this->skuComboLimit(),
+			'skus'        => $skuOut,
+		]);
+	}
+
+
+	/**
+	 * 老板端：按「参与 SKU 的单选规格组」生成组合矩阵
+	 * 路由：index.php?r=tblgoods/boss-sku-generate
+	 * 入参：{ productId }
+	 * 说明：已存在的组合不会被覆盖（价格/库存保持原值）；默认价 = 菜品价 + 规格项加价之和
+	 */
+	public function actionBossSkuGenerate()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+		$body = $this->requestBody();
+		$productId = (int)($body['productId'] ?? 0);
+		if ($productId <= 0) return $this->bossFail('缺少菜品 ID');
+
+		$p = $db->createCommand(
+			'SELECT id, name, price FROM tbl_products WHERE id = :i AND shop_code = :c',
+			[':i' => $productId, ':c' => $shop])->queryOne();
+		if (!$p) return $this->bossFail('菜品不存在');
+
+		$dims = [];
+		foreach ($db->createCommand(
+			'SELECT r.group_id, g.name FROM tbl_product_spec_group r
+			   JOIN tbl_goods_spec_group g ON g.id = r.group_id AND g.status = 1
+			  WHERE r.shop_code = :c AND r.product_id = :p AND r.in_sku = 1 AND g.type = 1
+			  ORDER BY r.sort, r.id',
+			[':c' => $shop, ':p' => $productId])->queryAll() as $r) {
+			$items = $db->createCommand(
+				'SELECT id, name, price_diff FROM tbl_goods_spec_item
+				  WHERE group_id = :g AND status = 1 ORDER BY sort, id',
+				[':g' => (int)$r['group_id']])->queryAll();
+			if (!$items) continue;
+			$dims[] = ['groupId' => (int)$r['group_id'], 'items' => $items];
+		}
+		if (!$dims) {
+			return $this->bossFail('请先在商品编辑里勾选至少一个「参与 SKU」的单选规格组');
+		}
+
+		$total = 1;
+		foreach ($dims as $d) $total *= count($d['items']);
+		$limit = $this->skuComboLimit();
+		if ($total > $limit) {
+			return $this->bossFail('组合数 ' . $total . ' 超过上限 ' . $limit
+				. '，请减少参与 SKU 的规格组或规格项');
+		}
+
+		$existKeys = [];
+		foreach ($db->createCommand(
+			'SELECT combo_key FROM tbl_product_sku WHERE shop_code = :c AND product_id = :p',
+			[':c' => $shop, ':p' => $productId])->queryColumn() as $k) {
+			$existKeys[(string)$k] = true;
+		}
+
+		$combos = [[]];
+		foreach ($dims as $d) {
+			$next = [];
+			foreach ($combos as $c) {
+				foreach ($d['items'] as $it) {
+					$next[] = array_merge($c, [$it]);
+				}
+			}
+			$combos = $next;
+		}
+
+		$now = date('Y-m-d H:i:s');
+		$base = (float)$p['price'];
+		$generated = 0;
+		foreach ($combos as $c) {
+			$ids = array_map(function ($it) { return (int)$it['id']; }, $c);
+			sort($ids, SORT_NUMERIC);
+			$key = implode('-', $ids);
+			if (isset($existKeys[$key])) continue;
+			$diff = 0.0;
+			$names = [];
+			foreach ($c as $it) {
+				$diff += (float)$it['price_diff'];
+				$names[] = (string)$it['name'];
+			}
+			$db->createCommand()->insert('tbl_product_sku', [
+				'shop_code'     => $shop,
+				'product_id'    => $productId,
+				'combo_key'     => $key,
+				'spec_item_ids' => implode(',', $ids),
+				'sku_name'      => implode('/', $names),
+				'sku_code'      => '',
+				'barcode'       => '',
+				'price'         => round($base + $diff, 2),
+				'member_price'  => null,
+				'stock_qty'     => 0,
+				'use_stock'     => 0,
+				'status'        => 1,
+				'sort'          => 0,
+				'created_at'    => $now,
+				'updated_at'    => $now,
+			])->execute();
+			$existKeys[$key] = true;
+			$generated++;
+		}
+
+		$this->writeOpLog($boss->employee_no, '生成SKU组合', (string)$p['name'],
+			'新增 ' . $generated . ' 个组合，共 ' . $total, '', '老板助手', (string)$boss->name);
+		return $this->bossOk(['generated' => $generated, 'total' => $total],
+			$generated > 0 ? ('已生成 ' . $generated . ' 个组合') : '没有新增组合');
+	}
+
+
+	/**
+	 * 老板端：SKU 批量维护（定价/库存/条码/上下架/清零库存/删除 + 切换定价模式）
+	 * 路由：index.php?r=tblgoods/boss-sku-save
+	 * 入参：
+	 *   { productId, action?: 'save'|'delete'|'status'|'stock-zero', ids?: [], skus?: [
+	 *       { id, price?, memberPrice?, stockQty?, useStock?, barcode?, skuCode?, status?, sort? } ],
+	 *     priceMode?: 'unit'|'sku' }
+	 */
+	public function actionBossSkuSave()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$db = \Yii::$app->db;
+		$shop = $this->currentShopCode();
+		$body = $this->requestBody();
+		$productId = (int)($body['productId'] ?? 0);
+		if ($productId <= 0) return $this->bossFail('缺少菜品 ID');
+
+		$ids = array_values(array_unique(array_filter(array_map('intval', (array)($body['ids'] ?? [])))));
+		$action = (string)($body['action'] ?? 'save');
+		$now = date('Y-m-d H:i:s');
+		$where = ['shop_code' => $shop, 'product_id' => $productId];
+		$affected = 0;
+
+		if ($action === 'delete') {
+			if (!$ids) return $this->bossFail('请先选择要删除的组合');
+			$affected = $db->createCommand()->delete('tbl_product_sku',
+				['and', $where, ['in', 'id', $ids]])->execute();
+			$this->writeOpLog($boss->employee_no, '删除SKU组合', '#' . $productId,
+				$affected . ' 个组合', '', '老板助手', (string)$boss->name);
+			return $this->bossOk(['affected' => $affected], '已删除 ' . $affected . ' 个组合');
+		}
+
+		if ($action === 'status') {
+			if (!$ids) return $this->bossFail('请先选择组合');
+			$on = (int)!empty($body['on']);
+			$affected = $db->createCommand()->update('tbl_product_sku',
+				['status' => $on, 'updated_at' => $now],
+				['and', $where, ['in', 'id', $ids]])->execute();
+			return $this->bossOk(['affected' => $affected], $on ? '已上架' : '已下架');
+		}
+
+		if ($action === 'stock-zero') {
+			if (!$ids) return $this->bossFail('请先选择组合');
+			$affected = $db->createCommand()->update('tbl_product_sku',
+				['stock_qty' => 0, 'updated_at' => $now],
+				['and', $where, ['in', 'id', $ids]])->execute();
+			return $this->bossOk(['affected' => $affected], '库存已清零');
+		}
+
+		// 逐行保存（只更新显式传入的字段，避免批量操作误伤未涉及列）
+		// 金额与库存不允许为负：负售价会让结账算成倒找钱，负库存会绕过售罄判断
+		foreach ((array)($body['skus'] ?? []) as $row) {
+			$sid = (int)($row['id'] ?? 0);
+			if ($sid <= 0) continue;
+			$cols = ['updated_at' => $now];
+			if (array_key_exists('price', $row)) {
+				$pv = round((float)$row['price'], 2);
+				if ($pv < 0) return $this->bossFail('组合 #' . $sid . ' 售价不能为负数');
+				$cols['price'] = $pv;
+			}
+			if (array_key_exists('memberPrice', $row)) {
+				$mp = $row['memberPrice'];
+				if ($mp === null || $mp === '') {
+					$cols['member_price'] = null;
+				} else {
+					$mv = round((float)$mp, 2);
+					if ($mv < 0) return $this->bossFail('组合 #' . $sid . ' 会员价不能为负数');
+					$cols['member_price'] = $mv;
+				}
+			}
+			if (array_key_exists('stockQty', $row)) {
+				$sv = round((float)$row['stockQty'], 2);
+				if ($sv < 0) return $this->bossFail('组合 #' . $sid . ' 库存不能为负数（清零请用「库存清零」）');
+				$cols['stock_qty'] = $sv;
+			}
+			if (array_key_exists('useStock', $row))    $cols['use_stock'] = (int)!empty($row['useStock']);
+			if (array_key_exists('barcode', $row))     $cols['barcode'] = trim((string)$row['barcode']);
+			if (array_key_exists('skuCode', $row))     $cols['sku_code'] = trim((string)$row['skuCode']);
+			if (array_key_exists('status', $row))      $cols['status'] = (int)!empty($row['status']);
+			if (array_key_exists('sort', $row))        $cols['sort'] = (int)$row['sort'];
+			$affected += $db->createCommand()->update('tbl_product_sku', $cols,
+				['and', $where, ['id' => $sid]])->execute();
+		}
+
+		// 切换菜品定价模式（统一价 / 按 SKU 定价）
+		if (array_key_exists('priceMode', $body)) {
+			$mode = ((string)$body['priceMode'] === 'sku') ? 'sku' : 'unit';
+			$db->createCommand()->update('tbl_products', ['price_mode' => $mode],
+				['id' => $productId, 'shop_code' => $shop])->execute();
+		}
+
+		$this->writeOpLog($boss->employee_no, '保存SKU设置', '#' . $productId,
+			$affected . ' 个组合', '', '老板助手', (string)$boss->name);
+		return $this->bossOk(['affected' => $affected], '已保存 ' . $affected . ' 个组合');
 	}
 
 

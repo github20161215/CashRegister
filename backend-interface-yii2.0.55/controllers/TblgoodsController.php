@@ -160,7 +160,9 @@ class TblgoodsController extends \yii\web\Controller
 			'delete',
 			// 规格加料写操作（SpecController）
 			'group-save', 'group-delete', 'addon-save', 'addon-delete',
-		];
+			// 规格 SKU 写操作（老板端：生成组合、批量定价/库存/上下架）
+			'boss-sku-save', 'boss-sku-generate',
+			];
 	}
 
 

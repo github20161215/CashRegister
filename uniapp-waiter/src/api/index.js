@@ -43,7 +43,9 @@ export const table = {
   orderDetail(data) {
     return post('r=tblgoods/table-order-detail', data)
   },
-  // 点菜 / 加菜 {orderId, items:[{productId,qty,spec,isGift}], remark}
+  // 点菜 / 加菜
+  // {orderId, remark, items:[{productId, qty, spec, specItemIds[], addonItemIds[], skuId, isGift}]}
+  // 规格 / 加料 / SKU 只上送 ID，金额一律由服务端重算（前端传的价不采信）
   orderSubmit(data) {
     return post('r=tblgoods/table-order-submit', data)
   },

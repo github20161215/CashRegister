@@ -12,7 +12,7 @@
  *   取餐   App.post({action:'pickupServe',  data:{id,...}}) → pickupServeResult
  *   播报   App.post({action:'pickupSpeak',  data:{text}})   （C# 本地 SAPI 语音，无回执）
  *
- * 业务规则：0000 号桌 = 外带（B 号段）；A=堂食 / C=线上；下单自动入队（制作中）。
+ * 业务规则：只有收银点餐（快餐自取）进入叫号队列，使用 B 号段；桌台点餐不进入叫号。
  * 队列每页 10 条分页；状态流转 制作中 →(出餐)→ 待叫号 →(叫号)→ 已叫号 →(取餐)→ 已取餐。
  */
 (function () {

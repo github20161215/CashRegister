@@ -319,6 +319,7 @@ function renderCashier() {
 function segPick(btn) {
     btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
+    if (currentSection === 'display' && btn.closest('#settingsPanel')) previewDisplayChange();
 }
 
 // ============ 营业时间（设计稿 48） ============
@@ -488,11 +489,11 @@ function renderDisplay() {
                 </div>
                 <div class="form-row-item">
                     <div class="form-label-block"><div class="form-label">显示月售</div><div class="form-desc">卡片角落显示「月售 326」</div></div>
-                    <div class="form-control"><label class="switch"><input type="checkbox" id="dpMonth" ${d.showMonthSales ? 'checked' : ''}><span class="slider"></span></label></div>
+                    <div class="form-control"><label class="switch"><input type="checkbox" id="dpMonth" ${d.showMonthSales ? 'checked' : ''} onchange="previewDisplayChange()"><span class="slider"></span></label></div>
                 </div>
                 <div class="form-row-item">
                     <div class="form-label-block"><div class="form-label">显示库存余量</div><div class="form-desc">图片标角「剩 12」，沽清的菜自动置灰</div></div>
-                    <div class="form-control"><label class="switch"><input type="checkbox" id="dpStock" ${d.showStock ? 'checked' : ''}><span class="slider"></span></label></div>
+                    <div class="form-control"><label class="switch"><input type="checkbox" id="dpStock" ${d.showStock ? 'checked' : ''} onchange="previewDisplayChange()"><span class="slider"></span></label></div>
                 </div>
             </div>
             <div style="width:420px;">
@@ -506,6 +507,33 @@ function renderDisplay() {
         </div>
     `;
 }
+
+function readDisplayDraft() {
+    const seg = id => {
+        const el = $(id);
+        const b = el && el.querySelector('button.active');
+        return b ? b.dataset.v : '';
+    };
+    const checked = id => {
+        const el = $(id);
+        return el ? !!el.checked : true;
+    };
+    return {
+        cardLayout: seg('dpLayout') || 'imgTop',
+        perRow: Math.max(3, Math.min(6, parseInt(seg('dpPerRow'), 10) || 4)),
+        cardSize: seg('dpSize') || '中',
+        fontSize: seg('dpFont') || '中',
+        showMonthSales: checked('dpMonth'),
+        showStock: checked('dpStock')
+    };
+}
+
+window.previewDisplayChange = function () {
+    if (currentSection !== 'display' || !data) return;
+    data.pos = data.pos || {};
+    data.pos.display = readDisplayDraft();
+    renderSection('display');
+};
 
 // ============ 卡片管理（固定到首页最多 5 个 / 禁用整张卡片；存本机 localStorage） ============
 let homeCardsSel = null;
