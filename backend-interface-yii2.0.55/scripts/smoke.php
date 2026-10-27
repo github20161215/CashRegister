@@ -8,7 +8,7 @@
  * 几分钟内回答「37 个断言全过」还是「第 N 条挂了」。
  *
  * 用法（必须用与后端相同的 PHP 版本）：
- *   C:\php83\php.exe scripts\smoke.php             # 后端没跑会自动拉起（8081 优先，否则自起 8083）
+ *   C:\php83\php.exe scripts\smoke.php             # 后端没跑会自动拉起（复用 8081 优先，否则动态空闲端口自起）
  *   C:\php83\php.exe scripts\smoke.php --keep      # 保留测试数据不清理（人工检查用）
  *   退出码：0 = 全部通过；1 = 有 FAIL（可直接接 CI / pre-commit 钩子）
  *
@@ -82,14 +82,138 @@ function db(): PDO
     return $pdo;
 }
 
-$BASE = '';        // http://127.0.0.1:8081
+$BASE = '';        // http://127.0.0.1:<port>
 $PROC = null;      // 自起的内建服务器进程
+$SMOKE_PORT = 0;   // 自起服务器端口（复用外部后端时保持 0，退出时不碰外部进程）
+$SMOKE_LISTENER_PIDS = [];  // 启动成功时固化的实际监听 PID（§51.4-2，清理时优先使用）
 
+/**
+ * C41-03/§51.4-1：读取占用指定端口的实际监听 PID（跨环境兜底）。
+ * ① 优先 PowerShell Get-NetTCPConnection（受管环境可能拒绝访问）；
+ * ② 失败/为空 → 解析 netstat -ano -p TCP 的 LISTENING 行（不依赖 PS，受限环境可用）；
+ * ③ 两种都无结果 → 明确输出查询失败，绝不静默返回空数组。
+ * proc_open PID 与真实监听 PID 在 Windows 上可能不同（命令包装层/子进程），
+ * 清理必须以端口实际 owner 为准（§51.2 实测：proc_open 3092 ≠ 监听 24896）。
+ * @return int[] 实际监听该端口的进程 PID 列表（确认无监听或查询失败返回空数组，差异见输出）
+ */
+function listeningPids(int $port, bool $verbose = false): array
+{
+    // ① PowerShell Get-NetTCPConnection
+    $out = [];
+    @exec('powershell -NoProfile -Command "'
+         . '(Get-NetTCPConnection -LocalPort ' . $port . ' -State Listen -ErrorAction SilentlyContinue)'
+         . ' | Select-Object -ExpandProperty OwningProcess -Unique"', $out);
+    $pids = [];
+    foreach ($out as $line) {
+        $pid = (int)trim($line);
+        if ($pid > 0) $pids[] = $pid;
+    }
+    if ($pids) return array_values(array_unique($pids));
+
+    // ② netstat 兜底：解析本地地址以 :port 结尾且状态为 LISTENING 的行
+    $out = [];
+    @exec('netstat -ano -p TCP', $out);
+    foreach ($out as $line) {
+        if (strpos($line, 'LISTENING') === false) continue;
+        // 本地地址列形如 127.0.0.1:59265 / 0.0.0.0:80 / [::]:80，:port 后必须紧跟空白防误匹配
+        if (!preg_match('#\s\S+:' . $port . '\s+#', $line)) continue;
+        $cols = preg_split('#\s+#', trim($line));
+        $last = (int)end($cols);
+        if ($last > 0) $pids[] = $last;
+    }
+    $pids = array_values(array_unique($pids));
+    if ($pids) return $pids;
+
+    // ③ 两种方式都无结果：区分「确实无监听」与「查询失败」，不静默
+    if ($verbose) {
+        if (portListening($port)) {
+            fwrite(STDERR, "[警告] 端口 {$port} 仍在监听，但 Get-NetTCPConnection 与 netstat 均未能取得监听 PID（查询失败，非无监听）\n");
+        }
+    }
+    return [];
+}
+
+/**
+ * C41-03/§51.4-3：读取进程命令行 —— best-effort。
+ * 受限环境（Get-CimInstance 拒绝访问）会返回空字符串；调用方不得把「查询失败」
+ * 当成「不是本轮实例」而跳过清理（§51.2 的教训），只把它当成无法二次确认。
+ */
+function pidCommandLine(int $pid): string
+{
+    $cmd = 'powershell -NoProfile -Command "'
+         . 'Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq ' . $pid . ' }'
+         . ' | Select-Object -ExpandProperty CommandLine"';
+    $out = [];
+    @exec($cmd, $out);
+    return trim(implode(' ', $out));
+}
+
+/**
+ * C41-03/§51.4+§53.4：清理本轮自起的后端进程并确认端口释放（主流程与 shutdown 共用）。
+ * 终止手段优先级（§53.3/§53.4 实测：受限环境下 taskkill 会被 Access denied 拒绝，
+ * 而 bypass_shell 方式下 proc_terminate 直接终止监听进程，约 1.2s 内端口释放）：
+ *   A. proc_terminate($PROC)（主手段，bypass_shell 下 $PROC 即监听进程）→ 轮询端口；
+ *   B. 仍监听 → taskkill proc_open PID 进程树（次要兜底，受限环境可能被拒，失败不阻塞）；
+ *   C. 仍监听 → 终止「启动时固化」的监听 PID（$SMOKE_LISTENER_PIDS，taskkill，best-effort；
+ *      命令行查询失败不能成为跳过清理的理由，只有「查得到且明确不是本次实例」才跳过）；
+ *   D. 仍监听 → 现场重查 listeningPids（含 netstat 兜底），启动清单之外的陌生 PID
+ *      必须命令行匹配本次实例才终止（防误杀外部服务；命令行查不到则不杀并如实失败）。
+ * 复用外部后端模式（$PROC=null / $SMOKE_PORT=0）一律不清理。
+ * @return bool true=端口已释放；false=清理失败（主流程计入 $FAIL 并 exit(1)）
+ */
+function cleanupBackend(): bool
+{
+    global $PROC, $SMOKE_PORT, $SMOKE_LISTENER_PIDS;
+    if (!($PROC && is_resource($PROC))) return true;   // 复用外部后端：无清理动作
+    // A. 主手段：直接终止 $PROC 持有的监听进程（bypass_shell 下无 cmd 包装层）
+    @proc_terminate($PROC);
+    @proc_close($PROC);
+    $PROC = null;
+    if ($SMOKE_PORT <= 0) return true;
+
+    // 第一轮轮询：proc_terminate 已送达，端口通常立即释放
+    for ($i = 0; $i < 8; $i++) {
+        if (!portListening($SMOKE_PORT)) return true;
+        usleep(250000);
+    }
+    // B. 次要兜底：taskkill 原 proc_open PID 进程树（受限环境可能 Access denied，尽力而为）
+    foreach ($SMOKE_LISTENER_PIDS as $pid) {
+        @exec('taskkill /F /T /PID ' . (int)$pid . ' 2>NUL');
+    }
+    // C. 第二轮轮询
+    for ($i = 0; $i < 8; $i++) {
+        if (!portListening($SMOKE_PORT)) return true;
+        usleep(250000);
+    }
+    // D. 仍监听 → 现场重查（netstat 兜底），处理启动后新出现的监听 PID：
+    //    陌生 PID 必须命令行匹配本次实例才终止；查不到命令行的不杀，如实报失败。
+    foreach (listeningPids($SMOKE_PORT) as $pid) {
+        if (in_array($pid, $SMOKE_LISTENER_PIDS, true)) continue;   // 已在 B 处理
+        $cl = pidCommandLine($pid);
+        if (strpos($cl, '127.0.0.1:' . $SMOKE_PORT) !== false
+            || strpos($cl, '-S 127.0.0.1:' . $SMOKE_PORT) !== false) {
+            @exec('taskkill /F /T /PID ' . (int)$pid . ' 2>NUL');
+        }
+    }
+    // E. 最终确认
+    for ($i = 0; $i < 8; $i++) {
+        if (!portListening($SMOKE_PORT)) return true;
+        usleep(250000);
+    }
+    return false;
+}
+
+// 兜底：die()/exit()/未捕获异常等异常退出路径也要保证后端被清理（正常结束走主流程显式清理，
+// 两者共用 cleanupBackend 与同一份结果）。异常退出路径的退出码本身非 0，这里保证不留残留监听。
 register_shutdown_function(function () {
-    global $PROC;
+    global $PROC, $SMOKE_PORT;
     if ($PROC && is_resource($PROC)) {
-        @proc_terminate($PROC);
-        @proc_close($PROC);
+        $ok = cleanupBackend();
+        if ($SMOKE_PORT > 0) {
+            echo $ok
+                ? "\n后端进程清理：OK（端口 {$SMOKE_PORT} 已释放，无残留监听）[异常退出路径兜底]\n"
+                : "\n后端进程清理：失败！端口 {$SMOKE_PORT} 仍有进程监听（异常退出路径），请手工排查：netstat -ano | findstr {$SMOKE_PORT}\n";
+        }
     }
 });
 
@@ -118,7 +242,54 @@ function req(string $route, array $body = [], array $headers = [], string $metho
     return ['status' => $status, 'body' => is_array($json) ? $json : null, 'raw' => (string)$raw];
 }
 
-/** 探测基址是否可用（ping 必须回 pong，防止 8081 被无关服务占用时误判） */
+/**
+ * 并发发起同一请求 N 次（curl_multi）：用于验证「同一 clientActionId 并发/重放不双执行业务」。
+ * 返回 [{status, body}, ...]。
+ */
+function reqParallel(string $route, array $body, array $headers = [], int $n = 2): array
+{
+    global $BASE;
+    $url = $BASE . '/index.php?r=' . $route;
+    $payload = json_encode($body, JSON_UNESCAPED_UNICODE);
+    $hdr = ['Content-Type: application/json'];
+    foreach ($headers as $k => $v) $hdr[] = $k . ': ' . $v;
+
+    $mh = curl_multi_init();
+    $handles = [];
+    for ($i = 0; $i < $n; $i++) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => $payload,
+            CURLOPT_HTTPHEADER     => $hdr,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 20,
+        ]);
+        curl_multi_add_handle($mh, $ch);
+        $handles[] = $ch;
+    }
+    $running = null;
+    do {
+        curl_multi_exec($mh, $running);
+        curl_multi_select($mh, 0.05);
+    } while ($running > 0);
+
+    $out = [];
+    foreach ($handles as $ch) {
+        $raw = (string)curl_multi_getcontent($ch);
+        $json = json_decode($raw, true);
+        $out[] = [
+            'status' => (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE),
+            'body'   => is_array($json) ? $json : null,
+        ];
+        curl_multi_remove_handle($mh, $ch);
+        curl_close($ch);
+    }
+    curl_multi_close($mh);
+    return $out;
+}
+
+/** 探测基址是否可用（ping 必须回 pong，防止端口被无关服务占用时误判） */
 function probeBase(string $base): bool
 {
     global $BASE;
@@ -127,28 +298,76 @@ function probeBase(string $base): bool
     return $r['body'] !== null && ($r['body']['message'] ?? '') === 'pong';
 }
 
-/** 优先复用已运行的 8081 后端；否则自起内建服务器 8083 */
+/** C41-03：端口是否有进程监听（fsockopen 快速探测，连接被拒 = 空闲） */
+function portListening(int $port): bool
+{
+    $sock = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.5);
+    if ($sock) { fclose($sock); return true; }
+    return false;
+}
+
+/** C41-03：取一个当前空闲的 TCP 端口（内核分配，不落固定端口） */
+function findFreePort(): int
+{
+    // 多试几次规避 TOCTOU（拿到端口到真正监听之间被抢占的概率极低）
+    for ($i = 0; $i < 10; $i++) {
+        $sock = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+        if ($sock) {
+            $name = (string)stream_socket_get_name($sock, false);
+            $port = (int)substr($name, strrpos($name, ':') + 1);
+            fclose($sock);
+            if ($port > 0) return $port;
+        }
+    }
+    fwrite(STDERR, "无法分配本地空闲端口\n");
+    exit(1);
+}
+
+/** 优先复用已运行的后端（SMOKE_BASE / 8081，报告标注复用模式）；否则在动态空闲端口自起（C41-03） */
 function ensureBackend(): string
 {
-    // 允许复用外部已启动的后端（CI / 本机已手工起服务时避免再拉一个实例）
+    global $PROC, $SMOKE_PORT, $SMOKE_LISTENER_PIDS;
+    // 允许复用外部已启动的后端（CI / 本机已手工起服务时避免再拉一个实例）。
+    // 复用模式在返回值里明确标注：退出时不清理外部进程，测试者须知基址指向的是既有服务。
     $env = trim((string)getenv('SMOKE_BASE'));
-    if ($env !== '' && probeBase($env)) return $env . '（SMOKE_BASE 指定）';
+    if ($env !== '' && probeBase($env)) return $env . '（SMOKE_BASE 指定，复用外部进程，退出时不清理）';
 
-    if (probeBase('http://127.0.0.1:8081')) return '8081（复用已运行后端）';
+    if (probeBase('http://127.0.0.1:8081')) return '8081（复用已运行后端，退出时不清理）';
+
     $docroot = realpath(__DIR__ . '/../web');
     if ($docroot === false) { fwrite(STDERR, "找不到 web/ 目录\n"); exit(1); }
-    global $PROC;
-    $cmd = '"' . PHP_BINARY . '" -S 127.0.0.1:8083 -t "' . $docroot . '"';
-    $pipes = [];
+    // C41-03：动态空闲端口——固定 8083 会探测/复用到残留的旧服务，
+    // 造成「跑的是新代码、测的是旧服务」或与残留进程互相干扰。
+    // 端口分配后立即被本脚本独占监听，此端口上的 pong 必然来自本次拉起的实例。
+    $port = findFreePort();
+    $SMOKE_PORT = $port;
+    // C41-03/§53.4：数组命令 + bypass_shell——绕过 Windows 的 cmd 包装层，
+    // $PROC 直接持有真正的 php -S 监听进程（proc_open PID == 实际监听 PID），
+    // 清理时 proc_terminate($PROC) 即可终止监听进程，不再依赖 taskkill
+    // （taskkill 在受限执行环境会被 Access denied 拒绝，§53.3 实测）。
+    $cmd = [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $docroot];
     // 子进程日志落文件：早期用 pipe 且不读取，内建服务器访问日志写满管道后会把请求卡死
     $log = sys_get_temp_dir() . '/cr-smoke-server.log';
-    $PROC = @proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes);
+    $PROC = @proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes,
+        null, null, ['bypass_shell' => true]);
     if (!is_resource($PROC)) { fwrite(STDERR, "无法自动拉起后端（proc_open 失败）\n"); exit(1); }
     for ($i = 0; $i < 20; $i++) {
         usleep(300000);
-        if (probeBase('http://127.0.0.1:8083')) return '8083（自动拉起的内建服务器）';
+        // C41-03：探测的同时校验自起进程仍存活——进程意外退出立即失败，
+        // 不允许「端口碰巧有别的服务回 pong」被当成测试环境就绪
+        $st = @proc_get_status($PROC);
+        if (is_array($st) && empty($st['running'])) {
+            fwrite(STDERR, "自起后端进程意外退出（端口 {$port}），详见日志 {$log}\n");
+            exit(1);
+        }
+        if (probeBase('http://127.0.0.1:' . $port)) {
+            // §51.4-2：启动成功立即固化本轮实际监听 PID（PowerShell 失败走 netstat 兜底），
+            // 清理阶段优先终止这份已确认的 PID 集合
+            $SMOKE_LISTENER_PIDS = listeningPids($port, true);
+            return $port . '（本次动态端口自起的内建服务器）';
+        }
     }
-    fwrite(STDERR, "自动拉起的后端 8083 探测失败，请手动启动后端后重试\n");
+    fwrite(STDERR, "自动拉起的后端端口 {$port} 探测失败，请手动启动后端后重试\n");
     exit(1);
 }
 
@@ -197,7 +416,8 @@ function listHasOrder(array $body, int $orderId): bool
  * ========================================================== */
 
 /** @var array 清理登记：orderId / 桌台快照 / 商品快照 / 日志流水水位 */
-$CL = ['orderId' => 0, 'tableId' => 0, 'tableSnap' => null, 'prodSnaps' => [], 'oplogMax' => 0, 'flowMax' => 0, 'done' => false];
+$CL = ['orderId' => 0, 'tableId' => 0, 'tableSnap' => null, 'prodSnaps' => [], 'oplogMax' => 0, 'flowMax' => 0,
+       'printEventMax' => 0, 'printEventReady' => false, 'done' => false];
 
 function cleanup(): void
 {
@@ -211,6 +431,8 @@ function cleanup(): void
         $n = 0;
         foreach (['tbl_order_payment' => 'order_id', 'tbl_order_refunds' => 'order_id',
                   'tbl_kds_tickets' => 'order_id',
+                  'tbl_print_events' => 'order_id',   // M2：下单事务内写入的打印事件（Outbox）
+                  'tbl_pickups' => 'order_id',        // 收银点餐取餐号
                   'tbl_order_items' => 'order_id', 'tbl_orders' => 'Id'] as $t => $col) {
             $st = $pdo->prepare("DELETE FROM {$t} WHERE {$col} = ?");
             $st->execute([$CL['orderId']]);
@@ -239,6 +461,14 @@ function cleanup(): void
         $st->execute([$CL['flowMax']]);  $n += $st->rowCount();
         $st = $pdo->prepare('DELETE FROM tbl_op_logs WHERE id > ?');
         $st->execute([$CL['oplogMax']]); $n += $st->rowCount();
+        // M2：本轮所有测试订单产生的打印事件（Outbox）——各分组自造自清，这里兜底清掉
+        // 水位之后的行（全部是本脚本产出），避免留下指向已删订单的孤儿事件
+        if ($CL['printEventReady']) {
+            try {
+                $st = $pdo->prepare('DELETE FROM tbl_print_events WHERE id > ?');
+                $st->execute([$CL['printEventMax']]); $n += $st->rowCount();
+            } catch (Throwable $e) { /* 打印域迁移未应用时忽略 */ }
+        }
         echo "\n清理：已删除/还原 {$n} 行（订单 {$CL['orderId']} 连带收款/退款/明细 + 库存/桌台还原 + 流水/日志）\n";
     } catch (Throwable $e) {
         echo "\n清理失败！请手工处理：订单 Id={$CL['orderId']}（" . $e->getMessage() . "）\n";
@@ -253,10 +483,38 @@ $t0 = microtime(true);
 echo "===== 后端接口冒烟测试 =====\n";
 $where = ensureBackend();
 echo "后端：http://127.0.0.1:" . (parse_url($BASE, PHP_URL_PORT)) . "  [{$where}]\n";
+// C41-03/§49.4-5：报告启动 PID 与实际监听 PID（Windows 上两者可能不同，以实际监听为准清理）
+if ($SMOKE_PORT > 0) {
+    $st = @proc_get_status($PROC);
+    $procPid = is_array($st) && !empty($st['pid']) ? (int)$st['pid'] : 0;
+    // §51.4-5：报告启动 PID 与实际监听 PID（ensureBackend 已用 PS/netstat 双通道固化）
+    echo '后端进程：proc_open PID=' . $procPid
+       . '  实际监听 PID=' . ($SMOKE_LISTENER_PIDS ? implode('/', $SMOKE_LISTENER_PIDS) : '（查询失败！两通道均未取得，清理将退化为按进程树+端口轮询）')
+       . "\n";
+}
 echo 'PHP：' . PHP_VERSION . '   时间：' . date('Y-m-d H:i:s') . "\n";
 register_shutdown_function('cleanup');
 
+// 回归验证钩子（§49.4-4 异常退出路径）：SMOKE_EXIT_AFTER_START=exit → 启动后立即 die(1)；
+// =throw → 启动后抛未捕获异常。用于验证异常退出也不留残留监听，正常跑完整轮时不要设置。
+$exitHook = trim((string)getenv('SMOKE_EXIT_AFTER_START'));
+if ($exitHook === 'exit') {
+    fwrite(STDERR, "[SMOKE_EXIT_AFTER_START] 启动后立即 exit(1)（异常退出路径回归）\n");
+    exit(1);
+}
+if ($exitHook === 'throw') {
+    throw new RuntimeException('[SMOKE_EXIT_AFTER_START] 启动后立即抛出未捕获异常（异常退出路径回归）');
+}
+
 try {
+
+    // M2：打印事件表水位（清理用；打印域迁移未应用时 printEventReady=false = 跳过清理）
+    try {
+        $CL['printEventMax'] = (int)db()->query('SELECT COALESCE(MAX(id),0) FROM tbl_print_events')->fetchColumn();
+        $CL['printEventReady'] = true;
+    } catch (Throwable $e) {
+        $CL['printEventReady'] = false;
+    }
 
     /* ---------- G0 环境 ---------- */
     section('G0 环境');
@@ -1299,6 +1557,933 @@ try {
         }
     }
 
+    /* ---------- G11 M2 打印事件 / 业务幂等 / 移动端客单回归（WP-02） ---------- */
+    section('G11 M2 打印事件 / 业务幂等 / 移动端客单回归（WP-02）');
+    $g11Ready = (bool)db()->query("SHOW TABLES LIKE 'tbl_print_events'")->fetchColumn()
+        && (bool)db()->query("SHOW TABLES LIKE 'tbl_client_actions'")->fetchColumn();
+    if (!$g11Ready) {
+        // 未应用打印域迁移（20261027_01/03）的库：整组跳过，不阻塞其余断言
+        echo "  [SKIP] G11：打印域迁移（20261027_01/03）未应用，跳过\n";
+    } else {
+    $g11 = ['orders' => [], 'caMax' => 0, 'ptMax' => 0, 'opMax' => 0];
+    try {
+        $g11['caMax'] = (int)db()->query('SELECT COALESCE(MAX(id),0) FROM tbl_client_actions')->fetchColumn();
+        $g11['ptMax'] = (int)db()->query('SELECT COALESCE(MAX(id),0) FROM tbl_print_tasks')->fetchColumn();
+        $g11['opMax'] = (int)db()->query('SELECT COALESCE(MAX(id),0) FROM tbl_op_logs')->fetchColumn();
+        $shop11 = shopCode();
+        $hMC11  = ['X-Machine-Code' => MC];
+        $uid    = 'sm' . mt_rand(100000, 999999);
+
+        // 挑测试菜：有价 / 未沽清 / 不管库存 / 无规格组（避免必选规格拦截）；
+        // 优先「分类未分配档口」的菜，让 mobileSrc 客单只走默认机兜底，便于稳定断言张数；
+        // 同时要求分类能在 tbl_product_categories 里找到（服务端回填 categoryId 才有非 0 值可断言）
+        $boundCats11 = array_map('intval',
+            db()->query('SELECT DISTINCT category_id FROM stall_category_map')->fetchAll(PDO::FETCH_COLUMN));
+        // 分类名 → 分类ID：两表 collation 不同（unicode_ci / 0900_ai_ci），SQL 直连会报
+        // Illegal mix of collations，这里照服务端做法在 PHP 内映射
+        $catIdOf11 = [];
+        foreach (db()->query('SELECT id, name FROM tbl_product_categories WHERE shop_code = '
+            . db()->quote($shop11))->fetchAll(PDO::FETCH_ASSOC) as $c11) {
+            $catIdOf11[(string)$c11['name']] = (int)$c11['id'];
+        }
+        $st11 = db()->prepare('SELECT p.id, p.name, p.category, p.stall_id FROM tbl_products p
+                                WHERE p.shop_code = ? AND p.soldout = 0 AND p.price > 0 AND p.use_stock = 0
+                                  AND NOT EXISTS (SELECT 1 FROM tbl_product_spec_group g
+                                                   WHERE g.product_id = p.id AND g.shop_code = p.shop_code)
+                                ORDER BY p.id ASC');
+        $st11->execute([$shop11]);
+        $p11 = null;
+        foreach ($st11->fetchAll(PDO::FETCH_ASSOC) as $row11) {
+            if ($p11 === null) $p11 = $row11;
+            $cid11 = isset($catIdOf11[(string)$row11['category']]) ? $catIdOf11[(string)$row11['category']] : 0;
+            if ($cid11 > 0 && !in_array($cid11, $boundCats11, true)) { $p11 = $row11; break; }
+        }
+
+        if (!$p11) {
+            echo "  [SKIP] G11：没有可下单的测试菜品\n";
+        } else {
+            $pid11 = (int)$p11['id'];
+            $mkOrder11 = function (array $body) use ($hMC11) {
+                return req('tblgoods/table-order-submit', $body, $hMC11);
+            };
+            $base11 = ['orderId' => 0, 'orderMode' => 'quick',
+                'items' => [['productId' => $pid11, 'qty' => 1]], 'operatorNo' => EMP, 'device' => SMOKE];
+            $one11  = function ($sql, array $bind = []) {
+                $st = db()->prepare($sql);
+                $st->execute($bind);
+                return $st->fetch(PDO::FETCH_ASSOC);
+            };
+            $cnt11 = function ($sql, array $bind = []) {
+                $st = db()->prepare($sql);
+                $st->execute($bind);
+                return (int)$st->fetchColumn();
+            };
+
+            // 探针：真调 trait 私有方法（不再把公式抄进 smoke 自证，S6）
+            $probe11 = null;
+            try {
+                require_once __DIR__ . '/../controllers/TblgoodsPrinterTrait.php';
+                // WP-03：M2 buildReceiptJson 已委托公共生成器 app\print\ReceiptJsonBuilder
+                //（smoke 进程无 Yii 容器，必须显式加载；生成器零依赖可直接 include）
+                require_once __DIR__ . '/../print/ReceiptJsonBuilder.php';
+                if (!class_exists('SmokePrintProbe')) {
+                    // trait 的 private 方法在类内可调：用探针类验证兜底键定长 / receipt_json 骨架
+                    eval('class SmokePrintProbe { use \\app\\controllers\\TblgoodsPrinterTrait;'
+                        . ' public function evtMake($shop, $oid, array $items) { return $this->evtMakeRequestId($shop, $oid, $items); }'
+                        . ' public function receipt(array $e, array $o, array $l) { return $this->buildReceiptJson($e, $o, $l); } }');
+                }
+                $probe11 = new SmokePrintProbe();
+            } catch (Throwable $eProbe) {
+                $probe11 = null;
+            }
+
+            /* --- ① 事件写入（R-2.1~R-2.4）+ 幂等快照（C33-01/R-2.10） --- */
+            $idA  = 'pos_' . $uid . '_evt';
+            $bodyA = $base11;
+            $bodyA['clientActionId'] = $idA;
+            $hashA = hash('sha256', json_encode($bodyA, JSON_UNESCAPED_UNICODE));
+            $rA = $mkOrder11($bodyA);
+            $oidA = (int)($rA['body']['data']['orderId'] ?? 0);
+            if ($oidA > 0) $g11['orders'][] = $oidA;
+            chk('G11 下单成功并返回 orderId / orderKey / pickupNo',
+                ($rA['body']['success'] ?? false) === true && $oidA > 0
+                && (string)($rA['body']['data']['orderKey'] ?? '') !== ''
+                && (string)($rA['body']['data']['pickupNo'] ?? '') !== '',
+                json_encode($rA['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+            $evA = $one11('SELECT * FROM tbl_print_events WHERE shop_code = ? AND request_id = ?', [$shop11, $idA]);
+            chk('G11 make 事件在业务事务内落库（pending）',
+                is_array($evA) && (string)$evA['event_type'] === 'make'
+                && (string)$evA['plan_status'] === 'pending' && (int)$evA['order_id'] === $oidA,
+                json_encode($evA, JSON_UNESCAPED_UNICODE));
+            chk('G11 事件 source_code=pos（按 device 映射）、request_id=客户端幂等键',
+                is_array($evA) && (string)$evA['source_code'] === 'pos'
+                && (string)$evA['request_id'] === $idA,
+                json_encode($evA, JSON_UNESCAPED_UNICODE));
+            chk('G11 事件 payload_hash = 请求体 SHA-256（R-2.4）',
+                is_array($evA) && hash_equals((string)$evA['payload_hash'], $hashA),
+                'expect=' . $hashA);
+            $evAj = is_array($evA) ? (json_decode((string)$evA['payload'], true) ?: []) : [];
+            chk('G11 事件 payload 自包含明细行（lineId>0、含菜名/数量/单价）',
+                count((array)($evAj['lines'] ?? [])) === 1
+                && (int)($evAj['lines'][0]['lineId'] ?? 0) > 0
+                && (string)($evAj['lines'][0]['name'] ?? '') !== ''
+                && (int)($evAj['lines'][0]['qty'] ?? 0) === 1,
+                json_encode($evAj, JSON_UNESCAPED_UNICODE));
+            // B2（C40-01 修正后口径）：事件 lines 只服务端回填 categoryId（与库中分类实值一致，
+            // 至少 1 行非 0）；stallId 固定 0——P0 不读 tbl_products.stall_id 旧字段层，
+            // 档口落点由 M3 Planner 按 item_map→分类矩阵→默认档口解析（R-3.1）
+            $traceOk11 = true;
+            $traceBad11 = [];
+            foreach ((array)($evAj['lines'] ?? []) as $ln11) {
+                $pr11 = $one11('SELECT category FROM tbl_products WHERE id = ?', [(int)($ln11['productId'] ?? 0)]);
+                $catNm11 = (string)($pr11['category'] ?? '');
+                $expCat11 = isset($catIdOf11[$catNm11]) ? $catIdOf11[$catNm11] : 0;
+                if ((int)($ln11['categoryId'] ?? -1) !== $expCat11
+                    || (int)($ln11['stallId'] ?? 0) !== 0) {
+                    $traceOk11 = false;
+                    $traceBad11[] = json_encode($ln11, JSON_UNESCAPED_UNICODE)
+                        . '≠期望分类=' . $expCat11 . '/stallId=0';
+                }
+            }
+            $catIdDb11 = isset($catIdOf11[(string)$p11['category']]) ? $catIdOf11[(string)$p11['category']] : 0;
+            chk('G11 事件 lines 只回填 categoryId（与库实值一致且至少 1 行非 0）、stallId 固定 0'
+                . '（C40-01：P0 不读 tbl_products.stall_id 旧字段层，R-3.1）',
+                $traceOk11 && count((array)($evAj['lines'] ?? [])) > 0 && $catIdDb11 > 0,
+                'bad=' . implode(';', $traceBad11) . ' 期望分类=' . $catIdDb11);
+            $caA = $one11('SELECT * FROM tbl_client_actions WHERE shop_code = ? AND client_action_id = ?', [$shop11, $idA]);
+            $snapA = is_array($caA) ? (json_decode((string)$caA['response_snapshot'], true) ?: []) : [];
+            chk('G11 幂等快照同事务落库，且为最终响应体（含 orderKey/pickupNo/orderId）',
+                is_array($caA) && ($snapA['success'] ?? false) === true
+                && (int)($snapA['data']['orderId'] ?? 0) === $oidA
+                && (string)($snapA['data']['orderKey'] ?? '') === (string)($rA['body']['data']['orderKey'] ?? '-')
+                && (string)($snapA['data']['pickupNo'] ?? '') === (string)($rA['body']['data']['pickupNo'] ?? '-'),
+                json_encode($snapA, JSON_UNESCAPED_UNICODE));
+
+            /* --- ② 幂等重试 / 载荷冲突（三态判定） --- */
+            $rA2 = $mkOrder11($bodyA);
+            chk('G11 同 ID 重试原样返回快照（orderId/orderKey/pickupNo 逐字段一致，R-2.11）',
+                ($rA2['body']['success'] ?? false) === true
+                && (int)($rA2['body']['data']['orderId'] ?? 0) === $oidA
+                && (string)($rA2['body']['data']['orderKey'] ?? '') === (string)($rA['body']['data']['orderKey'] ?? '-')
+                && (string)($rA2['body']['data']['pickupNo'] ?? '') === (string)($rA['body']['data']['pickupNo'] ?? '-'),
+                json_encode($rA2['body'] ?? [], JSON_UNESCAPED_UNICODE));
+            chk('G11 重试不重复执行业务（明细仍 1 行）',
+                $cnt11('SELECT COUNT(*) FROM tbl_order_items WHERE order_id = ?', [$oidA]) === 1,
+                'items=' . $cnt11('SELECT COUNT(*) FROM tbl_order_items WHERE order_id = ?', [$oidA]));
+            chk('G11 重试不新增事件、不新增幂等记录',
+                $cnt11('SELECT COUNT(*) FROM tbl_print_events WHERE shop_code = ? AND request_id = ?', [$shop11, $idA]) === 1
+                && $cnt11('SELECT COUNT(*) FROM tbl_client_actions WHERE shop_code = ? AND client_action_id = ?', [$shop11, $idA]) === 1,
+                '');
+
+            $bodyA3 = $base11;
+            $bodyA3['clientActionId'] = $idA;
+            $bodyA3['items'] = [['productId' => $pid11, 'qty' => 2]];
+            $rA3 = $mkOrder11($bodyA3);
+            chk('G11 同 ID 不同载荷 → HTTP 400 E_ACTION_CONFLICT',
+                $rA3['status'] === 400 && (string)($rA3['body']['code'] ?? '') === 'E_ACTION_CONFLICT',
+                'status=' . $rA3['status'] . ' body=' . json_encode($rA3['body'] ?? [], JSON_UNESCAPED_UNICODE));
+            chk('G11 冲突请求未写入任何业务数据（明细仍 1 行）',
+                $cnt11('SELECT COUNT(*) FROM tbl_order_items WHERE order_id = ?', [$oidA]) === 1, '');
+
+            /* --- ②-2 事件原子性（§4.1.2）：commit 前 appendPrintEvent 失败 → 整单回滚 --- */
+            // 注入方式：先用同一 request_id 占住 uk_request（模拟并发脏数据），客户端带同一
+            // clientActionId 下单 → 事件 INSERT 撞唯一键抛异常 → 业务事务整体回滚（订单不落库）。
+            $idAtomic = 'pos_' . $uid . '_atomic';
+            db()->prepare('INSERT INTO tbl_print_events
+                            (shop_code, request_id, event_id, event_type, source_code, device,
+                             biz_type, biz_no, order_id, payload, payload_hash, plan_status, created_at)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+                ->execute([$shop11, $idAtomic, 'ev_seed_' . $uid, 'make', 'pos', 'seed',
+                    'order', '', 0, '{}', '', 'pending', date('Y-m-d H:i:s')]);
+            $ordersAll11 = function () {
+                return (int)db()->query('SELECT COUNT(*) FROM tbl_orders')->fetchColumn();
+            };
+            $eventsAll11 = function () {
+                return (int)db()->query('SELECT COUNT(*) FROM tbl_print_events')->fetchColumn();
+            };
+            $oBefore11 = $ordersAll11();
+            $eBefore11 = $eventsAll11();
+            $bodyAt = $base11;
+            $bodyAt['clientActionId'] = $idAtomic;
+            $rAt = $mkOrder11($bodyAt);
+            $oAfter11 = $ordersAll11();
+            $eAfter11 = $eventsAll11();
+            chk('G11 事件写入失败 → 业务整单回滚（tbl_orders / tbl_print_events 行数均未增）',
+                ($rAt['body']['success'] ?? true) === false
+                && $oAfter11 === $oBefore11 && $eAfter11 === $eBefore11,
+                'resp=' . json_encode($rAt['body'] ?? [], JSON_UNESCAPED_UNICODE)
+                . ' orders=' . $oBefore11 . '→' . $oAfter11 . ' events=' . $eBefore11 . '→' . $eAfter11);
+            chk('G11 事件写入失败不留幂等脏记录（同事务回滚）',
+                $cnt11('SELECT COUNT(*) FROM tbl_client_actions WHERE shop_code = ? AND client_action_id = ?',
+                    [$shop11, $idAtomic]) === 0, '');
+
+            /* --- ③ 兜底 requestId 定长（C33-04） --- */
+            $rB = $mkOrder11($base11);          // 不带 clientActionId
+            $oidB = (int)($rB['body']['data']['orderId'] ?? 0);
+            if ($oidB > 0) $g11['orders'][] = $oidB;
+            $evB = $one11('SELECT * FROM tbl_print_events WHERE shop_code = ? AND order_id = ? AND event_type = ?',
+                [$shop11, $oidB, 'make']);
+            $ridB = is_array($evB) ? (string)$evB['request_id'] : '';
+            chk('G11 无 clientActionId 时兜底 evt_make_ 定长 49 字符', strlen($ridB) === 49
+                && preg_match('/^evt_make_[0-9a-f]{40}$/', $ridB) === 1, 'rid=' . $ridB);
+            $lineIdsB = array_map('intval', db()->query('SELECT id FROM tbl_order_items WHERE order_id = '
+                . (int)$oidB . ' ORDER BY id ASC')->fetchAll(PDO::FETCH_COLUMN));
+            chk('G11 兜底键 = evt_make_ + sha1(shopCode|orderId|sortedLineIds)',
+                $ridB === 'evt_make_' . sha1($shop11 . '|' . $oidB . '|' . implode(',', $lineIdsB)),
+                'rid=' . $ridB);
+            // 边界：真调 evtMakeRequestId（探针），32 位门店码 + 200 行 → 49 字符，且与行序无关（稳定）
+            $bigItems11 = [];
+            for ($i = 1; $i <= 200; $i++) $bigItems11[] = ['line_id' => $i];
+            $ridBig11  = $probe11 ? (string)$probe11->evtMake(str_repeat('S', 32), 9999999999, $bigItems11) : '';
+            $ridBig11b = $probe11 ? (string)$probe11->evtMake(str_repeat('S', 32), 9999999999, array_reverse($bigItems11)) : '';
+            chk('G11 兜底键边界：真调 evtMakeRequestId(32 位门店码 + 200 行) → 49 字符且行序无关',
+                strlen($ridBig11) === 49 && preg_match('/^evt_make_[0-9a-f]{40}$/', $ridBig11) === 1
+                && $ridBig11 === $ridBig11b,
+                'rid=' . $ridBig11 . ' len=' . strlen($ridBig11));
+
+            /* --- ④ 409：记录在但快照不可见（并发首事务未提交） --- */
+            $idI  = 'pos_' . $uid . '_409';
+            $bodyI = $base11;
+            $bodyI['clientActionId'] = $idI;
+            db()->prepare('INSERT INTO tbl_client_actions
+                            (shop_code, client_action_id, action_type, payload_hash, response_snapshot, created_at)
+                           VALUES (?,?,?,?,?,?)')
+                ->execute([$shop11, $idI, 'table-order-submit',
+                    hash('sha256', json_encode($bodyI, JSON_UNESCAPED_UNICODE)), '', date('Y-m-d H:i:s')]);
+            $rI = $mkOrder11($bodyI);
+            chk('G11 记录存在但快照不可见（手工空快照分支）→ HTTP 409 E_ACTION_IN_FLIGHT',
+                $rI['status'] === 409 && (string)($rI['body']['code'] ?? '') === 'E_ACTION_IN_FLIGHT',
+                'status=' . $rI['status'] . ' body=' . json_encode($rI['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+            /* --- ④-2 真实并发双请求（同 ID）：不得双执行业务 ---
+             * 半覆盖说明：DB 唯一键冲突分支（clientActionRecord 撞 uk_client_action → 抛
+             * E_ACTION_IN_FLIGHT → 409）只在「首事务已写但未提交」的并发窗口出现。单线程
+             * 内置服务器（单进程，C41-03 起为动态端口）会把两请求串行化 → 第二个命中快照分支（HTTP 200 原样返回），
+             * 该分支无法稳定复现；这里只断言可观测口径：只新建 1 单、1 行、1 条幂等记录，
+             * 两路要么返回同一 orderId，要么一路 409。 */
+            $idC = 'pos_' . $uid . '_conc';
+            $bodyC = $base11;
+            $bodyC['clientActionId'] = $idC;
+            $oMaxC = (int)db()->query('SELECT COALESCE(MAX(Id),0) FROM tbl_orders')->fetchColumn();
+            $parC = reqParallel('tblgoods/table-order-submit', $bodyC, $hMC11, 2);
+            $oidC = 0;
+            $sameC = true;
+            $n409C = 0;
+            foreach ($parC as $pC) {
+                if ($pC['status'] === 409 && (string)($pC['body']['code'] ?? '') === 'E_ACTION_IN_FLIGHT') {
+                    $n409C++;
+                    continue;
+                }
+                if (($pC['body']['success'] ?? false) === true) {
+                    $oidC = (int)($pC['body']['data']['orderId'] ?? 0);
+                    if ($oidC <= 0) $sameC = false;
+                }
+            }
+            foreach ($parC as $pC) {
+                if (($pC['body']['success'] ?? false) === true
+                    && (int)($pC['body']['data']['orderId'] ?? 0) !== $oidC) $sameC = false;
+            }
+            if ($oidC > 0) $g11['orders'][] = $oidC;
+            $newOrdersC = (int)db()->query('SELECT COUNT(*) FROM tbl_orders WHERE Id > ' . $oMaxC)->fetchColumn();
+            chk('G11 并发/重放同一 ID 不双执行业务（只新建 1 单 1 行 1 条幂等记录，R-2.11）',
+                $newOrdersC === 1 && $oidC > 0 && $sameC
+                && $cnt11('SELECT COUNT(*) FROM tbl_order_items WHERE order_id = ?', [$oidC]) === 1
+                && $cnt11('SELECT COUNT(*) FROM tbl_client_actions WHERE shop_code = ? AND client_action_id = ?',
+                    [$shop11, $idC]) === 1,
+                'statuses=' . json_encode(array_column($parC, 'status')) . ' 409数=' . $n409C
+                . ' 新单=' . $newOrdersC . ' oid=' . $oidC);
+
+            /* --- ⑤ kds-flag 幂等（R-2.5~R-2.8，幂等域分离 #kds / #evt） --- */
+            $kdev11 = db()->query("SELECT device_code, login_token FROM tbl_kds_devices
+                                    WHERE status = 1 AND login_token <> '' AND shop_code = "
+                . db()->quote($shop11) . " ORDER BY (stalls = '') DESC, id DESC LIMIT 1")->fetch();
+            if (!$kdev11) {
+                echo "  [SKIP] G11 kds-flag：本店没有已登录的 KDS 设备\n";
+            } else {
+                $hKds11 = ['X-Kds-Token' => (string)$kdev11['login_token'],
+                    'X-Machine-Code' => (string)$kdev11['device_code']];
+                $tk11 = [];
+                for ($i = 0; $i < 3 && !$tk11; $i++) $tk11 = kdsTickets($hKds11, $oidB);
+                $ticket11 = (int)($tk11[0]['id'] ?? 0);
+                chk('G11 前置：KDS 已为该单建票', $ticket11 > 0, json_encode($tk11, JSON_UNESCAPED_UNICODE));
+
+                $rNoId = req('tblgoods/kds-flag', ['flag' => 'rush', 'on' => 1, 'items' => [['id' => $ticket11]]], $hKds11);
+                chk('G11 kds-flag 缺 clientActionId → HTTP 400 E_MISSING_ACTION_ID',
+                    $rNoId['status'] === 400 && (string)($rNoId['body']['code'] ?? '') === 'E_MISSING_ACTION_ID',
+                    'status=' . $rNoId['status'] . ' body=' . json_encode($rNoId['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                // 长度口径（C33-08）：kds 落库键 = <id>#kds / <id>#evt（各 +4），原始 ID 上限 60
+                $rLong = req('tblgoods/kds-flag', ['flag' => 'rush', 'on' => 1,
+                    'items' => [['id' => $ticket11]], 'clientActionId' => 'kds_' . str_repeat('x', 57)], $hKds11);
+                chk('G11 kds-flag clientActionId 超长（61 > 60）→ HTTP 400 E_ACTION_ID_INVALID',
+                    $rLong['status'] === 400 && (string)($rLong['body']['code'] ?? '') === 'E_ACTION_ID_INVALID',
+                    'status=' . $rLong['status'] . ' body=' . json_encode($rLong['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                $idK = 'kds_' . $uid . '_rush';
+                $bodyK = ['flag' => 'rush', 'on' => 1, 'items' => [['id' => $ticket11]], 'clientActionId' => $idK];
+                $hashK = hash('sha256', json_encode($bodyK, JSON_UNESCAPED_UNICODE));
+                $rK = req('tblgoods/kds-flag', $bodyK, $hKds11);
+                chk('G11 kds-flag 催菜成功（affected=1）',
+                    (int)($rK['body']['code'] ?? 0) === 200 && (int)($rK['body']['data']['affected'] ?? 0) === 1,
+                    json_encode($rK['body'] ?? [], JSON_UNESCAPED_UNICODE));
+                $tkRow1 = $one11('SELECT rush_flag, rush_at FROM tbl_kds_tickets WHERE id = ?', [$ticket11]);
+                chk('G11 催菜标记落库（rush_flag=1、rush_at 非空）',
+                    (int)($tkRow1['rush_flag'] ?? 0) === 1 && !empty($tkRow1['rush_at']),
+                    json_encode($tkRow1, JSON_UNESCAPED_UNICODE));
+                $evK = $one11('SELECT * FROM tbl_print_events WHERE shop_code = ? AND request_id = ?', [$shop11, $idK . '#evt']);
+                chk('G11 rush 事件写入（request_id=<id>#evt、event_type=rush）#evt 独立幂等域',
+                    is_array($evK) && (string)$evK['event_type'] === 'rush'
+                    && (int)$evK['order_id'] === $oidB
+                    && hash_equals((string)$evK['payload_hash'], $hashK),
+                    json_encode($evK, JSON_UNESCAPED_UNICODE));
+                $caK = $one11('SELECT * FROM tbl_client_actions WHERE shop_code = ? AND client_action_id = ?', [$shop11, $idK . '#kds']);
+                chk('G11 kds 业务幂等记录写入（#kds 域，与事件键 #evt 分离）',
+                    is_array($caK) && (string)$caK['action_type'] === 'kds-flag', json_encode($caK, JSON_UNESCAPED_UNICODE));
+
+                $rK2 = req('tblgoods/kds-flag', $bodyK, $hKds11);
+                $tkRow2 = $one11('SELECT rush_flag, rush_at FROM tbl_kds_tickets WHERE id = ?', [$ticket11]);
+                chk('G11 同 ID 重试原样返回快照（affected 一致、不重复执行）',
+                    (int)($rK2['body']['code'] ?? 0) === 200 && (int)($rK2['body']['data']['affected'] ?? 0) === 1, '');
+                chk('G11 同 ID 重试只更新一次 rush_flag/rush_at（R-2.8）',
+                    (string)($tkRow2['rush_at'] ?? '-') === (string)($tkRow1['rush_at'] ?? 'x'),
+                    'before=' . ($tkRow1['rush_at'] ?? '-') . ' after=' . ($tkRow2['rush_at'] ?? '-'));
+                chk('G11 同 ID 重试只写一个 rush 事件',
+                    $cnt11('SELECT COUNT(*) FROM tbl_print_events WHERE shop_code = ? AND event_type = ? AND request_id = ?',
+                        [$shop11, 'rush', $idK . '#evt']) === 1, '');
+
+                $bodyK3 = $bodyK;
+                $bodyK3['clientActionId'] = 'kds_' . $uid . '_rush2';
+                $rK3 = req('tblgoods/kds-flag', $bodyK3, $hKds11);
+                chk('G11 新动作（新 ID）各出新票：第二个 rush 事件',
+                    (int)($rK3['body']['code'] ?? 0) === 200
+                    && $cnt11('SELECT COUNT(*) FROM tbl_print_events WHERE shop_code = ? AND event_type = ? AND order_id = ?', [$shop11, 'rush', $oidB]) === 2,
+                    '');
+
+                $bodyK4 = ['flag' => 'call', 'on' => 1, 'items' => [['id' => $ticket11]], 'clientActionId' => $idK];
+                $rK4 = req('tblgoods/kds-flag', $bodyK4, $hKds11);
+                chk('G11 kds-flag 同 ID 不同载荷 → HTTP 400 E_ACTION_CONFLICT',
+                    $rK4['status'] === 400 && (string)($rK4['body']['code'] ?? '') === 'E_ACTION_CONFLICT',
+                    'status=' . $rK4['status'] . ' body=' . json_encode($rK4['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                /* --- ⑤-2 C40-05：一次催菜限单笔订单 + 桌台号保留 --- */
+                // 同单多行：给 $oidB 加一道菜 → 同单第二张票；两行一起催必须成功，
+                // 且事件 bizRef.tableNo 与票实值一致（不再丢成空串）
+                $idAdd = 'pos_' . $uid . '_add';
+                $bodyAdd = $base11;
+                $bodyAdd['orderId'] = $oidB;
+                $bodyAdd['clientActionId'] = $idAdd;
+                $rAdd = $mkOrder11($bodyAdd);
+                $okAdd = ($rAdd['body']['success'] ?? false) === true;
+                $tkTwo = [];
+                for ($i = 0; $okAdd && $i < 3 && count($tkTwo) < 2; $i++) $tkTwo = kdsTickets($hKds11, $oidB);
+                $tkItems11 = array_map(function ($t11) { return ['id' => (int)$t11['id']]; }, $tkTwo);
+                $idKm = 'kds_' . $uid . '_rush_multi';
+                $rKm = req('tblgoods/kds-flag',
+                    ['flag' => 'rush', 'on' => 1, 'items' => $tkItems11, 'clientActionId' => $idKm], $hKds11);
+                $evKm = $one11('SELECT payload FROM tbl_print_events WHERE shop_code = ? AND request_id = ?',
+                    [$shop11, $idKm . '#evt']);
+                $evKmJ = is_array($evKm) ? (json_decode((string)$evKm['payload'], true) ?: []) : [];
+                $tnDb11 = (string)db()->query('SELECT table_no FROM tbl_kds_tickets
+                                                WHERE order_id = ' . (int)$oidB . ' LIMIT 1')->fetchColumn();
+                chk('G11 kds-flag 同单多行催菜成功，bizRef.tableNo 与票实值一致（C40-05）',
+                    (int)($rKm['body']['code'] ?? 0) === 200 && count($tkItems11) >= 2
+                    && is_array($evKm) && count((array)($evKmJ['lines'] ?? [])) === count($tkItems11)
+                    && (string)($evKmJ['bizRef']['tableNo'] ?? '∅') === $tnDb11,
+                    'resp=' . json_encode($rKm['body'] ?? [], JSON_UNESCAPED_UNICODE)
+                    . ' tableNo事件=' . (string)($evKmJ['bizRef']['tableNo'] ?? '∅') . ' 票实值=' . $tnDb11);
+
+                // 跨单勾选：两张票分属两个订单 → 整请求 400 拒绝（E_CROSS_ORDER_RUSH），不留事件
+                $idX = 'pos_' . $uid . '_x2';
+                $bodyX = $base11;
+                $bodyX['clientActionId'] = $idX;
+                $rX = $mkOrder11($bodyX);
+                $oidX = (int)($rX['body']['data']['orderId'] ?? 0);
+                if ($oidX > 0) $g11['orders'][] = $oidX;
+                $tkX = [];
+                for ($i = 0; $i < 3 && !$tkX; $i++) $tkX = kdsTickets($hKds11, $oidX);
+                $ticketX = (int)($tkX[0]['id'] ?? 0);
+                $evCrossBefore11 = $cnt11('SELECT COUNT(*) FROM tbl_print_events WHERE shop_code = ?', [$shop11]);
+                $idKc = 'kds_' . $uid . '_rush_cross';
+                $rKc = req('tblgoods/kds-flag', ['flag' => 'rush', 'on' => 1,
+                    'items' => [['id' => $ticket11], ['id' => $ticketX]], 'clientActionId' => $idKc], $hKds11);
+                chk('G11 kds-flag 跨单勾选 → HTTP 400 E_CROSS_ORDER_RUSH，整请求拒绝（C40-05）',
+                    $ticketX > 0 && $rKc['status'] === 400
+                    && (string)($rKc['body']['code'] ?? '') === 'E_CROSS_ORDER_RUSH'
+                    && $cnt11('SELECT COUNT(*) FROM tbl_print_events WHERE shop_code = ?', [$shop11]) === $evCrossBefore11,
+                    'status=' . $rKc['status'] . ' body=' . json_encode($rKc['body'] ?? [], JSON_UNESCAPED_UNICODE));
+            }
+
+            /* --- ⑤-3 C40-01：tbl_products.stall_id 旧字段层隔离 --- */
+            // 造一行带 stall_id 的菜：旧字段有值时事件行 stallId 仍必须为 0、categoryId 照常回填
+            $dbStallSnap11 = (int)db()->query('SELECT stall_id FROM tbl_products WHERE id = ' . $pid11)->fetchColumn();
+            db()->prepare('UPDATE tbl_products SET stall_id = 99 WHERE id = ?')->execute([$pid11]);
+            $idS = 'pos_' . $uid . '_stall';
+            $bodyS = $base11;
+            $bodyS['clientActionId'] = $idS;
+            $rS = $mkOrder11($bodyS);
+            $oidS = (int)($rS['body']['data']['orderId'] ?? 0);
+            if ($oidS > 0) $g11['orders'][] = $oidS;
+            $evS = $one11('SELECT payload FROM tbl_print_events WHERE shop_code = ? AND request_id = ?', [$shop11, $idS]);
+            $evSj = is_array($evS) ? (json_decode((string)$evS['payload'], true) ?: []) : [];
+            $lnS = (array)($evSj['lines'][0] ?? []);
+            chk('G11 旧字段隔离：tbl_products.stall_id=99 时事件行 stallId 仍为 0、categoryId 照常回填（C40-01）',
+                (int)($lnS['stallId'] ?? 0) === 0
+                && (int)($lnS['categoryId'] ?? -1) === $catIdDb11,
+                json_encode($lnS, JSON_UNESCAPED_UNICODE));
+            db()->prepare('UPDATE tbl_products SET stall_id = ? WHERE id = ?')->execute([$dbStallSnap11, $pid11]);
+
+            /* --- ⑥ 客单回归（C33-03）：pos 不再直发厨打；点餐宝/H5 各出 1 张整单客单 --- */
+            $tasksOf11 = function ($ref11, $ptMax11) use ($shop11) {
+                $st = db()->prepare('SELECT doc_type FROM tbl_print_tasks WHERE shop_code = ? AND id > ? AND ref = ?');
+                $st->execute([$shop11, $ptMax11, $ref11]);
+                return array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN));
+            };
+            $rP = $mkOrder11($base11);                    // device=SMOKE → pos
+            $oidP = (int)($rP['body']['data']['orderId'] ?? 0);
+            if ($oidP > 0) $g11['orders'][] = $oidP;
+            $noP = (string)db()->query('SELECT OrderNo FROM tbl_orders WHERE Id = ' . (int)$oidP)->fetchColumn();
+            $dtP = $tasksOf11($noP, $g11['ptMax']);
+            chk('G11 pos 下单不再服务端直发厨打（无 kitchen 任务）',
+                !in_array('kitchen', $dtP, true), json_encode($dtP, JSON_UNESCAPED_UNICODE));
+
+            $bodyW = $base11;
+            $bodyW['device'] = '点餐宝';
+            $rW = $mkOrder11($bodyW);
+            $oidW = (int)($rW['body']['data']['orderId'] ?? 0);
+            if ($oidW > 0) $g11['orders'][] = $oidW;
+            $noW = (string)db()->query('SELECT OrderNo FROM tbl_orders WHERE Id = ' . (int)$oidW)->fetchColumn();
+            $dtW = $tasksOf11($noW, $g11['ptMax']);
+            chk('G11 点餐宝下单：整单客单照旧直发（guest 任务 1 条）',
+                count(array_keys($dtW, 'guest', true)) === 1, json_encode($dtW, JSON_UNESCAPED_UNICODE));
+            chk('G11 点餐宝下单：厨打改走事件链（无 kitchen 任务）',
+                !in_array('kitchen', $dtW, true), json_encode($dtW, JSON_UNESCAPED_UNICODE));
+
+            // B1：legacy enqueueNetPrint 必须给 uk_event_target 四列写「每行唯一」值，
+            // 否则同店第二条任务必撞 Duplicate entry 'SH-xxxx----all' 被静默吞掉。
+            // 这里不再清表掩盖，连续两个移动端用例各出 1 张客单（累计 2 张）即证明两条都能入队。
+            $bodyQ = $base11;
+            $bodyQ['device'] = 'H5扫码点餐';
+            $rQ = $mkOrder11($bodyQ);
+            $oidQ = (int)($rQ['body']['data']['orderId'] ?? 0);
+            if ($oidQ > 0) $g11['orders'][] = $oidQ;
+            $noQ = (string)db()->query('SELECT OrderNo FROM tbl_orders WHERE Id = ' . (int)$oidQ)->fetchColumn();
+            $dtQ = $tasksOf11($noQ, $g11['ptMax']);
+            chk('G11 H5 下单：整单客单照旧直发（guest 任务 1 条，与前一张并存不撞唯一键）',
+                count(array_keys($dtQ, 'guest', true)) === 1,
+                'tasks=' . json_encode($dtQ, JSON_UNESCAPED_UNICODE) . ' oid=' . $oidQ . ' no=' . $noQ);
+            chk('G11 H5 下单：厨打改走事件链（无 kitchen 任务）',
+                !in_array('kitchen', $dtQ, true), json_encode($dtQ, JSON_UNESCAPED_UNICODE));
+
+            // 累计断言：点餐宝 + H5 两张客单同时存在（B1 修复前第二张会被吞）
+            $guestAll11 = $cnt11('SELECT COUNT(*) FROM tbl_print_tasks WHERE shop_code = ? AND id > ? AND doc_type = ?',
+                [$shop11, $g11['ptMax'], 'guest']);
+            $legacyOk11 = $cnt11('SELECT COUNT(*) FROM tbl_print_tasks
+                                   WHERE shop_code = ? AND id > ? AND doc_type = ?
+                                     AND event_id <> \'\' AND target_key = \'legacy\'
+                                     AND ticket_type = doc_type AND split_bucket = \'all\'',
+                [$shop11, $g11['ptMax'], 'guest']);
+            chk('G11 连续两个移动端用例各出 1 张客单，累计 2 张（B1：legacy 任务不再撞 uk_event_target）',
+                $guestAll11 === 2 && $legacyOk11 === $guestAll11,
+                'guest累计=' . $guestAll11 . ' 四列合规=' . $legacyOk11);
+
+            /* --- ⑦ receipt_json 公共生成器骨架（R-3.5/C33-06，契约 §6.3） --- */
+            try {
+                if (!$probe11) throw new Exception('探针类不可用（TblgoodsPrinterTrait 加载失败）');
+                $mk11 = $probe11->receipt(['eventType' => 'make', 'operatorName' => '张三'],
+                    ['OrderNo' => '20261027-0001', 'TableNo' => 'A01', 'pickupNo' => ''],
+                    [['name' => '测试菜', 'spec' => '大份', 'qty' => 2, 'price' => 25.5]]);
+                chk('G11 receipt_json 骨架：schemaVersion=1 / docType / title / orderNo / items 必填',
+                    (int)($mk11['schemaVersion'] ?? 0) === 1 && (string)($mk11['docType'] ?? '') === 'make'
+                    && (string)($mk11['title'] ?? '') !== '' && (string)($mk11['orderNo'] ?? '') === '20261027-0001'
+                    && count((array)($mk11['items'] ?? [])) === 1,
+                    json_encode($mk11, JSON_UNESCAPED_UNICODE));
+                chk('G11 receipt_json：amount = round(price×qty,2)，后厨类 summary 为空数组',
+                    abs((float)($mk11['items'][0]['amount'] ?? 0) - 51.0) < 0.005
+                    && ($mk11['summary'] ?? null) === [],
+                    json_encode($mk11['items'][0] ?? [], JSON_UNESCAPED_UNICODE));
+                $mk12 = $probe11->receipt(['eventType' => 'settle'],
+                    ['OrderNo' => '20261027-0002', 'TableNo' => 'A02'],
+                    [['name' => '测试菜', 'qty' => 2, 'price' => 25.5], ['name' => '米饭', 'qty' => 1, 'price' => 2]]);
+                chk('G11 receipt_json：前台类 summary 合计 = 明细金额之和',
+                    abs((float)($mk12['summary'][0]['value'] ?? 0) - 53.0) < 0.005
+                    && (string)($mk12['summary'][0]['label'] ?? '') === '合计',
+                    json_encode($mk12['summary'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                // C40-02：非法载荷整票失败（抛 E_PAYLOAD_INVALID，无部分 receipt_json 产生），
+                // 禁止静默丢行 / 未知 docType 回退「小票」/ 缺 orderNo / items 为空 / 金额不等式
+                $badVec11 = [
+                    '混合行 qty<=0（旧口径为「跳过该行」）' => [
+                        ['eventType' => 'make'], ['OrderNo' => 'N1'],
+                        [['name' => '零份行', 'qty' => 0, 'price' => 9], ['name' => '正常行', 'qty' => 1, 'price' => 9]]],
+                    'qty 为负' => [
+                        ['eventType' => 'make'], ['OrderNo' => 'N2'],
+                        [['name' => '负份行', 'qty' => -1, 'price' => 9]]],
+                    '未知 docType（旧口径回退「小票」）' => [
+                        ['eventType' => 'unknown_type'], ['OrderNo' => 'N3'],
+                        [['name' => '菜', 'qty' => 1, 'price' => 9]]],
+                    '订单类缺 orderNo' => [
+                        ['eventType' => 'make'], [],
+                        [['name' => '菜', 'qty' => 1, 'price' => 9]]],
+                    'items 为空' => [
+                        ['eventType' => 'make'], ['OrderNo' => 'N4'], []],
+                    'amount 与 round(price×qty,2) 不等式' => [
+                        ['eventType' => 'settle'], ['OrderNo' => 'N5'],
+                        [['name' => '菜', 'qty' => 2, 'price' => 9, 'amount' => 1]]],
+                ];
+                foreach ($badVec11 as $badName11 => $badArgs11) {
+                    $thrown11 = false;
+                    $partial11 = null;
+                    try { $partial11 = $probe11->receipt(...$badArgs11); }
+                    catch (Throwable $eBad11) {
+                        $thrown11 = strpos($eBad11->getMessage(), 'E_PAYLOAD_INVALID') !== false;
+                    }
+                    chk('G11 receipt_json 非法载荷整票失败：' . $badName11 . ' → E_PAYLOAD_INVALID 且无部分票（C40-02）',
+                        $thrown11 && $partial11 === null, '抛出=' . var_export($thrown11, true));
+                }
+
+                // S1：前台四类单据（契约 §3.2 中文名）+ meta 时间项 label 按类型对齐
+                $wantTitle11 = ['deposit' => '订金收据', 'recharge' => '充值单（储值凭证）',
+                    'shift' => '交班单', 'storage' => '寄存单（商品寄存凭证）'];
+                $titleBad11 = [];
+                foreach ($wantTitle11 as $code11 => $want11) {
+                    $got11 = (string)($probe11->receipt(['eventType' => $code11], ['OrderNo' => 'X1'],
+                        [['name' => '菜', 'qty' => 1, 'price' => 1]])['title'] ?? '');
+                    if ($got11 !== $want11) $titleBad11[] = $code11 . '=' . $got11;
+                }
+                chk('G11 receipt_json：deposit/recharge/shift/storage 标题按契约 §3.2（S1）',
+                    !$titleBad11, implode(';', $titleBad11));
+                $rushMeta11 = (array)($probe11->receipt(['eventType' => 'rush'], ['OrderNo' => 'X2'],
+                    [['name' => '菜', 'qty' => 1, 'price' => 1]])['meta'] ?? []);
+                $settleMeta11 = (array)($probe11->receipt(['eventType' => 'settle'], ['OrderNo' => 'X3'],
+                    [['name' => '菜', 'qty' => 1, 'price' => 1]])['meta'] ?? []);
+                chk('G11 receipt_json：meta 时间项 label 按类型对齐（催菜=催菜时间 / 结账=结账时间）',
+                    (string)($rushMeta11[0]['label'] ?? '') === '催菜时间'
+                    && (string)($settleMeta11[0]['label'] ?? '') === '结账时间',
+                    json_encode([$rushMeta11, $settleMeta11], JSON_UNESCAPED_UNICODE));
+            } catch (Throwable $e11) {
+                chk('G11 receipt_json 生成器可加载并通过结构校验', false, $e11->getMessage());
+            }
+        }
+    } finally {
+        // 自造自清：G11 的临时单据 / 事件 / 幂等记录 / 打印任务 / 日志
+        foreach (array_unique($g11['orders']) as $oid11) {
+            foreach (['tbl_kds_tickets', 'tbl_order_items', 'tbl_pickups', 'tbl_print_events'] as $t11) {
+                db()->prepare("DELETE FROM {$t11} WHERE order_id = ?")->execute([$oid11]);
+            }
+            db()->prepare('DELETE FROM tbl_orders WHERE Id = ?')->execute([$oid11]);
+        }
+        db()->prepare('DELETE FROM tbl_client_actions WHERE id > ?')->execute([$g11['caMax']]);
+        db()->prepare('DELETE FROM tbl_print_tasks WHERE id > ?')->execute([$g11['ptMax']]);
+        db()->prepare('DELETE FROM tbl_op_logs WHERE id > ?')->execute([$g11['opMax']]);
+        // 事件原子性注入用的 seed 事件（order_id=0，复审记录②）：按 event_id 精确清理，避免残留 pending 事件
+        db()->prepare("DELETE FROM tbl_print_events WHERE event_id = ?")->execute(['ev_seed_' . $uid]);
+    }
+    }
+
+    /* ---------- G12 M3 规划侧：Planner / Outbox worker / ESC-POS（WP-03/04/07） ---------- */
+    section('G12 M3 规划侧：Planner / Outbox worker / ESC-POS（WP-03/04/07）');
+    $g12Ready = (bool)db()->query("SHOW TABLES LIKE 'tbl_print_events'")->fetchColumn()
+        && (bool)db()->query("SHOW TABLES LIKE 'tbl_print_plan_items'")->fetchColumn()
+        && (bool)db()->query("SHOW TABLES LIKE 'tbl_print_worker_heartbeat'")->fetchColumn()
+        && is_file(__DIR__ . '/../print/PrintPlanner.php')
+        && is_file(__DIR__ . '/../console/controllers/PrintWorkerController.php');
+    if (!$g12Ready) {
+        echo "  [SKIP] G12：打印域迁移或 M3 代码（print/、console/）不齐，跳过\n";
+    } else {
+    $g12 = ['events' => [], 'ptMax' => 0, 'piMax' => 0,
+        'printers' => [], 'stalls' => [], 'scm' => [], 'sim' => []];
+    // 既有心跳 worker 快照（必须在任何 runWorker 之前拍，否则本组 w1~w4 的行会被当既有残留）
+    $hbWorkers12 = db()->query("SELECT DISTINCT worker_id FROM tbl_print_worker_heartbeat WHERE shop_code = '_global_'")
+        ->fetchAll(PDO::FETCH_COLUMN) ?: [];
+    try {
+        $shop12   = shopCode();
+        $uid12    = 'm3' . mt_rand(100000, 999999);
+        $one12 = function ($sql, array $bind = []) {
+            $st = db()->prepare($sql); $st->execute($bind);
+            return $st->fetch(PDO::FETCH_ASSOC);
+        };
+        $cnt12 = function ($sql, array $bind = []) {
+            $st = db()->prepare($sql); $st->execute($bind);
+            return (int)$st->fetchColumn();
+        };
+        $runWorker = function () {
+            // worker 走 console 直连隔离库（db.php 已切换），不依赖 smoke 自起的 HTTP 后端
+            $out = [];
+            $code = 0;
+            @exec('cd ' . escapeshellarg(dirname(__DIR__)) . ' && ' . escapeshellarg(PHP_BINARY)
+                . ' yii print-worker/run --once --batch=20 2>&1', $out, $code);
+            return ['out' => implode("\n", $out), 'code' => $code];
+        };
+        $insEvent = function (string $eventId, string $eventType, array $lines, string $planStatus = 'pending',
+                              int $attempts = 0, ?string $lease = null) use ($shop12, $uid12, &$g12) {
+            $payload = json_encode([
+                'requestId' => $uid12 . '_' . $eventId, 'shopCode' => $shop12,
+                'eventType' => $eventType, 'sourceCode' => 'kds', 'device' => 'G12探针',
+                'bizRef' => ['bizType' => 'order', 'bizNo' => 'M3-' . strtoupper($eventId),
+                    'orderId' => 0, 'tableNo' => 'A03'],
+                'lines' => $lines, 'operatorName' => 'G12', 'occurredAt' => date('Y-m-d H:i:s'),
+            ], JSON_UNESCAPED_UNICODE);
+            db()->prepare('INSERT INTO tbl_print_events
+                (shop_code, request_id, event_id, event_type, source_code, device, biz_type, biz_no,
+                 order_id, payload, payload_hash, plan_status, plan_attempts, plan_lease_until, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, NOW())')
+                ->execute([$shop12, $uid12 . '_' . $eventId, $uid12 . '_' . $eventId, $eventType, 'kds', 'G12探针',
+                    'order', 'M3-' . strtoupper($eventId), $payload, hash('sha256', $payload),
+                    $planStatus, $attempts, $lease]);
+            $g12['events'][] = $eventId;
+        };
+        // 任务/plan_items 水位：G12 worker 也会把 G11 遗留 pending 事件规划出任务，
+        // 这些任务 event_id 不带 G12 前缀，按 id > 水位统一清理
+        $g12['ptMax'] = (int)db()->query('SELECT COALESCE(MAX(id),0) FROM tbl_print_tasks')->fetchColumn();
+        $g12['piMax'] = (int)db()->query('SELECT COALESCE(MAX(id),0) FROM tbl_print_plan_items')->fetchColumn();
+
+        // ---- fixtures：打印机 / 档口 / 分类矩阵 / 单品例外（自造自清） ----
+        $mkPrinter = function (string $name, string $conn, string $addr, string $local, int $enabled)
+                use ($shop12, &$g12) {
+            db()->prepare('INSERT INTO tbl_printers
+                (shop_code, name, type, connection, address, local_name, enabled, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())')
+                ->execute([$shop12, $name, '厨打机', $conn, $addr, $local, $enabled, '在线']);
+            $id = (int)db()->lastInsertId();
+            $g12['printers'][] = $id;
+            return $id;
+        };
+        $mkStall = function (string $name, string $code, int $printerId, int $auto, int $copies, string $status)
+                use ($shop12, &$g12) {
+            db()->prepare('INSERT INTO tbl_stalls
+                (shop_code, name, code, printer_id, status, auto_print, copies, areas, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, \'\', NOW(), NOW())')
+                ->execute([$shop12, $name, $code, $printerId, $status, $auto, $copies]);
+            $id = (int)db()->lastInsertId();
+            $g12['stalls'][] = $id;
+            return $id;
+        };
+        $netP  = $mkPrinter('M3网口厨打-' . $uid12, '网口', '127.0.0.1:19101', '', 1);
+        $offP  = $mkPrinter('M3停用厨打-' . $uid12, '网口', '127.0.0.1:19102', '', 0);
+        $usbP  = $mkPrinter('M3USB厨打-' . $uid12, 'USB', '', 'LPT-M3-' . $uid12, 1);
+        $sOk   = $mkStall('M3正常档口-' . $uid12, 'M3A', $netP, 1, 2, '营业中');     // copies=2 → 任务份数 2
+        $sAuto = $mkStall('M3关自动档口-' . $uid12, 'M3B', $netP, 0, 1, '营业中');   // auto_print=0 → auto_print_off
+        $sOff  = $mkStall('M3停业档口-' . $uid12, 'M3C', $netP, 1, 1, '已停业');     // 停业 → stall_closed
+        $sUsb  = $mkStall('M3USB档口-' . $uid12, 'M3D', $usbP, 1, 1, '营业中');      // USB → local 任务
+        // 分类矩阵：cat 88 → [sOk, sAuto]；单品例外：pid 910002 exclude sOk + add sUsb
+        foreach ([[$sOk, 88], [$sAuto, 88]] as $scm12) {
+            db()->prepare('INSERT INTO stall_category_map (shop_code, category_id, category_name, stall_id)
+                VALUES (?, ?, ?, ?)')->execute([$shop12, $scm12[1], 'M3分类', $scm12[0]]);
+            $g12['scm'][] = db()->lastInsertId();
+        }
+        foreach ([[910002, $sOk, 'exclude'], [910002, $sUsb, 'add']] as $sim12) {
+            db()->prepare('INSERT INTO stall_item_map (shop_code, product_id, stall_id, action)
+                VALUES (?, ?, ?, ?)')->execute([$shop12, $sim12[0], $sim12[1], $sim12[2]]);
+            $g12['sim'][] = db()->lastInsertId();
+        }
+        // 记录 sUsb 档口在 tbl_products.stall_id 上的旧字段值（P0 严禁读取——用反证断言）
+        $g12['sUsbId'] = $sUsb;
+
+        /* --- ① 四层解析 + 一次写全（R-3.1/R-3.3） --- */
+        $insEvent('e1', 'make', [
+            ['lineId' => 101, 'productId' => 910001, 'name' => 'M3矩阵菜', 'spec' => '大份',
+                'qty' => 1, 'stallId' => 0, 'categoryId' => 88, 'setParentLineId' => 0, 'unitPrice' => 10],
+            ['lineId' => 102, 'productId' => 910002, 'name' => 'M3例外菜', 'spec' => '',
+                'qty' => 2, 'stallId' => 0, 'categoryId' => 88, 'setParentLineId' => 0, 'unitPrice' => 5],
+            ['lineId' => 103, 'productId' => 910003, 'name' => 'M3兜底菜', 'spec' => '',
+                'qty' => 1, 'stallId' => 0, 'categoryId' => 0, 'setParentLineId' => 0, 'unitPrice' => 8],
+            ['lineId' => 104, 'productId' => 910004, 'name' => 'M3旧字段菜', 'spec' => '',
+                'qty' => 1, 'stallId' => 0, 'categoryId' => 0, 'setParentLineId' => 0, 'unitPrice' => 8],
+            ['lineId' => 105, 'productId' => 910005, 'name' => 'M3显式停业菜', 'spec' => '',
+                'qty' => 1, 'stallId' => $sOff, 'categoryId' => 0, 'setParentLineId' => 0, 'unitPrice' => 8],
+        ]);
+        $w1 = $runWorker();
+        $ev1 = $one12('SELECT * FROM tbl_print_events WHERE event_id = ?', [$uid12 . '_e1']);
+        chk('G12 make 事件规划 planned（R-3.1 四层解析）',
+            is_array($ev1) && $ev1['plan_status'] === 'planned', json_encode($ev1, JSON_UNESCAPED_UNICODE));
+        $sum1 = is_array($ev1) ? (json_decode((string)$ev1['plan_summary'], true) ?: []) : [];
+        chk('G12 plan_summary = {"planned":3,"skipped":2}（R-3.4 计数摘要）',
+            (int)($sum1['planned'] ?? 0) === 3 && (int)($sum1['skipped'] ?? 0) === 2,
+            json_encode($sum1, JSON_UNESCAPED_UNICODE));
+        $pi1 = [];
+        $stPi1 = db()->prepare('SELECT * FROM tbl_print_plan_items WHERE shop_code = ? AND event_id = ?');
+        $stPi1->execute([$shop12, $uid12 . '_e1']);
+        foreach ($stPi1->fetchAll(PDO::FETCH_ASSOC) as $r) $pi1[$r['target_key'] . '|' . $r['split_bucket']] = $r;
+        chk('G12 plan_items 全量落库 5 行（planned 3 + skipped 2，R-3.3）', count($pi1) === 5,
+            json_encode(array_keys($pi1), JSON_UNESCAPED_UNICODE));
+        chk('G12 分类矩阵命中 → stall:S1 planned（copies=2，route=net）',
+            ($pi1['stall:' . $sOk . '|all']['decision'] ?? '') === 'planned'
+            && (int)($pi1['stall:' . $sOk . '|all']['copies'] ?? 0) === 2
+            && ($pi1['stall:' . $sOk . '|all']['route'] ?? '') === 'net',
+            json_encode($pi1['stall:' . $sOk . '|all'] ?? [], JSON_UNESCAPED_UNICODE));
+        chk('G12 auto_print=0 档口 skipped auto_print_off（§5.2）',
+            ($pi1['stall:' . $sAuto . '|all']['decision'] ?? '') === 'skipped'
+            && ($pi1['stall:' . $sAuto . '|all']['skip_reason'] ?? '') === 'auto_print_off',
+            json_encode($pi1['stall:' . $sAuto . '|all'] ?? [], JSON_UNESCAPED_UNICODE));
+        chk('G12 停业档口 skipped stall_closed（显式 stallId 层；§5.2）',
+            ($pi1['stall:' . $sOff . '|all']['decision'] ?? '') === 'skipped'
+            && ($pi1['stall:' . $sOff . '|all']['skip_reason'] ?? '') === 'stall_closed',
+            json_encode($pi1['stall:' . $sOff . '|all'] ?? [], JSON_UNESCAPED_UNICODE));
+
+        $tk1 = [];
+        $stTk1 = db()->prepare('SELECT * FROM tbl_print_tasks WHERE shop_code = ? AND event_id = ?');
+        $stTk1->execute([$shop12, $uid12 . '_e1']);
+        foreach ($stTk1->fetchAll(PDO::FETCH_ASSOC) as $r) $tk1[$r['target_key']] = $r;
+        $printerKeys12 = preg_grep('/^printer:\d+$/', array_keys($tk1)) ?: [];
+        chk('G12 任务 3 张：stall:S1 / stall:S4(USB) / printer:兜底（uk_event_target 五元组）',
+            count($tk1) === 3 && isset($tk1['stall:' . $sOk], $tk1['stall:' . $sUsb])
+            && count($printerKeys12) === 1,
+            json_encode(array_keys($tk1), JSON_UNESCAPED_UNICODE));
+        $netTask1 = $tk1['stall:' . $sOk] ?? [];
+        chk('G12 net 任务：doc_type/ref/payload_format=escpos_raw/payload_version=1/copies=2（R-3.2 矩阵）',
+            ($netTask1['doc_type'] ?? '') === 'make' && ($netTask1['ref'] ?? '') === 'M3-E1'
+            && ($netTask1['payload_format'] ?? '') === 'escpos_raw'
+            && (int)($netTask1['payload_version'] ?? 0) === 1
+            && (int)($netTask1['copies'] ?? 0) === 2
+            && (int)($netTask1['printer_id'] ?? 0) === $netP,
+            json_encode($netTask1, JSON_UNESCAPED_UNICODE));
+        // P0 严禁读 tbl_products.stall_id：pid 910004 的旧字段值指向 USB 档口（sUsb），
+        // 但 categoryId=0 无矩阵命中 → 必须走默认档口兜底（printer:<id>），不得落 stall:S4
+        $legacyTask12 = $cnt12('SELECT COUNT(*) FROM tbl_print_tasks
+            WHERE shop_code = ? AND event_id = ? AND target_key = ?',
+            [$shop12, $uid12 . '_e1', 'stall:' . $sUsb]);
+        $onlyTwo12 = $cnt12('SELECT COUNT(*) FROM tbl_print_tasks WHERE shop_code = ? AND event_id = ?',
+            [$shop12, $uid12 . '_e1']);
+        chk('G12 P0 不读旧字段：stall:S4 只收单品例外（add）1 张，旧字段菜落默认档口 printer 兜底（C40-01/R-3.1）',
+            $legacyTask12 === 1 && $onlyTwo12 === 3 && count($printerKeys12) === 1,
+            'stall:S4任务=' . $legacyTask12 . ' 任务总数=' . $onlyTwo12);
+        $localTask1 = $tk1['stall:' . $sUsb] ?? [];
+        $localJson1 = json_decode((string)($localTask1['payload'] ?? ''), true);
+        chk('G12 local 任务六字段齐写：printer_id/local_name/route/payload_format/payload_version/target_agent_id（R-3.6）',
+            ($localTask1['route'] ?? '') === 'local'
+            && (int)($localTask1['printer_id'] ?? 0) === $usbP
+            && ($localTask1['local_name'] ?? '') === 'LPT-M3-' . $uid12
+            && ($localTask1['payload_format'] ?? '') === 'receipt_json'
+            && (int)($localTask1['payload_version'] ?? 0) === 1
+            && array_key_exists('target_agent_id', $localTask1)
+            && ($localTask1['target_agent_id'] ?? 'x') === '',
+            json_encode($localTask1, JSON_UNESCAPED_UNICODE));
+        chk('G12 local 载荷 = receipt_json 骨架（schemaVersion=1/items 与事件行一致，R-3.5）',
+            is_array($localJson1) && (int)($localJson1['schemaVersion'] ?? 0) === 1
+            && ($localJson1['docType'] ?? '') === 'make'
+            && ($localJson1['orderNo'] ?? '') === 'M3-E1'
+            && count((array)($localJson1['items'] ?? [])) === 1
+            && (int)($localJson1['items'][0]['qty'] ?? 0) === 2,
+            json_encode($localJson1, JSON_UNESCAPED_UNICODE));
+        // net 任务载荷：base64 → ESC/POS 字节 → GB18030 文本回读，菜名必须完整（T-10）
+        $netBytes1 = (string)base64_decode((string)($netTask1['payload'] ?? ''), true);
+        $netText1 = function_exists('mb_convert_encoding') && $netBytes1 !== ''
+            ? @mb_convert_encoding($netBytes1, 'UTF-8', 'GB18030') : '';
+        chk('G12 net 载荷 = ESC/POS 字节（init/切刀指令），菜名完整不截断（T-10）',
+            $netBytes1 !== '' && strpos($netBytes1, "\x1b\x40") === 0
+            && strpos($netBytes1, "\x1d\x56\x42\x00") !== false
+            && $netText1 !== '' && strpos($netText1, 'M3矩阵菜') !== false,
+            'len=' . strlen($netBytes1) . ' text含菜名=' . var_export(strpos($netText1, 'M3矩阵菜') !== false, true));
+        chk('G12 走纸默认 3 行（P0 无 feed_lines 列 → 默认 \\n\\n\\n，C25-15）',
+            $netBytes1 !== '' && substr($netBytes1, strpos($netBytes1, "\x1d\x56\x42\x00") - 3, 3) === "\n\n\n",
+            'tail=' . bin2hex(substr($netBytes1, -8)));
+
+        /* --- ② 不重复消费（幂等规划） --- */
+        $w2 = $runWorker();
+        $tasksAfter2 = $cnt12('SELECT COUNT(*) FROM tbl_print_tasks WHERE shop_code = ? AND event_id = ?',
+            [$shop12, $uid12 . '_e1']);
+        chk('G12 二次 run 不重复消费（planned 事件不再认领，任务仍 3 张）',
+            $tasksAfter2 === 3 && ($ev1['plan_status'] ?? '') === 'planned',
+            'w2=' . $w2['out'] . ' tasks=' . $tasksAfter2);
+
+        /* --- ③ 租约回收（崩溃/重启恢复） --- */
+        $insEvent('e2', 'rush', [
+            ['lineId' => 201, 'productId' => 910001, 'name' => 'M3催菜', 'spec' => '',
+                'qty' => 1, 'stallId' => 0, 'categoryId' => 88, 'setParentLineId' => 0, 'unitPrice' => 10],
+        ], 'claimed', 0, date('Y-m-d H:i:s', time() - 120));   // 租约 120s 前已过期
+        $w3 = $runWorker();
+        $ev2 = $one12('SELECT plan_status, plan_summary FROM tbl_print_events WHERE event_id = ?', [$uid12 . '_e2']);
+        chk('G12 失效租约回收：claimed+过期 → 重新认领并规划 planned（R-5.1 邻接语义）',
+            is_array($ev2) && $ev2['plan_status'] === 'planned',
+            json_encode($ev2, JSON_UNESCAPED_UNICODE) . ' w3=' . $w3['out']);
+
+        /* --- ④ 失败退避 10/30/90s，3 次后 failed（C26-05） --- */
+        db()->prepare('INSERT INTO tbl_print_events
+            (shop_code, request_id, event_id, event_type, source_code, device, biz_type, biz_no,
+             order_id, payload, payload_hash, plan_status, plan_attempts, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, NOW())')
+            ->execute([$shop12, $uid12 . '_e3', $uid12 . '_e3', 'make', 'kds', 'G12探针', 'order', 'M3-E3',
+                '{corrupted-not-json', hash('sha256', 'x'), 'pending']);
+        $g12['events'][] = 'e3';
+        $evProbe = function () use ($one12, $uid12) {
+            return $one12('SELECT plan_status, plan_attempts, plan_lease_until, plan_error
+                            FROM tbl_print_events WHERE event_id = ?', [$uid12 . '_e3']);
+        };
+        $w4a = $runWorker();
+        $e3a = $evProbe();
+        $leaseOk = is_array($e3a) && $e3a['plan_lease_until'] !== null
+            && (strtotime($e3a['plan_lease_until']) - time()) >= 5
+            && (strtotime($e3a['plan_lease_until']) - time()) <= 15;
+        chk('G12 第 1 次规划失败 → attempts=1 + 10s 退避租约（C26-05）',
+            is_array($e3a) && $e3a['plan_status'] === 'claimed' && (int)$e3a['plan_attempts'] === 1 && $leaseOk,
+            json_encode($e3a, JSON_UNESCAPED_UNICODE));
+        db()->prepare('UPDATE tbl_print_events SET plan_lease_until = ? WHERE event_id = ?')
+            ->execute([date('Y-m-d H:i:s', time() - 5), $uid12 . '_e3']);
+        $w4b = $runWorker();
+        $e3b = $evProbe();
+        chk('G12 第 2 次失败 → attempts=2 + 30s 退避',
+            is_array($e3b) && $e3b['plan_status'] === 'claimed' && (int)$e3b['plan_attempts'] === 2
+            && $e3b['plan_lease_until'] !== null
+            && (strtotime($e3b['plan_lease_until']) - time()) >= 20
+            && (strtotime($e3b['plan_lease_until']) - time()) <= 40,
+            json_encode($e3b, JSON_UNESCAPED_UNICODE));
+        db()->prepare('UPDATE tbl_print_events SET plan_lease_until = ? WHERE event_id = ?')
+            ->execute([date('Y-m-d H:i:s', time() - 5), $uid12 . '_e3']);
+        $w4c = $runWorker();
+        $e3c = $evProbe();
+        chk('G12 第 3 次失败 → failed 终态（不再重试，plan_error 留痕）',
+            is_array($e3c) && $e3c['plan_status'] === 'failed' && (int)$e3c['plan_attempts'] === 3
+            && ($e3c['plan_error'] ?? '') !== '' && $e3c['plan_lease_until'] === null,
+            json_encode($e3c, JSON_UNESCAPED_UNICODE));
+
+        /* --- ⑤ 空批心跳（C37-02） --- */
+        $hbBefore12 = (string)db()->query("SELECT COALESCE(MAX(last_beat_at),'') FROM tbl_print_worker_heartbeat
+            WHERE shop_code = '_global_'")->fetchColumn();
+        sleep(1);   // 心跳时间戳秒级精度：隔开 1s 保证 last_beat_at 必然前进
+        $w5 = $runWorker();   // 此时无 pending 事件 → 空批
+        $hbAfter12 = (string)db()->query("SELECT COALESCE(MAX(last_beat_at),'') FROM tbl_print_worker_heartbeat
+            WHERE shop_code = '_global_'")->fetchColumn();
+        $hbRows12 = (int)db()->query("SELECT COUNT(*) FROM tbl_print_worker_heartbeat WHERE shop_code = '_global_'")->fetchColumn();
+        chk('G12 _global_ 心跳行存在且空批也写（max(last_beat_at) 更新，C37-02）',
+            $hbAfter12 !== '' && $hbAfter12 >= $hbBefore12 && $hbAfter12 > $hbBefore12,
+            "before={$hbBefore12} after={$hbAfter12} rows={$hbRows12} w5=" . $w5['out']);
+
+        /* --- ⑥ ESC/POS 渲染探针：58/80mm 折行不截断（T-10），feed_lines 默认 3 --- */
+        try {
+            require_once __DIR__ . '/../print/ReceiptJsonBuilder.php';
+            require_once __DIR__ . '/../print/EscPosRenderer.php';
+            $longName = '超级至尊满汉全席大满足豪华双拼套餐加量不加价纪念版';
+            $longSpec = '微辣少油不要香菜多加一份酸萝卜额外附赠例汤纸巾';
+            $rcpt58 = app\print\ReceiptJsonBuilder::build(['eventType' => 'settle'],
+                ['OrderNo' => 'M3-T58', 'TableNo' => 'A03'], [
+                    ['name' => $longName, 'spec' => $longSpec, 'qty' => 3, 'price' => 33.33],
+                ]);
+            foreach ([58, 80] as $pw12) {
+                $bytes12 = app\print\EscPosRenderer::render($rcpt58, ['paperWidth' => $pw12, 'feedLines' => 3]);
+                $text12 = function_exists('mb_convert_encoding')
+                    ? @mb_convert_encoding($bytes12, 'UTF-8', 'GB18030') : '';
+                // 折行不截断的判定口径：先剥 ESC/FS/GS 控制序列（转义符+后随字节，序列中的
+                // 'a'/'!'/'&' 等可打印字节若不剥会割裂文本），再剥控制符/换行/缩进空格。
+                // 金额右对齐会把折行菜名从中间隔开 → 菜名在「剥离金额」后的扁平文本中
+                // 必须连续；规格独立成行不受金额影响，直接判。
+                $flat12 = preg_replace('/[\x1b\x1c\x1d]./s', '', (string)$text12);
+                $flat12 = preg_replace('/[\x00-\x1f\x7f ]+/', '', (string)$flat12);
+                $flatNoAmt12 = str_replace('99.99', '', (string)$flat12);
+                $cutPos12 = strpos($bytes12, "\x1d\x56\x42\x00");
+                $feedOk12 = $cutPos12 !== false
+                    && substr($bytes12, $cutPos12 - 3, 3) === "\n\n\n";
+                chk("G12 ESC/POS {$pw12}mm：长菜名+长规格+金额完整渲染（不截断，缩进换行）+ 走纸 3 行 + 切刀",
+                    $bytes12 !== '' && strpos((string)$flatNoAmt12, $longName) !== false
+                    && strpos((string)$flat12, $longSpec) !== false
+                    && strpos((string)$flat12, '99.99') !== false   // 3 × 33.33 = 99.99，来自 summary 骨架
+                    && $feedOk12,
+                    'len=' . strlen($bytes12) . ' name=' . var_export(strpos((string)$flatNoAmt12, $longName) !== false, true)
+                    . ' spec=' . var_export(strpos((string)$flat12, $longSpec) !== false, true)
+                    . ' amount=' . var_export(strpos((string)$flat12, '99.99') !== false, true)
+                    . ' feed=' . var_export($feedOk12, true));
+            }
+            // 前台类金额右对齐行宽不超列宽（32 列 @58mm）
+            $b58 = app\print\EscPosRenderer::render($rcpt58, ['paperWidth' => 58, 'feedLines' => 3]);
+            $t58 = @mb_convert_encoding($b58, 'UTF-8', 'GB18030');
+            $tooWide12 = [];
+            foreach (preg_split('/\n/', $t58) as $ln12) {
+                if ($ln12 === '' || strpos($ln12, "\x1b") !== false) continue;
+                if (function_exists('mb_strwidth') && mb_strwidth($ln12, 'UTF-8') > 32) $tooWide12[] = $ln12;
+            }
+            chk('G12 ESC/POS 58mm 输出行宽均 ≤32 列（§9.3 列宽基准）',
+                !$tooWide12, json_encode(array_slice($tooWide12, 0, 3), JSON_UNESCAPED_UNICODE));
+        } catch (Throwable $eR12) {
+            chk('G12 ESC/POS 渲染器可加载并通过断言', false, $eR12->getMessage());
+        }
+
+        /* --- ⑦ Planner 直接探针：默认档口=网口兜底、USB 档口 local 化（与 ① 互证） --- */
+        try {
+            require_once __DIR__ . '/../print/PrintPlanner.php';
+            require_once __DIR__ . '/../print/PrintPlanConsumer.php';
+            $probe12 = new app\print\PrintPlanner();
+            $fb12 = null;
+            $rp = new ReflectionClass($probe12);
+            $m = $rp->getMethod('loadFallback'); $m->setAccessible(true);
+            $fb12 = $m->invoke($probe12, db(), $shop12);
+            chk('G12 默认档口 = 本店启用中的网口打印机兜底（legacy kitchenFallbackTarget 同源）',
+                is_array($fb12) && (int)$fb12['printer_id'] > 0
+                && ($fb12['ip'] ?? '') !== '' && (int)($fb12['port'] ?? 0) > 0,
+                json_encode($fb12, JSON_UNESCAPED_UNICODE));
+            $m2 = $rp->getMethod('printerDestination'); $m2->setAccessible(true);
+            $usbDest12 = $m2->invoke($probe12, [
+                'printer_id' => $usbP, 'conn' => 'USB', 'addr' => '',
+                'plocal' => 'LPT-M3-' . $uid12, 'pen' => 1]);
+            $usbDest12['target_agent_id'] = '';   // P0 无 bound_machine_code 列 → 恒空
+            chk('G12 USB 档口 → local 目的地（route=local + local_name）',
+                is_array($usbDest12) && $usbDest12['route'] === 'local'
+                && $usbDest12['local_name'] === 'LPT-M3-' . $uid12,
+                json_encode($usbDest12, JSON_UNESCAPED_UNICODE));
+        } catch (Throwable $eP12) {
+            chk('G12 Planner 探针可用', false, $eP12->getMessage());
+        }
+    } finally {
+        // 自造自清：任务/plan_items 按水位（含 worker 把 G11 遗留事件规划出的任务）；
+        // 事件/档口/打印机/矩阵按精确 ID；心跳按 worker_id 差集
+        db()->prepare('DELETE FROM tbl_print_tasks WHERE id > ?')->execute([$g12['ptMax']]);
+        db()->prepare('DELETE FROM tbl_print_plan_items WHERE id > ?')->execute([$g12['piMax']]);
+        foreach ($g12['events'] as $eid12) {
+            db()->prepare('DELETE FROM tbl_print_events WHERE event_id = ?')->execute([$uid12 . '_' . $eid12]);
+        }
+        foreach ($g12['scm'] as $id12) db()->prepare('DELETE FROM stall_category_map WHERE id = ?')->execute([$id12]);
+        foreach ($g12['sim'] as $id12) db()->prepare('DELETE FROM stall_item_map WHERE id = ?')->execute([$id12]);
+        foreach ($g12['stalls'] as $id12) db()->prepare('DELETE FROM tbl_stalls WHERE id = ?')->execute([$id12]);
+        foreach ($g12['printers'] as $id12) db()->prepare('DELETE FROM tbl_printers WHERE id = ?')->execute([$id12]);
+        // 心跳：仅清理 G12 各轮 worker（worker_id = 主机名:pid，与既有行精确区分）
+        $g12HbWorkers = db()->query("SELECT DISTINCT worker_id FROM tbl_print_worker_heartbeat WHERE shop_code = '_global_'")
+            ->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        foreach (array_diff($g12HbWorkers, $hbWorkers12) as $wid12) {
+            db()->prepare("DELETE FROM tbl_print_worker_heartbeat WHERE shop_code = '_global_' AND worker_id = ?")
+                ->execute([$wid12]);
+        }
+    }
+    }
+
 } catch (Throwable $e) {
     $FAIL++;
     $FAILNAMES[] = '脚本异常';
@@ -1306,8 +2491,22 @@ try {
 }
 
 /* ============================================================
- * 汇总
+ * 汇总（C41-03/§49.4-2：后端清理失败必须让测试失败，不能只打印）
  * ========================================================== */
+
+// 正常结束路径：主流程显式清理后端并计入 FAIL/退出码（异常退出路径由 shutdown 兜底清理）
+$backendCleanupOk = cleanupBackend();
+if ($SMOKE_PORT > 0) {
+    if ($backendCleanupOk) {
+        echo "\n后端进程清理：OK（端口 {$SMOKE_PORT} 已释放，无残留监听）\n";
+    } else {
+        $FAIL++;
+        $FAILNAMES[] = '后端进程清理失败（端口 ' . $SMOKE_PORT . ' 残留监听，请 netstat -ano | findstr ' . $SMOKE_PORT . ' 手工排查）';
+        echo "\n后端进程清理：失败！端口 {$SMOKE_PORT} 仍有进程监听 —— 计入 FAIL，测试不得以 PASS 收尾\n";
+    }
+} else {
+    echo "\n后端进程清理：复用外部后端（SMOKE_BASE/8081），本脚本未拉起进程，无清理动作\n";
+}
 
 $secs = round(microtime(true) - $t0, 1);
 echo "\n===== 结果：PASS={$PASS}  FAIL={$FAIL}  耗时 {$secs}s =====\n";
