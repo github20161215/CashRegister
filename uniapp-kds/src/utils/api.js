@@ -2,6 +2,19 @@
  * KDS 业务接口封装
  */
 import api from './request.js'
+import IdempotencyCore from './idempotency.js'
+
+/**
+ * 客户端动作幂等键（C33-01/R-2.6）：端前缀 kds_ + uuid。
+ * 后端 kds-flag 强制 clientActionId，同一动作重试必须原样重发（只更新一次 rush、只写一个 rush 事件）。
+ * ID 绑定「用户动作」：发起时生成并挂在 pendingFlagActionId 上，明确响应后清空；网络异常保留复用。
+ */
+let pendingFlagActionId = ''
+
+function newActionId() {
+  const rand = () => Math.random().toString(16).slice(2, 10)
+  return 'kds_' + Date.now().toString(16) + '-' + rand() + '-' + rand() + '-' + rand()
+}
 
 export default {
   /** 连通探测（免鉴权） */
@@ -33,7 +46,28 @@ export default {
   revert(to, ids) { return api.request('tblgoods/kds-revert', { to, items: ids.map((id) => ({ id })) }) },
 
   /** 标记 flag: call|cook|rush|none */
-  flag(flag, on, ids) { return api.request('tblgoods/kds-flag', { flag, on, items: ids.map((id) => ({ id })) }) },
+  flag(flag, on, ids) {
+    // 同一次催菜动作复用同一 ID（重试不会重复更新 rush/重复出票）；动作终结后换新
+    if (!pendingFlagActionId) pendingFlagActionId = newActionId()
+    return api.request('tblgoods/kds-flag', {
+      flag, on, items: ids.map((id) => ({ id })), clientActionId: pendingFlagActionId
+    }).then((res) => {
+      pendingFlagActionId = ''   // 明确成功 → 本次动作终结
+      return res
+    }, (err) => {
+      // 幂等键保留条件（C40-03/C41-04，四端统一纯函数 shouldKeepClientActionId）：
+      //   保留原 ID 重试：① 网络异常/超时（request 的 fail 分支，networkError=true）；
+      //   ② HTTP 5xx（statusCode >= 500，服务端临时故障 → 同 ID 原样重发，C41-02 起可拿到）；
+      //   ③ 409 E_ACTION_IN_FLIGHT（并发在途，退避重试原样复用）。
+      //   仅「确定不可重试的 4xx 业务错误」（后端 E_* 错误码）清键，
+      //   避免同一 ID 反复 400 E_ACTION_CONFLICT 卡死。
+      const e = (err && typeof err === 'object') ? err : {}
+      if (!IdempotencyCore.shouldKeepClientActionId(e.statusCode, e.code, !!e.networkError)) {
+        pendingFlagActionId = ''
+      }
+      throw err
+    })
+  },
 
   /** 退菜通知确认 */
   returnAck(ids) { return api.request('tblgoods/kds-return-ack', { items: ids.map((id) => ({ id })) }) },

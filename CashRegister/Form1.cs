@@ -635,18 +635,23 @@ namespace CashRegister
 
         /// <summary>
         /// 桌台写操作统一回执：先把结果回传给页面（弹提示用），成功时再刷新一次桌台数据。
-        /// 页面监听 action = "tableActionResult"（含 success / message）与 "renderTables"。
+        /// 页面监听 action = "tableActionResult"（含 success / message / code / httpStatus /
+        /// networkError / actionKind，C40-04 + C41-01）与 "renderTables"。
+        /// actionKind：携带幂等键的动作必须回传确定槽名（kdsFlag→"rush"、
+        /// submitTableOrder→"order"），页面按它精确清槽，不靠全局 lastAction 推断；
+        /// 不持幂等键的操作（开台/转台/并台等）留空，页面不做清槽动作。
         /// </summary>
-        private async Task PostTableResult(SaveResultDto result)
+        private async Task PostTableResult(SaveResultDto result, int httpStatus = 0, bool networkError = false, string actionKind = "")
         {
             bool ok = result?.Success ?? false;
             string message = string.IsNullOrEmpty(result?.Message)
                 ? (ok ? "操作成功" : "操作失败")
                 : result!.Message;
+            string code = result?.Code ?? "";
             try
             {
                 webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
-                    new { action = "tableActionResult", data = new { success = ok, message } }, JsonOpts));
+                    new { action = "tableActionResult", data = new { success = ok, message, code, httpStatus, networkError, actionKind } }, JsonOpts));
             }
             catch (Exception ex) { Log("回传桌台结果失败: " + ex.Message); }
 
@@ -658,6 +663,41 @@ namespace CashRegister
                     new { action = "renderTables", data }, JsonOpts));
             }
             catch (Exception ex) { Log("刷新桌台数据失败: " + ex.Message); }
+        }
+
+        /// <summary>
+        /// 解析桌台类原始响应（C40-04）：HTTP 5xx / 非 JSON 响应视为网络异常
+        /// （networkError=true，前端保留幂等键原样重试）；正常响应透传后端 code 错误码
+        /// （E_ACTION_IN_FLIGHT / E_ACTION_CONFLICT 等），前端按「成功或 4xx≠409」清键。
+        /// </summary>
+        private static SaveResultDto ParseSaveResult(string raw, int httpStatus, out bool networkError)
+        {
+            networkError = httpStatus >= 500;
+            var r = new SaveResultDto { Message = "服务暂不可用，请稍后重试" };
+            if (networkError) return r;   // 5xx：服务端临时故障，不解析业务语义
+            r.Message = "";
+            try
+            {
+                using var doc = JsonDocument.Parse(raw);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("success", out var okEl) && okEl.ValueKind == JsonValueKind.True)
+                    r.Success = true;
+                // bossOk 形态 {code:200,...}（无 success 键）也视为成功
+                else if (root.TryGetProperty("code", out var cEl) && cEl.ValueKind == JsonValueKind.Number
+                         && cEl.GetInt32() == 200)
+                    r.Success = true;
+                if (root.TryGetProperty("message", out var msgEl) && msgEl.ValueKind == JsonValueKind.String)
+                    r.Message = msgEl.GetString() ?? "";
+                if (root.TryGetProperty("code", out var codeEl) && codeEl.ValueKind == JsonValueKind.String)
+                    r.Code = codeEl.GetString() ?? "";
+            }
+            catch
+            {
+                // 非 JSON 响应 = 无法确认结果 → 按网络异常处理（保留幂等键）
+                networkError = true;
+                r = new SaveResultDto { Message = "响应异常，请检查收银服务" };
+            }
+            return r;
         }
 
         // ===== 自动升级（设置 → 系统升级）=====
@@ -1115,10 +1155,32 @@ namespace CashRegister
 
                 //后厨：催菜 / 等叫 / 起菜
                 case "kdsFlag":
-                    var kdsFlagResult = await api.KdsFlagAsync(JsonSerializer.Deserialize<Dictionary<string, object>>(
-                        root.GetProperty("data").GetRawText())!);
-                    await PostTableResult(kdsFlagResult);
+                {
+                    // C40-04：走带 HTTP status 的原始通道并解析后端 code，回执透传
+                    // code/httpStatus/networkError——前端按「成功或 4xx≠409」清幂等键，
+                    // 5xx / 409 在途 / 网络异常保留键原样重试
+                    SaveResultDto kdsFlagResult;
+                    bool kdsNetworkError = false;
+                    int kdsHttpStatus = 0;
+                    try
+                    {
+                        var (kdsRaw, kdsStatus) = await api.KdsFlagRawAsync(
+                            JsonSerializer.Deserialize<Dictionary<string, object>>(
+                                root.GetProperty("data").GetRawText())!);
+                        kdsFlagResult = ParseSaveResult(kdsRaw, kdsStatus, out kdsNetworkError);
+                        kdsHttpStatus = kdsStatus;
+                    }
+                    catch (Exception ex)
+                    {
+                        // 网络异常合成回执（带 networkError=true），前端保留幂等键原样重试；
+                        // 不再让 async void 异常逃逸（崩溃风险），也不再靠"丢回执"偶然保键
+                        Log("催菜/等叫/起菜失败: " + ex.Message);
+                        kdsFlagResult = new SaveResultDto { Message = "网络异常，请检查收银服务" };
+                        kdsNetworkError = true;
+                    }
+                    await PostTableResult(kdsFlagResult, kdsHttpStatus, kdsNetworkError, actionKind: "rush");
                     break;
+                }
 
                 //点餐：按明细行退菜
                 case "orderItemReturn":
@@ -1162,14 +1224,23 @@ namespace CashRegister
                     string orderMode = "";
                     string pickupNo = "";
                     long newOrderId = 0;
+                    string errorCode = "";
+                    bool networkError = false;
+                    int orderHttpStatus = 0;
                     try
                     {
-                        var raw = await api.PostRawAsync("table-order-submit", orderReq);
+                        // C40-04：改走带 HTTP status 的通道——幂等键保留判定需要区分
+                        // 「HTTP 5xx 保留键重试」与「4xx 业务错误清键换新」
+                        var (raw, status) = await api.PostRawWithStatusAsync("table-order-submit", orderReq);
+                        orderHttpStatus = status;
                         using var odoc = JsonDocument.Parse(raw);
                         var oroot = odoc.RootElement;
                         orderOk = oroot.TryGetProperty("success", out var okEl) && okEl.ValueKind == JsonValueKind.True;
                         if (oroot.TryGetProperty("message", out var msgEl) && msgEl.ValueKind == JsonValueKind.String)
                             orderMsg = msgEl.GetString() ?? "";
+                        // 错误码透传（E_ACTION_CONFLICT/E_ACTION_IN_FLIGHT 等）：前端按码决定清键或保留重试
+                        if (oroot.TryGetProperty("code", out var codeEl) && codeEl.ValueKind == JsonValueKind.String)
+                            errorCode = codeEl.GetString() ?? "";
                         if (oroot.TryGetProperty("data", out var dEl) && dEl.ValueKind == JsonValueKind.Object)
                         {
                             if (dEl.TryGetProperty("stockTip", out var tipEl) && tipEl.ValueKind == JsonValueKind.String)
@@ -1183,16 +1254,21 @@ namespace CashRegister
                             if (dEl.TryGetProperty("orderId", out var oidEl) && oidEl.ValueKind == JsonValueKind.Number)
                                 newOrderId = oidEl.GetInt64();
                         }
+                        // C40-03/C40-04：HTTP 5xx = 服务端临时故障 → 按网络异常处理（前端保留幂等键同 ID 重试）
+                        if (status >= 500) networkError = true;
                     }
                     catch (Exception ex)
                     {
                         Log("点餐下单失败: " + ex.Message);
+                        networkError = true;
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "tableActionResult", data = new
                         {
                             success = orderOk, message = orderMsg, stockTip,
-                            orderId = newOrderId, orderMode, pickupNo
+                            orderId = newOrderId, orderMode, pickupNo,
+                            code = errorCode, httpStatus = orderHttpStatus, networkError,
+                            actionKind = "order"   // C41-01：页面按回执自带槽名精确清幂等键
                         } }, JsonOpts));
                     if (orderOk)
                     {

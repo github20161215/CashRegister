@@ -46,6 +46,11 @@ namespace CashRegister
 
         [JsonPropertyName("message")]
         public string Message { get; set; } = string.Empty;
+
+        // C40-04：后端错误码透传（E_ACTION_IN_FLIGHT / E_ACTION_CONFLICT 等），
+        // 前端按码决定清幂等键还是保留重试
+        [JsonPropertyName("code")]
+        public string Code { get; set; } = "";
     }
     public class OrderDto
     {

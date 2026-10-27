@@ -101,6 +101,7 @@
 import { table } from '@/api/index.js'
 import { formatMoney } from '@/utils/money.js'
 import storage from '@/utils/storage.js'
+import IdempotencyCore from '@/common/idempotency.js'
 
 export default {
   data() {
@@ -110,7 +111,8 @@ export default {
       printKitchen: true,
       printFront: true,
       submitting: false,
-      nowText: ''
+      nowText: '',
+      submitActionId: ''   // 本次下单动作的幂等键（C33-01）：失败重试原样重发，成功后换新
     }
   },
   computed: {
@@ -141,6 +143,11 @@ export default {
     this.nowText = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')
   },
   methods: {
+    /** 客户端动作幂等键（C33-01）：端前缀 waiter_ + uuid；同一次动作重试必须原样重发 */
+    newActionId() {
+      const rand = () => Math.random().toString(16).slice(2, 10)
+      return 'waiter_' + Date.now().toString(16) + '-' + rand() + '-' + rand() + '-' + rand()
+    },
     money: formatMoney,
     iconBg(name) {
       return ['#FEF3E2', '#FDE8E8', '#E8F5EE', '#EEF2FF', '#F3E8FF'][(name || '?').charCodeAt(0) % 5]
@@ -167,19 +174,32 @@ export default {
             addonItemIds: i.addonItemIds || [],
             skuId: i.skuId || 0
           })),
-          remark: this.remark
+          remark: this.remark,
+          // 幂等键：同一次下单动作（含失败重试）复用同一 ID，拿到明确成功后再换新
+          clientActionId: this.submitActionId || (this.submitActionId = this.newActionId())
         })
         this.submitting = false
         if (res.success) {
+          this.submitActionId = ''
           uni.showToast({ title: '下单成功', icon: 'success' })
           // 清空点餐页购物车（payload 复位）
           uni.removeStorageSync('order_confirm_payload')
           setTimeout(() => uni.navigateBack({ delta: 2 }), 900)
         } else {
+          // 明确响应（业务失败）＝动作终结：清掉幂等键，避免同一 ID 反复失败卡死；
+          // 保留条件统一走四端共用纯函数 shouldKeepClientActionId（C41-04）：
+          // E_ACTION_IN_FLIGHT（409 并发在途）保留原 ID 退避重试
+          if (!IdempotencyCore.shouldKeepClientActionId(0, res.code, false)) this.submitActionId = ''
           uni.showToast({ title: res.message || '下单失败', icon: 'none' })
         }
       } catch (e) {
         this.submitting = false
+        // 幂等键保留条件（C40-03/C41-04，四端统一纯函数 shouldKeepClientActionId）：
+        // 网络异常/超时（无 statusCode → st=0 按 networkError 处理）、HTTP 5xx、
+        // 409 E_ACTION_IN_FLIGHT 一律保留原 ID 重试；仅确定不可重试的 4xx 清键
+        const body = (e && e.data) || {}
+        const st = e && e.statusCode ? Number(e.statusCode) : 0
+        if (!IdempotencyCore.shouldKeepClientActionId(st, body.code, st === 0)) this.submitActionId = ''
       }
     }
   }

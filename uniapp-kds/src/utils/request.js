@@ -59,6 +59,14 @@ export function deviceCode() {
   return code
 }
 
+/** C41-02：给 reject 对象补 statusCode / networkError（不修改原 body / err，浅拷贝） */
+function withStatus(src, statusCode, networkError) {
+  const out = (src && typeof src === 'object') ? Object.assign({}, src) : {}
+  out.statusCode = statusCode
+  if (networkError) out.networkError = true
+  return out
+}
+
 function request(route, data = {}, { silent = false, auth = true } = {}) {
   return new Promise((resolve, reject) => {
     const header = { 'Content-Type': 'application/json' }
@@ -77,7 +85,11 @@ function request(route, data = {}, { silent = false, auth = true } = {}) {
         const body = res.data
         if (!body || typeof body !== 'object') {
           if (!silent) uni.showToast({ title: '返回数据异常', icon: 'none' })
-          reject(new Error('bad response'))
+          // C41-02：非 JSON 响应也透传 HTTP 状态码，调用方才能区分「5xx 服务端故障（保留
+          // 幂等键重试）」与「4xx 业务错误（终结动作）」，统一走 shouldKeepClientActionId
+          const e = new Error('bad response')
+          e.statusCode = res.statusCode
+          reject(e)
           return
         }
         if (body.code === 200 || body.code === 0) {
@@ -94,17 +106,22 @@ function request(route, data = {}, { silent = false, auth = true } = {}) {
             uni.showToast({ title: '设备登录已过期', icon: 'none' })
             setTimeout(() => uni.reLaunch({ url: '/pages/login/login' }), 1200)
           }
-          reject(body)
+          reject(withStatus(body, res.statusCode))
           return
         }
         if (!silent) uni.showToast({ title: body.message || '请求失败', icon: 'none' })
-        reject(body)
+        // C41-02：HTTP 失败分支 reject 必须附加 statusCode——否则 5xx 带 E_* body 时
+        // 调用方（api.js 幂等判定）拿不到状态码，会把「服务端临时故障该保留重试」
+        // 误判成「4xx 业务错误清键」，导致催菜动作在 5xx 后丢键换新 ID 重复执行
+        reject(withStatus(body, res.statusCode))
       },
       fail: (err) => {
         const msg = err && err.errMsg && err.errMsg.indexOf('timeout') > -1 ? '请求超时' : '网络连接失败'
         if (!silent) uni.showToast({ title: msg, icon: 'none' })
         maybeSelfHeal()          // 连不上后端 → 试一次候选地址自愈
-        reject(err)
+        // C41-02：网络异常打上 networkError 标记（无 HTTP 响应 = 结果未确认），
+        // api.js 据此无条件保留幂等键原样重试
+        reject(withStatus(err, 0, true))
       }
     })
   })

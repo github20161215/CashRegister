@@ -122,10 +122,11 @@ namespace CashRegister
         }
 
         //后厨：等叫 / 起菜 / 催菜 标记（收银端催菜用）
-        public async Task<SaveResultDto> KdsFlagAsync(object data)
+        //C40-04：改走 PostRawWithStatusAsync（Form1.kdsFlag 分支自行解析 code + HTTP status），
+        //原来的强类型反序列化拿不到状态码，409 在途状态无法透传给前端保留幂等键
+        public Task<(string Body, int Status)> KdsFlagRawAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/kds-flag", data);
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return PostRawWithStatusAsync("kds-flag", data);
         }
 
         //点餐：按明细行退菜
@@ -827,6 +828,14 @@ namespace CashRegister
         {
             var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/" + route, data);
             return await response.Content.ReadAsStringAsync();
+        }
+
+        // 通用 POST 透传（带 HTTP status，C40-04）：幂等动作需要区分「HTTP 5xx 保留键重试」
+        // 与「4xx 业务错误清键换新」，PostRawAsync 不暴露状态码，无法支撑该判定
+        public async Task<(string Body, int Status)> PostRawWithStatusAsync(string route, object data)
+        {
+            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/" + route, data);
+            return (await response.Content.ReadAsStringAsync(), (int)response.StatusCode);
         }
 
         // ===================== 打印任务代理 =====================

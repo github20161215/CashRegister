@@ -4,11 +4,41 @@
  *   {action:'renderPosMenu',  data:[{id,name,category,price,stockQty,sales,soldout}]}
  *   {action:'renderTableOrder', data:{success,message,data:{order,table,shopName,items}}}
  * 写操作：App.post({action:'submitTableOrder', data:{orderId, items, remark, operatorNo, device}})
- *         C# 回执 {action:'tableActionResult', data:{success,message}}，成功后自动重推 renderTableOrder
+ *         C# 回执 {action:'tableActionResult', data:{success,message,code,httpStatus,networkError,actionKind}}，
+ *         成功后自动重推 renderTableOrder
  */
 (function () {
     // 本页客显由购物车内容接管（合计/件数，空单回时钟），不用 common.js 的闲置时钟
     window.CD_NO_IDLE = true;
+
+    // 客户端动作幂等键（C33-01）：ID 绑定「用户动作」而不是「每次 HTTP 调用」。
+    // 动作发起时生成一次并挂在对应动作槽上，期间网络失败/超时重试原样复用；
+    // 收到明确响应（成功或 4xx 业务错误）后清空，下一次动作换新 ID。
+    // 端前缀域分离（C33-08）：本页固定 pos_。
+    // C40-06：按动作拆槽——order（下单/加菜/仅备注）与 rush（催菜）各自独立，
+    // 互不复用：催菜在途未回执时，下单必须用全新 ID，不得复用催菜键
+    //（否则两动作互相顶键，一方超时重试会带着另一方的载荷 400 E_ACTION_CONFLICT）。
+    // C41-01/C41-04：槽管理与保键判定收敛到四端共用的 IdempotencyCore 纯函数，
+    // 清槽依据「回执自带 actionKind」而不是全局 lastAction，响应乱序不会清错槽。
+    var slots = window.IdempotencyCore.createPendingActionSlots(['order', 'rush']);
+
+    function newClientActionId() {
+        try {
+            var a = new Uint8Array(16);
+            (window.crypto || window.msCrypto).getRandomValues(a);
+            a[6] = (a[6] & 0x0f) | 0x40; a[8] = (a[8] & 0x3f) | 0x80;
+            return 'pos_' + Array.prototype.map.call(a, function (b, i) {
+                var hex = (b + 0x100).toString(16).slice(1);
+                return (i === 3 || i === 5 || i === 7 || i === 9) ? hex + '-' : hex;
+            }).join('');
+        } catch (e) {
+            return 'pos_' + Date.now().toString(16) + '-' + Math.random().toString(16).slice(2, 10) + '-' + Math.random().toString(16).slice(2, 10);
+        }
+    }
+
+    /** 取本次动作的幂等键（kind: 'order'|'rush'）：该槽已在途就复用同一个，否则生成新的 */
+    function takeClientActionId(kind) { return slots.take(kind, newClientActionId); }
+
     // ===================== 页面状态 =====================
     var state = {
         table: null,        // sessionStorage.currentTable
@@ -141,6 +171,18 @@
                 renderPickList();
             } else if (msg.action === 'tableActionResult') {
                 var d = msg.data || {};
+                // 幂等键保留条件（C40-03，四端统一）：清键仅当 明确成功，或确定不可重试的失败
+                //（HTTP 4xx 且 ≠409、非网络异常；含 HTTP 200 + success:false 的业务失败）。
+                // 保留键、重试原样复用同一 ID：
+                //   ① 网络异常合成的回执（networkError=true，请求未到达/未确认）；
+                //   ② HTTP 5xx（服务端临时故障，同 ID 原样重发）；
+                //   ③ 409 E_ACTION_IN_FLIGHT（并发在途，退避重试）。
+                // C41-01：按回执自带 actionKind 精确清槽（rush=催菜、order=下单/加菜/备注），
+                // 不再用全局 lastAction 推断——两个请求响应乱序到达时各清各的槽。
+                // C# 与本页同包发布（wwwroot 随 exe 升级），不存在 actionKind 缺失的版本差；
+                // 无 actionKind 的回执（转台/并台/退菜等不持幂等键的操作）不做任何清槽。
+                var kind = (d.actionKind === 'rush' || d.actionKind === 'order') ? d.actionKind : '';
+                if (kind) slots.resolve(kind, d);
                 // 首次下单由服务端建单（快捷单延迟建单）：把新 orderId 写回上下文，后续明细/结账/打印都要用
                 if (d.success && d.data && state.table) {
                     if (Number(d.data.orderId) > 0) state.table.orderId = Number(d.data.orderId);
@@ -451,7 +493,8 @@
             return;
         }
         state.lastAction = 'kdsFlag';
-        App.post({ action: 'kdsFlag', data: { flag: 'rush', on: 1, items: items } });
+        // C40-06：催菜走 rush 独立幂等槽（与下单 order 槽分离，互不复用 ID）
+        App.post({ action: 'kdsFlag', data: { flag: 'rush', on: 1, items: items, clientActionId: takeClientActionId('rush') } });
         state.selected = {};
         renderOrderedList();
     }
@@ -1536,7 +1579,10 @@
                 items: items,
                 remark: remark || '',
                 operatorNo: App.operatorNo(),
-                device: App.deviceName()
+                device: App.deviceName(),
+                // 业务幂等键（C33-01/C40-06）：同一次下单动作（含网络失败重试）原样复用，
+                // 收到回执才换新；走 order 独立槽，催菜在途时也不会复用催菜的 ID
+                clientActionId: takeClientActionId('order')
             }
         });
     }

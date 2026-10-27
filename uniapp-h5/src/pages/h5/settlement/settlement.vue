@@ -133,6 +133,7 @@
 <script>
 import { useOrderStore } from '@/store/index.js'
 import { goods as goodsApi, order as orderApi, pay as payApi } from '@/api/index.js'
+import IdempotencyCore from '@/common/idempotency.js'
 
 export default {
   data() {
@@ -140,7 +141,8 @@ export default {
       payMethod: '会员余额',
       promoList: [],
       gifts: [],
-      submitting: false
+      submitting: false,
+      submitActionId: ''   // 本次下单动作的幂等键（C33-01）：失败重试原样重发，成功后换新
     }
   },
   computed: {
@@ -187,6 +189,11 @@ export default {
     this.refreshPromo()
   },
   methods: {
+    /** 客户端动作幂等键（C33-01）：端前缀 qr_ + uuid；同一次动作重试必须原样重发 */
+    newActionId() {
+      const rand = () => Math.random().toString(16).slice(2, 10)
+      return 'qr_' + Date.now().toString(16) + '-' + rand() + '-' + rand() + '-' + rand()
+    },
     async refreshPromo() {
       try {
         const res = await goodsApi.promoMatch({
@@ -264,13 +271,21 @@ export default {
         const res = await orderApi.submit({
           orderId: this.st.orderId,
           items,
-          remark: ''
+          remark: '',
+          // 幂等键：同一次下单动作（含失败重试）复用同一 ID，拿到明确成功后再换新
+          clientActionId: this.submitActionId || (this.submitActionId = this.newActionId())
         })
         if (!(res && res.success)) {
           this.submitting = false
+          // 明确响应（业务失败）＝本次动作终结：清掉幂等键，否则同一 ID 会带着旧载荷
+          // 反复 400（E_ACTION_CONFLICT）把页面卡死。保留条件统一走四端共用纯函数
+          // shouldKeepClientActionId（C41-04）：E_ACTION_IN_FLIGHT（409 并发在途）保留，
+          // 退避重试必须原样复用同一 ID；网络异常走 catch，同样保留
+          if (!res || !IdempotencyCore.shouldKeepClientActionId(0, res.code, false)) this.submitActionId = ''
           uni.showToast({ title: (res && res.message) || '下单失败', icon: 'none' })
           return
         }
+        this.submitActionId = ''   // 本次动作已终结，下次下单用新 ID
         // 下单响应刷新支付凭据（后端按订单惰性签发，同一订单 key 不变）
         if (res.data && res.data.orderKey) this.st.orderKey = String(res.data.orderKey)
 
@@ -324,6 +339,14 @@ export default {
         uni.redirectTo({ url: '/pages/h5/order-success/order-success?orderId=' + this.st.orderId })
       } catch (e) {
         this.submitting = false
+        // 幂等键保留条件（C40-03/C41-04，四端统一纯函数 shouldKeepClientActionId）：
+        //   ① 网络异常/超时（无 statusCode → st=0 按 networkError 处理）；
+        //   ② HTTP 5xx（服务端临时故障，同 ID 原样重发）；
+        //   ③ 409 E_ACTION_IN_FLIGHT（并发在途，退避重试原样复用）。
+        // 仅「确定不可重试的 4xx」清键；HTTP 200 且 success:false 的业务失败在上方分支处理。
+        const body = (e && e.data) || {}
+        const st = e && e.statusCode ? Number(e.statusCode) : 0
+        if (!IdempotencyCore.shouldKeepClientActionId(st, body.code, st === 0)) this.submitActionId = ''
       }
     },
     goBack() {
