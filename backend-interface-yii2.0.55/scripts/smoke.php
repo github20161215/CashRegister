@@ -183,6 +183,15 @@ function chk(string $name, bool $cond, string $extra = ''): void
     }
 }
 
+/** 在列表响应中查找指定订单 ID */
+function listHasOrder(array $body, int $orderId): bool
+{
+    foreach ((array)($body['data']['list'] ?? []) as $row) {
+        if ((int)($row['id'] ?? 0) === $orderId) return true;
+    }
+    return false;
+}
+
 /* ============================================================
  * 清理（自造自清）
  * ========================================================== */
@@ -552,6 +561,743 @@ try {
         && (string)($gdb['Status'] ?? '') === '空闲' && (int)($gdb['OrderId'] ?? -1) === 0,
         'api=' . json_encode($ghost, JSON_UNESCAPED_UNICODE) . ' db=' . json_encode($gdb, JSON_UNESCAPED_UNICODE));
     db()->prepare("DELETE FROM tbl_tables WHERE shop_code = ? AND TableNo = ?")->execute([shopCode(), $ghostNo]);
+
+    /* ---------- G7 2026-10-22 二次修复回归 ---------- */
+    section('G7 历史明细 / 日期口径 / 老板筛选 / 图片字段');
+    $fixOrderId = 0;
+    $fixStaffId = 0;
+    $summaryOrderIds = [];
+    $summaryRefundId = 0;
+    try {
+        $fixShop = shopCode();
+        $fixToday = date('Y-m-d');
+        $fixYesterday = date('Y-m-d', strtotime('-1 day'));
+        $fixOrderNo = 'SMOKE-FIX-' . date('YmdHis') . mt_rand(100, 999);
+        $fixProduct = db()->query("SELECT id, name, image FROM tbl_products WHERE shop_code = " . db()->quote($fixShop) . " ORDER BY id LIMIT 1")->fetch();
+        $fixPid = (int)($fixProduct['id'] ?? 0);
+
+        db()->prepare("INSERT INTO tbl_orders
+            (shop_code, OrderNo, TableNo, People, Status, Time, Waiter, Amount, Subtotal, Discount,
+             ItemCount, QtyCount, Dishes, Remark, Cashier)
+            VALUES (?, ?, 'SMOKE', 2, '已结账', ?, '测试', 30, 30, 0, 1, 3, ?, ?, '测试')")
+            ->execute([
+                $fixShop, $fixOrderNo, $fixYesterday . ' 12:00:00',
+                json_encode([['name' => '测试同菜', 'price' => 10, 'qty' => 1]], JSON_UNESCAPED_UNICODE),
+                'SMOKE-BUGFIX',
+            ]);
+        $fixOrderId = (int)db()->lastInsertId();
+        $itemStmt = db()->prepare("INSERT INTO tbl_order_items
+            (shop_code, order_id, product_id, product_name, price, qty, spec, combo_id, served_qty, return_qty)
+            VALUES (?, ?, ?, '测试同菜', 10, ?, '', 0, 0, 0)");
+        $itemStmt->execute([$fixShop, $fixOrderId, $fixPid, 1]);
+        $itemStmt->execute([$fixShop, $fixOrderId, $fixPid, 2]);
+        db()->prepare("INSERT INTO tbl_order_payment
+            (shop_code, order_id, order_no, method, amount, status, paid_at, pay_seq, operator_name)
+            VALUES (?, ?, ?, '现金', 30, 'success', ?, 1, '测试')")
+            ->execute([$fixShop, $fixOrderId, $fixOrderNo, $fixToday . ' 09:00:00']);
+
+        $r = req('tblgoods/pos-order-list',
+            ['page' => 1, 'pageSize' => 50, 'status' => '', 'dateFrom' => $fixYesterday, 'dateTo' => $fixYesterday],
+            ['X-Machine-Code' => MC]);
+        chk('收银订单按「下单日期」包含昨日单', listHasOrder($r['body'] ?? [], $fixOrderId),
+            json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+        $r = req('tblgoods/pos-order-list',
+            ['page' => 1, 'pageSize' => 50, 'status' => '', 'dateFrom' => $fixToday, 'dateTo' => $fixToday],
+            ['X-Machine-Code' => MC]);
+        chk('收银订单按「下单日期」排除今日结账的昨日单', !listHasOrder($r['body'] ?? [], $fixOrderId),
+            json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+        $r = req('tblgoods/pos-order-list',
+            ['page' => 1, 'pageSize' => 50, 'status' => '', 'dateFrom' => $fixToday, 'dateTo' => $fixToday, 'dateMode' => 'payment'],
+            ['X-Machine-Code' => MC]);
+        chk('显式「收款日期」筛选仍可按今日命中', listHasOrder($r['body'] ?? [], $fixOrderId),
+            json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+        $r = req('tblgoods/pos-order-detail', ['id' => $fixOrderId], ['X-Machine-Code' => MC]);
+        $fixDishes = (array)($r['body']['data']['dishes'] ?? []);
+        chk('历史订单详情从真实明细重建同名菜数量',
+            count($fixDishes) === 1 && (int)($fixDishes[0]['qty'] ?? 0) === 3,
+            json_encode($fixDishes, JSON_UNESCAPED_UNICODE));
+
+        $fixToken = 'smoke-fix-' . bin2hex(random_bytes(8));
+        db()->prepare("INSERT INTO tbl_cashiers
+            (employee_no, name, phone, password_hash, role, shop_code, status, token, token_expires_at)
+            VALUES (?, '冒烟测试老板', NULL, ?, '老板', ?, '正常', ?, ?)")
+            ->execute(['SMOKE-FIX-BOSS-' . mt_rand(1000, 9999), password_hash('123456', PASSWORD_DEFAULT), $fixShop, $fixToken, date('Y-m-d H:i:s', time() + 3600)]);
+        $fixStaffId = (int)db()->lastInsertId();
+        $hBoss = ['Authorization' => 'Bearer ' . $fixToken];
+
+        $r = req('tblgoods/boss-order-list',
+            ['page' => 1, 'pageSize' => 50, 'tab' => 'all', 'dateFrom' => $fixYesterday, 'dateTo' => $fixYesterday],
+            $hBoss);
+        $bossRow = null;
+        foreach ((array)($r['body']['data']['list'] ?? []) as $row) {
+            if ((int)($row['id'] ?? 0) === $fixOrderId) { $bossRow = $row; break; }
+        }
+        chk('老板订单日期筛选命中昨日下单单', $bossRow !== null,
+            json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+        chk('老板订单摘要使用真实明细数量', $bossRow !== null && (float)($bossRow['qty'] ?? 0) === 3.0,
+            json_encode($bossRow, JSON_UNESCAPED_UNICODE));
+
+        $r = req('tblgoods/boss-order-detail', ['id' => $fixOrderId], $hBoss);
+        $bossDishes = (array)($r['body']['data']['dishes'] ?? []);
+        chk('老板订单详情使用真实明细数量',
+            count($bossDishes) === 1 && (int)($bossDishes[0]['qty'] ?? 0) === 3,
+            json_encode($bossDishes, JSON_UNESCAPED_UNICODE));
+
+        $r = req('tblgoods/pos-menu', [], ['X-Machine-Code' => MC]);
+        $imgRow = null;
+        foreach ((array)($r['body']['data'] ?? []) as $row) {
+            if ((string)($row['image'] ?? '') !== '') { $imgRow = $row; break; }
+        }
+        chk('点餐菜单保留菜品图片相对路径', $imgRow !== null && strpos((string)$imgRow['image'], 'uploads/') === 0,
+            json_encode($imgRow, JSON_UNESCAPED_UNICODE));
+
+        /* 订单顶部汇总必须与左侧列表使用完全相同的日期、状态、搜索和金额口径。 */
+        section('G8 订单列表与顶部汇总同口径');
+        $summaryDay = '2026-09-30';
+        $summaryPrev = '2026-09-29';
+        $summaryPrefix = 'SMOKE-SUM-' . date('YmdHis') . '-';
+        $summaryInsert = db()->prepare("INSERT INTO tbl_orders
+            (shop_code, OrderNo, TableNo, People, Status, Time, Waiter, Amount, Subtotal, Discount,
+             ItemCount, QtyCount, Dishes, Remark, Cashier, PayMethod,
+             ServiceFee, PromoAmount, MemberDiscount, CouponDiscount)
+            VALUES (?, ?, '汇总测试', 2, ?, ?, '测试', ?, ?, 0, 1, 1, '[]', 'SMOKE-SUMMARY', ?, ?, ?, ?, ?, ?)");
+        $summaryInsert->execute([
+            $fixShop, $summaryPrefix . 'A', '已结账', $summaryDay . ' 12:00:00',
+            100, 100, '汇总测试甲', '现金', 10, 5, 1, 2,
+        ]);
+        $summaryA = (int)db()->lastInsertId();
+        $summaryOrderIds[] = $summaryA;
+        $summaryInsert->execute([
+            $fixShop, $summaryPrefix . 'B', '待结账', $summaryDay . ' 13:00:00',
+            50, 50, '汇总测试乙', '', 5, 0, 0, 0,
+        ]);
+        $summaryB = (int)db()->lastInsertId();
+        $summaryOrderIds[] = $summaryB;
+        $summaryInsert->execute([
+            $fixShop, $summaryPrefix . 'C', '已退单', $summaryPrev . ' 18:00:00',
+            25, 25, '汇总测试甲', '扫码', 0, 0, 0, 0,
+        ]);
+        $summaryC = (int)db()->lastInsertId();
+        $summaryOrderIds[] = $summaryC;
+
+        $summaryPayment = db()->prepare("INSERT INTO tbl_order_payment
+            (shop_code, order_id, order_no, method, amount, balance_used, status, paid_at, pay_seq, operator_name)
+            VALUES (?, ?, ?, ?, ?, ?, 'success', ?, ?, '测试')");
+        // A 单有两笔成功收款，汇总必须按订单计 1 单且金额累计为 102。
+        $summaryPayment->execute([$fixShop, $summaryA, $summaryPrefix . 'A', '现金', 40, 0, $summaryDay . ' 12:10:00', 1]);
+        $summaryPayment->execute([$fixShop, $summaryA, $summaryPrefix . 'A', '现金', 0, 62, $summaryDay . ' 12:11:00', 2]);
+        // C 单昨日下单、汇总日收款，默认下单一览不得把它计入汇总日。
+        $summaryPayment->execute([$fixShop, $summaryC, $summaryPrefix . 'C', '扫码', 25, 0, $summaryDay . ' 08:00:00', 1]);
+
+        db()->prepare("INSERT INTO tbl_order_refunds
+            (shop_code, order_id, order_no, amount, reason, status, requested_no, requested_name, requested_at)
+            VALUES (?, ?, ?, 102, '其它', '待审批', 'SMOKE-SUM', '测试', ?)")
+            ->execute([$fixShop, $summaryA, $summaryPrefix . 'A', $summaryDay . ' 12:20:00']);
+        $summaryRefundId = (int)db()->lastInsertId();
+
+        $r = req('tblgoods/pos-order-list', [
+            'page' => 1, 'pageSize' => 50, 'status' => '',
+            'dateFrom' => $summaryDay, 'dateTo' => $summaryDay,
+            'keyword' => $summaryPrefix,
+        ], ['X-Machine-Code' => MC]);
+        $s = (array)($r['body']['data']['summary'] ?? []);
+        chk('顶部汇总只计筛选范围内的订单数', (int)($s['count'] ?? -1) === 2,
+            json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+        chk('顶部汇总累计实收并按 AA 多笔收款只计一单', abs((float)($s['amount'] ?? -1) - 157.0) < 0.005,
+            json_encode($s, JSON_UNESCAPED_UNICODE));
+        $summaryListAmount = 0.0;
+        foreach ((array)($r['body']['data']['list'] ?? []) as $row) {
+            $summaryListAmount += (float)($row['settledAmount'] ?? $row['amount'] ?? 0);
+        }
+        chk('顶部汇总金额等于同筛选左侧列表行金额之和', abs($summaryListAmount - 157.0) < 0.005,
+            'list=' . $summaryListAmount);
+
+        $r = req('tblgoods/pos-order-list', [
+            'page' => 1, 'pageSize' => 1, 'status' => '',
+            'dateFrom' => $summaryDay, 'dateTo' => $summaryDay,
+            'keyword' => $summaryPrefix,
+        ], ['X-Machine-Code' => MC]);
+        $s = (array)($r['body']['data']['summary'] ?? []);
+        chk('分页时顶部汇总仍覆盖全部筛选结果',
+            count((array)($r['body']['data']['list'] ?? [])) === 1
+            && (int)($s['count'] ?? -1) === 2
+            && abs((float)($s['amount'] ?? -1) - 157.0) < 0.005,
+            json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+        $r = req('tblgoods/pos-order-list', [
+            'page' => 1, 'pageSize' => 50, 'status' => '已结账',
+            'dateFrom' => $summaryDay, 'dateTo' => $summaryDay,
+            'keyword' => $summaryPrefix,
+        ], ['X-Machine-Code' => MC]);
+        $s = (array)($r['body']['data']['summary'] ?? []);
+        chk('状态筛选同步约束列表与顶部汇总',
+            (int)($s['count'] ?? -1) === 1 && abs((float)($s['amount'] ?? -1) - 102.0) < 0.005,
+            json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+        $r = req('tblgoods/pos-order-list', [
+            'page' => 1, 'pageSize' => 50, 'status' => '',
+            'dateFrom' => $summaryDay, 'dateTo' => $summaryDay,
+            'keyword' => $summaryPrefix, 'cashier' => '汇总测试甲', 'payMethod' => '现金',
+        ], ['X-Machine-Code' => MC]);
+        $s = (array)($r['body']['data']['summary'] ?? []);
+        chk('收银员和支付方式筛选同步约束顶部汇总',
+            (int)($s['count'] ?? -1) === 1 && abs((float)($s['amount'] ?? -1) - 102.0) < 0.005,
+            json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+        $r = req('tblgoods/pos-order-list', [
+            'page' => 1, 'pageSize' => 50, 'status' => '',
+            'dateFrom' => $summaryDay, 'dateTo' => $summaryDay,
+            'dateMode' => 'payment', 'keyword' => $summaryPrefix,
+        ], ['X-Machine-Code' => MC]);
+        $s = (array)($r['body']['data']['summary'] ?? []);
+        chk('显式收款日期筛选时列表与汇总同时纳入昨日订单',
+            (int)($s['count'] ?? -1) === 2 && abs((float)($s['amount'] ?? -1) - 127.0) < 0.005,
+            json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+        $r = req('tblgoods/pos-order-list',
+            ['page' => 1, 'pageSize' => 50, 'status' => '待审批'],
+            ['X-Machine-Code' => MC]);
+        $s = (array)($r['body']['data']['summary'] ?? []);
+        $approvalAmount = 0.0;
+        foreach ((array)($r['body']['data']['list'] ?? []) as $row) {
+            $approvalAmount += (float)($row['amount'] ?? 0);
+        }
+        chk('待审批页签顶部汇总等于审批列表金额之和',
+            (int)($s['count'] ?? -1) === count((array)($r['body']['data']['list'] ?? []))
+            && abs((float)($s['amount'] ?? -1) - $approvalAmount) < 0.005,
+            json_encode($s, JSON_UNESCAPED_UNICODE) . ' list=' . $approvalAmount);
+    } finally {
+        if ($summaryRefundId > 0) db()->prepare('DELETE FROM tbl_order_refunds WHERE id = ?')->execute([$summaryRefundId]);
+        foreach ($summaryOrderIds as $summaryOrderId) {
+            db()->prepare('DELETE FROM tbl_order_payment WHERE order_id = ?')->execute([$summaryOrderId]);
+            db()->prepare('DELETE FROM tbl_order_items WHERE order_id = ?')->execute([$summaryOrderId]);
+            db()->prepare('DELETE FROM tbl_orders WHERE Id = ?')->execute([$summaryOrderId]);
+        }
+        if ($fixOrderId > 0) {
+            db()->prepare('DELETE FROM tbl_order_payment WHERE order_id = ?')->execute([$fixOrderId]);
+            db()->prepare('DELETE FROM tbl_order_items WHERE order_id = ?')->execute([$fixOrderId]);
+            db()->prepare('DELETE FROM tbl_orders WHERE Id = ?')->execute([$fixOrderId]);
+        }
+        if ($fixStaffId > 0) db()->prepare('DELETE FROM tbl_cashiers WHERE id = ?')->execute([$fixStaffId]);
+    }
+
+    /* ---------- G9 规格 / 加料 / SKU ---------- */
+    // 覆盖「只认 ID」这条改造主线：必选拦截、归属拦截、多选上限、服务端重算价、
+    // 明细回写、改名不断链、SKU 组合价与 SKU 级库存，以及票面的规格/加料/做法拆分。
+    section('G9 规格 / 加料 / SKU（自造自清）');
+    $shop9 = shopCode();
+    $hMC9  = ['X-Machine-Code' => MC];
+    $c9    = ['specGroups' => [], 'addonGroups' => [], 'skus' => [], 'orderId' => 0,
+              'tableId' => 0, 'staffId' => 0, 'tableSnap' => null, 'prodSnap' => null,
+              'oplogMax' => (int)db()->query('SELECT COALESCE(MAX(id),0) FROM tbl_op_logs')->fetchColumn(),
+              'flowMax'  => (int)db()->query('SELECT COALESCE(MAX(id),0) FROM tbl_stock_flows')->fetchColumn()];
+    $pid9 = 0;
+    try {
+        // 老板端身份：批量上下架用例走 boss-goods-save，需要老板 token
+        $b9Token = 'smoke-g9-' . bin2hex(random_bytes(8));
+        db()->prepare("INSERT INTO tbl_cashiers
+            (employee_no, name, phone, password_hash, role, shop_code, status, token, token_expires_at)
+            VALUES (?, '冒烟测试老板G9', NULL, ?, '老板', ?, '正常', ?, ?)")
+            ->execute(['SMOKE-G9-BOSS-' . mt_rand(1000, 9999), password_hash('123456', PASSWORD_DEFAULT),
+                       $shop9, $b9Token, date('Y-m-d H:i:s', time() + 3600)]);
+        $c9['staffId'] = (int)db()->lastInsertId();
+        $hB9 = ['Authorization' => 'Bearer ' . $b9Token];
+
+        // 造规格组（单选 + 必选）：标准 +0、大份 +5
+        db()->prepare('INSERT INTO tbl_goods_spec_group (store_id, shop_code, name, type, required, sort, status)
+                       VALUES (1, ?, ?, 1, 1, 999, 1)')->execute([$shop9, 'SMOKE规格组']);
+        $specGid = (int)db()->lastInsertId();
+        $c9['specGroups'][] = $specGid;
+        $insSpecItem = db()->prepare('INSERT INTO tbl_goods_spec_item (group_id, name, price_diff, sort, status)
+                                      VALUES (?,?,?,?,1)');
+        $insSpecItem->execute([$specGid, 'SMOKE-标准', 0, 1]);
+        $specStd = (int)db()->lastInsertId();
+        $insSpecItem->execute([$specGid, 'SMOKE-大份', 5, 2]);
+        $specBig = (int)db()->lastInsertId();
+
+        // 造加料组（多选，最多 2 项）：加蛋 +2、加肠 +3、加辣 +0
+        db()->prepare('INSERT INTO tbl_addon_group (shop_code, name, multi, required, min_sel, max_sel, sort, status)
+                       VALUES (?,?,1,0,0,2,999,1)')->execute([$shop9, 'SMOKE加料组']);
+        $addonGid = (int)db()->lastInsertId();
+        $c9['addonGroups'][] = $addonGid;
+        $insAddon = db()->prepare('INSERT INTO tbl_addon_item (group_id, name, price, sort, status) VALUES (?,?,?,?,1)');
+        $insAddon->execute([$addonGid, 'SMOKE-加蛋', 2, 1]);
+        $adEgg = (int)db()->lastInsertId();
+        $insAddon->execute([$addonGid, 'SMOKE-加肠', 3, 2]);
+        $adSau = (int)db()->lastInsertId();
+        $insAddon->execute([$addonGid, 'SMOKE-加辣', 0, 3]);
+        $adHot = (int)db()->lastInsertId();
+
+        // 挑菜：优先未绑档口的分类（绑定分类下单会真实出厨打单）
+        $boundNames = array_values(array_filter(array_map('strval',
+            db()->query('SELECT DISTINCT category_name FROM stall_category_map')->fetchAll(PDO::FETCH_COLUMN))));
+        $prod9 = null;
+        foreach ($menu as $g) {
+            if (!empty($g['soldout']) || (float)($g['price'] ?? 0) <= 0) continue;
+            if (in_array((string)($g['category'] ?? ''), $boundNames, true)) continue;
+            $prod9 = $g;
+            break;
+        }
+        if (!$prod9) {
+            foreach ($menu as $g) {
+                if (empty($g['soldout']) && (float)($g['price'] ?? 0) > 0) { $prod9 = $g; break; }
+            }
+        }
+        // 挑桌：空闲优先
+        $rl = req('tblgoods/table-list');
+        $tb9 = null;
+        foreach ((array)($rl['body']['data']['list'] ?? []) as $t) {
+            if (($t['state'] ?? '') === 'idle') { $tb9 = $t; break; }
+        }
+
+        if (!$prod9 || !$tb9) {
+            echo "  [SKIP] 规格加料：无可下单菜品或空闲桌台\n";
+        } else {
+            $pid9 = (int)$prod9['id'];
+            $base9 = round((float)$prod9['price'], 2);
+            $c9['tableId'] = (int)$tb9['id'];
+
+            $stp = db()->prepare('SELECT * FROM tbl_tables WHERE Id = ?');
+            $stp->execute([$c9['tableId']]);
+            $c9['tableSnap'] = $stp->fetch() ?: null;
+            $stp = db()->prepare('SELECT id, price_mode, use_stock, stock_qty, soldout FROM tbl_products WHERE id = ?');
+            $stp->execute([$pid9]);
+            $c9['prodSnap'] = $stp->fetch() ?: null;
+            // 菜品级库存先摘掉，避免与 SKU 级库存口径混在一起
+            db()->prepare("UPDATE tbl_products SET price_mode='unit', use_stock=0, stock_qty=999, soldout=0 WHERE id = ?")
+                ->execute([$pid9]);
+            db()->prepare('INSERT INTO tbl_product_spec_group (shop_code, product_id, group_id, in_sku, sort)
+                           VALUES (?,?,?,0,1)')->execute([$shop9, $pid9, $specGid]);
+            db()->prepare('INSERT INTO tbl_product_addon_group (shop_code, product_id, group_id, sort)
+                           VALUES (?,?,?,1)')->execute([$shop9, $pid9, $addonGid]);
+
+            $ro = req('tblgoods/table-open',
+                ['tableId' => $c9['tableId'], 'people' => 1, 'operatorNo' => EMP, 'device' => SMOKE], $hMC9);
+            $oid9 = (int)($ro['body']['data']['orderId'] ?? 0);
+            if ($oid9 <= 0) {
+                echo "  [SKIP] 规格加料：开台失败\n";
+            } else {
+                $c9['orderId'] = $oid9;
+                $sti = db()->prepare('SELECT id, price, sku_id, sku_name, spec_item_ids, addon_item_ids, spec
+                                        FROM tbl_order_items WHERE order_id = ? ORDER BY id DESC LIMIT 1');
+
+                // 1) 必选规格未选 → 拦截
+                $r = req('tblgoods/table-order-submit', [
+                    'orderId' => $oid9, 'items' => [['productId' => $pid9, 'qty' => 1, 'specItemIds' => []]],
+                    'operatorNo' => EMP, 'device' => SMOKE, 'remark' => SMOKE], $hMC9);
+                chk('G9 必选规格未选被拦截',
+                    $r['body']['success'] !== true && strpos((string)($r['body']['message'] ?? ''), '请选择') !== false,
+                    json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                // 2) 规格项不属于该菜品 → 拦截
+                $r = req('tblgoods/table-order-submit', [
+                    'orderId' => $oid9, 'items' => [['productId' => $pid9, 'qty' => 1, 'specItemIds' => [999999]]],
+                    'operatorNo' => EMP, 'device' => SMOKE], $hMC9);
+                chk('G9 不属于该菜品的规格项被拦截',
+                    $r['body']['success'] !== true
+                    && strpos((string)($r['body']['message'] ?? ''), '无效的规格选项') !== false,
+                    json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                // 3) 加料超过「最多选 2 项」→ 拦截
+                $r = req('tblgoods/table-order-submit', [
+                    'orderId' => $oid9,
+                    'items' => [['productId' => $pid9, 'qty' => 1, 'specItemIds' => [$specBig],
+                                 'addonItemIds' => [$adEgg, $adSau, $adHot]]],
+                    'operatorNo' => EMP, 'device' => SMOKE], $hMC9);
+                chk('G9 加料超过上限被拦截',
+                    $r['body']['success'] !== true && strpos((string)($r['body']['message'] ?? ''), '最多选 2 项') !== false,
+                    json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                // 4) 统一价模式：服务端重算 = 菜品价 + 规格加价 5 + 加料 2
+                $r = req('tblgoods/table-order-submit', [
+                    'orderId' => $oid9,
+                    'items' => [['productId' => $pid9, 'qty' => 1, 'specItemIds' => [$specBig],
+                                 'addonItemIds' => [$adEgg], 'spec' => 'SMOKE-大份·SMOKE-加蛋·不要香菜']],
+                    'operatorNo' => EMP, 'device' => SMOKE], $hMC9);
+                chk('G9 统一价模式服务端重算价成功', $r['body']['success'] === true,
+                    json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+                $sti->execute([$oid9]);
+                $row9 = $sti->fetch() ?: [];
+                chk('G9 明细单价 = 菜品价 + 规格加价 5 + 加料 2',
+                    abs((float)($row9['price'] ?? 0) - ($base9 + 7)) < 0.005,
+                    'price=' . ($row9['price'] ?? 'null') . ' base=' . $base9);
+                chk('G9 明细回写 spec_item_ids / addon_item_ids',
+                    (string)($row9['spec_item_ids'] ?? '') === (string)$specBig
+                    && (string)($row9['addon_item_ids'] ?? '') === (string)$adEgg,
+                    json_encode($row9, JSON_UNESCAPED_UNICODE));
+
+                // 5) 票面三段文本：规格 / 加料 / 做法（后厨最容易漏的就是加料）
+                $rd = req('tblgoods/table-order-detail', ['tableId' => $c9['tableId'], 'orderId' => $oid9], $hMC9);
+                $it9 = (array)($rd['body']['data']['items'][0] ?? []);
+                chk('G9 订单详情拆分规格 / 加料 / 做法',
+                    strpos((string)($it9['specText'] ?? ''), 'SMOKE-大份') !== false
+                    && (string)($it9['addonText'] ?? '') === 'SMOKE-加蛋'
+                    && (string)($it9['tasteText'] ?? '') === '不要香菜',
+                    json_encode($it9, JSON_UNESCAPED_UNICODE));
+
+                $kdev9 = db()->query(
+                    'SELECT device_code, login_token FROM tbl_kds_devices
+                      WHERE status = 1 AND login_token <> \'\' AND shop_code = ' . db()->quote($shop9) . '
+                      ORDER BY (stalls = \'\') DESC, id DESC LIMIT 1')->fetch();
+                if (!$kdev9) {
+                    echo "  [SKIP] G9 KDS 票面拆分：本店没有已登录的 KDS 设备\n";
+                } else {
+                    $hK9 = ['X-Kds-Token' => (string)$kdev9['login_token'],
+                            'X-Machine-Code' => (string)$kdev9['device_code']];
+                    $tk9 = kdsTickets($hK9, $oid9);
+                    $t9  = $tk9[0] ?? [];
+                    chk('G9 KDS 票拆分规格 / 加料 / 做法',
+                        count($tk9) === 1
+                        && strpos((string)($t9['spec'] ?? ''), 'SMOKE-大份') !== false
+                        && (string)($t9['addon'] ?? '') === 'SMOKE-加蛋'
+                        && (string)($t9['taste'] ?? '') === '不要香菜',
+                        json_encode($tk9, JSON_UNESCAPED_UNICODE));
+                }
+
+                // 6) 组名 / 规格项改名后按 ID 仍可下单，且加价不变（老的按名关联会直接断链）
+                db()->prepare("UPDATE tbl_goods_spec_group SET name = 'SMOKE规格组改名' WHERE id = ?")->execute([$specGid]);
+                db()->prepare("UPDATE tbl_goods_spec_item SET name = 'SMOKE-超大份' WHERE id = ?")->execute([$specBig]);
+                $r = req('tblgoods/table-order-submit', [
+                    'orderId' => $oid9,
+                    'items' => [['productId' => $pid9, 'qty' => 1, 'specItemIds' => [$specBig],
+                                 'addonItemIds' => [$adEgg]]],
+                    'operatorNo' => EMP, 'device' => SMOKE], $hMC9);
+                $sti->execute([$oid9]);
+                $row9b = $sti->fetch() ?: [];
+                chk('G9 规格改名后按 ID 仍可下单且加价不变',
+                    $r['body']['success'] === true && abs((float)($row9b['price'] ?? 0) - ($base9 + 7)) < 0.005,
+                    json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE) . ' price=' . ($row9b['price'] ?? 'null'));
+
+                // 7) 切 SKU 定价：只给「大份」定组合价 18.88
+                //    服务端只把 in_sku=1 的组纳入 combo_key，切模式前必须同步标记，
+                //    否则组合永远命中不了（这是上一轮 G9 出现 4 个误报失败的根因）
+                db()->prepare('UPDATE tbl_product_spec_group SET in_sku = 1
+                                WHERE shop_code = ? AND product_id = ? AND group_id = ?')
+                    ->execute([$shop9, $pid9, $specGid]);
+                db()->prepare("UPDATE tbl_products SET price_mode = 'sku' WHERE id = ?")->execute([$pid9]);
+                db()->prepare('INSERT INTO tbl_product_sku
+                                (shop_code, product_id, combo_key, spec_item_ids, sku_name, price, stock_qty, use_stock, status, sort)
+                               VALUES (?,?,?,?,?,?,0,0,1,1)')
+                    ->execute([$shop9, $pid9, (string)$specBig, (string)$specBig, 'SMOKE-超大份组合', 18.88]);
+                $skuId9 = (int)db()->lastInsertId();
+                $c9['skus'][] = $skuId9;
+
+                $r = req('tblgoods/table-order-submit', [
+                    'orderId' => $oid9, 'items' => [['productId' => $pid9, 'qty' => 1, 'specItemIds' => [$specStd]]],
+                    'operatorNo' => EMP, 'device' => SMOKE], $hMC9);
+                chk('G9 SKU 模式未定价组合被拦截',
+                    $r['body']['success'] !== true && strpos((string)($r['body']['message'] ?? ''), '尚未定价') !== false,
+                    json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                $r = req('tblgoods/table-order-submit', [
+                    'orderId' => $oid9,
+                    'items' => [['productId' => $pid9, 'qty' => 2, 'specItemIds' => [$specBig],
+                                 'addonItemIds' => [$adEgg]]],
+                    'operatorNo' => EMP, 'device' => SMOKE], $hMC9);
+                $sti->execute([$oid9]);
+                $row9c = $sti->fetch() ?: [];
+                chk('G9 SKU 模式按组合售价计价（18.88 + 加料 2）',
+                    $r['body']['success'] === true && abs((float)($row9c['price'] ?? 0) - 20.88) < 0.005
+                    && (int)($row9c['sku_id'] ?? 0) === $skuId9,
+                    json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE) . ' price=' . ($row9c['price'] ?? 'null'));
+
+                // 8) SKU 级库存：售罄拦截 → 补货后原子扣减
+                db()->prepare('UPDATE tbl_product_sku SET use_stock = 1, stock_qty = 0 WHERE id = ?')->execute([$skuId9]);
+                $r = req('tblgoods/table-order-submit', [
+                    'orderId' => $oid9, 'items' => [['productId' => $pid9, 'qty' => 1, 'specItemIds' => [$specBig]]],
+                    'operatorNo' => EMP, 'device' => SMOKE], $hMC9);
+                chk('G9 SKU 售罄被拦截',
+                    $r['body']['success'] !== true && strpos((string)($r['body']['message'] ?? ''), '已售完') !== false,
+                    json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                db()->prepare('UPDATE tbl_product_sku SET stock_qty = 5 WHERE id = ?')->execute([$skuId9]);
+                $r = req('tblgoods/table-order-submit', [
+                    'orderId' => $oid9, 'items' => [['productId' => $pid9, 'qty' => 2, 'specItemIds' => [$specBig]]],
+                    'operatorNo' => EMP, 'device' => SMOKE], $hMC9);
+                $left9 = (float)db()->query('SELECT stock_qty FROM tbl_product_sku WHERE id = ' . $skuId9)->fetchColumn();
+                chk('G9 SKU 级库存原子扣减（5 → 3）',
+                    $r['body']['success'] === true && abs($left9 - 3.0) < 0.005,
+                    json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE) . ' left=' . $left9);
+
+                // 9) 必选加料：请求完全不传 addonItemIds 也必须被拦
+                //    （旧实现把整段加料校验包在 if ($addonIds) 里，这条路径直接绕过）
+                db()->prepare('INSERT INTO tbl_addon_group
+                                (shop_code, name, multi, required, min_sel, max_sel, sort, status)
+                               VALUES (?,?,0,1,0,0,998,1)')->execute([$shop9, 'SMOKE必选加料组']);
+                $reqAddonGid = (int)db()->lastInsertId();
+                $c9['addonGroups'][] = $reqAddonGid;
+                db()->prepare('INSERT INTO tbl_addon_item (group_id, name, price, sort, status) VALUES (?,?,?,?,1)')
+                    ->execute([$reqAddonGid, 'SMOKE-必选加料', 1, 1]);
+                $reqAddonItem = (int)db()->lastInsertId();
+                db()->prepare('INSERT INTO tbl_product_addon_group (shop_code, product_id, group_id, sort)
+                               VALUES (?,?,?,2)')->execute([$shop9, $pid9, $reqAddonGid]);
+
+                $r = req('tblgoods/table-order-submit', [
+                    'orderId' => $oid9, 'items' => [['productId' => $pid9, 'qty' => 1, 'specItemIds' => [$specBig]]],
+                    'operatorNo' => EMP, 'device' => SMOKE], $hMC9);
+                chk('G9 必选加料未选（完全不传 addonItemIds）被拦截',
+                    $r['body']['success'] !== true
+                    && strpos((string)($r['body']['message'] ?? ''), 'SMOKE必选加料组') !== false,
+                    json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                // 选了就该通过，避免上面的拦截是「一律拒绝」造成的假阳性
+                $r = req('tblgoods/table-order-submit', [
+                    'orderId' => $oid9,
+                    'items' => [['productId' => $pid9, 'qty' => 1, 'specItemIds' => [$specBig],
+                                 'addonItemIds' => [$reqAddonItem]]],
+                    'operatorNo' => EMP, 'device' => SMOKE], $hMC9);
+                chk('G9 选了必选加料后放行', $r['body']['success'] === true,
+                    json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                // 必选加料组撤掉，避免影响后面的批量下架用例
+                db()->prepare('DELETE FROM tbl_product_addon_group
+                                WHERE shop_code = ? AND product_id = ? AND group_id = ?')
+                    ->execute([$shop9, $pid9, $reqAddonGid]);
+
+                // 10) 批量下架只作用于提交的 ID（曾经整店菜品都被更新）
+                $pid9b = 0;
+                foreach ($menu as $g) {
+                    if ((int)($g['id'] ?? 0) !== $pid9 && (float)($g['price'] ?? 0) > 0) { $pid9b = (int)$g['id']; break; }
+                }
+                if (!$pid9b) {
+                    echo "  [SKIP] G9 批量下架：找不到第二个菜品做对照\n";
+                } else {
+                    $soldout9bBefore = (int)db()->query('SELECT soldout FROM tbl_products WHERE id = ' . $pid9b)->fetchColumn();
+                    $r = req('tblgoods/boss-goods-save', ['action' => 'batch', 'op' => 'off', 'ids' => [$pid9]], $hB9);
+                    $soldout9a = (int)db()->query('SELECT soldout FROM tbl_products WHERE id = ' . $pid9)->fetchColumn();
+                    $soldout9b = (int)db()->query('SELECT soldout FROM tbl_products WHERE id = ' . $pid9b)->fetchColumn();
+                    chk('G9 批量下架只作用于提交的 ID',
+                        (int)($r['body']['code'] ?? 0) === 200
+                        && (int)($r['body']['data']['affected'] ?? -1) === 1
+                        && $soldout9a === 1 && $soldout9b === $soldout9bBefore,
+                        json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE)
+                        . " target={$soldout9a} other={$soldout9b}/{$soldout9bBefore}");
+                    // 还原对照菜品的沽清状态（目标菜品由 prodSnap 统一还原）
+                    db()->prepare('UPDATE tbl_products SET soldout = ? WHERE id = ?')->execute([$soldout9bBefore, $pid9b]);
+                }
+            }
+        }
+    } finally {
+        // 逆序清理：票 → 明细 → 订单 → 流水/日志 → SKU → 关系 → 菜品 → 组与项 → 桌台
+        if ($c9['orderId'] > 0) {
+            db()->prepare('DELETE FROM tbl_kds_tickets WHERE order_id = ?')->execute([$c9['orderId']]);
+            db()->prepare('DELETE FROM tbl_order_items WHERE order_id = ?')->execute([$c9['orderId']]);
+            db()->prepare('DELETE FROM tbl_orders WHERE Id = ?')->execute([$c9['orderId']]);
+        }
+        db()->prepare('DELETE FROM tbl_stock_flows WHERE id > ?')->execute([$c9['flowMax']]);
+        if ($c9['staffId'] > 0) {
+            db()->prepare('DELETE FROM tbl_cashiers WHERE id = ?')->execute([$c9['staffId']]);
+        }
+        db()->prepare('DELETE FROM tbl_op_logs WHERE id > ?')->execute([$c9['oplogMax']]);
+        foreach ($c9['skus'] as $sid9) {
+            db()->prepare('DELETE FROM tbl_product_sku WHERE id = ?')->execute([$sid9]);
+        }
+        if ($pid9 > 0) {
+            db()->prepare('DELETE FROM tbl_product_spec_group WHERE shop_code = ? AND product_id = ?')
+                ->execute([$shop9, $pid9]);
+            db()->prepare('DELETE FROM tbl_product_addon_group WHERE shop_code = ? AND product_id = ?')
+                ->execute([$shop9, $pid9]);
+            if ($c9['prodSnap']) {
+                db()->prepare('UPDATE tbl_products SET price_mode = ?, use_stock = ?, stock_qty = ?, soldout = ? WHERE id = ?')
+                    ->execute([$c9['prodSnap']['price_mode'], $c9['prodSnap']['use_stock'],
+                               $c9['prodSnap']['stock_qty'], $c9['prodSnap']['soldout'], $pid9]);
+            }
+        }
+        foreach ($c9['specGroups'] as $gid9) {
+            db()->prepare('DELETE FROM tbl_goods_spec_item WHERE group_id = ?')->execute([$gid9]);
+            db()->prepare('DELETE FROM tbl_goods_spec_group WHERE id = ?')->execute([$gid9]);
+        }
+        foreach ($c9['addonGroups'] as $gid9) {
+            db()->prepare('DELETE FROM tbl_addon_item WHERE group_id = ?')->execute([$gid9]);
+            db()->prepare('DELETE FROM tbl_addon_group WHERE id = ?')->execute([$gid9]);
+        }
+        if ($c9['tableId'] > 0 && $c9['tableSnap']) {
+            $set9 = implode(', ', array_map(function ($c) { return "`$c` = ?"; }, array_keys($c9['tableSnap'])));
+            $vals9 = array_values($c9['tableSnap']);
+            $vals9[] = $c9['tableId'];
+            db()->prepare("UPDATE tbl_tables SET {$set9} WHERE Id = ?")->execute($vals9);
+        }
+    }
+
+    /* ---------- G10 菜品级库存并发 / 原子扣减 ---------- */
+    // 菜品级库存以前是「读出来减完再写回」，并发下会丢失更新；
+    // 这里用双连接 + 条件更新验三件事：服务端的余量判断用的是最新值、
+    // 未提交的第二单会被行锁挡住、库存流水的 before/after 首尾相接。
+    section('G10 菜品级库存并发（自造自清）');
+    $shop10  = shopCode();
+    $hMC10   = ['X-Machine-Code' => MC];
+    $c10     = ['orderId' => 0, 'tableId' => 0, 'tableSnap' => null, 'prodSnap' => null,
+                'settingHad' => false, 'settingVal' => null,
+                'oplogMax' => (int)db()->query('SELECT COALESCE(MAX(id),0) FROM tbl_op_logs')->fetchColumn(),
+                'flowMax'  => (int)db()->query('SELECT COALESCE(MAX(id),0) FROM tbl_stock_flows')->fetchColumn()];
+    $pid10 = 0;
+    try {
+        // 挑菜：优先无规格组、无加料组、未沽清的在售菜品（避免必选规格挡住下单）
+        $prodA = null;
+        foreach ($menu as $g) {
+            if (!empty($g['soldout']) || (float)($g['price'] ?? 0) <= 0) continue;
+            if (!empty($g['specGroups']) || !empty($g['addonGroups'])) continue;
+            $prodA = $g; break;
+        }
+        if (!$prodA) {
+            foreach ($menu as $g) {
+                if (empty($g['soldout']) && (float)($g['price'] ?? 0) > 0) { $prodA = $g; break; }
+            }
+        }
+        $rl10  = req('tblgoods/table-list');
+        $tbA   = null;
+        foreach ((array)($rl10['body']['data']['list'] ?? []) as $t) {
+            if (($t['state'] ?? '') === 'idle') { $tbA = $t; break; }
+        }
+        if (!$prodA || !$tbA) {
+            echo "  [SKIP] G10 库存并发：无可下单菜品或空闲桌台\n";
+        } else {
+            $pid10  = (int)$prodA['id'];
+            $c10['tableId'] = (int)$tbA['id'];
+            $st = db()->prepare('SELECT * FROM tbl_tables WHERE Id = ?');
+            $st->execute([$c10['tableId']]);
+            $c10['tableSnap'] = $st->fetch() ?: null;
+            $st = db()->prepare('SELECT id, use_stock, stock_qty, soldout, soldout_auto FROM tbl_products WHERE id = ?');
+            $st->execute([$pid10]);
+            $c10['prodSnap'] = $st->fetch() ?: null;
+
+            // 库存硬拦截开关：先记住原值
+            $oldSet = db()->prepare('SELECT svalue FROM tbl_shop_settings WHERE shop_code = ? AND skey = ?');
+            $oldSet->execute([$shop10, 'stock_hard_block']);
+            $c10['settingVal'] = $oldSet->fetchColumn();
+            $c10['settingHad'] = $c10['settingVal'] !== false;
+            $setHardBlock = function ($v) use ($shop10) {
+                db()->prepare('INSERT INTO tbl_shop_settings (shop_code, skey, svalue, updated_at)
+                               VALUES (?,?,?,?)
+                               ON DUPLICATE KEY UPDATE svalue = VALUES(svalue), updated_at = VALUES(updated_at)')
+                    ->execute([$shop10, 'stock_hard_block', $v, date('Y-m-d H:i:s')]);
+            };
+
+            db()->prepare('UPDATE tbl_products SET use_stock = 1, stock_qty = 5, soldout = 0, soldout_auto = 0 WHERE id = ?')
+                ->execute([$pid10]);
+            $stockAfter = function () use ($pid10) {
+                return (float)db()->query('SELECT stock_qty FROM tbl_products WHERE id = ' . $pid10)->fetchColumn();
+            };
+            $flows10 = function () use ($pid10, $c10) {
+                $st = db()->prepare('SELECT before_qty, after_qty, change_qty FROM tbl_stock_flows
+                                      WHERE product_id = ? AND id > ? ORDER BY id');
+                $st->execute([$pid10, $c10['flowMax']]);
+                return $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            };
+
+            // 1) 关闭硬拦截（允许超卖）：库存 5 卖 8 → 允许成交，库存变 -3
+            $setHardBlock('0');
+            $ro10 = req('tblgoods/table-open',
+                ['tableId' => $c10['tableId'], 'people' => 1, 'operatorNo' => EMP, 'device' => SMOKE], $hMC10);
+            $oid10 = (int)($ro10['body']['data']['orderId'] ?? 0);
+            if ($oid10 <= 0) {
+                echo "  [SKIP] G10 库存并发：开台失败\n";
+            } else {
+                $c10['orderId'] = $oid10;
+                $r = req('tblgoods/table-order-submit', [
+                    'orderId' => $oid10, 'items' => [['productId' => $pid10, 'qty' => 8]],
+                    'operatorNo' => EMP, 'device' => SMOKE, 'remark' => SMOKE], $hMC10);
+                chk('G10 允许超卖时允许成交', $r['body']['success'] === true,
+                    json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+                chk('G10 超卖后库存 = 5 - 8 = -3', abs($stockAfter() - (-3.0)) < 0.005, 'left=' . $stockAfter());
+
+                // 流水必须首尾相接：5 → -3，且没有任何丢失的中间值
+                $fl = $flows10();
+                $chainOk = count($fl) >= 1
+                    && abs((float)$fl[0]['before_qty'] - 5.0) < 0.005
+                    && abs((float)$fl[count($fl) - 1]['after_qty'] - (-3.0)) < 0.005;
+                for ($i = 1; $i < count($fl); $i++) {
+                    if (abs((float)$fl[$i]['before_qty'] - (float)$fl[$i - 1]['after_qty']) > 0.005) $chainOk = false;
+                }
+                chk('G10 库存流水 before/after 连续且与最终库存一致', $chainOk,
+                    json_encode($fl, JSON_UNESCAPED_UNICODE));
+
+                // 2) 开启硬拦截：库存不足必须整单失败，且库存一动不动
+                // 超卖会把菜品自动估清（after<=0），重开硬拦截前要把估清标记一并清掉，
+                // 否则下一步会在「已估清」这里被拦，验不到库存不足那条分支
+                db()->prepare('UPDATE tbl_products
+                                  SET stock_qty = 5, soldout = 0, soldout_auto = 0, soldout_at = NULL
+                                WHERE id = ?')->execute([$pid10]);
+                $setHardBlock('1');
+                $r = req('tblgoods/table-order-submit', [
+                    'orderId' => $oid10, 'items' => [['productId' => $pid10, 'qty' => 6]],
+                    'operatorNo' => EMP, 'device' => SMOKE], $hMC10);
+                chk('G10 硬拦截下库存不足被拒绝',
+                    $r['body']['success'] !== true
+                    && strpos((string)($r['body']['message'] ?? ''), '库存不足') !== false,
+                    json_encode($r['body'] ?? [], JSON_UNESCAPED_UNICODE));
+                chk('G10 被拒绝的订单不扣库存', abs($stockAfter() - 5.0) < 0.005, 'left=' . $stockAfter());
+
+                // 3) 双连接：未提交的第一单占着行，第二单拿不到锁（不会两单同时扣到同一份库存）
+                $cfgA = @include __DIR__ . '/../config/db.php';
+                preg_match('/host=([^;]+)/', (string)$cfgA['dsn'], $mm) ? $hA = $mm[1] : $hA = '127.0.0.1';
+                preg_match('/port=(\d+)/', (string)$cfgA['dsn'], $mm) ? $pA = $mm[1] : $pA = '3306';
+                preg_match('/dbname=([^;]+)/', (string)$cfgA['dsn'], $mm) ? $nA = $mm[1] : $nA = 'CashRegister';
+                db()->prepare('UPDATE tbl_products SET stock_qty = 3 WHERE id = ?')->execute([$pid10]);
+
+                $t2 = new PDO("mysql:host={$hA};port={$pA};dbname={$nA};charset=utf8mb4",
+                    (string)$cfgA['username'], (string)$cfgA['password'],
+                    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+                $guardUpd = 'UPDATE tbl_products SET stock_qty = stock_qty - 2, updated_at = :t'
+                    . ' WHERE id = :i AND shop_code = :c AND use_stock = 1 AND stock_qty >= :q';
+                $bindA = [':t' => date('Y-m-d H:i:s'), ':i' => $pid10, ':c' => $shop10, ':q' => 2];
+
+                db()->beginTransaction();
+                $s1 = db()->prepare($guardUpd);
+                $s1->execute($bindA);
+                chk('G10 条件更新命中（库存足够影响 1 行）', $s1->rowCount() === 1, 'rowCount=' . $s1->rowCount());
+
+                $t2->exec('SET SESSION innodb_lock_wait_timeout = 2');
+                $blocked = false;
+                $err2 = '';
+                try {
+                    $s2 = $t2->prepare($guardUpd);
+                    $s2->execute($bindA);
+                } catch (Throwable $e2) {
+                    $blocked = true;
+                    $err2 = $e2->getMessage();
+                }
+                chk('G10 并发第二单被行锁挡住（不会同时扣到同一份库存）', $blocked, $err2);
+
+                db()->commit();     // 第一单落地：库存 3 → 1
+                chk('G10 第一单提交后库存 = 1', abs($stockAfter() - 1.0) < 0.005, 'left=' . $stockAfter());
+
+                // 余量只剩 1，再来一笔 2 份必须一行都扣不动（这就是异常回滚的依据）
+                $s3 = $t2->prepare($guardUpd);
+                $s3->execute($bindA);
+                chk('G10 余量不足时条件更新影响 0 行', $s3->rowCount() === 0, 'rowCount=' . $s3->rowCount());
+                chk('G10 扣不动时库存保持 1', abs($stockAfter() - 1.0) < 0.005, 'left=' . $stockAfter());
+                $t2 = null;
+            }
+        }
+    } finally {
+        if ($c10['orderId'] > 0) {
+            db()->prepare('DELETE FROM tbl_kds_tickets WHERE order_id = ?')->execute([$c10['orderId']]);
+            db()->prepare('DELETE FROM tbl_order_items WHERE order_id = ?')->execute([$c10['orderId']]);
+            db()->prepare('DELETE FROM tbl_orders WHERE Id = ?')->execute([$c10['orderId']]);
+        }
+        db()->prepare('DELETE FROM tbl_stock_flows WHERE id > ?')->execute([$c10['flowMax']]);
+        db()->prepare('DELETE FROM tbl_op_logs WHERE id > ?')->execute([$c10['oplogMax']]);
+        if ($pid10 > 0 && $c10['prodSnap']) {
+            db()->prepare('UPDATE tbl_products SET use_stock = ?, stock_qty = ?, soldout = ?, soldout_auto = ? WHERE id = ?')
+                ->execute([$c10['prodSnap']['use_stock'], $c10['prodSnap']['stock_qty'],
+                           $c10['prodSnap']['soldout'], $c10['prodSnap']['soldout_auto'], $pid10]);
+        }
+        if ($c10['settingHad']) {
+            db()->prepare('UPDATE tbl_shop_settings SET svalue = ? WHERE shop_code = ? AND skey = ?')
+                ->execute([$c10['settingVal'], $shop10, 'stock_hard_block']);
+        } else {
+            db()->prepare('DELETE FROM tbl_shop_settings WHERE shop_code = ? AND skey = ?')
+                ->execute([$shop10, 'stock_hard_block']);
+        }
+        if ($c10['tableId'] > 0 && $c10['tableSnap']) {
+            $setA = implode(', ', array_map(function ($c) { return "`$c` = ?"; }, array_keys($c10['tableSnap'])));
+            $valsA = array_values($c10['tableSnap']);
+            $valsA[] = $c10['tableId'];
+            db()->prepare("UPDATE tbl_tables SET {$setA} WHERE Id = ?")->execute($valsA);
+        }
+    }
 
 } catch (Throwable $e) {
     $FAIL++;

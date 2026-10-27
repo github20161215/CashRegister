@@ -406,9 +406,20 @@ trait TblgoodsKdsTrait
 			$bind[':o' . $i] = $oid;
 		}
 		$items = $db->createCommand(
-			'SELECT id, order_id, product_id, product_name, qty, spec, return_qty
+			'SELECT id, order_id, product_id, product_name, qty, spec, return_qty,
+			        sku_name, spec_item_ids, addon_item_ids
 			   FROM tbl_order_items WHERE shop_code = :c AND order_id IN (' . implode(',', $ph) . ')',
 			$bind)->queryAll();
+
+		// 规格 / 加料名称映射：只在本单确实用到 ID 时才查，惰性建票是后厨屏轮询的热路径
+		$needSpecNames = false;
+		$needAddonNames = false;
+		foreach ($items as $it) {
+			if (trim((string)($it['spec_item_ids'] ?? '')) !== '') $needSpecNames = true;
+			if (trim((string)($it['addon_item_ids'] ?? '')) !== '') $needAddonNames = true;
+		}
+		$specNameMap  = $needSpecNames ? $this->specItemNameMap($shop) : [];
+		$addonNameMap = $needAddonNames ? $this->addonItemNameMap($shop) : [];
 
 		// 3) 已有票行
 		$existMap = [];
@@ -452,11 +463,15 @@ trait TblgoodsKdsTrait
 				// 票的时间 = 「进入后厨的时刻」：老订单（开台已超窗口）的加菜/补票用当前时间，
 				// 否则票一出生就落在窗口外，后厨屏照样看不到。
 				$tOrderTime = ((string)$o['Time'] >= $since) ? (string)$o['Time'] : date('Y-m-d H:i:s');
+				// 规格 / 加料 / 做法拆开存票：后厨屏三块分区展示，加料混在规格括号里会被漏看
+				$parts = $this->orderItemSpecParts((string)$it['spec'], (string)($it['spec_item_ids'] ?? ''),
+					(string)($it['addon_item_ids'] ?? ''), (string)($it['sku_name'] ?? ''), $specNameMap, $addonNameMap);
 				$db->createCommand()->insert('tbl_kds_tickets', [
 					'shop_code' => $shop, 'order_id' => $oid, 'order_no' => (string)$o['OrderNo'],
 					'item_id' => $itemId, 'product_id' => $pid, 'product_name' => (string)$it['product_name'],
 					'total_qty' => max(1, (int)$it['qty']), 'done_qty' => 0,
-					'spec' => (string)$it['spec'], 'order_remark' => mb_substr((string)$o['Remark'], 0, 200),
+					'spec' => $parts['spec'], 'taste' => $parts['taste'], 'addon' => $parts['addon'],
+					'order_remark' => mb_substr((string)$o['Remark'], 0, 200),
 					'table_no' => $tableNo, 'order_type' => $orderType, 'source' => $src,
 					'stall_id' => $stallCache[$pid], 'state' => $firstState,
 					'order_time' => $tOrderTime,
@@ -806,6 +821,7 @@ trait TblgoodsKdsTrait
 				'qty'          => $qty,
 				'product_name' => (string)$t['product_name'],
 				'spec'         => $spec,
+				'addon'        => trim((string)$t['addon']),
 				'note'         => trim((string)$t['item_note']),
 			];
 		}
@@ -896,7 +912,7 @@ trait TblgoodsKdsTrait
 	 * @param string $stageName 环节名（配菜/制作/传菜）
 	 * @param array  $device    KDS 设备行
 	 * @param array  $order     订单行（OrderNo/TableNo/Remark）
-	 * @param array  $items     [{qty,product_name,spec,note}]
+	 * @param array  $items     [{qty,product_name,spec,addon,note}]
 	 */
 	private function kdsTicketBody($stallName, $stageName, $device, $order, $items)
 	{
@@ -918,6 +934,12 @@ trait TblgoodsKdsTrait
 			if (!empty($it['spec'])) $line .= '（' . $it['spec'] . '）';
 			foreach ($this->wrapByWidth($line, $COL) as $t) {
 				$body[] = ['t' => $t, 'a' => 'l', 'big' => false];
+			}
+			// 加料单独成行：后厨最容易漏的就是加料，塞在规格括号里会被一眼扫过去
+			if (!empty($it['addon'])) {
+				foreach ($this->wrapByWidth('  ＋加料：' . $it['addon'], $COL) as $t) {
+					$body[] = ['t' => $t, 'a' => 'l', 'big' => false];
+				}
 			}
 			if (!empty($it['note'])) {
 				foreach ($this->wrapByWidth('  * ' . $it['note'], $COL) as $t) {
