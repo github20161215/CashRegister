@@ -54,6 +54,15 @@ trait PrintTaskTrait
 				'shop_code'   => (string)$shopCode,
 				'doc_type'    => (string)$docType,
 				'ref'         => (string)$ref,
+				// 幂等唯一键 uk_event_target(shop_code,event_id,target_key,ticket_type,split_bucket)
+				// 四列必须每行唯一，否则空串落库 → 同店第二条必撞 Duplicate entry 'SH-xxxx----all'，
+				// 异常被调用方 catch 吞掉 → 客单静默不出。旧链路的本地直发任务不写
+				// tbl_print_events（不引入第二条事件链），这里用 per-row 随机 event_id 占位：
+				// 'legacy_' 7 + 16 位十六进制（bin2hex(random_bytes(8))）= 23 字符（列宽 40）。
+				'event_id'     => 'legacy_' . substr(bin2hex(random_bytes(8)), 0, 20),
+				'target_key'   => 'legacy',
+				'ticket_type'  => (string)$docType,
+				'split_bucket' => 'all',
 				'route'       => 'net',
 				'printer_id'  => (int)$printerId,
 				'target_ip'   => (string)$ip,

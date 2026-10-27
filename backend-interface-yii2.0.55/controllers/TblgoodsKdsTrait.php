@@ -649,7 +649,28 @@ trait TblgoodsKdsTrait
 			$operator = (string)$boss->employee_no;
 		}
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
-		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$rawBody = \Yii::$app->request->getRawBody();
+		$data = json_decode($rawBody, true) ?: [];
+
+		// R-2.5：clientActionId 必填（缺失 400 E_MISSING_ACTION_ID）
+		$clientActionId = trim((string)($data['clientActionId'] ?? ''));
+		if ($clientActionId === '') {
+			return $this->clientActionError(400, 'E_MISSING_ACTION_ID', '缺少 clientActionId，请升级客户端后重试');
+		}
+		// 长度口径（C33-08）：kds 端两处落库键 = <id>#kds / <id>#evt（各 +4），
+		// 列宽 64 → 原始 clientActionId 有效上限 60（在拼后缀之前卡，避免截断后撞键）
+		if (strlen($clientActionId) > 60) {
+			return $this->clientActionError(400, 'E_ACTION_ID_INVALID',
+				'clientActionId 超长（KDS 端上限 60 字符：落库键需拼 #kds/#evt 幂等域后缀）');
+		}
+
+		// 业务幂等三态判定（C33-01/R-2.8）：幂等域分离（C33-08）——kds-flag 业务键 =
+		// <clientActionId>#kds（tbl_client_actions），rush 事件键 = <clientActionId>#evt（uk_request），
+		// 禁止共用，否则混合催菜的另一个子请求会被本记录吞掉。
+		$payloadHash = hash('sha256', (string)$rawBody);
+		$guard = $this->clientActionGuard($shop, $clientActionId . '#kds', 'kds-flag', $rawBody);
+		if ($guard !== null) return $guard;
+
 		$flag = (string)($data['flag'] ?? '');
 		$on = !empty($data['on']);
 		$colMap = ['call' => 'call_flag', 'cook' => 'cook_flag', 'rush' => 'rush_flag'];
@@ -669,30 +690,119 @@ trait TblgoodsKdsTrait
 			if ($id > 0) $ids[] = $id;
 		}
 
-		if ($flag === 'none') {
-			// 清除全部标记
-			foreach ($ids as $id) {
-				$db->createCommand()->update('tbl_kds_tickets',
-					['call_flag' => 0, 'cook_flag' => 0, 'rush_flag' => 0, 'rush_at' => null],
-					['id' => $id, 'shop_code' => $shop])->execute();
-				$affected++;
+		// 标记更新 + rush 事件 + 幂等快照三者同事务（R-2.8：同动作重试只更新一次、只写一个 rush 事件；
+		// 业务回滚则幂等记录随事务回滚，不留脏记录）
+		$tx = $db->beginTransaction();
+		try {
+			if ($flag === 'none') {
+				// 清除全部标记
+				foreach ($ids as $id) {
+					$db->createCommand()->update('tbl_kds_tickets',
+						['call_flag' => 0, 'cook_flag' => 0, 'rush_flag' => 0, 'rush_at' => null],
+						['id' => $id, 'shop_code' => $shop])->execute();
+					$affected++;
+				}
+			} elseif (isset($colMap[$flag])) {
+				$upd = [$colMap[$flag] => $on ? 1 : 0];
+				if ($flag === 'rush') $upd['rush_at'] = $on ? date('Y-m-d H:i:s') : null;
+				if ($flag === 'call' && $on) $upd['cook_flag'] = 0;   // 等叫与起菜互斥
+				if ($flag === 'cook' && $on) $upd['call_flag'] = 0;
+				foreach ($ids as $id) {
+					$db->createCommand()->update('tbl_kds_tickets', $upd, ['id' => $id, 'shop_code' => $shop])->execute();
+					$affected++;
+				}
+			} else {
+				$tx->rollBack();
+				return $this->bossFail('标记类型错误');
 			}
-		} elseif (isset($colMap[$flag])) {
-			$upd = [$colMap[$flag] => $on ? 1 : 0];
-			if ($flag === 'rush') $upd['rush_at'] = $on ? date('Y-m-d H:i:s') : null;
-			if ($flag === 'call' && $on) $upd['cook_flag'] = 0;   // 等叫与起菜互斥
-			if ($flag === 'cook' && $on) $upd['call_flag'] = 0;
-			foreach ($ids as $id) {
-				$db->createCommand()->update('tbl_kds_tickets', $upd, ['id' => $id, 'shop_code' => $shop])->execute();
-				$affected++;
+
+			// 催菜事件（WP-02）：rush 直发拆除，改走打印事件链由 Planner 出任务
+			if ($flag === 'rush' && $on && $ids) {
+				$ph = [];
+				$pp = [':c' => $shop];
+				foreach (array_values(array_unique($ids)) as $i => $id) {
+					$ph[] = ':t' . $i;
+					$pp[':t' . $i] = $id;
+				}
+				// C40-05：SELECT 带出 table_no（契约 O-06/§4：一次催菜限单笔订单，且要保留桌台号）
+				$ticketRows = $db->createCommand(
+					'SELECT t.id, t.order_id, t.order_no, t.item_id, t.product_id, t.product_name,
+					        t.total_qty, t.spec, t.taste, t.addon, t.table_no, oi.price AS unit_price
+					   FROM tbl_kds_tickets t
+					   LEFT JOIN tbl_order_items oi ON oi.id = t.item_id
+					  WHERE t.shop_code = :c AND t.id IN (' . implode(',', $ph) . ') ORDER BY t.id ASC', $pp)->queryAll();
+				if ($ticketRows) {
+					// C40-05：一次催菜只能属于同一订单——勾选票跨单时整请求 400 拒绝，
+					// 禁止静默取第一行当 bizRef（KDS 开跨单合并时一张卡可能含多订单票）
+					$orderIdsRush = array_values(array_unique(array_map('intval', array_column($ticketRows, 'order_id'))));
+					if (count($orderIdsRush) !== 1) {
+						$tx->rollBack();
+						return $this->clientActionError(400, 'E_CROSS_ORDER_RUSH',
+							'一次催菜只能属于同一订单，本次勾选的票跨 ' . count($orderIdsRush) . ' 个订单，请按订单分开催菜');
+					}
+					$first = $ticketRows[0];
+					// 溯源字段服务端回填（契约 §4.1.2 / R-3.1）：催菜单同样要能按分类落档口，
+					// 一次批量查 tbl_products（N+1 禁止）。
+					// C40-01：P0 不读 tbl_products.stall_id 旧字段层，事件行 stallId 固定 0
+					$traceOf = $this->productTraceMap($db, $shop, array_column($ticketRows, 'product_id'));
+					$eventLines = [];
+					foreach ($ticketRows as $t) {
+						$pid = (int)$t['product_id'];
+						$trace = isset($traceOf[$pid]) ? $traceOf[$pid] : ['categoryId' => 0];
+						$eventLines[] = [
+							'lineId' => (int)$t['item_id'],
+							'productId' => $pid,
+							'name' => (string)$t['product_name'],
+							'spec' => (string)$t['spec'],
+							'qty' => max(1, (int)$t['total_qty']),
+							'stallId' => 0,
+							'categoryId' => (int)$trace['categoryId'],
+							'setParentLineId' => 0,
+							'unitPrice' => round((float)($t['unit_price'] ?? 0), 2),
+							'ticketId' => (int)$t['id'],
+						];
+					}
+					$printEvent = [
+						'requestId' => $clientActionId . '#evt',
+						'shopCode' => $shop,
+						'eventType' => 'rush',
+						// 契约 §4.2：sourceCode 由已认证通道决定；KDS 屏 = kds，
+						// 老板助手（Bearer 令牌、非收银端）= unknown，原文保留在 device
+						'sourceCode' => $device ? 'kds' : 'unknown',
+						'device' => $device ? (string)$device['name'] : '老板助手',
+						'bizRef' => [
+							'bizType' => 'order',
+							'bizNo' => (string)$first['order_no'],
+							'orderId' => (int)$first['order_id'],
+							// C40-05：桌台号随票带出，不再丢成空串
+							'tableNo' => (string)$first['table_no'],
+						],
+						'lines' => $eventLines,
+						'operatorName' => (string)$operator,
+						'occurredAt' => date('Y-m-d H:i:s'),
+					];
+					$this->appendPrintEvent($db, $shop, $printEvent, $payloadHash);
+				}
 			}
-		} else {
-			return $this->bossFail('标记类型错误');
+
+			$flagText = ['call' => '等叫', 'cook' => '起菜', 'rush' => '催菜', 'none' => '清除标记'][$flag] ?? $flag;
+			$opText = $on ? '已标记' : '已取消';
+			$resp = $this->bossOk(['affected' => $affected], $opText);
+			// 同事务写业务幂等快照（C33-01；快照=最终响应体）
+			$this->clientActionRecord($db, $shop, $clientActionId . '#kds', 'kds-flag', $payloadHash, $resp);
+			$tx->commit();
+
+			$this->writeOpLog($operator, 'KDS ' . $flagText, (string)($data['deviceName'] ?? ''),
+				$on ? '标记 ' . $affected . ' 个菜品' : '取消标记 ' . $affected . ' 个菜品', '', $device ? 'KDS' : '老板助手');
+			return $resp;
+		} catch (\Exception $e) {
+			if ($tx && $tx->isActive) $tx->rollBack();
+			// 并发首事务未提交（快照暂不可见）→ 409 让客户端退避重试（C33-01）
+			if (strpos($e->getMessage(), 'E_ACTION_IN_FLIGHT') !== false) {
+				return $this->clientActionError(409, 'E_ACTION_IN_FLIGHT', '请求处理中，请稍后重试');
+			}
+			return $this->bossFail('标记失败：' . $e->getMessage());
 		}
-		$flagText = ['call' => '等叫', 'cook' => '起菜', 'rush' => '催菜', 'none' => '清除标记'][$flag] ?? $flag;
-		$this->writeOpLog($operator, 'KDS ' . $flagText, (string)($data['deviceName'] ?? ''),
-			$on ? '标记 ' . $affected . ' 个菜品' : '取消标记 ' . $affected . ' 个菜品', '', $device ? 'KDS' : '老板助手');
-		return $this->bossOk(['affected' => $affected], $on ? '已标记' : '已取消');
 	}
 
 

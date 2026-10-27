@@ -594,8 +594,10 @@ trait TblgoodsPrinterTrait
 	 *
 	 * @param string $device 下单来源（收银台 / 点餐宝 / H5扫码点餐…）。
 	 *        手机、平板这类端没有本地小票机，客单只能由服务端出，见 $autoGuest。
+	 * @param bool $guestOnly true=只出客单、不直发厨打（M2/C33-03：make/rush 迁入打印
+	 *        事件链走 Planner，服务端不再直发厨打；仅保留 mobileSrc 整单客单直发，行为零改动）。
 	 */
-	private function stallKitchenPrint($db, $shopCode, $order, $newItems, $device = '')
+	private function stallKitchenPrint($db, $shopCode, $order, $newItems, $device = '', $guestOnly = false)
 	{
 		try {
 			list(, $byCat) = $this->stallMapLoad($db, $shopCode);
@@ -708,7 +710,8 @@ trait TblgoodsPrinterTrait
 			}
 			// 手机/平板端（点餐宝、扫码点餐）下单：本机没有小票机，客单只能由服务端出。
 			// 收银端自己会用本机驱动打客单，这里不重复出，避免一张单两张纸。
-			$mobileSrc = (bool)preg_match('/点餐宝|H5|扫码|手机|pad|Pad|平板/u', (string)$device);
+			// 口径统一走 isMobileSource()，禁止各处重复正则（C33-03）
+			$mobileSrc = $this->isMobileSource($device);
 			$autoGuest = (!$needFull && $mobileSrc);
 			$fullItems = ($needFull || $autoGuest) ? $db->createCommand(
 				'SELECT product_name, price, qty, spec FROM tbl_order_items
@@ -718,12 +721,16 @@ trait TblgoodsPrinterTrait
 			$okStalls = [];
 			foreach ($jobs as $j) {
 				$err = '';
-				$body = $this->kitchenTicketBody((string)$j['label'], $order, $j['items'],
-					(string)$j['header'], (string)$j['footer'], $j['layout'] ?? null);
-				if (!$this->dispatchNetPrint($shopCode, 'kitchen', (string)$order['OrderNo'],
-					(int)$j['printer_id'], $j['ip'], $j['port'], $this->buildEscPosReceipt($body), $err, (int)$j['copies'])) {
-					$fails[] = $j['label'] . '（' . $err . '）';
-					continue;
+				// M2/C33-03：厨打直发拆除（走打印事件链由 Planner 出任务）；
+				// guestOnly 时档口勾了「客单」仍照旧随单出 guest 票（本段行为零改动）
+				if (!$guestOnly) {
+					$body = $this->kitchenTicketBody((string)$j['label'], $order, $j['items'],
+						(string)$j['header'], (string)$j['footer'], $j['layout'] ?? null);
+					if (!$this->dispatchNetPrint($shopCode, 'kitchen', (string)$order['OrderNo'],
+						(int)$j['printer_id'], $j['ip'], $j['port'], $this->buildEscPosReceipt($body), $err, (int)$j['copies'])) {
+						$fails[] = $j['label'] . '（' . $err . '）';
+						continue;
+					}
 				}
 				// 客单：另出一张「整单」小票给顾客核对（同一台网口机）
 				if (!empty($j['guest']) && $fullItems) {
@@ -811,6 +818,242 @@ trait TblgoodsPrinterTrait
 			];
 		}
 		return null;
+	}
+
+
+	// ============================================================
+	// M2 打印改造（WP-02）：打印事件 Outbox + 业务幂等 + receipt_json 骨架
+	// 依据：《立收富-P0编码清单-v1.3》§4（R-2.1~R-2.11）、《统一打印契约 v1.5》
+	// §4.1（事件表语义）/ §6.3（receipt_json schema）/ §11（幂等口径）。
+	// ============================================================
+
+	/**
+	 * 旧链路 $device 中文文本 → 契约 §4.2 sourceCode 映射：
+	 * 点餐宝/平板 → waiter；H5/扫码/手机 → qr；其余（收银台等）→ pos。
+	 * 映射结果写入 source_code，原文保留在 device 字段供审计。
+	 */
+	private function sourceFromDevice($device)
+	{
+		$device = (string)$device;
+		if (preg_match('/点餐宝|平板|pad|Pad|PAD/u', $device)) return 'waiter';
+		if (preg_match('/H5|扫码|手机|h5|H5支付/u', $device)) return 'qr';
+		return 'pos';
+	}
+
+
+	/**
+	 * 手机/平板端判定（点餐宝 / H5 扫码 / 手机 / 平板）：这类端没有本地小票机，
+	 * 客单只能由服务端出（见 stallKitchenPrint 的 $autoGuest）。
+	 * 全工程唯一口径，禁止各处再抄一遍正则（C33-03）。
+	 */
+	private function isMobileSource($device)
+	{
+		return (bool)preg_match('/点餐宝|H5|扫码|手机|pad|Pad|平板/u', (string)$device);
+	}
+
+
+	/**
+	 * 兜底 requestId（C33-04，固定 49 字符）：
+	 * evt_make_<sha1(shopCode|orderId|sortedLineIds 升序逗号拼接)>。
+	 * 禁止拼接原始 lineIds 列表或门店名（长度不可控 → 截断 → 幂等失效）。
+	 */
+	private function evtMakeRequestId($shopCode, $orderId, array $newItems)
+	{
+		$lineIds = [];
+		foreach ($newItems as $ni) {
+			if (!empty($ni['line_id'])) $lineIds[] = (int)$ni['line_id'];
+		}
+		sort($lineIds);
+		return 'evt_make_' . sha1($shopCode . '|' . (int)$orderId . '|' . implode(',', $lineIds));
+	}
+
+
+	/**
+	 * 事件 lines 的溯源字段服务端回填（契约 §4.1.2 / R-3.1）：Planner 靠
+	 * line.categoryId 走分类矩阵解析档口，客户端传的展示字段一律不采信，
+	 * 必须从库里回填。
+	 * P0 冻结边界（C40-01）：本方法**只回填 categoryId**，不读取
+	 * tbl_products.stall_id 旧字段层——该层属 P1/T-40；事件行 stallId 固定 0，
+	 * 档口落点完全交给 M3 Planner 按 item_map→分类矩阵→默认档口解析。
+	 * 批量：一次查 tbl_products、一次查 tbl_product_categories，禁止逐行查库（N+1）。
+	 *
+	 * @param array $productIds 本事件涉及的菜品 ID 列表
+	 * @return array [productId => ['categoryId' => int]]
+	 */
+	private function productTraceMap($db, $shopCode, array $productIds)
+	{
+		$ids = [];
+		foreach ($productIds as $pid) {
+			$pid = (int)$pid;
+			if ($pid > 0) $ids[$pid] = $pid;
+		}
+		if (!$ids) return [];
+
+		$ph = [];
+		$pp = [':c' => (string)$shopCode];
+		foreach (array_values($ids) as $i => $pid) {
+			$ph[] = ':p' . $i;
+			$pp[':p' . $i] = $pid;
+		}
+		// C40-01：不再 SELECT stall_id（P0 不读旧字段层）
+		$rows = $db->createCommand(
+			'SELECT id, category FROM tbl_products
+			  WHERE shop_code = :c AND id IN (' . implode(',', $ph) . ')', $pp)->queryAll();
+
+		// 分类名 → 分类ID：tbl_products.category 存的是分类名，一次查全本批涉及的分类
+		$names = [];
+		foreach ($rows as $r) {
+			$nm = trim((string)$r['category']);
+			if ($nm !== '') $names[$nm] = $nm;
+		}
+		$cidOfName = [];
+		if ($names) {
+			$ph2 = [];
+			$pp2 = [':c' => (string)$shopCode];
+			foreach (array_values($names) as $i => $nm) {
+				$ph2[] = ':n' . $i;
+				$pp2[':n' . $i] = $nm;
+			}
+			foreach ($db->createCommand(
+				'SELECT id, name FROM tbl_product_categories
+				  WHERE shop_code = :c AND name IN (' . implode(',', $ph2) . ')', $pp2)->queryAll() as $c) {
+				$cidOfName[(string)$c['name']] = (int)$c['id'];
+			}
+		}
+
+		$out = [];
+		foreach ($rows as $r) {
+			$nm = trim((string)$r['category']);
+			// C40-01：只回填 categoryId；stallId 不从库回填（P0 冻结边界）
+			$out[(int)$r['id']] = [
+				'categoryId' => ($nm !== '' && isset($cidOfName[$nm])) ? $cidOfName[$nm] : 0,
+			];
+		}
+		return $out;
+	}
+
+
+	/**
+	 * 打印事件落 Outbox（R-2.1~R-2.4）：必须在业务事务内、取得新行 ID 之后、
+	 * $tx->commit() 之前调用；写入失败抛异常 → 整个业务事务回滚
+	 * （不允许「订单成了、打印静默消失」）。禁止事务提交后再补写（禁止双路径）。
+	 *
+	 * @return string 服务端事件 ID（event_id，≤40 字符）
+	 */
+	private function appendPrintEvent($db, $shopCode, array $event, $payloadHash)
+	{
+		$eventId = 'ev_' . date('Ymd') . '_' . substr(bin2hex(random_bytes(12)), 0, 16);
+		$db->createCommand()->insert('tbl_print_events', [
+			'shop_code'    => (string)$shopCode,
+			'request_id'   => (string)$event['requestId'],
+			'event_id'     => $eventId,
+			'event_type'   => (string)$event['eventType'],
+			'source_code'  => (string)($event['sourceCode'] ?? 'unknown'),
+			'device'       => mb_substr((string)($event['device'] ?? ''), 0, 60),
+			'biz_type'     => (string)($event['bizRef']['bizType'] ?? 'order'),
+			'biz_no'       => mb_substr((string)($event['bizRef']['bizNo'] ?? ''), 0, 64),
+			'order_id'     => (int)($event['bizRef']['orderId'] ?? 0),
+			'payload'      => json_encode($event, JSON_UNESCAPED_UNICODE),
+			'payload_hash' => (string)$payloadHash,
+			'plan_status'  => 'pending',
+			'created_at'   => date('Y-m-d H:i:s'),
+		])->execute();
+		return $eventId;
+	}
+
+
+	/**
+	 * 业务幂等三态判定（C33-01，写业务数据之前调用）：
+	 *   无记录 → 返回 null，调用方继续执行业务（同事务写记录，见 clientActionRecord）；
+	 *   命中且 payload_hash 一致 → 返回首次响应快照（HTTP 200 原样返回，不重复执行业务）；
+	 *   命中但 payload_hash 不一致 → HTTP 400 E_ACTION_CONFLICT，禁止静默返回旧响应。
+	 *
+	 * 长度口径（C33-08）：$clientActionId 是**实际落库的幂等键**。tbl_client_actions
+	 * .client_action_id 列宽 64；KDS 端两处键要再拼幂等域后缀（`<id>#kds` / `<id>#evt`，
+	 * 各 +4 字符），故客户端原始 ID 的有效上限是 60——kds-flag 在拼后缀之前单独卡 60。
+	 *
+	 * @return null|array null=可继续业务；array=命中幂等，action 直接原样返回
+	 */
+	private function clientActionGuard($shopCode, $clientActionId, $actionType, $rawBody)
+	{
+		$clientActionId = trim((string)$clientActionId);
+		if ($clientActionId === '' || strlen($clientActionId) > 64) {
+			return $this->clientActionError(400, 'E_ACTION_ID_INVALID',
+				'clientActionId 缺失或超长（落库键列宽 64 字符；KDS 端需拼 #kds/#evt 域后缀，原始 ID 上限 60）');
+		}
+		$row = \Yii::$app->db->createCommand(
+			'SELECT payload_hash, response_snapshot FROM tbl_client_actions
+			  WHERE shop_code = :c AND client_action_id = :a LIMIT 1',
+			[':c' => (string)$shopCode, ':a' => $clientActionId])->queryOne();
+		if (!$row) return null;
+		if (!hash_equals((string)$row['payload_hash'], hash('sha256', (string)$rawBody))) {
+			return $this->clientActionError(400, 'E_ACTION_CONFLICT',
+				'同一 clientActionId 携带了不同内容，禁止复用幂等键提交另一笔业务');
+		}
+		$snap = json_decode((string)$row['response_snapshot'], true);
+		if (!is_array($snap)) {
+			// 记录在但快照不可读（理论上是并发窗口）→ 让客户端退避重试
+			return $this->clientActionError(409, 'E_ACTION_IN_FLIGHT', '请求处理中，请稍后重试');
+		}
+		return $snap;
+	}
+
+
+	/**
+	 * 同事务写入业务幂等记录（C33-01）：response_snapshot 必须是事务内生成的
+	 * 最终响应体 {success,message,data}（服务端最终值，禁止请求回显）。
+	 * 业务回滚则本记录随事务回滚，不留脏记录（单终态：只记「成功事实」）。
+	 * 并发首事务未提交（快照暂不可见）→ 唯一键冲突 → 抛 E_ACTION_IN_FLIGHT 标记，
+	 * 由调用方整单回滚后返回 HTTP 409。
+	 */
+	private function clientActionRecord($db, $shopCode, $clientActionId, $actionType, $payloadHash, array $response)
+	{
+		try {
+			$db->createCommand()->insert('tbl_client_actions', [
+				'shop_code'         => (string)$shopCode,
+				'client_action_id'  => (string)$clientActionId,
+				'action_type'       => (string)$actionType,
+				'payload_hash'      => (string)$payloadHash,
+				'response_snapshot' => json_encode($response, JSON_UNESCAPED_UNICODE),
+				'created_at'        => date('Y-m-d H:i:s'),
+			])->execute();
+		} catch (\Exception $e) {
+			// 23000 = 唯一键冲突：并发首事务已写但未提交（快照暂不可见）
+			if (strpos($e->getMessage(), 'SQLSTATE[23000]') !== false) {
+				throw new \Exception('E_ACTION_IN_FLIGHT: ' . $e->getMessage(), 0, $e);
+			}
+			throw $e;
+		}
+	}
+
+
+	/** 幂等域错误响应：契约 §10.1 参数/校验类错误用真实 HTTP 状态码 + code 错误码 */
+	private function clientActionError($httpCode, $errorCode, $message)
+	{
+		$res = \Yii::$app->response;
+		$res->statusCode = (int)$httpCode;
+		$res->format = \yii\web\Response::FORMAT_JSON;
+		return ['success' => false, 'code' => $errorCode, 'message' => (string)$message, 'data' => null];
+	}
+
+
+	/**
+	 * receipt_json 公共生成器（R-3.5/C33-06，契约 §6.3 schema，schemaVersion=1）：
+	 * Planner 写 local 任务时调用，产出结构化票面 JSON；
+	 * WP-07 的 ESC/POS 渲染复用同一数据骨架，禁止两套口径。
+	 *
+	 * @param array $event  打印事件（含 eventType/sourceCode/occurredAt/operatorName，可含 subtitle/footer）
+	 * @param array $order  订单行（OrderNo/TableNo/pickupNo）
+	 * @param array $lines  明细行（name/spec/addon/taste/skuName/qty/price|unitPrice）
+	 * @throws \RuntimeException E_PAYLOAD_INVALID：未知 docType / 订单类缺 orderNo / items 为空 /
+	 *                          qty<=0 / amount 与等式不符——非法载荷整票失败，零出纸（C40-02）
+	 */
+	private function buildReceiptJson(array $event, array $order, array $lines): array
+	{
+		// WP-03/R-3.5（C33-06）：实现收敛到公共生成器 app\print\ReceiptJsonBuilder
+		//（与 M3 Planner / WP-07 ESC/POS 渲染共用同一数据骨架，禁止两套口径）。
+		// 校验与 schema 行为零改动（E_PAYLOAD_INVALID 硬校验同在生成器内）。
+		return \app\print\ReceiptJsonBuilder::build($event, $order, $lines);
 	}
 
 

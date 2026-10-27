@@ -2127,7 +2127,7 @@ trait TblgoodsCommonTrait
 
 
 	/** 点菜 / 加菜下单：新加菜品入库并汇总到订单与桌台 */
-	private function tableOrderSubmitCore($ctx, $data)
+	private function tableOrderSubmitCore($ctx, $data, $clientActionId = '', $payloadHash = '')
 	{
 		$db = \Yii::$app->db;
 		$shopCode = $ctx['shopCode'];
@@ -2139,6 +2139,7 @@ trait TblgoodsCommonTrait
 
 		// 收银点餐与桌台点餐是两种独立模式。收银点餐首单延迟创建且不写 TableNo，
 		// 不创建、不占用、不关联任何桌台。
+		$createdOrderId = 0;   // 本次请求新建成（延迟建单）的订单头，事务失败时补偿删除
 		if ($orderId <= 0 && $quickRequested) {
 			if (empty($itemsIn)) {
 				return ['ok' => false, 'message' => '请先选择菜品'];
@@ -2155,6 +2156,7 @@ trait TblgoodsCommonTrait
 				'ItemCount' => 0, 'QtyCount' => 0, 'Dishes' => '[]',
 			])->execute();
 			$orderId = (int)$db->getLastInsertID();
+			$createdOrderId = $orderId;
 			$this->writeOpLog($ctx['opNo'], '收银点餐', '收银点餐',
 				"首次下单建单 · 单号 {$orderId}", '', $ctx['device'], $ctx['opName']);
 		}
@@ -2323,7 +2325,7 @@ trait TblgoodsCommonTrait
 		$tx = $db->beginTransaction();
 		try {
 			$isNewOrder = (int)$order['QtyCount'] === 0;
-			foreach ($newItems as $ni) {
+			foreach ($newItems as $ik => $ni) {
 				$db->createCommand()->insert('tbl_order_items', [
 					'shop_code' => $shopCode,
 					'order_id' => $orderId,
@@ -2340,6 +2342,8 @@ trait TblgoodsCommonTrait
 					'addon_item_ids' => (string)($ni['addon_item_ids'] ?? ''),
 					'served_qty' => 0,
 				])->execute();
+				// 记录新行 ID：make 打印事件的 lines[].lineId（R-2.1：取得新行 ID 之后写事件）
+				$newItems[$ik]['line_id'] = (int)$db->getLastInsertID();
 			}
 
 			// 收银点餐订单只生成一次取餐号；桌台点餐完全不进入叫号队列。
@@ -2403,9 +2407,101 @@ trait TblgoodsCommonTrait
 					'Amount' => $subtotal,
 				], ['Id' => $tableId])->execute();
 			}
+
+			// ---- M2 以下为本事务内新增：响应消息 / 打印事件 / 支付凭据 / 幂等快照 ----
+			$msg = count($newItems) === 0 ? '备注已保存'
+				: ($isNewOrder ? '下单成功' : '加菜成功');
+			// 库存提示：售罄自动估清 / 低于预警值
+			$soldNames = [];
+			$lowNames = [];
+			foreach ($stockAlerts as $a) {
+				if ($a['state'] === 'soldout') $soldNames[] = (string)$a['name'];
+				else $lowNames[] = (string)$a['name'] . ' 剩 ' . $a['left'];
+			}
+			$stockTip = '';
+			if ($soldNames) $stockTip .= implode('、', $soldNames) . ' 已售罄，已自动估清';
+			if ($lowNames) $stockTip .= ($stockTip !== '' ? '；' : '') . implode('、', $lowNames);
+
+			// 打印事件链（R-2.1~R-2.4/C33-02/C33-04）：make 事件在本业务事务内落 Outbox，
+			// 写入失败抛异常 → 整单回滚（不允许「订单成了、打印静默消失」）；
+			// 提交后不再补写（禁止双路径），厨打出纸由 M3 Planner 消费事件出任务。
+			if ($newItems) {
+				$requestId = $clientActionId !== ''
+					? $clientActionId
+					: $this->evtMakeRequestId($shopCode, $orderId, $newItems);
+			// 溯源字段服务端回填（契约 §4.1.2 / R-3.1）：Planner 按 categoryId 解析档口，
+			// 禁止客户端传、也禁止逐行查库——按 product_id 批量查一次 tbl_products(→分类ID)。
+			// C40-01：P0 不读 tbl_products.stall_id 旧字段层，事件行 stallId 固定 0，
+			// 档口落点由 M3 Planner 按 item_map→分类矩阵→默认档口解析
+			$traceOf = $this->productTraceMap($db, $shopCode, array_column($newItems, 'product_id'));
+				$eventLines = [];
+				foreach ($newItems as $ni) {
+					$pid = (int)$ni['product_id'];
+					$trace = isset($traceOf[$pid]) ? $traceOf[$pid] : ['categoryId' => 0];
+					$eventLines[] = [
+						'lineId' => (int)($ni['line_id'] ?? 0),
+						'productId' => $pid,
+						'name' => (string)$ni['product_name'],
+						'spec' => (string)$ni['spec'],
+						'qty' => (int)$ni['qty'],
+						'stallId' => 0,
+						'categoryId' => (int)$trace['categoryId'],
+						'setParentLineId' => (int)($ni['combo_id'] ?? 0),
+						'unitPrice' => round((float)$ni['price'], 2),
+					];
+				}
+				$printEvent = [
+					'requestId' => $requestId,
+					'shopCode' => $shopCode,
+					'eventType' => 'make',
+					'sourceCode' => $this->sourceFromDevice((string)($ctx['device'] ?? '')),
+					'device' => (string)($ctx['device'] ?? ''),
+					'bizRef' => [
+						'bizType' => 'order',
+						'bizNo' => (string)$order['OrderNo'],
+						'orderId' => $orderId,
+						'tableNo' => (string)$order['TableNo'],
+					],
+					'lines' => $eventLines,
+					'operatorName' => (string)$ctx['opName'],
+					'occurredAt' => date('Y-m-d H:i:s'),
+				];
+				$this->appendPrintEvent($db, $shopCode, $printEvent, (string)$payloadHash);
+			}
+
+			// 支付凭据签发前移进同一事务（R-2.9/C37-04）：幂等快照必须含 orderKey，
+			// 否则重试命中快照时 H5 会员支付拿不到支付凭据（R-2.10）
+			$orderKey = $this->orderKeyEnsure($orderId);
+			$finalData = ['orderId' => $orderId, 'orderMode' => $isQuickOrder ? 'quick' : 'table',
+				'pickupNo' => $pickupNo, 'orderedAmount' => $subtotal, 'dishCount' => $qtyCount,
+				'stockAlerts' => $stockAlerts, 'stockTip' => $stockTip];
+			if ($orderKey !== '') $finalData['orderKey'] = $orderKey;
+
+			// 业务幂等记录（C33-01）：同事务写最终响应快照 {success,message,data}（服务端最终值）；
+			// 并发首事务未提交 → 唯一键冲突标记 E_ACTION_IN_FLIGHT，随本事务回滚后返回 409
+			if ($clientActionId !== '') {
+				$this->clientActionRecord($db, $shopCode, $clientActionId, 'table-order-submit',
+					(string)$payloadHash, ['success' => true, 'message' => $msg, 'data' => $finalData]);
+			}
+
 			$tx->commit();
 		} catch (\Exception $e) {
 			if ($tx && $tx->isActive) $tx->rollBack();
+			// 事务回滚后，本次请求「新建成」的空订单头一并补偿删除：首单建单在事务之外
+			// （延迟建单，见上方 insert），否则明细/事件回滚后会留下一张没有明细的空单，
+			// 与「整单要么全成、要么不留痕」的原子性口径不符（S6 事件原子性断言）。
+			if ($createdOrderId > 0) {
+				try {
+					$db->createCommand()->delete('tbl_orders', ['Id' => $createdOrderId])->execute();
+				} catch (\Exception $e2) {
+					// 补偿删除失败不得掩盖原始错误；\Yii::error 留痕供对账清理（复审建议④）
+					\Yii::error('M2 幂等回滚后空订单头补偿删除失败 orderId=' . $createdOrderId . '：' . $e2->getMessage(), 'print');
+				}
+			}
+			// 并发首事务未提交（快照暂不可见）→ 409 让客户端退避重试（C33-01）
+			if (strpos($e->getMessage(), 'E_ACTION_IN_FLIGHT') !== false) {
+				return ['ok' => false, 'inFlight' => true, 'message' => '请求处理中，请稍后重试'];
+			}
 			return ['ok' => false, 'message' => '下单失败：' . $e->getMessage()];
 		}
 
@@ -2415,26 +2511,14 @@ trait TblgoodsCommonTrait
 			$isQuickOrder ? '收银点餐' : (string)$order['TableNo'],
 			(count($newItems) ? '新加 ' . count($newItems) . ' 项' : '仅整单备注') . ' · 整单 ¥' . $subtotal,
 			'', $ctx['device'], $ctx['opName']);
-		// 档口自动出单：按 分类→档口 分配，网口厨打机服务端直发（失败不影响下单）
-		if ($newItems) {
-			$this->stallKitchenPrint($db, $shopCode, $order, $newItems, (string)($ctx['device'] ?? ''));
+		// M2/C33-03：make 厨打已改走打印事件链（事务内 appendPrintEvent），服务端不再直发
+		// 厨打（M3 Planner 上线前厨打出纸暂停是预期行为，不保留双路径）；仅保留
+		// mobileSrc（点餐宝/H5）整单客单直发，行为零改动。
+		$device = (string)($ctx['device'] ?? '');
+		if ($newItems && $this->isMobileSource($device)) {
+			$this->stallKitchenPrint($db, $shopCode, $order, $newItems, $device, true);
 		}
-		$msg = count($newItems) === 0 ? '备注已保存'
-			: ($isNewOrder ? '下单成功' : '加菜成功');
-		// 库存提示：售罄自动估清 / 低于预警值
-		$soldNames = [];
-		$lowNames = [];
-		foreach ($stockAlerts as $a) {
-			if ($a['state'] === 'soldout') $soldNames[] = (string)$a['name'];
-			else $lowNames[] = (string)$a['name'] . ' 剩 ' . $a['left'];
-		}
-		$stockTip = '';
-		if ($soldNames) $stockTip .= implode('、', $soldNames) . ' 已售罄，已自动估清';
-		if ($lowNames) $stockTip .= ($stockTip !== '' ? '；' : '') . implode('、', $lowNames);
-		return ['ok' => true, 'message' => $msg,
-			'data' => ['orderId' => $orderId, 'orderMode' => $isQuickOrder ? 'quick' : 'table',
-				'pickupNo' => $pickupNo, 'orderedAmount' => $subtotal, 'dishCount' => $qtyCount,
-				'stockAlerts' => $stockAlerts, 'stockTip' => $stockTip]];
+		return ['ok' => true, 'message' => $msg, 'data' => $finalData];
 	}
 
 
@@ -3452,8 +3536,24 @@ trait TblgoodsCommonTrait
 	public function actionTableOrderSubmit()
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
-		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
-		$r = $this->withOrderKey($this->tableOrderSubmitCore($this->posTableCtx($data), $data), (int)($data['orderId'] ?? 0));
+		$rawBody = \Yii::$app->request->getRawBody();
+		$data = json_decode($rawBody, true) ?: [];
+
+		// 业务幂等三态判定（C33-01/R-2.2 表格）：写业务数据之前；
+		// 命中快照原样返回首次响应（HTTP 200），不重复执行业务
+		$clientActionId = trim((string)($data['clientActionId'] ?? ''));
+		if ($clientActionId !== '') {
+			$guard = $this->clientActionGuard($this->currentShopCode(), $clientActionId, 'table-order-submit', $rawBody);
+			if ($guard !== null) return $guard;
+		}
+
+		$r = $this->withOrderKey(
+			$this->tableOrderSubmitCore($this->posTableCtx($data), $data, $clientActionId, hash('sha256', (string)$rawBody)),
+			(int)($data['orderId'] ?? 0));
+		// 并发首事务未提交（快照暂不可见）→ 409 E_ACTION_IN_FLIGHT，客户端退避重试
+		if (!empty($r['inFlight'])) {
+			return $this->clientActionError(409, 'E_ACTION_IN_FLIGHT', (string)($r['message'] ?? '请求处理中，请稍后重试'));
+		}
 		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
 	}
 
