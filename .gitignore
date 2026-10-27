@@ -27,6 +27,8 @@ docs/*
 temp-mock/
 work/
 *.log
+# 冒烟测试临时输出
+smoke-*.txt
 
 # 部署包
 deploy/
@@ -69,3 +71,6 @@ CashRegister/update_pwd.sql
 .vscode/
 Thumbs.db
 Desktop.ini
+# AI 工具工作区数据（计划/记忆，不入库）
+.codebuddy/
+.workbuddy/

@@ -2924,7 +2924,7 @@ A-1 双路径结构 diff 为空；A-2 direct 确定失败后 `pending/attempts>=
 | C4 | `7b187a5` | feat(cashreg): 收银端 C# + Web 前端 | 19 文件 +1196 −294 |
 | C5 | `4afbf00` | feat(uniapp): 四端接入 | 21 文件 +2370 −143 |
 | C6 | `e19a534` | feat(shared): 共享算法 + 同步/测试工具 | 3 文件 |
-| C7 | `ed860f4` | docs: 交接与工作文档（含本节） | 2 文件 |
+| C7 | `a0f60cc` | docs: 交接与工作文档（含本节） | 2 文件 |
 
 ### 44.2 关键操作说明
 
