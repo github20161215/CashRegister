@@ -108,6 +108,13 @@ body {
 .tab.on { background: #eff6ff; border-color: #2563eb; color: #2563eb; font-weight: 600; }
 
 .product-grid {
+    --card-img-h: 104px;
+    --card-img-w: 92px;
+    --card-pad: 10px;
+    --card-name-size: 14px;
+    --card-price-size: 16px;
+    --card-desc-size: 11px;
+    --card-sales-size: 11px;
     flex: 1;
     overflow-y: auto;
     display: grid;
@@ -127,7 +134,7 @@ body {
 .pcard:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(17, 24, 39, .12); }
 .pcard.soldout { opacity: .55; }
 .pcard .img {
-    height: 104px;
+    height: var(--card-img-h);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -135,8 +142,21 @@ body {
     position: relative;
     color: #fff;
 }
+.pcard .pemoji {
+    position: relative;
+    z-index: 0;
+}
+.pcard .pimg {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
 .pcard .badge {
     position: absolute;
+    z-index: 2;
     top: 8px; right: 8px;
     background: rgba(17, 24, 39, .62);
     color: #fff;
@@ -145,13 +165,38 @@ body {
     border-radius: 9px;
 }
 .pcard .badge.new { background: #111827; }
-.pcard .info { padding: 9px 11px 11px; }
-.pcard .name { font-size: 14px; font-weight: 600; color: #111827; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pcard .desc { font-size: 11px; color: #9ca3af; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard .info { padding: var(--card-pad) calc(var(--card-pad) + 1px); }
+.pcard .name { font-size: var(--card-name-size); font-weight: 600; color: #111827; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard .desc { font-size: var(--card-desc-size); color: #9ca3af; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pcard .bottom { display: flex; align-items: baseline; justify-content: space-between; margin-top: 7px; }
-.pcard .price { color: #f97316; font-size: 16px; font-weight: 700; }
+.pcard .price { color: #f97316; font-size: var(--card-price-size); font-weight: 700; }
 .pcard .price::before { content: '¥ '; font-size: 11px; font-weight: 600; }
-.pcard .sales { font-size: 11px; color: #9ca3af; }
+.pcard .sales { font-size: var(--card-sales-size); color: #9ca3af; }
+
+/* 点单显示：图片在左 */
+.product-grid[data-layout="imgLeft"] .pcard {
+    display: grid;
+    grid-template-columns: var(--card-img-w) minmax(0, 1fr);
+    min-height: var(--card-img-h);
+}
+.product-grid[data-layout="imgLeft"] .pcard .img {
+    height: 100%;
+    min-height: var(--card-img-h);
+}
+.product-grid[data-layout="imgLeft"] .pcard .info {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+.product-grid[data-layout="imgLeft"] .pcard .bottom {
+    flex-wrap: wrap;
+    gap: 2px 6px;
+}
+
+/* 点单显示：无图纯文字 */
+.product-grid[data-layout="textOnly"] .pcard .img { display: none; }
+.product-grid[data-layout="textOnly"] .pcard .info { min-height: 74px; }
 .empty-tip { grid-column: 1 / -1; text-align: center; color: #9ca3af; padding: 60px 0; }
 
 /* 右侧订单区 */
@@ -408,6 +453,14 @@ body {
     font-size: 13px; color: #4b5563;
 }
 .size-summary b { color: #ea580c; }
+
+/* ===== 规格 / 加料 / 做法 统一弹窗 ===== */
+.spec-dialog { width: 560px; max-height: 86vh; overflow-y: auto; }
+.spec-dialog .size-groups { max-height: 40vh; overflow-y: auto; }
+.spec-dialog .spec-tags { padding-top: 10px; border-top: 1px dashed #e5e7eb; }
+/* 加料组与规格组视觉区分：规格组决定价格，加料组只加钱不改组合 */
+.size-group.addon .size-gname { color: #c2410c; }
+.size-group.addon .size-opt.on { background: #fff7ed; border-color: #f59e0b; color: #c2410c; }
 
 /* ===== 套餐专区 / 套餐购物车行 ===== */
 .size-opt.off { opacity: .45; cursor: not-allowed; text-decoration: line-through; }

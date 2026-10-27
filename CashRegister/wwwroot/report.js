@@ -58,6 +58,14 @@ function renderReport(data) {
     const st = data.Stats || {};
     const range = data.Range || {};
     const isToday = data.Granularity === 'hour';
+    const tableOrders = Number(st.TableOrders != null ? st.TableOrders : (st.DineIn || 0));
+    const quickOrders = Number(st.QuickOrders != null ? st.QuickOrders : (st.Takeaway || 0));
+    const totalOrders = tableOrders + quickOrders;
+    const tableRevenue = Number(st.TableRevenue || 0);
+    const quickRevenue = Number(st.QuickRevenue || 0);
+    const totalRevenue = tableRevenue + quickRevenue > 0.001
+        ? tableRevenue + quickRevenue
+        : Number(st.Revenue || 0);
 
     // 顶部区间
     document.getElementById('dateInfo').textContent = (range.Label || '') + '  ' + (range.Start || '') + ' 至 ' + (range.End || '');
@@ -68,20 +76,22 @@ function renderReport(data) {
         : (range.Label || '') + ' 按日实收金额';
 
     // ---- KPI：营业额 ----
-    document.getElementById('statRevenue').textContent = money(st.Revenue);
+    document.getElementById('statRevenue').textContent = money(totalRevenue);
     const revPrev = st.RevPrev || 0;
     const revWeek = st.RevPrevWeek;
     let revSub = '';
     if (isToday) {
-        revSub = '较昨日 ' + cmpHtml(st.Revenue, revPrev, '%') + ' · 较上周同日 ' + cmpHtml(st.Revenue, revWeek || 0, '%');
+        revSub = '较昨日 ' + cmpHtml(totalRevenue, revPrev, '%') + ' · 较上周同日 ' + cmpHtml(totalRevenue, revWeek || 0, '%');
     } else {
-        revSub = '较上周期 ' + cmpHtml(st.Revenue, revPrev, '%');
+        revSub = '较上周期 ' + cmpHtml(totalRevenue, revPrev, '%');
     }
+    revSub += '<br>桌台 ¥' + money(tableRevenue) + ' · 收银点餐 ¥' + money(quickRevenue);
     document.getElementById('statRevenueSub').innerHTML = revSub;
 
     // ---- KPI：订单数 ----
-    document.getElementById('statOrders').textContent = st.Orders || 0;
-    document.getElementById('statOrdersSub').innerHTML = '堂食 <b>' + (st.DineIn || 0) + '</b> · 外卖/自提 <b>' + (st.Takeaway || 0) + '</b>';
+    document.getElementById('statOrders').textContent = totalOrders || st.Orders || 0;
+    document.getElementById('statOrdersSub').innerHTML = '桌台点餐 <b>' + tableOrders +
+        '</b> 单 · 收银点餐 <b>' + quickOrders + '</b> 单';
 
     // ---- KPI：客单价 ----
     document.getElementById('statAvg').textContent = (st.AvgPrice || 0).toFixed(2);

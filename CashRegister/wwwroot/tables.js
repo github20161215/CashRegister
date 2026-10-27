@@ -497,7 +497,10 @@
     }
 
     function goManage() { App.navTo('tables-manage'); }
-    function goBack() { App.back(); }
+    function goBack() {
+        // 收款成功后同样只会进入本页；固定回工作台，避免回放已完成的结账/点餐页。
+        App.navTo('main');
+    }
 
     // 暴露给 onclick
     window.goBack = goBack;

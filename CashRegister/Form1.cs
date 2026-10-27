@@ -1159,6 +1159,8 @@ namespace CashRegister
                     bool orderOk = false;
                     string orderMsg = "网络异常，请检查收银服务";
                     string stockTip = "";
+                    string orderMode = "";
+                    string pickupNo = "";
                     long newOrderId = 0;
                     try
                     {
@@ -1172,6 +1174,10 @@ namespace CashRegister
                         {
                             if (dEl.TryGetProperty("stockTip", out var tipEl) && tipEl.ValueKind == JsonValueKind.String)
                                 stockTip = tipEl.GetString() ?? "";
+                            if (dEl.TryGetProperty("orderMode", out var omEl) && omEl.ValueKind == JsonValueKind.String)
+                                orderMode = omEl.GetString() ?? "";
+                            if (dEl.TryGetProperty("pickupNo", out var pnEl) && pnEl.ValueKind == JsonValueKind.String)
+                                pickupNo = pnEl.GetString() ?? "";
                             // 快捷单延迟建单：首次下单由服务端建新单，回执带新 orderId。
                             // 不透传的话前端写回分支永远不成立，二次下单会重复建单。
                             if (dEl.TryGetProperty("orderId", out var oidEl) && oidEl.ValueKind == JsonValueKind.Number)
@@ -1183,7 +1189,11 @@ namespace CashRegister
                         Log("点餐下单失败: " + ex.Message);
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
-                        new { action = "tableActionResult", data = new { success = orderOk, message = orderMsg, stockTip, orderId = newOrderId } }, JsonOpts));
+                        new { action = "tableActionResult", data = new
+                        {
+                            success = orderOk, message = orderMsg, stockTip,
+                            orderId = newOrderId, orderMode, pickupNo
+                        } }, JsonOpts));
                     if (orderOk)
                     {
                         try

@@ -98,6 +98,11 @@
         else W.location.href = page + '.html';
     };
 
+    /** 返回工作台：固定目标，不依赖 WebView 历史栈。 */
+    App.home = function () {
+        App.navTo('main');
+    };
+
     /** 返回上一页（由 C# 宿主执行 WebView 后退） */
     App.back = function () {
         // 防连点：700ms 内只发一次。宿主侧也有防抖，这里先挡一道，
@@ -112,6 +117,9 @@
     // 若某页没自行定义 goBack，这里保证它仍然可用（页面自定义实现会覆盖此默认）。
     if (!window.goBack) {
         window.goBack = function () { App.back(); };
+    }
+    if (!window.goHome) {
+        window.goHome = function () { App.home(); };
     }
 
     // ===================== 统一提示 =====================

@@ -612,9 +612,9 @@
             if (e.target === e.currentTarget) closeRecharge();
         });
 
-        // 快捷收款模式：收银快单（桌号 0000）无菜品、金额由收银员现场输入 → 显示快捷收款面板
-        // 2026.10.21.5 起进入时不再预建订单（orderId=0），由「确认收款」时服务端建单
-        state.quick = !!(state.data && state.data.tableNo === '0000' &&
+        // 快捷收款模式：收银点餐但无菜品、金额由收银员现场输入 → 显示快捷收款面板。
+        // 正常收银点餐已下单时会带 orderMode=quick 和取餐号，不走此纯金额分支。
+        state.quick = !!(state.data && state.data.orderMode === 'quick' &&
             !(state.data.items || []).length && !(Number(state.data.totalAmount) > 0));
 
         if (!state.data || (!(state.data.totalAmount > 0) && !state.quick)) {
@@ -730,8 +730,10 @@
     function renderHead() {
         var d = state.data;
         var sub = [];
-        if (d.tableNo) sub.push(d.tableNo);
-        sub.push('堂食');
+        if (d.pickupNo) sub.push('取餐号 ' + d.pickupNo);
+        if (d.orderMode === 'quick') sub.push('收银点餐');
+        else if (d.tableNo) sub.push(d.tableNo);
+        if (d.orderMode !== 'quick') sub.push('堂食');
         if (d.people) sub.push(d.people + '人');
         if (d.orderNo) sub.push('单号 #' + d.orderNo);
         $('orderSub').textContent = sub.join(' · ');
@@ -814,14 +816,19 @@
         var d = state.data;
         $('inRemark').textContent = d.remark || '无';
         var open = [];
-        if (d.tableNo) open.push(d.tableNo);
-        open.push('堂食 ' + (d.people || 0) + ' 人');
+        if (d.orderMode === 'quick') {
+            if (d.pickupNo) open.push('取餐号 ' + d.pickupNo);
+            open.push('收银点餐 · 快餐自取');
+        } else {
+            if (d.tableNo) open.push(d.tableNo);
+            open.push('堂食 ' + (d.people || 0) + ' 人');
+        }
         if (d.durationMin) {
             open.push('已用餐 ' + (d.durationMin < 60
                 ? d.durationMin + ' 分钟'
                 : Math.floor(d.durationMin / 60) + ' 小时 ' + (d.durationMin % 60) + ' 分钟'));
         } else if (d.openTime) {
-            open.push(d.openTime + ' 开台');
+            open.push(d.openTime + (d.orderMode === 'quick' ? ' 下单' : ' 开台'));
         }
         $('inOpen').textContent = open.join(' · ');
     }
@@ -1180,7 +1187,8 @@
         if (used > 0) parts.push(state.member.name + ' 余额抵扣 ' + money(used));
         if (thisPay > 0) parts.push(state.payMethod + ' ' + money(thisPay));
         if (change > 0) parts.push('找零 ' + money(change));
-        state.successMsg = '收款成功' + (parts.length ? '｜' + parts.join(' · ') : '') + '，桌台已置为待清台';
+        state.successMsg = '收款成功' + (parts.length ? '｜' + parts.join(' · ') : '')
+            + (state.data.orderMode === 'quick' ? '' : '，桌台已置为待清台');
 
         var pp = promoPayload();
         var mp = memberPayload();
@@ -1239,8 +1247,9 @@
             sessionStorage.removeItem(AA_SPLIT_KEY);
         } catch (e) { /* 忽略 */ }
         setTimeout(function () {
-            // 桌台单回桌台管理；收银快单（0000）/遗留单回首页
-            var pg = (state.data && state.data.orderId && state.data.tableNo && state.data.tableNo !== '0000') ? 'tables' : 'main';
+            // 收银点餐/纯金额快单回首页；桌台单回桌台管理
+            var pg = (state.data && state.data.orderMode !== 'quick'
+                && state.data.orderId && state.data.tableNo) ? 'tables' : 'main';
             App.post({ action: 'navigate', page: pg });
         }, 900);
     }
@@ -1280,6 +1289,8 @@
         a.remain = round2(Number(d.remain) || 0);
         a.settled = !!d.settled;
         a.orderNo = d.orderNo || '';
+        if (d.pickupNo) state.data.pickupNo = d.pickupNo;
+        if (d.tableNo === '') state.data.orderMode = 'quick';
         a.tableNo = d.tableNo || '';
         a.payments = d.payments || [];
 
@@ -1364,7 +1375,7 @@
             printReceipt({ silent: true, docType: 'settle' });   // 结账完成自动出一张结账单（失败才提示）
             setTimeout(function () {
                 if (state.aa.open) { state.aa.open = false; $('aaMask').hidden = true; }
-                var tail = (state.data && state.data.tableNo === '0000') ? '' : '｜桌台已置为待清台';
+                var tail = (state.data && state.data.orderMode === 'quick') ? '' : '｜桌台已置为待清台';
                 onPaySuccess(msg + tail);
             }, 800);
         } else {
@@ -1399,7 +1410,7 @@
     }
 
     function openAa() {
-        if (!state.data || !state.data.orderId) {
+        if (!state.data || !state.data.orderId || state.data.orderMode === 'quick') {
             App.toast('仅桌台订单支持 AA 分账', 'warn');
             return;
         }
@@ -2134,10 +2145,14 @@
         var a = state.aa;
         var shop = shopMeta();
 
+        // 规格 / 加料 / 做法分三个字段给宿主：加料混在规格括号里顾客和收银员都容易漏看
         var items = (d.items || []).map(function (it) {
             return {
                 name: it.name || it.Name || '',
-                spec: it.spec || it.Spec || '',
+                spec: it.specText || it.spec || it.Spec || '',
+                addon: it.addonText || '',
+                taste: it.tasteText || '',
+                skuName: it.skuName || '',
                 price: Number(it.price) || 0,
                 qty: Number(it.qty) || 0
             };
@@ -2187,6 +2202,7 @@
             address: shop.address || '',
             phone: shop.phone || '',
             orderNo: String(d.orderNo || a.orderNo || ''),
+            pickupNo: String(d.pickupNo || ''),
             tableNo: String(d.tableNo || a.tableNo || ''),
             area: d.area || '',
             people: Number(d.people) || 0,

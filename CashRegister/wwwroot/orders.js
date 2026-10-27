@@ -155,9 +155,16 @@
         state.pages = data.pages || 1;
         state.total = data.total || 0;
 
-        var today = data.today || {};
-        $('todayCount').textContent = today.count || 0;
-        $('todayAmount').textContent = money(today.amount || 0);
+        var summary = data.summary || data.today || {};
+        $('todayCount').textContent = summary.count || 0;
+        $('todayAmount').textContent = money(summary.amount || 0);
+        var dateNames = {
+            today: '今日', yesterday: '昨日', week: '近 7 天',
+            month: '本月', lastMonth: '上月',
+            custom: (state.filters.dateFrom + '~' + state.filters.dateTo)
+        };
+        var filterLabel = dateNames[state.filters.datePreset] || '当前筛选';
+        $('summaryLabel').textContent = filterLabel + (state.tab === 'all' ? '订单' : state.tab);
 
         var c = data.counts || {};
         $('countAll').textContent = c.all || 0;
@@ -200,11 +207,15 @@
         box.innerHTML = state.list.map(function (o) {
             var isRefund = o.status === '已退单';
             var holdBadge = o.holdFlag ? '<span class="tag hold">挂单 ' + esc(o.holdNo || '') + '</span>' : '';
+            var orderLabel = o.orderMode === 'quick'
+                ? (o.pickupNo ? ('取餐号 ' + o.pickupNo + ' · 收银点餐') : '收银点餐')
+                : (esc(o.tableNo || '—') + ' · 堂食 ' + (o.people || 0) + ' 人');
+            var displayAmount = Number(o.settledAmount != null ? o.settledAmount : o.amount) || 0;
             var amountHtml = isRefund
-                ? '<div class="amt"><del>' + money(o.amount) + '</del><small class="refunded-amt">已退 ' + money(o.refundAmount || o.amount) + '</small></div>'
-                : '<div class="amt">' + money(o.amount) + '</div>';
+                ? '<div class="amt"><del>' + money(displayAmount) + '</del><small class="refunded-amt">已退 ' + money(o.refundAmount || displayAmount) + '</small></div>'
+                : '<div class="amt">' + money(displayAmount) + '</div>';
             return '<div class="order-item' + (o.id === state.detailId ? ' active' : '') + '" onclick="selectOrder(' + o.id + ')">' +
-                '<div class="oi-top"><span class="oi-table">' + esc(o.tableNo || '—') + ' · 堂食 ' + (o.people || 0) + ' 人</span>' +
+                '<div class="oi-top"><span class="oi-table">' + orderLabel + '</span>' +
                 statusTag(o.status) + holdBadge + amountHtml + '</div>' +
                 '<div class="oi-bottom"><span class="oi-no">#' + esc(o.orderNo) + '</span>' +
                 '<span class="oi-meta">' + esc((o.time || '').length > 16 ? (o.time || '').substring(5, 16) : (o.time || '')) +
@@ -256,7 +267,9 @@
         var html =
             '<div class="dp-head"><span class="dp-no">#' + esc(d.orderNo) + '</span><span class="dp-btns">' + headBtns + '</span></div>' +
             '<div class="dp-info">' +
-            row('桌台 / 人数', esc(d.tableNo || '—') + ' · 堂食 ' + (d.people || 0) + ' 人') +
+            (d.orderMode === 'quick'
+                ? row('订单模式', d.pickupNo ? ('取餐号 ' + esc(d.pickupNo) + ' · 收银点餐') : '收银点餐')
+                : row('桌台 / 人数', esc(d.tableNo || '—') + ' · 堂食 ' + (d.people || 0) + ' 人')) +
             row('时间', esc(d.time || '—')) +
             row('服务员 / 收银员', esc(d.waiter || '—') + ' / ' + esc(d.cashier || '—')) +
             row('菜品', (d.itemCount || 0) + ' 项 / ' + (d.qtyCount || 0) + ' 件') +
@@ -271,6 +284,7 @@
         var fee = Number(d.serviceFee) || 0;
         var totalDue = round2(Number(d.amount) + fee
             - (Number(d.promoAmount) || 0) - (Number(d.memberDiscount) || 0) - (Number(d.couponDiscount) || 0));
+        if (Number(d.settledAmount) > 0.001) totalDue = round2(Number(d.settledAmount));
         html += '<div class="dp-amounts">';
         html += arow('菜品小计', money(d.subtotal));
         if (fee > 0.005) html += arow('服务费', '+' + money(fee));
@@ -345,9 +359,11 @@
         if (!d || d.id !== id) return;
         var data = {
             items: (d.dishes || []).map(function (x) { return { name: x.name, spec: x.spec, price: x.price, qty: x.qty }; }),
-            totalAmount: d.amount,
+            totalAmount: Number(d.settledAmount != null ? d.settledAmount : d.amount),
             orderId: d.id,
             orderNo: d.orderNo,
+            orderMode: d.orderMode,
+            pickupNo: d.pickupNo,
             tableNo: d.tableNo,
             people: d.people,
             waiter: d.waiter,
@@ -379,6 +395,7 @@
         var fee = Number(d.serviceFee) || 0;
         var totalDue = round2(Number(d.amount) + fee
             - (Number(d.promoAmount) || 0) - (Number(d.memberDiscount) || 0) - (Number(d.couponDiscount) || 0));
+        if (Number(d.settledAmount) > 0.001) totalDue = round2(Number(d.settledAmount));
         var opName = App.operatorName ? App.operatorName() : '';
         var opNo = App.operatorNo ? App.operatorNo() : '';
         var receipt = {
@@ -387,6 +404,7 @@
             address: shop.address || '',
             phone: shop.phone || '',
             orderNo: String(d.orderNo || ''),
+            pickupNo: String(d.pickupNo || ''),
             tableNo: String(d.tableNo || ''),
             people: Number(d.people) || 0,
             waiter: d.waiter || '',
@@ -577,11 +595,12 @@
     };
 
     function exportXlsx(rows) {
-        var header = ['订单号', '桌台', '人数', '状态', '时间', '金额', '已退金额', '支付方式', '会员', '收银员', '服务员', '菜品项数', '件数', '挂单号'];
+        var header = ['订单号', '订单模式', '取餐号', '桌台', '人数', '状态', '时间', '金额', '已退金额', '支付方式', '会员', '收银员', '服务员', '菜品项数', '件数', '挂单号'];
         var body = (rows || []).map(function (o) {
             return [
-                o.orderNo, o.tableNo, Number(o.people) || 0, o.status, o.time,
-                round2(o.amount), round2(o.refundAmount),
+                o.orderNo, o.orderMode === 'quick' ? '收银点餐' : '桌台点餐', o.pickupNo || '',
+                o.tableNo, Number(o.people) || 0, o.status, o.time,
+                round2(o.settledAmount != null ? o.settledAmount : o.amount), round2(o.refundAmount),
                 (PAY_NAMES[o.payMethod] || o.payMethod || ''), o.memberName || '', o.cashier || '', o.waiter || '',
                 Number(o.itemCount) || 0, Number(o.qtyCount) || 0, o.holdNo || ''
             ];
