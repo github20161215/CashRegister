@@ -2937,3 +2937,1046 @@ A-1 双路径结构 diff 为空；A-2 direct 确定失败后 `pending/attempts>=
 ### 44.3 状态
 
 - 本地 main 领先远程 8 个提交，**未 push**；生产未动；M2 仍未授权（等待老板确认后按"实施 Agent + 独立只读复审 Agent"方式执行 WP-02）。
+
+---
+
+## 45. 2026-10-27 M2 / WP-02 验收
+
+### 45.1 验收结论
+
+**M2 暂不通过。**
+
+在 `4c1ba9a` 基础上存在 10 个未提交源码文件修改。事务内写入打印事件、`orderKey` 幂等快照、三端 `clientActionId`、KDS 幂等域和移动端客单回归的主体结构已经建立，但仍有会改变档口落点、丢弃非法票面数据和造成重复下单的实现缺陷。
+
+现有 smoke 输出 `PASS=131 FAIL=0`，但其中至少两条断言把错误行为写成了期望值，因此该结果不能作为 M2 通过证据。
+
+### 45.2 阻断项
+
+| 编号 | 严重度 | 问题 | 证据 | 修复要求 |
+|---|---|---|---|---|
+| C40-01 | 高 | P0 事件仍读取 P1 的 `tbl_products.stall_id`，并在事件中作为显式 `line.stallId` 下发，绕过分类矩阵，直接违反 P0 冻结边界 | `TblgoodsPrinterTrait.php:896/925` 的 `productTraceMap()` 查询并回填 `stall_id`；`TblgoodsKdsTrait.php:737-748` 同样使用；smoke `smoke.php:1487-1498` 还把该错误行为断言为 R-3.1 通过。P0 文档明确“不读取 `tbl_products.stall_id` 旧字段层” | P0 事件行必须只回填 `categoryId`，`stallId` 固定为 0/省略，由 Planner 按 item_map→分类矩阵→默认档口解析；删除 smoke 对旧字段的期望，补“旧字段有值但分类矩阵不同时仍按矩阵”测试 |
+| C40-02 | 高 | `buildReceiptJson()` 对非法输入静默丢行/造出部分票，而契约要求非法载荷整票失败且零出纸 | `TblgoodsPrinterTrait.php:1071` 对 `qty<=0` 直接 `continue`；未知 `docType` 回退为“小票”；缺 `orderNo/items` 也可生成。smoke `:1793` 明确把“qty<=0 被跳过”判为 PASS，与 P0 V-3 的 `failed + 零字节不打印` 相反 | Builder 对必填字段、合法 docType、`qty>0`、金额等式执行硬校验，失败抛领域异常；不得静默删行。更新 smoke：非法向量必须生成 failed 结果，不得产生部分 receipt_json |
+| C40-03 | 高 | H5、点餐宝、KDS、收银端都会在 HTTP 5xx 时清掉 `clientActionId`，违反“网络异常/超时/5xx 原样重发同一 ID” | `settlement.vue:345`、`order-confirm.vue:198` 对任意 `statusCode`（含 5xx）清键；`uniapp-kds/src/utils/api.js:60-61` 对带 code/status 的错误均清键；收银端 `diancan.js:179` 在 `networkError=false` 时清键，而 `Form1.PostRawAsync` 不暴露 HTTP Status | 幂等键保留条件统一为：无响应/超时、HTTP 5xx、409 `E_ACTION_IN_FLIGHT`；仅在成功响应或确定不可重试的 4xx（如 `E_ACTION_CONFLICT`/参数错误）清理。四端分别补 500→同 ID 重试测试 |
+| C40-04 | 高 | 收银端 KDS 催菜回执不携带后端 `code`，409 在途状态无法保留键 | `SaveResultDto` 只有 `Success/Message`（`Dtos.cs:42-49`）；`PostTableResult()` 仅回传 `success/message`（`Form1.cs:640-649`）。后端 `kds-flag` 返回 409 时，`diancan.js` 拿不到 `E_ACTION_IN_FLIGHT` 会清键 | `SaveResultDto` 增加 `Code`，`PostTableResult` 透传 `code/networkError`；KDS 催菜补“409 保留原 ID、400 冲突清键”的真机/契约测试 |
+| C40-05 | 高 | KDS `kds-flag` 未校验一次催菜只能属于同一订单，并丢失桌台号 | 契约 O-06/§4 规定一次催菜限单笔 `orderId`；`TblgoodsKdsTrait.php:727-768` 按勾选票批量取行后直接用第一行作为 `bizRef`，未校验所有 `order_id` 相同，`tableNo` 固定空串。KDS 开启跨单合并时，一张卡就可能包含多订单票 | 查询后先校验 `array_unique(order_id)` 长度必须为 1，否则整请求 400 拒绝；SELECT `table_no` 并写入 `bizRef.tableNo`。补“跨单勾选被拒”“同单多行保留桌台号”测试 |
+| C40-06 | 中 | 收银端下单和催菜共用同一个 `pendingClientActionId`，不同用户动作可能串键；回执也会无条件清共享键 | `diancan.js:17` 只有一个全局 pending 键，`:490` 催菜和 `:1577` 下单共用 `takeClientActionId()`；`:179` 任一 `tableActionResult` 都会清理它 | 按动作类型拆成 `pendingOrderActionId` / `pendingRushActionId`，或维护 action→id 映射；响应只能清理对应动作的键。补“催菜超时未回，随后下单不得复用催菜 ID”测试 |
+
+### 45.3 测试与构建结果
+
+- PHP 语法检查：`TblgoodsPrinterTrait.php` / `TblgoodsCommonTrait.php` / `TblgoodsKdsTrait.php` / `PrintTaskTrait.php` / `smoke.php` 全部 PASS。
+- `node --check diancan.js`、`node --check uniapp-kds/src/utils/api.js`：PASS。
+- H5、点餐宝、KDS 的 `npm run build:h5`：均构建成功。
+- 收银端 `dotnet build -f net6.0-windows --no-restore`：成功，0 错误；仅有 net6 EOL 警告。
+- 完整双目标构建未完成：现有 `obj/project.assets.json` 缺 `net8.0-windows` 目标，需要重新 restore；这不是 M2 代码错误，但不能宣称双目标已验收。
+- 后端 smoke：`PASS=131 FAIL=0`、自动清理完成；但 G11 的旧档口字段断言与非法 receipt_json 断言本身错误，不能作为通过依据。
+- smoke 启动的内建后端进程在测试结束后仍占用 8083，测试驱动的退出清理需要修复。
+
+### 45.4 当前状态
+
+- M2 / WP-02：**FAIL，需修复 C40-01～C40-06 后重测**。
+- 不能进入 M3。
+- 本轮只做验收，未修改 M2 业务代码；M2 的 10 个未提交源码改动继续保持原样。
+- 生产库、生产迁移、Git push 均未操作。
+
+---
+
+## 46. 2026-10-27 M2 修复 C40-01~C40-06（响应 §45 验收意见）
+
+> 由接手 WorkBuddy 组织"实施 Agent + 独立复审 Agent"执行：实施 Agent 修复六项，主 Agent 逐项抽验。**纯代码修复 + smoke 断言修正**：未动 db/migrations、db/schema.sql、docs、PrintAgent.cs，未提交 git、未 push、未操作生产库。
+
+### 46.1 逐项修复对照（C40 编号 → 落点 → 验证）
+
+| 编号 | 修复落点 | smoke 验证 |
+|---|---|---|
+| C40-01 | `TblgoodsPrinterTrait.php:871-905 productTraceMap` 只回填 categoryId（SELECT 去掉 stall_id）；make/rush 事件行 stallId 固定 0（`TblgoodsCommonTrait.php:2447`、`TblgoodsKdsTrait.php:758`）；档口落点全交 M3 Planner 走 item_map→分类矩阵→默认档口 | trace 断言改写（categoryId=库实值且 ≥1 行非 0、事件行 stallId=0）+ 新增"旧字段隔离"用例（测试菜 stall_id=99 → 事件行仍 0），全过 |
+| C40-02 | `TblgoodsPrinterTrait.php:1045-1105`：Builder 开头硬校验——未知 docType 抛异常（删"小票"回退）、订单类缺 orderNo 抛、items 空/行 qty≤0 抛（删 continue 丢行）、amount≠round(price×qty,2) 抛，统一 `E_PAYLOAD_INVALID`；不再可能产出部分票 | 6 个非法向量逐一断言"抛 E_PAYLOAD_INVALID 且无部分 receipt_json"；删除原"qty≤0 被跳过"错误期望 |
+| C40-03 | 四端清键条件统一为"成功 或 4xx≠409 非网络异常"：`settlement.vue:338-350`、`order-confirm.vue:193-200`、`uniapp-kds/src/utils/api.js:56-70`、`diancan.js:172-190`（含 httpStatus<500）；无响应/超时/5xx/409 一律保留原 ID | 代码级+注释标注（后端造 5xx 困难，如实标注覆盖方式）；409 保留键由既有 smoke 用例覆盖 |
+| C40-04 | `Dtos.cs:50-53` SaveResultDto 增加 `Code`（§45 明确授权的唯一改动）；`ApiClient.cs:835 PostRawWithStatusAsync` 暴露 HTTP status、`KdsFlagRawAsync`(:127) 替代原强类型通道；`Form1.cs`：PostTableResult 透传 httpStatus/networkError、`ParseSaveResult()` 帮助方法（5xx/非 JSON → networkError=true）、kdsFlag 与 submitTableOrder 改走带 status 通道；`diancan.js` 按 code+httpStatus 决定清键 | `dotnet build -f net6.0-windows --no-restore` 0 错误；409/400 分支由 smoke 覆盖 |
+| C40-05 | `TblgoodsKdsTrait.php:727-748`：SELECT 带出 `t.table_no`；取行后 `array_unique(order_id)` 必须 =1，否则 HTTP 400 `E_CROSS_ORDER_RUSH`（回滚事务）；`bizRef.tableNo` 写入票实值 | 同单多行成功且 tableNo=票实值、跨单勾选 400 且不新增事件，两用例 PASS |
+| C40-06 | `diancan.js:13-46`：单一 pending 拆为 `pendingActionIds={order,rush}` 双槽（take/clear 按 kind）；`tableActionResult` 按 `state.lastAction` 只清对应槽；下单/加菜/备注走 order 槽、催菜走 rush 槽 | 槽机制内聚隔离+注释断言（无 JS 测试框架，如实标注） |
+
+### 46.2 附带修复（§45.3）
+
+- **smoke 自起服务残留**：`smoke.php:88-101` register_shutdown_function 强化——Windows 下 `taskkill /F /T` 强杀自起进程树（仅自起场景，复用外部 8081 不碰）；两轮实测跑完 8083 仅 TIME_WAIT、无 LISTENING。
+- 构建复验：三端 `npm run build:h5` 全过；`node --check` 全过；`php -l` 五文件全过；收银端 net6.0-windows 0 错误（net8 双目标需 restore，同 §45.3 口径）。
+
+### 46.3 验证结果
+
+- 隔离库 `cashregister_m2_20261027`（M1+SKU 迁移已应用）smoke 连跑两轮：**PASS=139 FAIL=0**（原 131 基线 + 断言修正 + 新增 8 条），G11 全绿；自造自清核验完成；db.php 每轮后还原（git 无该文件改动）。
+- 工作区：13 个源文件 M（M2 全部未提交改动）+ tasks.md；冻结项（db/migrations、db/schema.sql、docs、PrintAgent.cs）零改动。
+
+### 46.4 未覆盖项（如实申报）
+
+1. 5xx→同 ID 重试：四端为代码注释级覆盖，无自动化用例（后端造 5xx 困难）。
+2. C40-06 槽隔离：无 JS 测试框架，以机制内聚+注释断言；未做浏览器级用例。
+3. 收银端 WebView2 真机行为未验证（构建级+代码级）。
+4. net8.0-windows 双目标构建需 restore 后验证（存量 obj/assets 问题，非 M2 代码问题）。
+
+### 46.5 状态
+
+- M2 修复完成，**待 codex 复验**；复验通过前不进入 M3、不提交 git、不 push。
+- 复审前置记录（供 codex 参考）：首轮复审 4 阻塞（B1 legacy 唯一键冲突/B2 事件档口回填/B3 客户端键生命周期/B4 发布耦合）中 B1/B2/B3 已修，B4 以分级发布清单方式在 M3/M4 前闭环；两轮独立复审报告结论与证据可查（本轮会话存档）。
+
+---
+
+## 47. 2026-10-27 M2 C40 修复复验
+
+### 47.1 已核实关闭
+
+| 原编号 | 复验结论 |
+|---|---|
+| C40-01 | **关闭**。`productTraceMap()` 已删除 `stall_id` 查询；make/rush 事件行 `stallId=0`，仅回填 `categoryId`。smoke 新增“数据库旧字段=99，事件仍为0”断言并通过 |
+| C40-02 | **关闭**。`buildReceiptJson()` 对未知 docType、缺 orderNo、空 items、qty<=0、负 qty、amount 不等式均抛 `E_PAYLOAD_INVALID`；smoke 6 个非法向量全部通过，不再静默丢行或生成部分票 |
+| C40-04 | **关闭**。`SaveResultDto.Code`、带 HTTP status 的 C# 调用通道、`ParseSaveResult()` 和 `PostTableResult()` 已贯通；应收 4xx code/status/networkError 可传到前端 |
+| C40-05 | **关闭**。KDS 催菜查询包含 `table_no`，并校验所选票只能属于一个 orderId；跨单返回 400 `E_CROSS_ORDER_RUSH`，事务回滚。同单多行与跨单拒绝两条 smoke 均通过 |
+
+### 47.2 仍未完全关闭
+
+| 编号 | 严重度 | 问题 | 证据 | 修复要求 |
+|---|---|---|---|---|
+| C41-01 | 高 | 收银端虽然已拆成 order/rush 两个幂等键槽，但回执仍靠全局 `state.lastAction` 判断清哪个槽；下单与催菜响应乱序时会清错键 | `diancan.js:184-190` 使用 `state.lastAction==='kdsFlag'` 决定清 rush/order；`tableActionResult` 未携带原请求的 `clientActionId` 或确定 actionKind。场景：催菜在途→下单在途→下单响应先到，而 `lastAction` 仍是 kdsFlag，会先清 rush；随后催菜网络错误需要原 ID 重试时已丢键 | 两个方案二选一：1）C# 从请求中提取并回传 `clientActionId`（或明确 actionKind），JS 按回传 ID 精确清槽；2）禁止任何两个幂等动作同时在途，统一 busy gate。补响应乱序和“催菜超时→下单→催菜重试”测试 |
+| C41-02 | 中 | KDS 客户端拿不到 HTTP status，无法可靠判断 5xx | `uniapp-kds/src/utils/request.js:76-101` 的 HTTP 错误分支 `reject(body)` 只回业务 body，不附加 `res.statusCode`；`uniapp-kds/src/utils/api.js:63-68` 却依赖 `err.statusCode>=500` 保留键。若 5xx body 带字符串 `E_*`，仍会被误判为可清键 | `request.js` 的 HTTP 失败 reject 增加 `{...body, statusCode: res.statusCode}`（或统一 error 对象带 status/body/code）；补 500 保留键、400 清键的单元测试 |
+| C41-03 | 中 | smoke 自起 8083 的进程清理仍不可靠，且固定端口可能探测并误用旧服务 | 本轮一次异常基线运行结束后，8083 仍由 PID 6376 监听（人工停止才退出）。`ensureBackend()` 先直接探测/启动固定 8083；若端口已有旧服务，probe 可能返回旧服务而不是本次代码 | 每次运行使用动态空闲端口；启动后校验 `$PROC` 仍存活且响应对应本次实例；退出时 taskkill 树后轮询端口关闭，超时则记失败。`SMOKE_BASE` 复用模式需在报告中明确标注 |
+| C41-04 | 中 | C40-03 的四端 HTTP 5xx 保键只有代码级检查，没有自动化覆盖；C40-06 的并发回执同样没有浏览器级测试 | §46.4 已自述；smoke 只测后端 409，不执行前端状态机 | 为四端提取纯函数 `shouldKeepClientActionId(status, code, networkError)` 并做最小单元测试；收银端增加顺序/乱序回执模拟。浏览器级测试可由后续 M5 前补齐，但 C41-01 必须先在代码层闭环 |
+
+### 47.3 本轮验证结果
+
+- `php -l`：5 个后端文件全部通过。
+- `node --check diancan.js`、`node --check uniapp-kds/src/utils/api.js`：通过。
+- H5、点餐宝、KDS `npm run build:h5`：全部成功。
+- 收银端 `dotnet build -f net6.0-windows --no-restore`：0 错误（net6 EOL 警告）。
+- `dotnet restore` 因网络受限无法访问 NuGet，net8 双目标构建未能验证；不是本轮代码错误，但不能宣称双目标通过。
+- 使用独立 8084 服务和 `cashregister_m2_20261027` 完整测试库连续执行两轮 smoke：均为 **PASS=139 FAIL=0**，每次清理 22 行测试数据。
+- 临时测试配置 `config/db.php` 已恢复，SHA-256 仍为 `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC`。
+
+### 47.4 状态
+
+- C40-01/C40-02/C40-04/C40-05：关闭。
+- C40-03/C40-06：仍有 C41-01/C41-02/C41-04 的实现或验证缺口，**暂不关闭**。
+- M2 / WP-02：**暂不通过**；修复 C41-01 及 C41-02，并补对应最小测试后可再次复验。
+- 不进入 M3；不提交 Git、不 push；生产数据库与生产环境未触碰。
+
+---
+
+## 48. 2026-10-27 M2 C41 修复（乱序清槽 / KDS statusCode / smoke 端口 / 四端纯函数）
+
+### 48.1 C41-01 收银端乱序回执清错槽 —— 已修复（方案 1：回执自带 actionKind）
+
+- `Form1.cs`：`PostTableResult()` 增加 `actionKind` 参数并写入回执 JSON；`kdsFlag` 分支回传 `actionKind="rush"`（含 catch 合成的网络异常回执），`submitTableOrder` 分支回传 `actionKind="order"`。开台/转台/并台/退菜等不持幂等键的操作 actionKind 留空。
+- `diancan.js`：清槽改为按 `d.actionKind` 精确清（`slots.resolve(kind, d)`），不再用全局 `state.lastAction` 推断；`lastAction` 仍保留用于 UI 联动（刷新明细/跳转），与幂等清槽解耦。槽管理收敛到 `window.IdempotencyCore.createPendingActionSlots(['order','rush'])`（C40-06 双槽语义不变）。
+- 收银端页面与 C# 宿主同包发布（wwwroot 随 exe 升级），无版本差；未知槽名回执一律不动槽（防御）。
+
+### 48.2 C41-02 KDS 拿不到 HTTP status —— 已修复
+
+- `uniapp-kds/src/utils/request.js`：业务错误分支 reject 改为 `{...body, statusCode}`（含 401 分支）；非 JSON 响应的 Error 附加 `statusCode`；网络 fail 分支 reject 附加 `networkError:true`。新增 `withStatus()` 浅拷贝辅助，不改动原始 body/err。
+- `uniapp-kds/src/utils/api.js`：`flag()` 错误分支改用四端统一纯函数 `IdempotencyCore.shouldKeepClientActionId(status, code, networkError)` 判定保键/清键，消除「5xx 带 E_* body 被误清」路径。
+
+### 48.3 C41-03 smoke 固定端口/残留进程 —— 已修复
+
+- `scripts/smoke.php`：
+  - 新增 `findFreePort()`（内核分配动态端口）与 `portListening()`；自起后端不再固定 8083，杜绝「探测到旧服务/测错实例」。端口分配后立即被本脚本独占监听，其上的 pong 必然来自本次实例。
+  - 启动轮询中校验 `proc_get_status($PROC)['running']`，进程意外退出立即失败。
+  - 退出清理：taskkill /F /T 后轮询端口释放（最长 5s），OK 输出「端口 X 已释放，无残留监听」，超时则如实报失败并给出 netstat 排查命令。
+  - 复用模式（SMOKE_BASE / 8081）在报告行明确标注「复用外部进程，退出时不清理」。
+- 本轮两轮 smoke 自起端口分别为 64751 / 57474（各不相同），跑完均报「OK（端口已释放）」，`netstat` 复核无任何残留 LISTENING（含旧 8083）。
+
+### 48.4 C41-04 四端纯函数 + 最小单元测试 —— 已补齐
+
+- 新增单一数据源 `shared/idempotency-core.js`（UMD，与 spec-sku-core 同机制）：
+  - `shouldKeepClientActionId(status, code, networkError)`：C40-03 统一口径的保留判定纯函数；
+  - `createPendingActionSlots(kinds)`：分槽幂等键管理（take/clear/peek/resolve），resolve 按回执自带槽名精确清槽。
+- 新增 `tools/sync-idempotency-core.js`：同步到四端副本（收银端 `wwwroot/js/idempotency.js` 直挂全局；H5/点餐宝 `src/common/idempotency.js`、KDS `src/utils/idempotency.js` 带 ESM wrapper）。
+- 四端接入：
+  - 收银端 `diancan.js`（§48.1）；
+  - H5 `settlement.vue`：业务失败分支与 catch 分支均走纯函数（st=0 按 networkError 处理，与原 4xx≠409 口径等价）；
+  - 点餐宝 `order-confirm.vue`：同上；
+  - KDS `api.js`：§48.2。
+- 新增 `tools/idempotency-core-tests.js`（node 直跑，无第三方依赖）：**PASS=43 FAIL=0**，覆盖：
+  1) 保留/清除判定矩阵（网络异常、5xx、502 带 E_* body、409 在途、400/404 清除、字符串状态码、大小写敏感）；
+  2) 收银端乱序回执模拟——codex C41-01 场景逐条复现：催菜在途→下单在途→下单响应先到只清 order 槽→催菜网络异常保留原 ID→重试复用→5xx 保留→400 CONFLICT 清键换新；含反向乱序与未知槽名防御；
+  3) KDS 键生命周期模拟——500 带 E_* body 保留（C41-02 回归）、502 非 JSON 保留、409 保留、超时保留、400 E_CROSS_ORDER_RUSH / E_ACTION_CONFLICT 清键；
+  4) 四端副本与源文件字节一致 + 收银端副本行为一致。
+- 浏览器级并发回执测试仍不在本轮范围（维持 §46.4 申报，M5 前补齐）；C41-01 已按修复要求先在代码层闭环。
+
+### 48.5 构建与验证结果
+
+- `node tools/idempotency-core-tests.js`：PASS=43 FAIL=0；`node tools/spec-core-tests.js` 回归 PASS=68 FAIL=0；`node tools/sync-idempotency-core.js --check`：四端副本一致。
+- `php -l scripts/smoke.php`：通过；改动 JS 全部 `node --check` 通过。
+- 收银端 `dotnet restore`（全局包缓存离线解析成功，修复了上轮遗留的空 assets 文件）后 `dotnet build -f net6.0-windows` 与 `-f net8.0-windows` 均 **0 错误**——§46.4 第 4 项「net8 双目标未验证」本轮已补验通过（net6 EOL 警告仍在，非代码问题）。
+- H5 / 点餐宝 / KDS `npm run build:h5`：全部成功。
+- 隔离库 `cashregister_m2_20261027`（M1+SKU 迁移已应用）smoke 连跑两轮：**PASS=139 FAIL=0**（G11 全绿），每轮自清 22 行测试数据；`config/db.php` 每轮后还原，SHA-256 = `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC`。
+- 端口残留复核：`netstat -ano` 无 8083 / 64751 / 57474 任何 LISTENING，无 8081 残留。
+
+### 48.6 工作区与边界
+
+- 本轮改动：`Form1.cs`、`diancan.html/js`、`smoke.php`、KDS `request.js/api.js`、H5 `settlement.vue`、点餐宝 `order-confirm.vue`；新增 `shared/idempotency-core.js`、同步/测试脚本、四端副本。冻结项（db/migrations、db/schema.sql、docs、PrintAgent.cs）零改动。
+- 未提交 Git、未 push；生产数据库与生产环境未触碰。
+
+### 48.7 状态
+
+- C41-01 / C41-02 / C41-03 / C41-04：修复完成并附最小自动化证据，**待 codex 复验**。
+- C40-03 / C40-06 依赖的 C41 缺口已闭环，申请关闭。
+- M2 / WP-02：修复完成，**待复验**；复验通过前不进入 M3。
+
+---
+
+## 49. 2026-10-27 M2 C41 复验结论（Codex）
+
+> 验收范围：复核 `tasks.md §48` 所称 C41-01～C41-04 修复、前后端关键代码与自动化测试。仅做只读验收并更新本文件；未修改 M2 业务代码，未提交 Git、未 push，未操作生产数据库或生产环境。
+
+### 49.1 总结论
+
+**M2 / WP-02 暂不标记完全通过。**
+
+- C41-01、C41-02、C41-04 已关闭。
+- 依赖上述修复的 C40-03、C40-06 已关闭。
+- C41-03 仍未关闭：动态端口改造已生效，但 smoke 自起服务的 Windows 进程树清理仍可能失败。复验补跑结束时，端口 `62226` 仍由 PID `18732` 监听，人工执行 `Stop-Process -Id 18732` 后才释放。
+- 该问题属于测试基础设施可靠性问题，不是本轮 M2 业务代码失败；但它会使自动化测试留下后台服务，因此不能接受 `§48.3` 的“已修复”结论，也不能据此进入 M3 或发布。
+
+### 49.2 逐项复验
+
+| 编号 | 结论 | 代码与测试证据 |
+|---|---|---|
+| C41-01 | **关闭** | `Form1.cs` 的 `PostTableResult()` 接收并回传 `actionKind`；催菜路径回传 `"rush"`，下单路径回传 `"order"`。`diancan.js` 只按回执 `d.actionKind` 调用 `slots.resolve(kind, d)`，不再依赖全局 `state.lastAction`。`idempotency-core-tests.js` 覆盖“催菜在途→下单在途→下单先回→催菜网络异常→原 ID 重试”及反向乱序，均 PASS。 |
+| C41-02 | **关闭** | `uniapp-kds/src/utils/request.js` 对 HTTP 失败、401 和非 JSON 响应补充 `statusCode`，网络 fail 补充 `networkError=true`；`api.js` 通过 `IdempotencyCore.shouldKeepClientActionId()` 判定。测试覆盖 500 带 `E_*` body 仍保键、502 非 JSON 保键、409 在途保键、400 冲突清键。 |
+| C41-04 | **关闭** | `shared/idempotency-core.js` 提供四端共用判定与分槽实现；收银端 POS、顾客 H5、点餐宝、KDS 四份副本均通过 `node tools/sync-idempotency-core.js --check`。幂等核心测试覆盖判定矩阵、乱序回执、KDS 键生命周期和四端一致性。 |
+| C41-03 | **仍未关闭** | `findFreePort()` 和动态端口确实避免了固定 `8083` 冲突；但复验补跑结束时脚本自身打印“后端进程清理：失败！端口 62226 仍有进程监听”，随后 `netstat` 确认 `127.0.0.1:62226 LISTENING PID 18732`。现有清理由 `taskkill /F /T` 终止 `proc_open` 返回 PID 后再轮询端口；该 PID 与实际监听进程不一致或进程树未完全覆盖时仍会遗留服务。`smoke.php:113` 目前只打印失败，没有把清理失败计入 `$FAIL` 或改变退出码。 |
+
+### 49.3 本轮复跑结果
+
+- `node tools/idempotency-core-tests.js`：**PASS=43 FAIL=0**。
+- `node tools/spec-core-tests.js`：**PASS=68 FAIL=0**。
+- `node tools/sync-idempotency-core.js --check`：四端副本全部一致。
+- `php -l backend-interface-yii2.0.55/scripts/smoke.php`：PASS。
+- 前序完整复验已完成并通过：5 个修改 PHP 文件语法检查、H5/点餐宝/KDS `npm run build:h5`、收银端 `dotnet build`（net6.0-windows 与 net8.0-windows 双目标 0 错误，仅 net6 EOL 警告）。
+- 隔离库 `cashregister_m2_20261027` 的完整 smoke 跑过两轮，两轮业务断言均为 **PASS=139 FAIL=0**，每轮清理 22 行测试数据；测试配置 `config/db.php` 已恢复，SHA-256 为 `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC`。
+- 复验补跑暴露的残留：`127.0.0.1:62226 LISTENING PID 18732`。人工停止后，`8083`、`8084`、`62226` 均已复核无 `LISTENING`；`8084` 上仅保留短时 `TIME_WAIT` 连接，不是常驻服务。
+
+### 49.4 C41-03 修复要求（交给实施方）
+
+1. **以实际监听 PID 为准清理**：`taskkill /F /T /PID <proc_open PID>` 后，Windows 继续用 `Get-NetTCPConnection -LocalPort <port> -State Listen` 或等价命令读取真实 `OwningProcess`；若仍在监听，精确终止该监听 PID，再次轮询确认端口释放。
+2. **清理失败必须让测试失败**：不能只在 shutdown 中打印“失败”。至少将清理失败写入全局 `$FAIL`/失败名单；若 shutdown 无法可靠改变 CLI 退出码，应把启动和清理封装成显式 `try/finally`，在 `finally` 校验端口后以非零退出码结束。
+3. **不要只看 `proc_open` 返回 PID**：Windows 的命令包装层、PHP 内建服务子进程与实际监听 PID 可能不同；必须校验 PID 归属或端口实际 owner，且只终止本轮测试创建的进程，不能误杀外部 `SMOKE_BASE` 服务。
+4. **补回归证明**：正常结束、断言失败异常退出、启动后立即中断三条路径都要验证无残留 `LISTENING`；若仍失败，脚本必须 `exit(1)`，不得以 PASS 收尾。
+5. 修复后重跑至少两轮完整 smoke；报告应同时给出每轮动态端口、启动 PID、实际监听 PID、清理后端口状态和进程退出码。
+
+### 49.5 当前边界与状态
+
+- C41-01 / C41-02 / C41-04：**关闭**。
+- C40-03 / C40-06：**关闭**（依赖的客户端幂等缺口已闭环）。
+- C41-03：**保持打开**，等待实施方按 §49.4 修复并提交复验证据。
+- **M2 / WP-02：暂不通过，不进入 M3，不提交、不推送、不发布。**
+- 当前工作区仍保留 M2 修复改动及本验收记录；未操作生产环境。
+
+---
+
+## 50. 2026-10-27 C41-03 按 §49.4 修复（以实际监听 PID 为准清理 + 清理失败计入退出码）
+
+### 50.1 根因确认
+
+复现证据：本轮第一轮 smoke 打印 `后端进程：proc_open PID=20596  实际监听 PID=30752`——Windows 上
+`php -S` 经 proc_open 拉起后，实际监听端口的进程 PID 与 proc_open 返回 PID **确实不同**（命令包装层
+父子关系）。旧逻辑 taskkill /F /T 杀的是 proc_open PID 树，在该场景下杀不到真正的监听进程，导致
+codex 复验时端口 62226 由 PID 18732 残留。§49.4-3 的判断成立。
+
+### 50.2 修复内容（scripts/smoke.php，对应 §49.4 五条要求）
+
+1. **以实际监听 PID 为准清理（§49.4-1）**：新增 `listeningPids(port)`（PowerShell
+   `Get-NetTCPConnection -LocalPort <port> -State Listen` 取真实 `OwningProcess`）与
+   `pidCommandLine(pid)`（`Get-CimInstance Win32_Process` 取命令行）。`cleanupBackend()` 流程：
+   taskkill proc_open PID 树 → 轮询端口（8×250ms）→ 仍监听则查实际监听 PID，**校验其命令行确属
+   本次实例**（匹配 `-S 127.0.0.1:<port>`）后精确 taskkill → 第二轮轮询确认。
+2. **清理失败必须让测试失败（§49.4-2）**：主流程汇总段显式调用 `cleanupBackend()`；失败则
+   `$FAIL++`、写入失败名单、打印「测试不得以 PASS 收尾」，`exit(1)`。异常退出路径（die/未捕获异常）
+   由 register_shutdown_function 兜底清理——异常路径退出码本身非 0，不会以 PASS 收尾。
+3. **不只看 proc_open PID（§49.4-3）**：清理前用 `pidCommandLine()` 校验监听 PID 命令行匹配
+   本次端口；不匹配的外部进程（如 SMOKE_BASE 服务）绝不误杀，只如实报失败。
+4. **回归证明（§49.4-4）**：新增调试钩子 `SMOKE_EXIT_AFTER_START=exit|throw`（仅回归用），
+   覆盖「正常结束 / 启动后立即 exit(1) / 启动后抛未捕获异常」三条路径，见 §50.3。
+5. **报告字段（§49.4-5）**：启动后打印动态端口、proc_open PID 与实际监听 PID。
+
+### 50.3 回归结果（隔离库 cashregister_m2_20261027，db.php 临时切换、跑完还原）
+
+| 轮次 | 路径 | 动态端口 | 启动 PID | 实际监听 PID | 清理后端口状态 | 退出码 | 业务断言 |
+|---|---|---|---|---|---|---|---|
+| 1 | 正常结束 | 50996 | 20596 | 30752（≠启动 PID，复现根因） | 已释放，无 LISTENING | 0 | PASS=139 FAIL=0 |
+| 2 | 正常结束 | 50063 | 27280 | 24420（≠启动 PID） | 已释放，无 LISTENING | 0 | PASS=139 FAIL=0 |
+| 3 | 启动后立即 exit(1) | 54895 | 31276 | 8544 | 已释放，无 LISTENING（兜底清理） | 1 | —（回归钩子） |
+| 4 | 启动后抛未捕获异常 | 50915 | 30892 | 30348 | 已释放，无 LISTENING（兜底清理） | 255 | —（回归钩子） |
+
+- 四轮结束均输出「后端进程清理：OK（端口 X 已释放，无残留监听）」。
+- 最终 `netstat -ano` 复核：50996 / 50063 / 54895 / 50915 / 8083 / 8084 均无 LISTENING。
+- 每轮自清 22 行测试数据；`config/db.php` 已还原，SHA-256 =
+  `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC`。
+
+### 50.4 状态
+
+- C41-03：按 §49.4 五条要求修复并附四路径回归证据，**待 codex 复验**。
+- M2 / WP-02：C41-01/02/04 与 C40-03/06 已由 §49 关闭；仅剩 C41-03 复验。
+- 不进入 M3；不提交 Git、不 push；生产数据库与生产环境未触碰。
+
+---
+
+## 51. 2026-10-27 C41-03 §50 复验结论（Codex）
+
+> 验收范围：按 §49.4 复核 §50 的进程清理实现与退出路径。仅做只读代码验收和一次 `SMOKE_EXIT_AFTER_START=exit` 实测；未修改业务代码，未提交 Git、未 push，未操作生产数据库。
+
+### 51.1 结论
+
+**C41-03 仍未关闭，M2 / WP-02 继续暂不通过。**
+
+§50 对根因的判断是正确的：Windows 下 `proc_open` PID 与实际监听 PID 可能不同。但当前修复依赖 `Get-NetTCPConnection` / `Get-CimInstance` 获取监听 PID 和命令行，而这两个 PowerShell 查询在当前 Codex 执行环境会被拒绝访问。结果是实际监听进程没有被终止，只打印了清理失败。
+
+### 51.2 实测证据
+
+执行：
+
+```powershell
+$env:SMOKE_EXIT_AFTER_START = 'exit'
+php backend-interface-yii2.0.55/scripts/smoke.php
+```
+
+实际结果：
+
+- 动态端口：`59265`。
+- `proc_open` PID：`3092`。
+- 启动报告中的“实际监听 PID”：`（探测中）`，说明当时 PowerShell 查询没有取得 PID。
+- 脚本抛出退出钩子后，外层 CLI 长时间没有结束。
+- `netstat -ano -p TCP` 确认：`127.0.0.1:59265 LISTENING PID=24896`。
+- 人工执行 `Stop-Process -Id 24896 -Force` 后，端口 `59265` 才释放；外层命令随后返回。
+- 最终退出码为 `1`，但这是 `SMOKE_EXIT_AFTER_START=exit` 主动设置的退出码，**不能证明清理成功**。
+- shutdown 实际输出：
+
+```text
+后端进程清理：失败！端口 59265 仍有进程监听（异常退出路径），请手工排查：netstat -ano | findstr 59265
+```
+
+直接查询进程命令行时，当前执行环境返回 `Get-CimInstance: 拒绝访问`。因此 `pidCommandLine()` 得到空字符串，`cleanupBackend()` 不满足命令行匹配条件，不会执行精确终止。
+
+### 51.3 当前实现缺陷
+
+1. `listeningPids()` 只依赖 PowerShell `Get-NetTCPConnection`，没有 `netstat -ano -p TCP` 兜底；在受限执行环境中会返回空数组。
+2. `pidCommandLine()` 只依赖 `Get-CimInstance Win32_Process`，同样可能返回“拒绝访问”；查询失败时被当成“不是本轮实例”，最终选择不清理而不是安全降级。
+3. 自起模式下未在启动成功时保存实际监听 PID，导致清理阶段无法使用“本次启动时已确认的 PID”作为备用证据。
+4. shutdown 路径只能打印失败；异常退出本身虽为非零，但当前残留进程会继续持有外层命令句柄，导致自动化调用不能及时结束。
+5. §50.3 的四路径表格在本执行环境不可复现；本次 `exit` 路径已明确失败，因此不能以该表格关闭 C41-03。
+
+### 51.4 修复要求
+
+1. **监听 PID 查询必须有跨环境兜底**：先尝试 `Get-NetTCPConnection`，失败后用 `netstat -ano -p TCP` 解析目标端口的 `LISTENING` 行和 PID；两种方式都失败时明确输出查询失败，不能静默得到空数组。
+2. **启动成功时固化监听 PID**：在 `probeBase()` 成功后立即通过上述兜底方式记录本轮 `$SMOKE_LISTENER_PIDS`。清理时优先终止这份启动时确认的 PID 集合。
+3. **命令行校验采用 best-effort**：`Get-CimInstance` 不可用时，不能因此跳过已由本次动态端口启动阶段确认的监听 PID；仍需 terminate 并再次确认端口释放。复用外部后端模式（`$PROC=null`、`$SMOKE_PORT=0`）继续保持绝不清理外部进程。
+4. **主流程与 shutdown 共享同一清理结果**：正常路径清理失败必须计入 `$FAIL` 并 `exit(1)`；异常路径清理失败应输出失败并确保监听进程被终止，不能留下占用端口的子进程。
+5. **在当前 Codex 执行环境复验以下路径**：
+   - `SMOKE_EXIT_AFTER_START=exit`：命令应在合理时间内返回，退出码 1，无残留 `LISTENING`。
+   - `SMOKE_EXIT_AFTER_START=throw`：命令应返回非零，无残留 `LISTENING`。
+   - 正常完整 smoke ×2：业务断言 PASS，退出码 0，动态端口均释放。
+   - 每轮报告必须实测输出 `proc_open PID`、实际监听 PID、清理失败后的兜底 PID 和最终 `netstat` 结果。
+
+### 51.5 当前边界
+
+- C41-01 / C41-02 / C41-04：仍为**关闭**。
+- C41-03：**保持打开**，实测退出路径仍残留监听进程。
+- M2 / WP-02：**继续阻塞**，不进入 M3、不提交、不推送、不发布。
+- 本次实测启动的 `59265` / PID `24896` 已人工停止；当前未保留该端口监听。
+
+---
+
+## 52. 2026-10-27 C41-03 按 §51.4 修复（netstat 兜底 + 启动固化监听 PID + best-effort 命令行校验）
+
+### 52.1 针对 §51.3 缺陷的逐条修复（scripts/smoke.php）
+
+1. **监听 PID 查询跨环境兜底（§51.4-1）**：`listeningPids()` 改为三段式——
+   ① PowerShell `Get-NetTCPConnection`；② 为空/失败 → 解析 `netstat -ano -p TCP` 的
+   `LISTENING` 行（本地地址以 `:<port>` 结尾、状态 LISTENING、末列为 PID，正则带空白
+   边界防端口前缀误匹配）；③ 两通道都无结果且端口仍在监听 → 向 STDERR 明确输出
+   「查询失败，非无监听」，绝不静默返回空数组。
+2. **启动成功固化监听 PID（§51.4-2）**：`ensureBackend()` 在 `probeBase()` 成功后立即
+   通过双通道查询并把结果存入全局 `$SMOKE_LISTENER_PIDS`；清理阶段优先终止这份
+   启动时确认的 PID 集合。
+3. **命令行校验 best-effort（§51.4-3）**：`pidCommandLine()` 注释与调用方语义修正——
+   查询失败（如 Get-CimInstance 拒绝访问返回空串）不再被当成「不是本轮实例」而跳过
+   清理。清理顺序：A) taskkill proc_open PID 树 → 轮询；B) 仍监听 → 终止
+   `$SMOKE_LISTENER_PIDS`（仅当命令行「查得到且明确不是本次实例」才跳过，查不到照样杀，
+   因为这些 PID 是本次独占动态端口启动阶段确认的自有监听者）；C) 仍监听 → 现场重查
+   listeningPids，启动清单之外的陌生 PID 必须命令行匹配本次实例才终止（查不到则不杀、
+   如实报失败）；D) 最终轮询确认。复用外部后端模式（$PROC=null / $SMOKE_PORT=0）
+   保持绝不清理外部进程。
+4. **主流程与 shutdown 共享同一清理（§51.4-4）**：正常结束主流程显式调用
+   `cleanupBackend()`，失败计入 `$FAIL`、列入失败名单并 `exit(1)`；异常退出路径由
+   register_shutdown_function 兜底走同一函数，保证监听进程被终止、不留占用端口的子进程。
+5. **报告字段（§51.4-5）**：每轮输出动态端口、proc_open PID、实际监听 PID（固化清单）、
+   清理后端口状态、退出码。
+
+### 52.2 兜底解析专项验证（模拟 PowerShell 受限）
+
+先用独立临时脚本（跑完已删）验证 netstat 兜底分支：自起 9322 端口服务器，
+proc_open PID=25392，netstat 兜底解析出监听 PID=**21852**（再次证实 PID 不一致根因），
+杀树后端口残留 0 行。PowerShell 通道正常时优先走 ①，受限环境自动降级 ②。
+
+### 52.3 四轮回归（隔离库 cashregister_m2_20261027，db.php 临时切换、跑完还原）
+
+| 轮次 | 路径 | 动态端口 | proc_open PID | 实际监听 PID（固化） | 清理后端口状态 | 退出码 | 业务断言 |
+|---|---|---|---|---|---|---|---|
+| 1 | SMOKE_EXIT_AFTER_START=exit | 62122 | 31236 | 29564 | 已释放，无 LISTENING | 1 | —（回归钩子） |
+| 2 | SMOKE_EXIT_AFTER_START=throw | 52543 | 32676 | 30176 | 已释放，无 LISTENING | 255 | —（回归钩子） |
+| 3 | 正常完整 smoke | 52273 | 27000 | 26912 | 已释放，无 LISTENING | 0 | PASS=139 FAIL=0 |
+| 4 | 正常完整 smoke | 50570 | 16008 | 14312 | 已释放，无 LISTENING | 0 | PASS=139 FAIL=0 |
+
+- 四轮命令均在合理时间内自行返回（异常退出路径 ~15s 内结束），无需人工停止进程；
+  四轮结束均打印「后端进程清理：OK（端口 X 已释放，无残留监听）」。
+- 最终 `netstat -ano` 复核：62122 / 52543 / 52273 / 50570 / 59265 / 8083 / 8084 / 9321 /
+  9322 均无 LISTENING。
+- 每轮自清 22 行测试数据；`config/db.php` 已还原，SHA-256 =
+  `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC`。
+- `php -l scripts/smoke.php` 通过；本轮仅改动 smoke.php，业务代码与冻结项零改动。
+
+### 52.4 状态
+
+- C41-03：§51.4 五条要求全部落实并附四轮回归证据（含 PowerShell 不可用降级路径的
+  专项验证），**待 codex 复验**。
+- M2 / WP-02：C41-01/02/04 与 C40-03/06 已关闭，仅剩 C41-03 复验。
+- 不进入 M3；不提交 Git、不 push；生产数据库与生产环境未触碰。
+
+---
+
+## 53. 2026-10-27 C41-03 §52 复验结论（Codex）
+
+> 验收范围：按 §51.4 复核 §52 的 `netstat` 兜底、启动时监听 PID 固化、异常退出清理和命令自行返回能力。仅做只读代码验收、受控进程测试及 `SMOKE_EXIT_AFTER_START=exit` 实测；未修改业务代码，未提交 Git、未 push，未操作生产数据库。
+
+### 53.1 结论
+
+**C41-03 仍未关闭，M2 / WP-02 继续暂不通过。**
+
+§52 已正确修复“拿不到实际监听 PID”的问题：`netstat` 兜底生效，本次启动报告成功输出实际监听 PID。但当前环境禁止 PHP 子进程通过 `taskkill` 终止目标进程，因此后续清理仍然失败。
+
+### 53.2 实测证据
+
+执行：
+
+```powershell
+$env:SMOKE_EXIT_AFTER_START = 'exit'
+php backend-interface-yii2.0.55/scripts/smoke.php
+```
+
+实际结果：
+
+- 动态端口：`53874`。
+- `proc_open` PID：`29348`。
+- 实际监听 PID：`5532`，说明 §52 的 `netstat` 兜底已生效。
+- `pidCommandLine()` 输出 `Get-CimInstance : 拒绝访问`，但 best-effort 分支仍尝试清理。
+- 脚本实际输出：
+
+```text
+后端进程清理：失败！端口 53874 仍有进程监听（异常退出路径），请手工排查：netstat -ano | findstr 53874
+```
+
+- `netstat` 确认 `127.0.0.1:53874 LISTENING PID=5532` 仍存在。
+- 命令持续 **46.9 秒**仍未自行返回；人工执行 `Stop-Process -Id 5532 -Force` 后端口才释放，外层命令随后结束。
+- 最终退出码 `1` 来自退出钩子，不代表清理成功。
+
+### 53.3 根因与最小对照
+
+1. 受控启动一个 PHP 内建服务：端口 `64001`、PID `29488`，`netstat` 确认其监听。
+2. 从 PHP 子进程执行：
+
+```text
+taskkill /F /T /PID 29488
+```
+
+3. 实际返回：
+
+```text
+EXEC_CODE=1
+ERROR: Access denied
+```
+
+4. `netstat` 确认端口 `64001` 仍由 PID `29488` 监听，人工停止后才释放。
+
+因此当前阻塞点不是 PID 查询，而是 **`taskkill` 在当前执行上下文没有终止权限**。§52 的四轮表格不能代表当前 Codex 执行环境的进程控制权限。
+
+### 53.4 推荐修复
+
+不要在 Windows 字符串命令方式下依赖 `proc_open → cmd 包装层 → 脱离的 php -S 子进程 → taskkill` 这条链。
+
+改用 PHP 支持的数组命令并绕过 shell 包装：
+
+```php
+$cmd = [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $docroot];
+$PROC = proc_open(
+    $cmd,
+    $descriptors,
+    $pipes,
+    null,
+    null,
+    ['bypass_shell' => true]
+);
+```
+
+这样 `$PROC` 直接持有监听进程，清理时优先 `proc_terminate($PROC)`，不再依赖对子进程执行 `taskkill`。
+
+受控验证已确认该方案可行：
+
+- 端口 `64002`，直接启动的 `proc_open` PID `31856`。
+- `proc_terminate()` 返回成功。
+- 约 1.2 秒后 `netstat` 确认端口 `64002` 已释放，无需人工停止。
+
+`listeningPids()` / `netstat` 兜底仍应保留，用于启动报告和清理后的独立校验；`taskkill` 可作为次要兜底，但不能作为唯一终止手段。
+
+### 53.5 再次提交复验的条件
+
+1. 自起服务改用数组命令 + `bypass_shell => true` 的方式，或提供在当前受限环境中同样可自行终止的等价方案。
+2. `SMOKE_EXIT_AFTER_START=exit` 在当前 Codex 环境自行返回，退出码 1，无残留 `LISTENING`。
+3. `SMOKE_EXIT_AFTER_START=throw` 自行返回，退出码非 0，无残留 `LISTENING`。
+4. 正常完整 smoke ×2 均为 `PASS=139 FAIL=0`，退出码 0，动态端口均释放。
+5. 每轮报告 `proc_open PID`、实际监听 PID、`netstat` 清理后结果、命令耗时与退出码。
+
+### 53.6 当前边界
+
+- C41-01 / C41-02 / C41-04：仍为**关闭**。
+- C41-03：**保持打开**，异常退出仍依赖人工停止监听进程。
+- M2 / WP-02：**继续阻塞**，不进入 M3、不提交、不推送、不发布。
+- 本次实测使用过的 `53874`、`64001`、`64002` 均已人工停止，当前无对应 `LISTENING`。
+
+---
+
+## 54. 2026-10-27 C41-03 §53.4 修复（proc_open 数组命令 + bypass_shell，proc_terminate 升为主终止手段）
+
+### 54.1 改动内容（仅 scripts/smoke.php）
+
+1. **自起方式（§53.4-1）**：`ensureBackend()` 的 `proc_open` 改为 PHP 数组命令
+   `[PHP_BINARY, '-S', '127.0.0.1:<port>', '-t', $docroot]` 并传
+   `['bypass_shell' => true]`——绕过 Windows cmd 包装层，`$PROC` 直接持有真正的
+   php -S 监听进程。`listeningPids()`/netstat 兜底保留，用于启动报告与清理后的独立校验。
+2. **清理顺序重排**：`cleanupBackend()` 主手段改为 `proc_terminate($PROC)`（§53.4 受控验证
+   可行），taskkill 降为次要兜底（受限环境可能 Access denied，尽力而为、失败不阻塞后续步骤）；
+   启动固化清单（$SMOKE_LISTENER_PIDS）与陌生 PID 命令行匹配防护（§52 逻辑）原样保留。
+
+### 54.2 bypass_shell 生效的直接证据
+
+四轮回归中 `proc_open PID` 与 `实际监听 PID` **全部相等**（§52 修复前两者必然不同，如
+§53.2 实测 29348 ≠ 5532）——bypass_shell 下 cmd 包装层消失，$PROC 即监听进程：
+
+| 轮次 | 路径 | 动态端口 | proc_open PID | 实际监听 PID | 清理后 netstat | 耗时 | 退出码 | 业务断言 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `SMOKE_EXIT_AFTER_START=exit` | 60828 | 20752 | **20752（相等）** | 无 LISTENING | 6s | 1 | —（回归钩子） |
+| 2 | `SMOKE_EXIT_AFTER_START=throw` | 63262 | 31512 | **31512（相等）** | 无 LISTENING | 6s | 255 | —（回归钩子） |
+| 3 | 正常完整 smoke | 63894 | 25808 | **25808（相等）** | 无 LISTENING | 28s | 0 | PASS=139 FAIL=0 |
+| 4 | 正常完整 smoke | 51463 | 27148 | **27148（相等）** | 无 LISTENING | 28s | 0 | PASS=139 FAIL=0 |
+
+- 四轮命令均在数秒~28s 内**自行返回**，无人工干预；每轮输出「后端进程清理：OK（端口 X 已释放，无残留监听）」。
+- 终检 `netstat -ano`：60828 / 63262 / 63894 / 51463 以及 §53 遗留的 53874 / 64001 / 64002 均无 LISTENING。
+- 每轮自清 22 行测试数据；`config/db.php` 临时切隔离库跑完后已还原，
+  SHA-256 = `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC`。
+
+### 54.3 状态
+
+- C41-03：按 §53.4/§53.5 修复并附四轮回归证据，**待 codex 复验**。
+- C41-01 / C41-02 / C41-04：保持关闭。
+- M2 / WP-02：不进入 M3；不提交 Git、不 push；生产数据库与生产环境未触碰。
+
+---
+
+## 55. 2026-10-27 C41-03 §54 复验结论（Codex）
+
+> 验收范围：按 §53.5 在当前 Codex 执行环境复跑 `exit`、未捕获异常和正常完整 smoke 两轮。仅临时切换 `config/db.php` 到隔离库，运行后已恢复；未修改业务代码，未提交 Git、未 push，未操作生产数据库或生产环境。
+
+### 55.1 结论
+
+**C41-03：PASS，关闭。**
+
+**M2 / WP-02：PASS，可标记完成。**
+
+§54 已完成 §53.4 推荐的根因修复。自起后端现在通过数组命令和 `bypass_shell => true` 直接启动，`proc_open PID` 与实际监听 PID 一致；清理以 `proc_terminate()` 为主，不再依赖当前环境中会返回 `Access denied` 的 `taskkill`。
+
+### 55.2 四路径实测
+
+| 轮次 | 路径 | 动态端口 | proc_open PID | 实际监听 PID | 耗时 | 退出码 | 清理结果 | 业务结果 |
+|---|---|---|---:|---:|---:|---:|---|---|
+| 1 | `SMOKE_EXIT_AFTER_START=exit` | 60522 | 14308 | **14308（相等）** | 6.0s | 1 | 端口已释放，无 LISTENING | 退出钩子 |
+| 2 | `SMOKE_EXIT_AFTER_START=throw` | 62430 | 19088 | **19088（相等）** | 5.9s | 255 | 端口已释放，无 LISTENING | 未捕获异常钩子 |
+| 3 | 正常完整 smoke | 61046 | 11096 | **11096（相等）** | 24.3s | 0 | 端口已释放，无 LISTENING | PASS=139 FAIL=0 |
+| 4 | 正常完整 smoke | 63392 | 24408 | **24408（相等）** | 24.2s | 0 | 端口已释放，无 LISTENING | PASS=139 FAIL=0 |
+
+四条命令均在合理时间内自行返回，没有人工停止进程：
+
+- `exit` 路径输出 `后端进程清理：OK（端口 60522 已释放，无残留监听）[异常退出路径兜底]`。
+- `throw` 路径输出 `后端进程清理：OK（端口 62430 已释放，无残留监听）[异常退出路径兜底]`，退出码 255 正确表达未捕获异常。
+- 两轮正常 smoke 均输出 `后端进程清理：OK`，各清理 22 行测试数据。
+- 最终 `netstat -ano -p TCP` 复核：60522、62430、61046、63392 及此前回归端口均无 `LISTENING`。
+
+### 55.3 其他复验
+
+- `php -l backend-interface-yii2.0.55/scripts/smoke.php`：PASS。
+- `node tools/idempotency-core-tests.js`：**PASS=43 FAIL=0**。
+- `node tools/sync-idempotency-core.js --check`：收银端 POS、顾客 H5、点餐宝、KDS 四份副本全部一致。
+- `config/db.php` 已恢复为 `dbname=CashRegister`，SHA-256 为
+  `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC`，文件无未提交差异。
+
+### 55.4 里程碑状态
+
+- C41-01 / C41-02 / C41-03 / C41-04：**全部关闭**。
+- C40-01～C40-06：此前阻断项均已关闭。
+- M2 / WP-02：**PASS**。
+- 浏览器级并发回执测试仍按既有计划留到 M5 前补齐，不属于本轮 C41-03 或 M2 阻断项。
+- 本轮未提交 Git、未 push、未进入 M3、未发布；下一步需用户明确授权后才能执行 M3 或提交发布流程。
+
+---
+
+## 56. 2026-10-27 M3 规划侧实施（WP-03 Planner / WP-04 Outbox Worker / WP-07 ESC-POS）
+
+> 授权边界：仅 M3（WP-03/04/07），不进入 M4/M5；不修改 P1 规则迁移、旧 stall_id 解析层、生产数据；
+> 只使用隔离库 cashregister_m2_20261027 开发验证；保持 M2 smoke 异常退出清理能力；不提交 Git、不 push。
+
+### 56.1 新增文件（4 个 + 1 配置改动）
+
+| 文件 | 内容 |
+|---|---|
+| `print/ReceiptJsonBuilder.php` | receipt_json 公共生成器（R-3.5 单一数据源）。M2 `TblgoodsPrinterTrait::buildReceiptJson()` 已改为委托本类（口径一份，schema 与 E_PAYLOAD_INVALID 硬校验零改动）。零外部依赖（无 Yii/PDO），web / console / smoke 三处可独立加载 |
+| `print/PrintPlanner.php` | 目标解析与规划落库（PDO 直连，事务无关——调用方持锁开事务）。四层解析：①显式 stallId → ②stall_item_map 例外（exclude 剔除/add 追加）→ ③分类矩阵（stall_category_map）→ ④默认档口=本店启用中的网口打印机兜底（legacy kitchenFallbackTarget 同源，target_key=printer:<id>）。**P0 严禁读取 tbl_products.stall_id**（有专项反证断言）。份数矩阵读 tbl_stalls.copies 现有列（夹取 0~3，0=zero_copies 跳过），不引入 P1 规则列。P0 固定 split_mode=stall/set_menu_split=legacy → split_bucket='all'。跳过语义 §5.2：auto_print_off/stall_closed/no_printer/printer_disabled/area_filtered/zero_copies/no_target 全量落 plan_items（R-3.3）。plan_items + print_tasks + 事件 plan_status/plan_summary 同事务一次写全（R-3.3/R-3.4）。local 任务六字段齐写（R-3.6）：printer_id/local_name/route='local'/payload_format='receipt_json'/payload_version=1/target_agent_id（P0 无 bound_machine_code 列恒 ''）。无目标事件 plan_status='skipped' 不重试（R-3.7）。feed_lines/bound_machine_code 列存在性检测（P1 列，不存在用默认） |
+| `print/PrintPlanConsumer.php` | 规划消费器。FOR UPDATE SKIP LOCKED 认领 pending 或 claimed+租约过期 → claimed+30s 租约 → 规划；失败 attempts+1 退避 10/30/90s（写 plan_lease_until 作为下次可重试时间，退避到期前不会被认领），3 次后 failed 终态留 plan_error；启动回收租约（claimed+过期 → pending，attempts 保留，退避未到期不动）；beat() upsert `_global_` 心跳行 |
+| `console/controllers/PrintWorkerController.php` | `php yii print-worker/run --batch=20 --interval=2 --once`。启动先回收租约；每个循环都写 `_global_` 心跳（空批也写，C37-02）；stdout 单行 JSON 日志；认领异常退避续跑不退出；--once 跑一批即退 |
+| `config/console.php` | controllerMap 注册 `print-worker`（controllerNamespace 保持 app\commands 不变） |
+| `print/EscPosRenderer.php` | ESC/POS 渲染器（WP-07）。**只排版不取值**——输入必须是 ReceiptJsonBuilder 骨架，items/summary 一律来自骨架字段，禁止另起计价逻辑（R-3.5）。58mm=32 列/80mm=48 列；菜名/规格/金额任一不截断（缩进换行，T-10）；前台类菜名居左+金额居右、规格/加料/口味/SKU 缩进续行；后厨类 legacy 同版式（份数 x 菜名（规格））；feed_lines 由调用方传入（缺省 3，C25-15）；GB18030 编码；RAW 输出不伪造任何设备状态（T-21 status_unknown 口径） |
+
+### 56.2 smoke 新增 G12 断言组（24 条，全绿）
+
+| 组 | 覆盖 |
+|---|---|
+| ① 四层解析+一次写全 | 合成 make 事件（矩阵菜/例外菜/兜底菜/旧字段菜/显式停业菜五行）→ worker 一批 → planned、plan_summary={"planned":3,"skipped":2}、plan_items 5 行全量、stall:S1 net 任务 copies=2、stall:S4 local 任务六字段、printer 兜底任务；旧字段菜（tbl_products.stall_id 指向 USB 档口）仍落默认档口不落 stall:S4（P0 不读旧字段反证）；net 载荷 base64→ESC/POS（init/切刀指令+菜名完整）+ 走纸默认 3 行 |
+| ② 幂等消费 | 二次 run 不重复认领/不新增任务 |
+| ③ 租约回收 | claimed+过期租约 → 重新认领并 planned |
+| ④ 退避与终态 | 损坏载荷事件三次失败：attempts=1→10s 退避 → attempts=2→30s 退避 → failed 终态（plan_error 留痕、租约清空） |
+| ⑤ 空批心跳 | 无 pending 时 worker 空批运行 → `_global_` 行 max(last_beat_at) 前进（C37-02） |
+| ⑥ 渲染探针 | 58/80mm 长菜名（25 字）+长规格（22 字）+金额 99.99 完整渲染（剥 ESC 序列与缩进后全文连续）+ 走纸 3 行 + 切刀；58mm 每行显示宽度 ≤32 列 |
+| ⑦ Planner 探针 | loadFallback=启用中网口打印机兜底；printerDestination：USB 档口 → route=local+local_name |
+
+### 56.3 验证结果
+
+- 隔离库 smoke 连跑 **三轮 PASS=163 FAIL=0**（M2 的 139 条 + G12 新增 24 条），每轮自清测试数据，端口动态分配且每轮确认释放（60942/49304/52154/50910/55287 全部无 LISTENING）。
+- `node tools/idempotency-core-tests.js` PASS=43；`node tools/spec-core-tests.js` PASS=68（M2 回归无影响）。
+- 改动/新增 PHP 全部 `php -l` 通过；`php yii print-worker/run --once` 在隔离库可直接运行。
+- 隔离库终态：tbl_print_events=0、tbl_print_plan_items=0、G12 fixtures（档口/打印机/矩阵行）=0、心跳行=0（自清）；tbl_print_tasks=78 为既有 legacy 基线（本轮零新增残留）。
+- `config/db.php` 每轮临时切换后已还原，SHA-256 = `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC`。
+
+### 56.4 冻结项与边界
+
+- 冻结项零改动：db/migrations、db/schema.sql、docs/、CashRegister/PrintAgent.cs 均不在本轮改动清单（M2 业务文件的 M2 部分未动，TblgoodsPrinterTrait 仅 buildReceiptJson 方法体收敛为委托）。
+- M2 smoke 异常退出清理能力保持：SMOKE_EXIT_AFTER_START=exit/throw 钩子与 cleanupBackend 未触碰，本轮三轮 smoke 均正常退出且无端口残留。
+- 不提交 Git、不 push；生产数据库与生产环境未触碰。
+
+### 56.5 实施口径备忘（codex 复验关注点）
+
+1. **默认档口的 P0 口径**：P0 无默认档口列（属 P1），按用户实施指令与 legacy 行为实现为「本店启用中的网口打印机兜底（is_default 优先，target_key=printer:<id>）」——与 stallKitchenPrint 的 `__default` 兜底同源，行为零改动；兜底只补「未配置」，不补「被规则排除」（legacy 同源）。
+2. **失败退避的存储**：tbl_print_events 无 plan_next_try_at 列，退避时间写 plan_lease_until（claimed + 未来租约 = 退避中，认领 SQL 天然不取）；启动回收只复位「租约已过」的行，退避中的行不受影响。
+3. **行级无目标 skip**：整行无候选（无显式/无矩阵/无例外且无兜底）时落 `target_key='none'` + `split_bucket='line:<lineId>'`（保证 uk_item 唯一）；档口级 skip 已记录时不再补行（防双重计数，G12 断言 5 行整）。
+4. **套餐主行**：productId<=0 的行（combo 主行，legacy 不出单）不入规划，不落 plan_items。
+5. **feed_lines/target_agent_id**：P0 无该两列（P1 迁移），Planner 用 SHOW COLUMNS 检测存在性（静态缓存），缺省 feed_lines=3 / target_agent_id=''；P1 迁移应用后自动切换读列，代码无需再改。
+
+### 56.6 状态
+
+- WP-03 / WP-04 / WP-07：实施完成并附 smoke 证据，**待 codex 复验**。
+- M3 验收门槛对照（codex §55 后续指令）：Planner 正确规划且不读旧档口字段（G12 ①/⑦ 反证断言）✓；Worker 并发不重复消费（SKIP LOCKED + ② ）✓；空批仍心跳（⑤）✓；ESC/POS 不截断且数据骨架与 receipt_json 同源（⑥ + R-3.5 单一数据源）✓；「被 C# 原样反序列化」属 M4 WP-08（R-8.6/R-8.7），本轮已保证 local 载荷为契约 §6.3 camelCase schemaVersion=1 结构。
+- M4/M5 未进入；不提交、不推送、不发布。
+
+---
+
+## 57. 2026-10-27 M3 / WP-03+04+07 复验结论（Codex）
+
+> 验收范围：§56 的 Planner、Outbox worker/心跳、ESC/POS 渲染，以及正式 CLI 参数、完整 smoke、真实双 worker 并发。仅临时把 `config/db.php` 指向隔离库，完成后已恢复；未修改业务代码，未提交 Git、未 push，未操作生产数据库或生产环境。
+
+### 57.1 结论
+
+**M3 规划侧：PASS。**
+
+- WP-03 Planner：**PASS**。
+- WP-04 Outbox worker + 心跳：**PASS**。
+- WP-07 ESC/POS 渲染器：**PASS**。
+
+### 57.2 代码核验
+
+| 项 | 结论 | 证据 |
+|---|---|---|
+| 目标解析 | PASS | `PrintPlanner` 按显式 stallId → `stall_item_map` → 分类矩阵 → 网口打印机兜底；源码没有读取 `tbl_products.stall_id`。G12 用旧字段反证确认不依赖该层。 |
+| 一次规划一次写全 | PASS | `planEvent()` 在 Consumer 持有的事务内写 `tbl_print_plan_items`、`tbl_print_tasks` 并回写事件状态；异常由 Consumer 整体回滚。 |
+| 无目标审计 | PASS | 无候选目标落 `target_key=none` / `split_bucket=line:<id>`；计划事件可为 `skipped`，不进入重试。 |
+| local 任务字段 | PASS | `printer_id`、`local_name`、`route=local`、`payload_format=receipt_json`、`payload_version=1`、`target_agent_id` 均落库；P0 未绑定机器时 target_agent_id 为空。 |
+| Outbox 认领 | PASS | `FOR UPDATE SKIP LOCKED`、claimed + 30s 租约、过期租约回收、attempts+1 与退避/终态均有实现和 smoke 证据。 |
+| 心跳 | PASS | 每个循环调用 `beat()`，空批仍刷新 `_global_` 心跳；`processed_total` 累加。 |
+| ESC/POS 同源 | PASS | Planner 先以 `ReceiptJsonBuilder` 生成骨架；net 路由再将该骨架交给 `EscPosRenderer`，渲染器只排版，不重算价格。 |
+| 纸宽与走纸 | PASS | 58mm=32 列、80mm=48 列；长菜名/规格/金额折行不截断；`feed_lines` 默认 3，存在 P1 列时可读取配置。 |
+| RAW 状态语义 | PASS | 渲染器只生成 ESC/POS 字节，不伪造 `paper_out` / `cover_open`；RAW 状态归属后续投递层。 |
+
+### 57.3 实际测试
+
+1. 契约 CLI 参数：
+
+```powershell
+php yii print-worker/run --batch=20 --interval=2 --once
+```
+
+结果：退出码 `0`，0.4 秒返回，stdout 为单行 JSON。
+
+2. 隔离库 `cashregister_m2_20261027` 全量 smoke 两轮：
+
+| 轮次 | 动态端口 | proc/listener PID | 结果 | 退出码 | 端口残留 |
+|---|---|---|---:|---:|---|
+| 1 | 61788 | 22780 / 22780 | PASS=163 FAIL=0 | 0 | 无 LISTENING |
+| 2 | 53045 | 1756 / 1756 | PASS=163 FAIL=0 | 0 | 无 LISTENING |
+
+两轮各清理 22 行业务测试数据，M2 的 139 条与 G12 的 24 条全部通过。
+
+3. 真实双 worker 并发补测（没有被“顺序二次 run”代替）：
+
+- 自造 80 个 pending make 事件及临时网口打印机。
+- 同时启动两个 `print-worker --batch=100 --once` 进程。
+- Worker 1：claimed=80，planned=80；Worker 2：claimed=0。
+- 最终结果：events=80、planned_events=80、failed_events=0、tasks=80、plan_planned=80、distinct_task_event=80。
+- 证明 `SKIP LOCKED + 租约` 下同一事件没有被两个 worker 重复规划或重复建任务。
+- 临时打印机、事件、任务、规划台账、心跳和测试脚本均已清理，隔离库无 `SHC%` 测试残留。
+
+4. 静态与既有回归：
+
+- 新增/修改 PHP 文件 `php -l` 全部通过。
+- `node tools/idempotency-core-tests.js`：PASS=43 FAIL=0。
+- `node tools/spec-core-tests.js`：PASS=68 FAIL=0。
+- `config/db.php` 已恢复为 `dbname=CashRegister`，SHA-256 为
+  `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC`。
+- 61788、53045 无 `LISTENING`。
+
+### 57.4 生产部署前加固建议（不阻塞 M3）
+
+以下两项不影响本轮规划算法与测试结论，但应在进入生产部署前关闭：
+
+1. **Worker 应显式取主库连接**：`PrintWorkerController` 当前使用
+   `Yii::$app->db->getSlavePDO() ?: getPDO()`。当前配置没有从库时会回退主库，但以后启用读写分离时，worker 的认领、心跳和规划回写可能落到只读从库。应将 worker 固定为
+   `Yii::$app->db->getPDO()` / `useMaster()`，明确其写库身份。
+2. **补 SIGTERM 优雅停机**：契约要求收到 SIGTERM 后停止取新批、完成当前批再退出。当前常驻循环没有显式信号处理；崩溃可由 30s 租约恢复，不会丢事件，但部署层仍需补该停机语义与测试。
+
+### 57.5 里程碑状态
+
+- M1：PASS。
+- M2 / WP-02：PASS。
+- **M3 / WP-03+04+07：PASS。**
+- M4 / WP-05+06+08：未开始；需用户另行授权。
+- 本轮未提交、未推送、未发布，生产数据库与生产环境未触碰。
+
+---
+
+## 58. 2026-10-27 M3 收尾：§57.4 两项生产部署前加固（主库 PDO / SIGTERM 优雅停机）
+
+> 范围：仅 `console/controllers/PrintWorkerController.php`（连接获取 + 停机语义）与两个新增测试脚本。
+> 不重构 M3 业务逻辑；不进入 M4；未提交 Git、未 push；生产数据库与生产环境未触碰；只在隔离库
+> `cashregister_m2_20261027` 验证（`config/db.php` 临时切换，跑完还原，SHA-256 与基线一致）。
+
+### 58.1 加固 1：worker 固定主库 PDO（§57.4-1）—— 已完成
+
+- `PrintWorkerController::actionRun()` 连接获取改为 **`Yii::$app->db->getMasterPdo()`**（显式主库）。
+  Planner / Consumer / 心跳全部以该 `$pdo` 注入，认领（FOR UPDATE SKIP LOCKED）、规划回写、
+  心跳因此固定写主库，将来启用读写分离也绝不落只读从库。
+- **API 事实澄清（重要）**：本版本 Yii2 `Connection` 只有 `getMasterPdo()` / `getSlavePdo()`
+  （驼峰），不存在 `getPDO()`。原实现 `getSlavePDO() ?: getPDO()` 依赖两点才侥幸正确：
+  ① PHP 方法名大小写不敏感，`getSlavePDO` 实际解析到 `getSlavePdo`；② `?:` 短路使
+  `getPDO()` 分支从未执行（否则直接 UnknownMethodException）。启用读写分离后原路径会静默
+  落从库——正是 §57.4-1 要消除的隐患，现已消除。
+- 运行时证明（`scripts/test_worker_master_pdo.php`）：给 db 组件临时挂上从库配置后断言
+  `getMasterPdo() !== getSlavePdo()`（两路径指向不同 PDO 实例）且 worker 表达式与主库同源，
+  同时证明旧路径 `getSlavePdo() !== getMasterPdo()`（隐患成立性）。**verdict=PASS**。
+  纯连接对象断言，不落业务表。
+
+### 58.2 加固 2：SIGTERM 优雅停机（§57.4-2）—— 已完成
+
+`PrintWorkerController` 新增：
+
+1. **pcntl 可用（Linux 容器）**：`pcntl_async_signals(true)` + 注册 SIGTERM/SIGINT 处理器 →
+   置位停机标志（`requestStop('signal')`），并向 STDERR 输出 `stop_signal_received`（编排层可
+   确认信号已被接受）。收到信号后：**不再领取新批，当前批完成（含心跳与 JSON 日志）后退出**，
+   退出码 0，末尾输出 `worker_stop` 汇总行（reason/batches/total_claimed/pcntl）。
+2. **Windows / 无 pcntl 环境**：无法在进程内捕获 SIGTERM（PHP Windows 不支持 pcntl，平台限制
+   见 §58.4），提供环境钩子 **`PRINT_WORKER_STOP_AFTER_BATCH=<n>`**——第 n 批结束后触发与
+   信号处理器**完全相同**的 `requestStop('stop_after_batch')` 代码路径，可自动化验证。
+3. **间隔睡眠可中断**：常驻循环的 `sleep(interval)` 拆成 1s 片，逐片 `pcntl_signal_dispatch()`
+   并检查停机标志，避免整段 sleep 拖慢停机响应。
+4. `--once` 模式行为不变（跑一批即退），同样输出 `worker_stop`（reason=once）便于日志归一。
+5. 强杀兜底不变：进程被 SIGKILL / 崩溃时，claimed 事件的 30s 租约到期由下一 worker
+   `recoverExpiredLeases()` 回收，不丢事件（契约 §4.1.3，M3 已验证）。
+
+### 58.3 可验证测试（新增两个回归资产，node/php 直跑、自建自清）
+
+| 脚本 | 验证点 | 结果 |
+|---|---|---|
+| `scripts/test_worker_master_pdo.php` | §58.1 五项连接断言（模拟读写分离） | PASS（exit 0） |
+| `scripts/test_worker_graceful_stop.php` | 造 1 打印机 + 1 档口 + 3 个 pending make 事件 → `PRINT_WORKER_STOP_AFTER_BATCH=1` 常驻启动（interval=8s）→ 断言：批次 1 **完整规划 3 事件**（claimed=3 planned=3）、`worker_stop reason=stop_after_batch batches=1 total_claimed=3`、exit 0、**耗时 0.4s（未进入第二次睡眠，< 8s）**、落库终态 planned=3/tasks=3/claimed=0 | PASS（连跑两轮一致） |
+
+- 两脚本均自建自清（含心跳行：按「现有集合 − 既有快照」只删本次新增），连跑后隔离库
+  GS 测试残留为 0。
+- 平台差异如实申报：本机（Windows）无法注入真实 SIGTERM，钩子与 pcntl 路径共享同一
+  `requestStop()` 实现（代码级同源）；真实信号行为需在 Linux 容器联调时复核（§58.4）。
+
+### 58.4 平台限制说明（如实申报）
+
+1. **Windows 无 pcntl**：PHP 官方不提供 Windows 版 pcntl 扩展，SIGTERM/SIGINT 无法在进程内
+   捕获。生产部署目标是 Linux 容器（pcntl 可用，处理器已注册并经语法/路径验证）；Windows
+   开发机用 `PRINT_WORKER_STOP_AFTER_BATCH` 钩子走同一停机代码路径。Windows 下若被强停，
+   语义等同崩溃，由 30s 租约回收兜底，不丢事件。
+2. **本机 PHP 构建特例（实测发现，供 codex 参考）**：本机 PHP 8.3.33（Windows NTS x64）实测
+   **`exit()` 会跳过 `finally`**（正常结束 / return / 未捕获异常三种路径 finally 均正常执行，
+   仅 exit 不执行）。故 `test_worker_graceful_stop.php` 将结果输出与 `exit()` 置于 finally
+   之后；`scripts/smoke.php` 的 finally 清理不依赖 try 内 exit（exit 在脚本末尾、finally 块外），
+   不受影响。生产 `print/`、`console/` 代码不使用 finally 管理资源（事务回滚走 catch），
+   无同类风险。
+3. 真实 SIGTERM 的端到端验证（Linux 容器内 `kill -TERM` → 观察 worker_stop）列入部署检查单
+   （M5 发布前的分级发布清单），本机无法覆盖，属环境限制而非代码缺口。
+
+### 58.5 回归与验证结果
+
+| 项 | 结果 |
+|---|---|
+| `php -l`（controller + 2 测试脚本 + smoke.php） | 全部通过 |
+| `scripts/test_worker_master_pdo.php` | PASS（五项断言） |
+| `scripts/test_worker_graceful_stop.php` | PASS ×2（0.4s / 自清 0 残留） |
+| `php yii print-worker/run --once --batch=20`（隔离库） | exit 0、1s 返回、单行 JSON + `worker_stop reason=once` |
+| 常驻钩子模式（2 批后停） | 2 批 JSON + `worker_stop reason=stop_after_batch`、exit 0、自行返回 |
+| 全量 smoke ×2（隔离库，动态端口 49300 / 57520） | **PASS=163 FAIL=0** ×2（M2 139 + G12 24），每轮自清 22 行，端口均报「已释放，无残留监听」，`netstat` 复核无 LISTENING |
+| `node tools/idempotency-core-tests.js` | PASS=43 FAIL=0 |
+| `node tools/spec-core-tests.js` | PASS=68 FAIL=0 |
+| 隔离库终态 | events=0、plan_items=0、心跳=0、GS 残留=0；tasks=78 全部为 `legacy%` M2 基线（非本轮残留） |
+| `config/db.php` | 已还原，SHA-256 = `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC` |
+| 动态端口 | 49300 / 57520 无 LISTENING 残留 |
+
+### 58.6 工作区与边界
+
+- 本轮改动：`console/controllers/PrintWorkerController.php`（唯一业务文件）；新增
+  `scripts/test_worker_master_pdo.php`、`scripts/test_worker_graceful_stop.php`。
+  M3 交付物（print/ 四类、Planner/Consumer/Renderer 逻辑、smoke G12）零改动；
+  冻结项（db/migrations、db/schema.sql、docs、PrintAgent.cs）零改动。
+- 未提交 Git、未 push；生产数据库与生产环境未触碰。
+
+### 58.7 状态
+
+- §57.4-1（主库 PDO）：**已关闭**，附运行时证明。
+- §57.4-2（SIGTERM 优雅停机）：**已关闭**（Windows 钩子可验证；Linux 真实信号留部署检查单，
+  见 §58.4-3 平台限制）。
+- M3 / WP-03+04+07：维持 §57 的 PASS；M4 / WP-05+06+08 未开始，需用户另行授权。
+- 本章节待 codex 复验。
+
+---
+
+## 59. 2026-10-27 §58 生产加固复验结论（Codex）
+
+> 验收范围：§58 的主库 PDO 与 SIGTERM 优雅停机。使用隔离库
+> `cashregister_m2_20261027` 运行现有测试，并额外构造“进入首批前已收到停机请求”控制用例。
+> 测试后已恢复 `config/db.php`；未修改业务代码，未提交 Git、未 push，未操作生产环境。
+
+### 59.1 总结论
+
+- §57.4-1 主库 PDO：**PASS，关闭**。
+- §57.4-2 SIGTERM 优雅停机：**FAIL，仍未关闭**。
+- M3 / WP-03+04+07：维持 §57 的 **PASS**。
+- M4 / WP-05+06+08：仍未开始。
+
+### 59.2 主库 PDO 复验
+
+`PrintWorkerController::actionRun()` 已使用：
+
+```php
+$pdo = Yii::$app->db->getMasterPdo();
+```
+
+隔离库运行 `scripts/test_worker_master_pdo.php` 通过：
+
+- `master_is_pdo=true`
+- `slave_is_pdo=true`
+- `master_ne_slave=true`
+- `worker_expr_is_master=true`
+- `old_path_would_hit_slave=true`
+- `verdict=PASS`，退出码 0。
+
+结论：Planner、Consumer、心跳均从该主库 PDO 注入，启用读写分离后不会再落到只读从库。
+
+### 59.3 优雅停机阻断项
+
+| 编号 | 严重度 | 问题 | 证据 | 修复要求 |
+|---|---|---|---|---|
+| C43-01 | 高 | 停机标志在“开始领取下一批”之前没有检查。信号若在批次间隔等待期间到达，worker 仍会进入下一轮，先领取并规划一批，之后才退出 | `PrintWorkerController.php:113` 无条件执行 `$batchNo++`，`:116` 立即 `runBatch()`；`:145` 到批处理结束后才检查 `stopRequested`。信号在 sleep 期间到达时，内层等待循环因标志退出，但外层 `do...while(true)` 不会在顶部停止 | 每轮在 `$batchNo++` / `runBatch()` 之前检查并消化停机标志；存在停机请求时直接结束循环，批次数保持当前已完成批数。补充“批次前/批间等待中收到停机请求时不领取下一批”的回归 |
+
+控制测试复现：
+
+1. 在隔离库造 1 个 pending make 事件及 1 台临时网口打印机。
+2. 在调用 `actionRun()` 之前执行
+   `PrintWorkerController::requestStop('signal')`，模拟进入循环前已收到 SIGTERM。
+3. 实际运行结果：
+
+```text
+batch=1, claimed=1, planned=1
+worker_stop reason=signal batches=1 total_claimed=1
+event_status_after_prestop=planned
+tasks_after_prestop=1
+```
+
+4. 正确语义应为：停机请求已存在 → 不领取新批，事件保持 `pending`、任务数为 0、`batches=0`。
+
+现有 `scripts/test_worker_graceful_stop.php` 的 `PRINT_WORKER_STOP_AFTER_BATCH=1` 用例是在首批已经完成后触发停机并立即 `break`，因此覆盖不到“等待期间收到信号，下一轮顶部未检查”的窗口；该测试 PASS 不能证明 C43-01 已关闭。
+
+### 59.4 必须补的回归
+
+1. **进入首批前已停机**：预先置位 `requestStop('signal')`；断言无批次领取、事件保持 pending、无任务、`worker_stop batches=0`、退出码 0。
+2. **批次间隔等待中停机**：模拟第一批完成后、sleep 期间收到信号；断言等待被打断后不再领取第二批，总批次数仍为 1。
+3. 保留现有“当前批完整执行完再退出”用例，两个语义必须同时成立：
+   - 信号发生在批内：完成当前批再退出；
+   - 信号发生在批间/下一批前：不得再领取新批。
+4. Linux 容器可用 `kill -TERM` 做真实信号联调；Windows 环境可增加与信号处理器同源的测试钩子，但必须覆盖“批前检查”，不能只覆盖“批后停机”。
+
+### 59.5 测试清理与边界
+
+- 复验主库 PDO 测试：PASS，退出码 0。
+- 复验现有优雅停机测试：PASS，0.5 秒完成，当前批 3/3 全处理后退出。
+- 补充的停机前控制测试稳定复现 FAIL；临时事件、任务、规划台账、打印机与心跳均已清理。
+- `config/db.php` 已恢复为 `dbname=CashRegister`，SHA-256 为
+  `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC`。
+- 隔离库 `PS%` 测试残留：events=0、tasks=0、plan_items=0、printers=0、近期心跳=0。
+
+### 59.6 状态
+
+- §57.4-1：**关闭**。
+- §57.4-2 / C43-01：**保持打开**，等待补充批前停机检查与回归。
+- M3 总体维持 **PASS**，因为该缺口属于常驻进程生产加固，不改变 §57 已验证的规划算法结论。
+- M4 未开始；不提交、不推送、不发布。
+
+---
+
+## 60. 2026-10-27 C43-01 修复（§59.4：优雅停机补「批前检查」与三场景回归）
+
+> 改动范围：`console/controllers/PrintWorkerController.php`（停机检查时机）+
+> `scripts/test_worker_graceful_stop.php`（扩为三场景）。不重构 M3 业务逻辑；不进入 M4；
+> 未提交 Git、未 push；生产数据库与生产环境未触碰；只在隔离库验证，`config/db.php`
+> 已还原（SHA-256 与基线一致）。
+
+### 60.1 C43-01 根因与修复
+
+- **根因**（codex §59.3 判断正确）：停机标志只在「当前批完成后」检查，`do...while(true)`
+  顶部无条件 `$batchNo++` + `runBatch()`。信号若在①进入循环前（§59.3 复现场景）或
+  ②批次间隔 sleep 期间到达，外层循环仍会领取并处理一整批后才退出。
+- **修复**：循环顶部（`$batchNo++` / `runBatch()` 之前）增加权威关卡——先
+  `pcntl_signal_dispatch()` 消化 sleep/批处理期间到达的信号，再检查 `stopRequested`，
+  已置位直接 `break`。此时 `batches` 保持已完成批数、`total_claimed` 不增长、事件不领取。
+- **两种语义并存**（§59.4-3）：
+  - ① 信号在**批内**到达 → 完成当前批（已认领事件照常规划+心跳+日志）再退出；
+  - ② 信号在**批前/批间**到达 → 不再领取新批，事件保持 `pending`、`tasks=0`。
+- 循环末尾原有的批后检查保留为快速路径（提前 break 免去一次睡眠），但权威关卡在批前。
+
+### 60.2 测试钩子（与信号处理器代码级同源，仅回归用，生产不设置）
+
+| 钩子 | 模拟场景 | 触发点 |
+|---|---|---|
+| `PRINT_WORKER_PRESTOP=1` | §59.3 复现场景：进入循环前已收到信号 | 信号注册后、循环前 `requestStop('signal')` |
+| `PRINT_WORKER_SIGNAL_DURING_SLEEP=<n>` | §59.4-2：第 n 批的间隔睡眠期间信号到达 | 第 n 批 sleep 第一片后 `requestStop('signal')` |
+| `PRINT_WORKER_STOP_AFTER_BATCH=<n>` | 信号在批完成后到达（§58 原用例） | 第 n 批完成后 `requestStop('stop_after_batch')` |
+
+Windows 无 pcntl 无法注入真实 SIGTERM（平台限制 §58.4-1 不变）；三钩子与 pcntl 处理器
+共用同一 `requestStop()` 实现，且按 §59.4-4 覆盖了「批前检查」，不只覆盖「批后停机」。
+
+### 60.3 三场景回归（scripts/test_worker_graceful_stop.php，隔离库自建自清）
+
+| 场景 | 断言 | 结果 |
+|---|---|---|
+| A `batch_then_stop`（3 事件，批内停机，保留） | batches=1、claimed=3、planned=3、tasks=3、事件全 planned、worker_stop `stop_after_batch`、exit 0、0.4s | **PASS** |
+| B `prestop_no_batch`（1 事件，首批前已停机，§59.4-1） | **batches=0、total_claimed=0、事件保持 pending、tasks=0**、worker_stop `reason=signal batches=0`、exit 0 | **PASS** |
+| C `stop_during_interval`（1 事件，间隔睡眠中停机，§59.4-2） | 第 1 批正常处理（batches=1、claimed=1、planned=1、tasks=1、事件 planned）、**等待被打断（1.4s < interval=8s）、不再领取第二批**、worker_stop `reason=signal batches=1`、exit 0 | **PASS** |
+
+- 连跑两轮 TOTAL=PASS（结果一致）；每场景自建自清（打印机/档口/事件/任务/plan_items/心跳新增行），
+  跑完隔离库无 GS 测试残留。
+- §59.4-3 的两个语义同时成立：A/C 证明「批内/当前批完成」语义，B/C 证明「批前/批间不再领取」语义。
+
+### 60.4 其余回归与验证
+
+| 项 | 结果 |
+|---|---|
+| `php -l`（controller + 测试脚本） | 通过 |
+| `scripts/test_worker_master_pdo.php`（§57.4-1 回归） | PASS（五项断言） |
+| `php yii print-worker/run --once --batch=20`（隔离库） | exit 0、`worker_stop reason=once batches=1`（空批心跳属契约 C37-02 正常行为；冒烟产生的心跳行已清理） |
+| 全量 smoke ×2（动态端口 62257 / 49685） | **PASS=163 FAIL=0** ×2，每轮自清 22 行，端口均报「已释放，无残留监听」，`netstat` 复核无 LISTENING |
+| `node tools/idempotency-core-tests.js` | PASS=43 FAIL=0 |
+| `node tools/spec-core-tests.js` | PASS=68 FAIL=0 |
+| 隔离库终态 | events=0、plan_items=0、心跳=0、GS 残留=0；tasks=78 全为 `legacy%` M2 基线 |
+| `config/db.php` | 已还原，SHA-256 = `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC` |
+
+### 60.5 边界与状态
+
+- 本轮改动：`PrintWorkerController.php` 的 `actionRun()` 循环结构（批前停机检查 + 两个回归
+  钩子）；`test_worker_graceful_stop.php` 扩为三场景并修正自身统计 bug（事件状态跨事件累加）。
+  M3 交付物（Planner/Consumer/Renderer、smoke G12）零改动；冻结项零改动。
+- C43-01：修复完成并附三场景回归证据，**待 codex 复验**。
+- M3 / WP-03+04+07：维持 §57/§59 的 PASS；M4 / WP-05+06+08 未开始，需用户另行授权。
+- 未提交 Git、未 push；生产数据库与生产环境未触碰。
+
+---
+
+## 61. 2026-10-27 C43-01 §60 复验结论（Codex）
+
+> 验收范围：`PrintWorkerController` 批前停机检查，以及批内停机、批前停机、批间等待停机
+> 三种语义。使用隔离库运行测试；完成后已恢复 `config/db.php`，未修改业务代码，
+> 未提交 Git、未 push，未操作生产环境。
+
+### 61.1 结论
+
+**C43-01：PASS，关闭。**
+
+**M3 / WP-03+04+07：维持 §57/§59 的 PASS。**
+
+**M4 / WP-05+06+08：未开始。**
+
+### 61.2 代码核验
+
+- `actionRun()` 每轮都在 `$batchNo++` 和 `runBatch()` 之前执行
+  `pcntl_signal_dispatch()` 并检查 `stopRequested`；已停机则直接跳出循环。
+- 信号在批内到达时，不中断已经认领的事件；当前批完成心跳与日志后退出。
+- 信号在批前或间隔等待期间到达时，不再领取下一批。
+- Worker 仍固定使用 `getMasterPdo()` 获取写库连接。
+- 三个测试钩子都调用同一个 `requestStop()`，没有另写一套停机状态机。
+
+### 61.3 三场景实测
+
+`scripts/test_worker_graceful_stop.php` 连续运行两轮，均
+`total_verdict=PASS, scenarios=3`、退出码 0：
+
+| 场景 | 实测 | 结果 |
+|---|---|---|
+| A 批内停机 | 3 事件全部处理；batches=1、claimed=3、planned=3、tasks=3、exit 0 | PASS |
+| B 首批前已停机 | batches=0、claimed=0、tasks=0、事件保持 pending、worker_stop reason=signal | PASS |
+| C 批间等待停机 | 第一批 1/1 完成；1.3 秒中断等待，未领取第二批；batches=1、tasks=1、exit 0 | PASS |
+
+该结果覆盖并关闭了 §59.3 的两个缺口：
+
+- 批前已停机时不再领取首批；
+- 批间等待时收到停机后不再进入下一批。
+
+### 61.4 回归结果
+
+- `scripts/test_worker_master_pdo.php`：PASS（五项断言，退出码 0）。
+- `php yii print-worker/run --once --batch=20`：退出码 0，0.3 秒返回，
+  `worker_stop reason=once batches=1`。
+- 隔离库全量 smoke 两轮：
+  - 端口 50707：PASS=163 FAIL=0，28.2 秒，退出码 0；
+  - 端口 50840：PASS=163 FAIL=0，29.2 秒，退出码 0。
+- 两轮后端 PID 与监听 PID 均一致，端口均确认无 `LISTENING`。
+- `PrintWorkerController`、两个 worker 测试脚本 `php -l` 全部通过。
+- `config/db.php` 已恢复为 `dbname=CashRegister`，SHA-256 为
+  `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC`。
+- 隔离库 `GS%` 事件/任务残留为 0；复验 CLI 产生的临时心跳行已清理。
+
+### 61.5 剩余部署检查
+
+Windows 当前环境没有 pcntl，无法注入真实 `kill -TERM`；三场景钩子与 Linux
+`pcntl_signal` 处理器调用同一个 `requestStop()` 路径，代码级停机语义已通过。
+仍应在 Linux 容器部署前补一次真实 `kill -TERM` 联调，作为部署检查项，
+不属于本轮 C43-01 阻断。
+
+### 61.6 状态
+
+- C43-01：**关闭**。
+- M1：PASS。
+- M2 / WP-02：PASS。
+- M3 / WP-03+04+07：PASS（§57/§59/§61 一致）。
+- M4 / WP-05+06+08：未开始，等待用户明确授权。
+- 本轮未提交、未推送、未发布。
