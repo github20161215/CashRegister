@@ -33,35 +33,11 @@ export function sortCategory(ids) {
   return post('/category/sort', { ids })
 }
 
-// 规格组列表（含规格项）
-export function getSpecGroups(params = {}) {
-  return get('/spec/groups', params)
-}
-
-// 保存规格组
-export function saveSpecGroup(data) {
-  return post('/spec/group-save', data)
-}
-
-// 删除规格组
-export function deleteSpecGroup(id) {
-  return post('/spec/group-delete', { id })
-}
-
-// 加料列表
-export function getAddons(params = {}) {
-  return get('/spec/addons', params)
-}
-
-// 保存加料
-export function saveAddon(data) {
-  return post('/spec/addon-save', data)
-}
-
-// 删除加料
-export function deleteAddon(id) {
-  return post('/spec/addon-delete', { id })
-}
+// 【已移除 2026-10-25】旧规格/加料接口 getSpecGroups / saveSpecGroup / deleteSpecGroup /
+// getAddons / saveAddon / deleteAddon（/spec/*）已随 SpecController 停用删除。
+// 规格与加料统一使用 api/boss.js 的 specList / specSave / addonList / addonSave，
+// 它们按 shop_code + ID 关系表工作，并支持 SKU 组合、库存和上下限；
+// 旧接口会物理删除未提交的规格项，会打断 SKU 组合与历史订单引用，禁止再调用。
 
 // 套餐列表
 export function getComboList(params = {}) {
@@ -85,12 +61,6 @@ export default {
   saveCategory,
   deleteCategory,
   sortCategory,
-  getSpecGroups,
-  saveSpecGroup,
-  deleteSpecGroup,
-  getAddons,
-  saveAddon,
-  deleteAddon,
   getComboList,
   getSoldoutList,
   toggleSoldout

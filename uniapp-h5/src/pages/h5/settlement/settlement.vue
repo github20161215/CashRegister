@@ -251,8 +251,12 @@ export default {
       this.submitting = true
       try {
         // 组装菜品：已选 + 活动赠品（isGift，服务端复核数量）
+        // 规格 / 加料 / SKU 只上送 ID，金额一律由服务端重算（前端价不采信）
         const items = this.st.cart.map(i => ({
-          productId: i.productId, qty: i.qty, spec: i.spec || ''
+          productId: i.productId, qty: i.qty, spec: i.spec || '',
+          specItemIds: i.specItemIds || [],
+          addonItemIds: i.addonItemIds || [],
+          skuId: i.skuId || 0
         }))
         for (const g of this.gifts) {
           items.push({ productId: g.productId, qty: g.giftQty, spec: '', isGift: true })

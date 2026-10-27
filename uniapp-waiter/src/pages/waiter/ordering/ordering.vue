@@ -34,7 +34,8 @@
               class="gcard" :class="{ soldout: g.soldout }"
               @click="openDetail(g)">
           <view class="gicon" :style="{ background: iconBg(g.name) }">
-            <view class="gicon-ball" :style="{ background: iconColor(g.name) }"></view>
+            <image v-if="g.image" class="gthumb" :src="imgUrl(g.image)" mode="aspectFill" />
+            <view v-else class="gicon-ball" :style="{ background: iconColor(g.name) }"></view>
           </view>
           <view class="ginfo">
             <view class="row">
@@ -89,6 +90,7 @@
 <script>
 import { goods, table } from '@/api/index.js'
 import { formatMoney } from '@/utils/money.js'
+import { imgUrl } from '@/api/request.js'
 
 export default {
   data() {
@@ -124,6 +126,7 @@ export default {
     if (this.orderId) this.loadOrder()
   },
   methods: {
+    imgUrl,
     money: formatMoney,
     async loadMenu() {
       try {
@@ -167,14 +170,34 @@ export default {
       const cs = ['#F59E0B', '#EF4444', '#10B981', '#6366F1', '#A855F7']
       return cs[(name || '?').charCodeAt(0) % cs.length]
     },
-    quickAdd(g) {
-      const hit = this.cart.find(c => c.id === g.id && !c.spec)
-      if (hit) hit.qty += 1
-      else this.cart.push({ id: g.id, name: g.name, price: g.price, qty: 1, spec: '', category: g.category })
+    /**
+     * 购物车分组键：同一「菜品 + SKU 组合 + 规格项 + 加料项 + 做法备注」才合并成一行。
+     * 以前只比对 spec 文本，导致「大份」和「大份 + 加蛋」文本相近就串成一行，加料被吃掉。
+     */
+    cartKey(c) {
+      const ids = (c.specItemIds || []).slice().sort((a, b) => a - b).join(',')
+      const aids = (c.addonItemIds || []).slice().sort((a, b) => a - b).join(',')
+      return [c.id, c.skuId || 0, ids, aids, c.specExtra || ''].join('|')
     },
-    // 菜品详情页（规格/口味/备注）回填购物车
+    /** 该菜品是否配了规格组 / 加料组（有就必须先选再入单） */
+    hasPick(g) {
+      return !!((g.specGroups && g.specGroups.length) || (g.addonGroups && g.addonGroups.length))
+    },
+    quickAdd(g) {
+      // 带规格 / 加料的菜品先进详情页选，避免下单后被服务端必选校验拦回来
+      if (this.hasPick(g)) { this.openDetail(g); return }
+      const key = this.cartKey({ id: g.id, specExtra: '' })
+      const hit = this.cart.find(c => this.cartKey(c) === key)
+      if (hit) hit.qty += 1
+      else this.cart.push({
+        id: g.id, name: g.name, price: g.price, qty: 1, spec: '', specExtra: '',
+        specItemIds: [], addonItemIds: [], skuId: 0, skuName: '', category: g.category
+      })
+    },
+    // 菜品详情页（规格/加料/口味/备注）回填购物车
     quickAddSpec(item) {
-      const hit = this.cart.find(c => c.id === item.id && (c.spec || '') === (item.spec || ''))
+      const key = this.cartKey(item)
+      const hit = this.cart.find(c => this.cartKey(c) === key)
       if (hit) hit.qty += item.qty
       else this.cart.push(item)
     },
@@ -196,8 +219,10 @@ export default {
         uni.showToast({ title: '「' + g.name + '」已估清', icon: 'none' })
         return
       }
+      // 菜品现在带规格组 / 加料组 / SKU 列表，整对象塞 URL 容易超限，改为「ID + 菜单缓存」
+      try { uni.setStorageSync('waiter_menu_cache', this.goodsList) } catch (e) { /* 忽略 */ }
       uni.navigateTo({
-        url: `/pages/waiter/goods-detail/goods-detail?goods=${encodeURIComponent(JSON.stringify(g))}`
+        url: `/pages/waiter/goods-detail/goods-detail?id=${g.id}`
       })
     },
     goTransfer() {
@@ -275,7 +300,9 @@ export default {
 .gicon {
   width: 52px; height: 52px; border-radius: 50%; flex: none;
   display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
 }
+.gthumb { width: 100%; height: 100%; border-radius: 50%; }
 .gicon-ball { width: 22px; height: 22px; border-radius: 50%; }
 .ginfo { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .gname { font-size: 15px; font-weight: 600; color: #111827; margin-right: 8px; }

@@ -18,21 +18,40 @@
     <view class="right">
       <text class="g-name">{{ goods.name }}</text>
       <view class="price-row">
-        <text class="g-price">¥ {{ money(goods.price) }}</text>
+        <text class="g-price">¥ {{ money(unitPrice) }}</text>
         <text v-if="goods.memberPrice" class="g-member">会员价 ¥{{ money(goods.memberPrice) }}</text>
       </view>
+      <text v-if="sku" class="g-sku">
+        {{ sku.name }}<text v-if="sku.useStock"> · 库存 {{ sku.stockQty }}</text>
+      </text>
+      <text v-else-if="goods.skuMode" class="g-sku warn">请选择规格组合</text>
 
-      <!-- 规格（后端 spec 支持「A/B/C」斜杠多档） -->
-      <view v-if="specOptions.length" class="spec-group">
+      <!-- 规格组：来自「商品 → 规格管理」，必选/多选/上下限/加价都以后端配置为准 -->
+      <view v-for="g in specGroups" :key="g.id" class="spec-group">
         <view class="sg-head">
-          <text class="sg-title">规格</text>
-          <text class="sg-req">必选 1 项</text>
+          <text class="sg-title">{{ g.name }}</text>
+          <text class="sg-req">{{ groupTag(g) }}</text>
         </view>
         <view class="opt-row">
-          <view v-for="(o, i) in specOptions" :key="i"
-                class="opt" :class="{ on: chosenSpec === o }"
-                @click="chosenSpec = o">
-            <text>{{ o }}</text>
+          <view v-for="it in g.items" :key="it.id"
+                class="opt" :class="{ on: isSpecOn(g, it.id), off: isSoldout(it.id) }"
+                @click="toggleSpec(g, it.id)">
+            <text>{{ it.name }}{{ priceText(it.priceDiff) }}</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 加料组：以前点餐宝根本选不到加料，只能靠备注口头交代 -->
+      <view v-for="g in addonGroups" :key="'a' + g.id" class="spec-group addon">
+        <view class="sg-head">
+          <text class="sg-title">{{ g.name }}</text>
+          <text class="sg-req">{{ groupTag(g) }}</text>
+        </view>
+        <view class="opt-row">
+          <view v-for="it in g.items" :key="it.id"
+                class="opt" :class="{ on: isAddonOn(g, it.id) }"
+                @click="toggleAddon(g, it.id)">
+            <text>{{ it.name }}{{ priceText(it.price) }}</text>
           </view>
         </view>
       </view>
@@ -85,6 +104,8 @@
 
 <script>
 import { formatMoney } from '@/utils/money.js'
+// 规格 / SKU 核心算法：与收银端、顾客 H5 共用同一份（由 tools/sync-spec-core.js 同步）
+import SpecSkuCore from '@/common/spec-sku-core.js'
 
 const TASTES = ['不要香菜', '少油', '少辣', '加辣', '微辣', '中辣', '特辣', '免葱', '免蒜']
 
@@ -92,8 +113,11 @@ export default {
   data() {
     return {
       goods: {},
-      specOptions: [],
-      chosenSpec: '',
+      // 规格组 / 加料组来自后端 pos-menu（按 ID 关系下发）；老菜品回落到 spec 文本合成一个组
+      specGroups: [],
+      addonGroups: [],
+      sel: {},          // 规格组 id → 规格项 id（单选）/ [规格项 id]（多选）
+      addonSel: {},
       tasteOptions: TASTES,
       chosenTastes: [],
       remark: '',
@@ -101,10 +125,31 @@ export default {
     }
   },
   computed: {
-    unitPrice() {
-      // 选择了会员价则按会员价（服务员协助顾客时直接展示会员价）
-      return this.goods.memberPrice != null ? this.goods.memberPrice : this.goods.price
+    /** 组装成共用模块认识的产品形状（本页的规格组 / 加料组是分别取的数据） */
+    coreProduct() {
+      const g = this.goods || {}
+      return {
+        id: g.id, name: g.name, category: g.category,
+        price: g.price, memberPrice: g.memberPrice,
+        skuMode: !!(g.skuMode || g.priceMode === 'sku'),
+        specGroups: this.specGroups, addonGroups: this.addonGroups,
+        skus: g.skus || [],
+        useStock: g.useStock, stockQty: g.stockQty
+      }
     },
+    /** 规格组 + 加料组的归一化结构 */
+    coreGroups() { return SpecSkuCore.normalizeGroups(this.coreProduct) },
+    /** 规格/加料分别建映射；核心模块用类型前缀避免两组 ID 同号互相覆盖 */
+    coreContext() { return SpecSkuCore.buildContext(this.coreProduct, this.sel, this.addonSel) },
+    /** 按 SKU 定价时：已选的「参与 SKU」规格项拼 comboKey 命中组合 */
+    sku() { return SpecSkuCore.findSelectedSku(this.coreProduct, this.coreContext.selection) },
+    /** 该规格项对应的所有组合都售罄 → 置灰，避免选了才发现没货 */
+    soldoutItems() { return SpecSkuCore.skuSoldoutMap(this.coreProduct) },
+    priceInfo() {
+      // 点餐宝一直按会员价展示；实收仍由服务端重算
+      return SpecSkuCore.calculateDisplayPrice(this.coreContext, true)
+    },
+    unitPrice() { return this.priceInfo.unitPrice },
     ballBg() {
       return ['#FEF3E2', '#FDE8E8', '#E8F5EE', '#EEF2FF', '#F3E8FF'][(this.goods.name || '?').charCodeAt(0) % 5]
     },
@@ -113,21 +158,108 @@ export default {
     }
   },
   onLoad(options) {
-    try {
-      this.goods = JSON.parse(decodeURIComponent(options.goods || '{}'))
-    } catch (e) { this.goods = {} }
-    // 解析规格档位：「小份/标准/大份」
-    const spec = (this.goods.spec || '').trim()
-    if (spec.indexOf('/') > -1) {
-      this.specOptions = spec.split('/').map(s => s.trim()).filter(Boolean)
-      if (this.specOptions.length) this.chosenSpec = this.specOptions[0]
-    } else if (spec) {
-      this.specOptions = [spec]
-      this.chosenSpec = spec
+    // 优先从点餐页缓存按 id 取（整对象塞 URL 会超限）；老链路仍兼容 goods 参数
+    let g = null
+    if (options.id) {
+      try {
+        const list = uni.getStorageSync('waiter_menu_cache') || []
+        g = list.filter(x => String(x.id) === String(options.id))[0] || null
+      } catch (e) { g = null }
     }
+    if (!g) {
+      try { g = JSON.parse(decodeURIComponent(options.goods || '{}')) } catch (e) { g = {} }
+    }
+    this.goods = g || {}
+
+    const gs = this.goods.specGroups || []
+    if (gs.length) {
+      this.specGroups = gs.map(g => ({
+        id: g.id, name: g.name, multi: !!g.multi, required: !!g.required,
+        inSku: !!g.inSku, minSel: Number(g.minSel) || 0, maxSel: Number(g.maxSel) || 0,
+        legacy: false,
+        items: (g.items || []).map(it => ({
+          id: it.id, name: it.name, priceDiff: Number(it.priceDiff) || 0, isDefault: !!it.isDefault
+        }))
+      }))
+    } else {
+      // 老数据兜底：spec 文本「小份/标准/大份」当作一个单选规格组。
+      // 这类组没有真实规格项 ID，只出文本不参与 specItemIds 上送。
+      const spec = String(this.goods.spec || '').trim()
+      const arr = (spec.indexOf('/') > -1 ? spec.split('/') : (spec ? [spec] : []))
+        .map(s => s.trim()).filter(Boolean)
+      if (arr.length) {
+        this.specGroups = [{
+          id: 0, name: '规格', multi: false, required: true, inSku: false,
+          minSel: 0, maxSel: 0, legacy: true,
+          items: arr.map((n, i) => ({ id: -(i + 1), name: n, priceDiff: 0, isDefault: i === 0 }))
+        }]
+      }
+    }
+    this.addonGroups = (this.goods.addonGroups || []).map(g => ({
+      id: g.id, name: g.name, multi: !!g.multi, required: !!g.required,
+      minSel: Number(g.minSel) || 0, maxSel: Number(g.maxSel) || 0, legacy: false,
+      items: (g.items || []).map(it => ({ id: it.id, name: it.name, price: Number(it.price) || 0 }))
+    }))
+    this.resetSel()
   },
   methods: {
     money: formatMoney,
+    /** 默认选中：优先组内「默认项」，其次不加价那档，都没有才留空等服务员选 */
+    resetSel() {
+      const sel = {}
+      this.specGroups.forEach(g => {
+        if (g.multi) { sel[g.id] = []; return }
+        const def = g.items.filter(it => it.isDefault)[0]
+        const zero = g.items.filter(it => it.priceDiff === 0)[0]
+        sel[g.id] = (def || zero) ? (def || zero).id : 0
+      })
+      this.sel = sel
+      const as = {}
+      this.addonGroups.forEach(g => { as[g.id] = g.multi ? [] : 0 })
+      this.addonSel = as
+    },
+    priceText(d) {
+      const n = Number(d) || 0
+      if (!n) return ''
+      return n > 0 ? ' +¥' + n : ' -¥' + Math.abs(n)
+    },
+    groupTag(g) {
+      let t = g.multi ? '可多选' : (g.required ? '必选 1 项' : '可选')
+      if (g.minSel || g.maxSel) t += '（' + (g.minSel || 0) + '~' + (g.maxSel || '不限') + '）'
+      if (g.inSku) t += ' · 决定价格'
+      return t
+    },
+    isSpecOn(g, id) {
+      const v = this.sel[g.id]
+      return g.multi ? (v || []).indexOf(id) >= 0 : v === id
+    },
+    isAddonOn(g, id) {
+      const v = this.addonSel[g.id]
+      return g.multi ? (v || []).indexOf(id) >= 0 : v === id
+    },
+    isSoldout(id) { return !!this.soldoutItems[id] },
+    toggleSpec(g, id) {
+      if (g.multi) {
+        const arr = (this.sel[g.id] || []).slice()
+        const i = arr.indexOf(id)
+        if (i >= 0) arr.splice(i, 1); else arr.push(id)
+        this.sel[g.id] = arr
+      } else {
+        this.sel[g.id] = this.sel[g.id] === id ? 0 : id
+      }
+      this.sel = Object.assign({}, this.sel)   // 换引用触发视图更新
+    },
+    toggleAddon(g, id) {
+      if (g.multi) {
+        const arr = (this.addonSel[g.id] || []).slice()
+        const i = arr.indexOf(id)
+        if (i >= 0) arr.splice(i, 1); else arr.push(id)
+        this.addonSel[g.id] = arr
+      } else {
+        this.addonSel[g.id] = this.addonSel[g.id] === id ? 0 : id
+      }
+      this.addonSel = Object.assign({}, this.addonSel)
+    },
     toggleTaste(o) {
       const i = this.chosenTastes.indexOf(o)
       if (i > -1) this.chosenTastes.splice(i, 1)
@@ -135,25 +267,44 @@ export default {
     },
     qtyMinus() { if (this.qty > 1) this.qty -= 1 },
     qtyPlus() { if (this.qty < 99) this.qty += 1 },
-    buildSpecText() {
-      const parts = []
-      if (this.chosenSpec) parts.push(this.chosenSpec)
-      if (this.chosenTastes.length) parts.push(this.chosenTastes.join('、'))
-      if (this.remark.trim()) parts.push(this.remark.trim())
-      return parts.join(' · ')
+    /** 已选项 → 名称与 ID（老文本组不产生 ID，避免服务端归属校验失败） */
+    pickResult() {
+      const ctx = this.coreContext
+      return SpecSkuCore.collectSelectionIds(ctx.groups, ctx.selection)
+    },
+    /** 必选 / 单选 / 上下限前置校验（服务端还会再拦一遍） */
+    validate() {
+      const ctx = this.coreContext
+      const v = SpecSkuCore.validateSelections(ctx.groups, ctx.selection, {
+        skuMode: SpecSkuCore.isSkuMode(this.coreProduct),
+        sku: this.sku
+      })
+      return v.ok ? '' : v.message
     },
     addToCart() {
+      const err = this.validate()
+      if (err) { uni.showToast({ title: err, icon: 'none' }); return }
+      const r = this.pickResult()
+      const extraParts = []
+      if (this.chosenTastes.length) extraParts.push(this.chosenTastes.join('、'))
+      if (this.remark.trim()) extraParts.push(this.remark.trim())
+      const spec = r.specNames.concat(r.addonNames, extraParts).join(' · ')
+
       const pages = getCurrentPages()
       const prev = pages[pages.length - 2]
-      const specText = this.buildSpecText()
       if (prev && prev.quickAddSpec) {
-        // 回点餐页并入购物车
+        // 回点餐页并入购物车：只送 ID，金额由服务端重算
         prev.quickAddSpec({
           id: this.goods.id,
           name: this.goods.name,
           price: this.unitPrice,
           qty: this.qty,
-          spec: specText,
+          spec: spec,
+          specExtra: extraParts.join(' · '),
+          specItemIds: r.specItemIds,
+          addonItemIds: r.addonItemIds,
+          skuId: this.sku ? this.sku.id : 0,
+          skuName: this.sku ? this.sku.name : '',
           category: this.goods.category
         })
       }
@@ -211,6 +362,13 @@ export default {
   background: #fff;
 }
 .opt.on { border-color: #2563EB; background: #EFF5FF; color: #2563EB; font-weight: 600; }
+/* 组合售罄：置灰但不禁用，避免服务员以为页面坏了 */
+.opt.off { opacity: .45; text-decoration: line-through; }
+/* 加料组与规格组视觉区分：加料只加钱，不参与 SKU 组合定价 */
+.spec-group.addon .sg-title { color: #C2410C; }
+.spec-group.addon .opt.on { border-color: #F59E0B; background: #FFF7ED; color: #C2410C; }
+.g-sku { display: block; margin-top: 8px; font-size: 12px; color: #2563EB; }
+.g-sku.warn { color: #D97706; }
 
 .remark-input {
   margin-top: 10px; width: 100%; min-height: 44px;

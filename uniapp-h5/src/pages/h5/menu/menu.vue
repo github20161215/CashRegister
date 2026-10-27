@@ -176,16 +176,21 @@ export default {
     switchCat(i) {
       this.activeCat = i
     },
+    // 角标按菜品累加（同一菜品的不同规格组合各占一行，总数要加起来）
     qtyOf(productId) {
-      const it = this.st.cart.find(i => i.productId === productId)
-      return it ? it.qty : 0
+      return this.st.qtyOf(productId)
     },
     inCart(productId) {
-      return !!this.qtyOf(productId)
+      return this.st.qtyOf(productId) > 0
     },
     quickAdd(g) {
       if (g.soldout) {
         uni.showToast({ title: '「' + g.name + '」已估清', icon: 'none' })
+        return
+      }
+      // 带规格 / 加料的菜品必须先进详情页选，否则会被服务端必选校验拦回
+      if ((g.specGroups && g.specGroups.length) || (g.addonGroups && g.addonGroups.length)) {
+        this.openDish(g)
         return
       }
       this.st.addCart({ id: g.id, name: g.name, category: g.category, price: g.price, memberPrice: g.memberPrice, memberDiscount: g.memberDiscount })

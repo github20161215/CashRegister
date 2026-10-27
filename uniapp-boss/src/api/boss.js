@@ -412,6 +412,44 @@ export const boss = {
     return post('tblgoods/boss-addon-save', p)
   },
 
+  /* ==================== 菜品 SKU 组合 ==================== */
+
+  /**
+   * 菜品 SKU 列表（定价模式 + 参与 SKU 的规格组 + 组合清单）
+   * @param {number} productId
+   * @returns {Promise<{productId, productName, priceMode, basePrice, specGroups,
+   *                    comboSize, comboLimit,
+   *                    skus:[{id,comboKey,specItemIds,name,specNames,skuCode,barcode,
+   *                           price,memberPrice,stockQty,useStock,status}]}>}
+   */
+  skuList(productId) {
+    return post('tblgoods/boss-sku-list', { productId })
+  },
+
+  /**
+   * 按「参与 SKU 的单选规格组」生成组合矩阵（已存在的组合不会被覆盖）
+   * @param {number} productId
+   * @returns {Promise<{generated:number,total:number}>}
+   */
+  skuGenerate(productId) {
+    return post('tblgoods/boss-sku-generate', { productId })
+  },
+
+  /**
+   * SKU 批量维护
+   * @param {object} p
+   *   p.productId          菜品 id
+   *   p.priceMode          'unit' | 'sku'（可选，切换定价模式）
+   *   p.action             'save'（默认，按 skus 逐行更新）| 'delete' | 'status' | 'stock-zero'
+   *   p.ids                批量操作时选中的组合 id
+   *   p.on                 action='status' 时的目标状态
+   *   p.skus               [{id, price?, memberPrice?, stockQty?, useStock?, barcode?,
+   *                          skuCode?, status?, sort?}]
+   */
+  skuSave(p = {}) {
+    return post('tblgoods/boss-sku-save', p)
+  },
+
   /** 套餐列表 */
   comboList() {
     return post('tblgoods/boss-combo-list', {})

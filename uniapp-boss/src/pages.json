@@ -196,6 +196,13 @@
       }
     },
     {
+      "path": "pages/boss/sku-manage/sku-manage",
+      "style": {
+        "navigationBarTitleText": "SKU组合",
+        "navigationStyle": "custom"
+      }
+    },
+    {
       "path": "pages/boss/pay-methods/pay-methods",
       "style": {
         "navigationBarTitleText": "结账方式",

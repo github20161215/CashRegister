@@ -132,14 +132,14 @@
           <view class="dt-stat"><view class="ds-label">已等待</view><view class="ds-val hl">{{ detail.waitMin }}:{{ waitSecText }}</view></view>
           <view class="dt-stat"><view class="ds-label">{{ tabName }}</view><view class="ds-val blue">×{{ detail.qty }}</view></view>
         </view>
-        <view class="dt-sec" v-if="detail.spec"><view class="dt-label">规格</view>
-          <view class="dt-tags"><text class="cd-tag on">{{ detail.spec }}</text></view>
+        <view class="dt-sec" v-if="detailSpecList.length"><view class="dt-label">规格</view>
+          <view class="dt-tags"><text class="cd-tag on" v-for="(x, i) in detailSpecList" :key="i">{{ x }}</text></view>
         </view>
-        <view class="dt-sec" v-if="detail.taste"><view class="dt-label">做法</view>
-          <view class="dt-tags"><text class="cd-tag on" v-for="(x, i) in detail.tasteList" :key="i">{{ x }}</text></view>
+        <view class="dt-sec" v-if="detailAddonList.length"><view class="dt-label">加料</view>
+          <view class="dt-tags"><text class="cd-tag addon" v-for="(x, i) in detailAddonList" :key="i">{{ x }}</text></view>
         </view>
-        <view class="dt-sec" v-if="detail.addon"><view class="dt-label">加料</view>
-          <view class="dt-tags"><text class="cd-tag addon" v-for="(x, i) in detail.addonList" :key="i">{{ x }}</text></view>
+        <view class="dt-sec" v-if="detailTasteList.length"><view class="dt-label">做法</view>
+          <view class="dt-tags"><text class="cd-tag on" v-for="(x, i) in detailTasteList" :key="i">{{ x }}</text></view>
         </view>
         <view class="dt-sec" v-if="detail.itemNote"><view class="dt-label">单品备注</view>
           <view class="dt-note">{{ detail.itemNote }}</view>
@@ -235,6 +235,11 @@ const TAB_DEFS = [
 ]
 const STAGE_CN = { prep: '配菜', cook: '制作', serve: '传菜' }
 
+/** 后端规格/加料/做法统一按「·」拼接下发，这里拆成独立标签（兼容旧数据的逗号、顿号） */
+function splitTags(s) {
+  return String(s || '').split(/[·,，、/]/).map((x) => x.trim()).filter(Boolean)
+}
+
 export default {
   data() {
     return {
@@ -284,6 +289,10 @@ export default {
     filterName() {
       return { all: '全部', call: '等叫', cook: '起菜', rush: '催菜', pack: '打包' }[this.filter] || '全部'
     },
+    // 详情弹窗的规格/加料/做法：后端按「·」拼接下发，拆成独立标签才看得清
+    detailSpecList() { return splitTags(this.detail && this.detail.spec) },
+    detailAddonList() { return splitTags(this.detail && this.detail.addon) },
+    detailTasteList() { return splitTags(this.detail && this.detail.taste) },
     filteredByTab() {
       const st = this.currentTabDef.state
       return this.tickets.filter((t) => t.state === st && !t.returned)
@@ -495,11 +504,7 @@ export default {
       return m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5]
     },
     tagsOf(t) {
-      const arr = []
-      if (t.spec) arr.push(t.spec)
-      if (t.taste) t.taste.split(/[,，、]/).forEach((x) => x.trim() && arr.push(x.trim()))
-      if (t.addon) t.addon.split(/[,，、]/).forEach((x) => x.trim() && arr.push(x.trim()))
-      return arr
+      return splitTags(t.spec).concat(splitTags(t.taste), splitTags(t.addon))
     },
 
     async poll() {

@@ -20,7 +20,7 @@ backend-interface-yii2.0.55/web/assets/
 文档/
 **/docs/
 # 版本化根 docs 目录，但仅白名单两份正式交付物（其余 docs 内容仍忽略）
-!docs/
+/docs/
 docs/*
 !docs/立收富-统一打印契约-v1.5-2026-10-26.md
 !docs/立收富-P0编码清单-v1.3-2026-10-27.md
