@@ -831,25 +831,111 @@ CREATE TABLE IF NOT EXISTS `tbl_print_tasks` (
   `shop_code` varchar(32) NOT NULL DEFAULT '' COMMENT '门店',
   `doc_type` varchar(20) NOT NULL DEFAULT 'kitchen' COMMENT 'kitchen/kds/test/qr/oplog/shift',
   `ref` varchar(64) NOT NULL DEFAULT '' COMMENT '订单号/票号/桌号，排查用',
+  `event_id` varchar(40) NOT NULL DEFAULT '' COMMENT '事件ID（由 requestId 派生）',
+  `target_key` varchar(40) NOT NULL DEFAULT '' COMMENT 'stall:<id> / printer:<id>',
+  `ticket_type` varchar(20) NOT NULL DEFAULT '' COMMENT '单据类型 code',
+  `split_bucket` varchar(60) NOT NULL DEFAULT 'all' COMMENT '拆桶键',
   `route` varchar(10) NOT NULL DEFAULT 'net' COMMENT 'net=网口RAW直发; local=本机驱动',
   `printer_id` int unsigned NOT NULL DEFAULT '0' COMMENT '目标打印机ID',
   `target_ip` varchar(64) NOT NULL DEFAULT '' COMMENT '网口打印机IP',
   `target_port` smallint unsigned NOT NULL DEFAULT '9100',
   `local_name` varchar(120) NOT NULL DEFAULT '' COMMENT 'USB/本机打印机系统名',
-  `payload` mediumtext COMMENT 'base64编码的ESC/POS字节流',
+  `target_agent_id` varchar(64) NOT NULL DEFAULT '' COMMENT 'local 任务的目标收银机机器码',
+  `payload` mediumtext COMMENT 'escpos_raw=base64字节流(net) / receipt_json=结构化票面(local)',
+  `payload_format` varchar(20) NOT NULL DEFAULT 'escpos_raw' COMMENT 'escpos_raw=RAW字节(net) / receipt_json=结构化票面(local, 类ReceiptDto)',
+  `payload_version` smallint unsigned NOT NULL DEFAULT 1 COMMENT '载荷结构版本；agent 不支持的版本必须失败保留，禁止降级当文本打印（C27-06）',
+  `exec_state` varchar(12) NOT NULL DEFAULT 'none' COMMENT 'none/intent/done/uncertain（agent 执行台账回报，C27-02；direct worker 写前意图见 C38-02）',
+  `next_try_at` datetime DEFAULT NULL COMMENT '下次可重试时间（退避）',
+  `resolution` varchar(12) NOT NULL DEFAULT '' COMMENT '人工处置结果：printed/not_printed（print-task-resolve，C29-02）',
+  `resolved_by` varchar(64) NOT NULL DEFAULT '' COMMENT '处置人（操作员/机器码）',
+  `resolved_at` datetime DEFAULT NULL COMMENT '处置时间',
   `copies` tinyint unsigned NOT NULL DEFAULT '1',
-  `status` varchar(10) NOT NULL DEFAULT 'pending' COMMENT 'pending/claimed/done/failed/expired',
+  `status` varchar(10) NOT NULL DEFAULT 'pending' COMMENT 'pending/claimed/done/failed/uncertain/expired；uncertain=结果不确定，待人工处置（C29-04）',
   `attempts` tinyint unsigned NOT NULL DEFAULT '0',
-  `last_error` varchar(255) NOT NULL DEFAULT '' COMMENT '最近一次失败原因',
+  `last_error` varchar(255) NOT NULL DEFAULT '' COMMENT '最近一次失败原因；失败分类写结构化前缀 error_code:<码>|<详情>（C38-05）',
   `claimed_by` varchar(64) NOT NULL DEFAULT '' COMMENT '领取任务的机器码',
   `claimed_at` datetime DEFAULT NULL,
   `lease_until` datetime DEFAULT NULL COMMENT '租约到期时间，过期可被重新认领',
   `created_at` datetime NOT NULL,
   `done_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_event_target` (`shop_code`,`event_id`,`target_key`,`ticket_type`,`split_bucket`),
   KEY `idx_shop_status` (`shop_code`,`status`,`id`),
   KEY `idx_lease` (`status`,`lease_until`)
 ) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='打印任务队列';
+
+-- ---------------------------- tbl_print_events（打印事件 Outbox，20261027_01） ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_print_events` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(32) NOT NULL DEFAULT '',
+  `request_id` varchar(64) NOT NULL DEFAULT '' COMMENT '客户端幂等键',
+  `event_id` varchar(40) NOT NULL DEFAULT '' COMMENT '服务端事件ID',
+  `event_type` varchar(20) NOT NULL DEFAULT '',
+  `source_code` varchar(10) NOT NULL DEFAULT 'unknown',
+  `device` varchar(60) NOT NULL DEFAULT '' COMMENT '原始展示名',
+  `biz_type` varchar(20) NOT NULL DEFAULT 'order' COMMENT 'order/recharge/storage/shift/reserve/none',
+  `biz_no` varchar(64) NOT NULL DEFAULT '' COMMENT '非订单票的业务单据号',
+  `order_id` int unsigned NOT NULL DEFAULT 0,
+  `payload` text COMMENT '原始事件 JSON',
+  `payload_hash` char(64) NOT NULL DEFAULT '' COMMENT '请求体 SHA-256，幂等冲突比对（I30-01/C33-05）',
+  `plan_status` varchar(10) NOT NULL DEFAULT 'pending' COMMENT 'pending/claimed/planned/failed/skipped',
+  `plan_attempts` tinyint unsigned NOT NULL DEFAULT 0 COMMENT '规划重试次数',
+  `plan_lease_until` datetime DEFAULT NULL COMMENT '规划租约到期时间',
+  `plan_error` varchar(255) NOT NULL DEFAULT '',
+  `plan_summary` varchar(255) NOT NULL DEFAULT '' COMMENT '计数摘要：{"planned":3,"skipped":2}；明细见 tbl_print_plan_items（C27-01）',
+  `created_at` datetime NOT NULL,
+  `planned_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_request` (`shop_code`,`request_id`),
+  KEY `idx_event` (`shop_code`,`event_id`) COMMENT 'print-plan 按 eventId 查询（I30-02；唯一性仍由 uk_request 保证）',
+  KEY `idx_plan_status` (`plan_status`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='打印事件表（Outbox）';
+
+-- ---------------------------- tbl_print_plan_items（规划逐目标台账，20261027_01，C27-01） ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_print_plan_items` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(32) NOT NULL DEFAULT '',
+  `event_id` varchar(40) NOT NULL DEFAULT '',
+  `target_key` varchar(40) NOT NULL DEFAULT '' COMMENT 'stall:<id> / printer:<id>',
+  `ticket_type` varchar(20) NOT NULL DEFAULT '',
+  `split_bucket` varchar(60) NOT NULL DEFAULT 'all',
+  `decision` varchar(10) NOT NULL DEFAULT 'planned' COMMENT 'planned=已生成任务 / skipped=规则跳过',
+  `skip_reason` varchar(40) NOT NULL DEFAULT '' COMMENT 'auto_print_off/stall_closed/no_printer/printer_disabled/source_filtered/no_target/zero_copies/set_menu_same',
+  `printer_id` int unsigned NOT NULL DEFAULT 0,
+  `route` varchar(10) NOT NULL DEFAULT '' COMMENT 'net/local',
+  `copies` tinyint unsigned NOT NULL DEFAULT 1,
+  `task_id` bigint unsigned NOT NULL DEFAULT 0 COMMENT 'decision=planned 时对应的任务ID',
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_item` (`shop_code`,`event_id`,`target_key`,`ticket_type`,`split_bucket`),
+  KEY `idx_event` (`shop_code`,`event_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='打印计划逐目标台账（含跳过原因）';
+
+-- ---------------------------- tbl_print_worker_heartbeat（Outbox worker 心跳，20261027_01，C27-04/C28-02） ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_print_worker_heartbeat` (
+  `shop_code` varchar(32) NOT NULL DEFAULT '' COMMENT '门店代码；全局行固定 _global_（C28-02）',
+  `worker_id` varchar(64) NOT NULL DEFAULT '' COMMENT '主机名+pid',
+  `last_beat_at` datetime NOT NULL,
+  `last_batch_no` bigint unsigned NOT NULL DEFAULT 0,
+  `processed_total` bigint unsigned NOT NULL DEFAULT 0,
+  `version` varchar(20) NOT NULL DEFAULT '',
+  PRIMARY KEY (`shop_code`,`worker_id`),
+  KEY `idx_beat` (`last_beat_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Outbox worker 心跳（全局一行 + 可选每店一行）';
+
+-- ---------------------------- tbl_client_actions（客户端动作业务幂等，20261027_03，C33-01/C37-04） ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_client_actions` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(32) NOT NULL DEFAULT '',
+  `client_action_id` varchar(64) NOT NULL DEFAULT '' COMMENT '端前缀_uuid：pos_/qr_/waiter_/kds_',
+  `action_type` varchar(30) NOT NULL DEFAULT '' COMMENT 'table-order-submit/kds-flag',
+  `payload_hash` char(64) NOT NULL DEFAULT '' COMMENT '请求体 SHA-256，冲突检测（三态判定：一致返快照/不一致 400 E_ACTION_CONFLICT）',
+  `response_snapshot` text COMMENT '首次成功响应 JSON（最终 {success,message,data}，含 orderKey/pickupNo/orderId，C37-04），命中时原样返回',
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_client_action` (`shop_code`,`client_action_id`),
+  KEY `idx_created` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='客户端动作业务幂等表';
 
 -- ---------------------------- tbl_printers ----------------------------
 CREATE TABLE IF NOT EXISTS `tbl_printers` (
@@ -1224,6 +1310,11 @@ CREATE TABLE IF NOT EXISTS `tbl_stalls` (
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '营业中' COMMENT '营业中/已停业',
   `printer_status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '在线' COMMENT '在线/离线/未绑定/已拆除',
   `auto_print` tinyint(1) NOT NULL DEFAULT '1' COMMENT '档口出单打印开关',
+  `ticket_types` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '制作单' COMMENT '该档口出的单据类型，逗号分隔：制作单,客单',
+  `copies` tinyint NOT NULL DEFAULT '1' COMMENT '每单打印份数 1-5',
+  `areas` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '生效桌台区域，逗号分隔；空=全部区域',
+  `tpl_header` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '自定义票头文字',
+  `tpl_footer` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '自定义票尾文字',
   `offline_minutes` int DEFAULT '0' COMMENT '离线分钟数',
   `today_revenue` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '今日营业额',
   `today_orders` int NOT NULL DEFAULT '0' COMMENT '今日订单数',
@@ -1233,6 +1324,34 @@ CREATE TABLE IF NOT EXISTS `tbl_stalls` (
   UNIQUE KEY `uk_code` (`code`),
   KEY `idx_status` (`status`)
 ) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='档口表';
+
+-- ---------------------------- stall_item_map ----------------------------
+CREATE TABLE IF NOT EXISTS `stall_item_map` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(30) COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT '' COMMENT '所属店铺',
+  `product_id` int unsigned NOT NULL DEFAULT '0' COMMENT '菜品ID tbl_products.id',
+  `stall_id` int unsigned NOT NULL DEFAULT '0' COMMENT '档口ID tbl_stalls.id',
+  `action` varchar(10) COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'add' COMMENT 'add=额外加打 exclude=本档口不打',
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_prod_stall` (`shop_code`,`product_id`,`stall_id`),
+  KEY `idx_stall` (`stall_id`),
+  KEY `idx_shop` (`shop_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='档口单品例外表';
+
+-- ---------------------------- tbl_ticket_templates ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_ticket_templates` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '所属店铺',
+  `stall_id` int unsigned NOT NULL DEFAULT '0' COMMENT '0=全局默认，>0=档口专属',
+  `ticket_type` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'kitchen' COMMENT 'kitchen=制作单 guest=客单',
+  `name` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '模板名称（仅展示用）',
+  `layout` text COLLATE utf8mb4_unicode_ci COMMENT 'JSON：区块顺序/开关/对齐/大字/自定义文字',
+  `enabled` tinyint(1) NOT NULL DEFAULT '1',
+  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_shop_stall_type` (`shop_code`,`stall_id`,`ticket_type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='票据模板表（半自定义）';
 
 -- ---------------------------- tbl_stock ----------------------------
 CREATE TABLE IF NOT EXISTS `tbl_stock` (
