@@ -28,13 +28,11 @@ $config = [
         'db' => $db,
     ],
     'params' => $params,
-    /*
+
+    // WP-04（M3）：Outbox 规划 worker——`php yii print-worker/run --batch=20 --interval=2 --once`
     'controllerMap' => [
-        'fixture' => [ // Fixture generation command line.
-            'class' => 'yii\faker\FixtureController',
-        ],
+        'print-worker' => ['class' => 'app\console\controllers\PrintWorkerController'],
     ],
-    */
 ];
 
 if (YII_ENV_DEV) {
