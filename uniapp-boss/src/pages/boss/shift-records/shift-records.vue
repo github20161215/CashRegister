@@ -7,8 +7,8 @@
       </view>
       <view class="nb-title-wrap">
         <view class="nb-title">
-          <text>交班记录</text>
-          <text v-if="summary.total" class="nb-sub">共 {{ summary.total }} 班</text>
+          <text>{{ $t('boss.shifts.title') }}</text>
+          <text v-if="summary.total" class="nb-sub">{{ $t('boss.shifts.count', { count: summary.total }) }}</text>
         </view>
       </view>
       <view class="nb-right">
@@ -23,22 +23,22 @@
       <view v-if="loaded" class="sum-card">
         <view class="sum">
           <view class="sum-num">{{ summary.total || 0 }}</view>
-          <view class="sum-label">累计班次</view>
+          <view class="sum-label">{{ $t('boss.shifts.total') }}</view>
         </view>
         <view class="sum-div"></view>
         <view class="sum">
           <view class="sum-num c-blue">{{ summary.todayCount || 0 }}</view>
-          <view class="sum-label">今日班次</view>
+          <view class="sum-label">{{ $t('boss.shifts.today') }}</view>
         </view>
         <view class="sum-div"></view>
         <view class="sum">
           <view class="sum-num" :class="summary.diffCount ? 'c-red' : 'c-gray'">{{ summary.diffCount || 0 }}</view>
-          <view class="sum-label">差额异常</view>
+          <view class="sum-label">{{ $t('boss.shifts.diffCount') }}</view>
         </view>
         <view class="sum-div"></view>
         <view class="sum">
           <view class="sum-num c-orange">¥{{ formatMoney(summary.amount) }}</view>
-          <view class="sum-label">累计实收</view>
+          <view class="sum-label">{{ $t('boss.shifts.amount') }}</view>
         </view>
       </view>
 
@@ -52,7 +52,7 @@
             :class="{ on: activeTab === t.key }"
             @click="switchTab(t.key)"
           >
-            <text>{{ t.name }}</text>
+            <text>{{ $t('boss.shifts.' + t.nameKey) }}</text>
           </view>
         </view>
       </scroll-view>
@@ -68,14 +68,14 @@
       <view v-else-if="error && !loaded" class="empty">
         <text class="empty-icon">⚠️</text>
         <text class="empty-text">{{ error }}</text>
-        <button class="retry" @click="refresh">重试</button>
+        <button class="retry" @click="refresh">{{ $t('boss.shifts.retry') }}</button>
       </view>
 
       <!-- 空态 -->
       <view v-else-if="!list.length" class="empty">
         <text class="empty-icon">🧾</text>
-        <text class="empty-text">还没有交班记录</text>
-        <text class="empty-sub">收银机「交接班 · 日结」页确认交班后，记录会出现在这里</text>
+        <text class="empty-text">{{ $t('boss.shifts.empty') }}</text>
+        <text class="empty-sub">{{ $t('boss.shifts.emptyHelp') }}</text>
       </view>
 
       <!-- 记录列表 -->
@@ -87,7 +87,7 @@
               <text class="rec-shift">{{ r.shiftNo }}</text>
             </view>
             <view class="rec-status" :class="r.status === '已交班' ? 'done' : 'open'">
-              {{ r.status }}
+              {{ statusLabel(r.status) }}
             </view>
           </view>
           <view class="rec-meta">
@@ -96,15 +96,15 @@
           </view>
           <view class="rec-nums">
             <view class="rn">
-              <text class="rn-label">实收</text>
+              <text class="rn-label">{{ $t('boss.shifts.actualReceived') }}</text>
               <text class="rn-val">¥{{ formatMoney(r.totalAmount) }}</text>
             </view>
             <view class="rn">
-              <text class="rn-label">实点现金</text>
+              <text class="rn-label">{{ $t('boss.shifts.actualCash') }}</text>
               <text class="rn-val">{{ r.status === '已交班' ? '¥' + formatMoney(r.actualCash) : '—' }}</text>
             </view>
             <view class="rn">
-              <text class="rn-label">差额</text>
+              <text class="rn-label">{{ $t('boss.shifts.difference') }}</text>
               <text
                 v-if="r.status === '已交班'"
                 class="rn-val"
@@ -117,10 +117,10 @@
 
         <!-- 加载更多 -->
         <view v-if="hasMore" class="more" @click="loadMore">
-          <text>{{ loading ? '加载中…' : '加载更多' }}</text>
+          <text>{{ loading ? $t('boss.shifts.loading') : $t('boss.shifts.loadMore') }}</text>
         </view>
         <view v-else-if="list.length" class="end-tip">
-          <text>— 共 {{ total }} 条 —</text>
+          <text>{{ $t('boss.shifts.endCount', { count: total }) }}</text>
         </view>
       </view>
 
@@ -133,11 +133,11 @@
         <view class="dw-head">
           <view class="dw-title">
             <text>{{ detail.cashierName || '—' }} · {{ detail.shiftNo }}</text>
-            <text class="dw-status" :class="detail.status === '已交班' ? 'done' : 'open'">{{ detail.status }}</text>
+            <text class="dw-status" :class="detail.status === '已交班' ? 'done' : 'open'">{{ statusLabel(detail.status) }}</text>
           </view>
           <view class="dw-actions">
             <view class="dw-print" :class="{ printing }" @click="printShift">
-              <text>{{ printing ? '打印中…' : '🖨 打印' }}</text>
+              <text>{{ printing ? $t('boss.shifts.printing') : '🖨 ' + $t('boss.shifts.print') }}</text>
             </view>
             <view class="dw-close" @click="closeDetail">✕</view>
           </view>
@@ -146,35 +146,35 @@
         <scroll-view class="dw-body" scroll-y>
           <view class="dw-meta">
             <text>{{ detail.shopName || detail.shopCode }}</text>
-            <text>{{ detail.openedAt }} ~ {{ detail.closedAt || '进行中' }}</text>
-            <text v-if="detail.remark" class="dw-remark">备注：{{ detail.remark }}</text>
+            <text>{{ detail.openedAt }} ~ {{ detail.closedAt || $t('boss.shifts.inProgress') }}</text>
+            <text v-if="detail.remark" class="dw-remark">{{ $t('boss.shifts.remark', { remark: detail.remark }) }}</text>
           </view>
 
           <!-- 资金对账 -->
           <view class="dw-card">
-            <view class="dw-card-title">资金对账</view>
-            <view class="dw-row"><text>本班实收</text><b class="c-blue">¥{{ formatMoney(detail.totalAmount) }}</b></view>
-            <view class="dw-row"><text>订单（已完成 / 未结清）</text><b>{{ detail.doneCount }} / {{ detail.pendingCount }} 单</b></view>
-            <view class="dw-row"><text>优惠合计</text><b class="c-red">-¥{{ formatMoney(detail.discountTotal) }}</b></view>
+            <view class="dw-card-title">{{ $t('boss.shifts.funds') }}</view>
+            <view class="dw-row"><text>{{ $t('boss.shifts.shiftReceived') }}</text><b class="c-blue">¥{{ formatMoney(detail.totalAmount) }}</b></view>
+            <view class="dw-row"><text>{{ $t('boss.shifts.orders') }}</text><b>{{ $t('boss.shifts.ordersValue', { done: detail.doneCount, pending: detail.pendingCount }) }}</b></view>
+            <view class="dw-row"><text>{{ $t('boss.shifts.discountTotal') }}</text><b class="c-red">-¥{{ formatMoney(detail.discountTotal) }}</b></view>
             <view class="dw-sep"></view>
-            <view class="dw-row"><text>备用金（开班）</text><b>¥{{ formatMoney(detail.openingCash) }}</b></view>
-            <view class="dw-row"><text>现金收入</text><b>+¥{{ formatMoney(detail.cashIncome) }}</b></view>
-            <view class="dw-row"><text>现金支出</text><b class="c-red">-¥{{ formatMoney(detail.cashExpense) }}</b></view>
-            <view class="dw-row"><text>应有现金</text><b>¥{{ formatMoney(detail.expectedCash) }}</b></view>
-            <view class="dw-row"><text>实点现金</text><b>{{ detail.status === '已交班' ? '¥' + formatMoney(detail.actualCash) : '—' }}</b></view>
+            <view class="dw-row"><text>{{ $t('boss.shifts.openingCash') }}</text><b>¥{{ formatMoney(detail.openingCash) }}</b></view>
+            <view class="dw-row"><text>{{ $t('boss.shifts.cashIncome') }}</text><b>+¥{{ formatMoney(detail.cashIncome) }}</b></view>
+            <view class="dw-row"><text>{{ $t('boss.shifts.cashExpense') }}</text><b class="c-red">-¥{{ formatMoney(detail.cashExpense) }}</b></view>
+            <view class="dw-row"><text>{{ $t('boss.shifts.expectedCash') }}</text><b>¥{{ formatMoney(detail.expectedCash) }}</b></view>
+            <view class="dw-row"><text>{{ $t('boss.shifts.countedCash') }}</text><b>{{ detail.status === '已交班' ? '¥' + formatMoney(detail.actualCash) : '—' }}</b></view>
             <view class="dw-row big">
-              <text>差额</text>
+              <text>{{ $t('boss.shifts.difference') }}</text>
               <b v-if="detail.status === '已交班'" :class="Math.abs(detail.diffCash) < 0.01 ? 'c-green' : 'c-red'">
-                {{ diffText(detail.diffCash) }}{{ Math.abs(detail.diffCash) < 0.01 ? '（账实相符）' : (detail.diffCash > 0 ? '（长款）' : '（短款）') }}
+                {{ diffText(detail.diffCash) }}{{ Math.abs(detail.diffCash) < 0.01 ? '（' + $t('boss.shifts.balanced') + '）' : (detail.diffCash > 0 ? '（' + $t('boss.shifts.over') + '）' : '（' + $t('boss.shifts.short') + '）') }}
               </b>
               <b v-else>—</b>
             </view>
-            <view class="dw-row"><text>交班人</text><b>{{ detail.closedByName || '—' }}</b></view>
+            <view class="dw-row"><text>{{ $t('boss.shifts.closedBy') }}</text><b>{{ detail.closedByName || '—' }}</b></view>
           </view>
 
           <!-- 收款方式 -->
           <view class="dw-card">
-            <view class="dw-card-title">收款方式</view>
+            <view class="dw-card-title">{{ $t('boss.shifts.payments') }}</view>
             <view class="dw-row" v-for="(v, k) in detail.payments" :key="k">
               <text>{{ payName(k) }}</text><b>¥{{ formatMoney(v) }}</b>
             </view>
@@ -182,7 +182,7 @@
 
           <!-- 现金支出 -->
           <view class="dw-card" v-if="detail.cashouts && detail.cashouts.length">
-            <view class="dw-card-title">现金支出（{{ detail.cashouts.length }} 笔）</view>
+            <view class="dw-card-title">{{ $t('boss.shifts.cashouts', { count: detail.cashouts.length }) }}</view>
             <view class="dw-row" v-for="(c, i) in detail.cashouts" :key="i">
               <text>{{ c.time }} {{ c.reason }}<template v-if="c.operatorName"> · {{ c.operatorName }}</template></text>
               <b class="c-red">-¥{{ formatMoney(c.amount) }}</b>
@@ -191,16 +191,16 @@
 
           <!-- 订单明细 -->
           <view class="dw-card" v-if="detail.details && detail.details.length">
-            <view class="dw-card-title">订单明细（{{ detail.details.length }} 笔）</view>
+            <view class="dw-card-title">{{ $t('boss.shifts.orderDetails', { count: detail.details.length }) }}</view>
             <view class="dw-row" v-for="(d, i) in detail.details" :key="i">
-              <text>{{ d.time }} {{ d.tableNo || '—' }}桌 {{ d.payMethod || (d.settled ? '已结' : '未结') }}</text>
+              <text>{{ d.time }} {{ d.tableNo ? $t('boss.shifts.tableOrder', { table: d.tableNo }) : '—' }} {{ payName(d.payMethod) || (d.settled ? $t('boss.shifts.settled') : $t('boss.shifts.unsettled')) }}</text>
               <b>¥{{ formatMoney(d.amount) }}</b>
             </view>
           </view>
 
           <!-- 菜品销量 -->
           <view class="dw-card" v-if="detail.sold && detail.sold.length">
-            <view class="dw-card-title">菜品销量（{{ detail.sold.length }} 项）</view>
+            <view class="dw-card-title">{{ $t('boss.shifts.sold', { count: detail.sold.length }) }}</view>
             <view class="dw-row" v-for="(s, i) in detail.sold" :key="i">
               <text>{{ s.name }} ×{{ s.qty }}</text><b>¥{{ formatMoney(s.amount) }}</b>
             </view>
@@ -219,8 +219,8 @@ import { formatMoney } from '@/utils/money.js'
 import { goBackOr } from '@/utils/nav.js'
 
 const PAY_NAMES = {
-  scan: '扫码支付', cash: '现金', card: '银行卡',
-  member: '会员余额', group: '团购券核销', refund: '退款'
+  scan: 'payScan', cash: 'payCash', card: 'payCard',
+  member: 'payMember', group: 'payGroup', refund: 'payRefund'
 }
 
 export default {
@@ -235,10 +235,10 @@ export default {
       shopName: '',
       activeTab: '',
       filterTabs: [
-        { key: '', name: '全部' },
-        { key: '已交班', name: '已交班' },
-        { key: '进行中', name: '进行中' },
-        { key: '__diff__', name: '差额异常' }
+        { key: '', nameKey: 'all' },
+        { key: '已交班', nameKey: 'closed' },
+        { key: '进行中', nameKey: 'ongoing' },
+        { key: '__diff__', nameKey: 'diffCount' }
       ],
       loading: false,
       loaded: false,
@@ -258,8 +258,13 @@ export default {
   methods: {
     formatMoney,
     goBack() { goBackOr('/pages/boss/dashboard/dashboard') },
+    statusLabel(status) {
+      if (status === '已交班') return this.$t('boss.shifts.closed')
+      if (status === '进行中') return this.$t('boss.shifts.ongoing')
+      return status
+    },
     payName(k) {
-      return PAY_NAMES[k] || k
+      return PAY_NAMES[k] ? this.$t('boss.shifts.' + PAY_NAMES[k]) : k
     },
     diffText(v) {
       const n = Math.round((Number(v) || 0) * 100) / 100
@@ -267,7 +272,7 @@ export default {
     },
     fmtRange(r) {
       const open = (r.openedAt || '').substring(11, 16)
-      const close = r.closedAt ? (r.closedAt.substring(5, 16)) : '进行中'
+      const close = r.closedAt ? (r.closedAt.substring(5, 16)) : this.$t('boss.shifts.inProgress')
       return `${open} ~ ${close}`
     },
     switchTab(key) {
@@ -300,14 +305,14 @@ export default {
         this.shopName = d.shopName || ''
         this.loaded = true
       } catch (e) {
-        this.error = (e && e.message) || '加载失败'
+        this.error = (e && e.message) || this.$t('boss.shifts.loadFailed')
       } finally {
         this.loading = false
       }
     },
     async openDetail(r) {
       try {
-        uni.showLoading({ title: '加载中' })
+        uni.showLoading({ title: this.$t('boss.shifts.loading') })
         const d = await boss.shiftDetail(r.id)
         this.detail = d
       } catch (e) {
@@ -325,7 +330,7 @@ export default {
       this.printing = true
       try {
         const res = await boss.shiftPrint({ id: this.detail.id })
-        uni.showToast({ title: `已发送到 ${res.printer && res.printer.name || '打印机'}`, icon: 'none' })
+        uni.showToast({ title: this.$t('boss.shifts.printSent', { printer: (res.printer && res.printer.name) || this.$t('boss.shifts.printerFallback') }), icon: 'none' })
       } catch (e) {
         /* 失败提示已由 request 层统一弹出 */
       } finally {

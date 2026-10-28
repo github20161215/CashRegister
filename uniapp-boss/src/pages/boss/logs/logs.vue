@@ -7,14 +7,14 @@
       </view>
       <view class="nb-title-wrap">
         <view class="nb-title">
-          <text>操作日志</text>
-          <text v-if="summary.total" class="nb-sub">共 {{ summary.total }} 条</text>
+          <text>{{ $t('boss.logs.title') }}</text>
+          <text v-if="summary.total" class="nb-sub">{{ $t('boss.logs.count', { count: summary.total }) }}</text>
         </view>
       </view>
       <view class="nb-right">
         <view class="nb-print" :class="{ busy: printing }" @click="netPrint">
           <lsf-icon name="print" :size="16" />
-          <text>{{ printing ? '打印中' : '打印' }}</text>
+          <text>{{ printing ? $t('boss.logs.printing') : $t('boss.logs.print') }}</text>
         </view>
         <view class="nb-btn" @click="refresh">
           <lsf-icon name="refresh" :size="20" />
@@ -28,22 +28,22 @@
       <view v-if="loaded" class="sum-card">
         <view class="sum">
           <view class="sum-num">{{ summary.total || 0 }}</view>
-          <view class="sum-label">记录总数</view>
+          <view class="sum-label">{{ $t('boss.logs.recordTotal') }}</view>
         </view>
         <view class="sum-div"></view>
         <view class="sum">
           <view class="sum-num c-blue">{{ summary.todayCount || 0 }}</view>
-          <view class="sum-label">今日操作</view>
+          <view class="sum-label">{{ $t('boss.logs.todayOps') }}</view>
         </view>
         <view class="sum-div"></view>
         <view class="sum">
           <view class="sum-num c-orange">{{ summary.importantCount || 0 }}</view>
-          <view class="sum-label">重要记录</view>
+          <view class="sum-label">{{ $t('boss.logs.important') }}</view>
         </view>
         <view class="sum-div"></view>
         <view class="sum">
           <view class="sum-num c-gray">{{ summary.staffCount || 0 }}</view>
-          <view class="sum-label">涉及员工</view>
+          <view class="sum-label">{{ $t('boss.logs.staffCount') }}</view>
         </view>
       </view>
 
@@ -57,7 +57,7 @@
             :class="{ on: r.name === activeRole }"
             @click="switchRole(r.name)"
           >
-            <text class="tab-name">{{ r.name }}</text>
+            <text class="tab-name">{{ r.name === '全部' ? $t('boss.logs.all') : roleLabel(r.name) }}</text>
             <text class="tab-c">{{ r.count }}</text>
           </view>
         </view>
@@ -65,8 +65,8 @@
 
       <view v-if="shopName" class="scope-tip">
         <lsf-icon name="store" :size="13" />
-        <text v-if="scope === 'all'">当前范围：全部门店（含各门店员工）</text>
-        <text v-else>当前范围：{{ shopName }} 的员工操作记录</text>
+        <text v-if="scope === 'all'">{{ $t('boss.logs.scopeAll') }}</text>
+        <text v-else>{{ $t('boss.logs.scopeShop', { shop: shopName }) }}</text>
       </view>
 
       <!-- 骨架屏 -->
@@ -79,10 +79,10 @@
       <!-- 加载失败 -->
       <view v-else-if="error && !loaded" class="empty">
         <view class="empty-ic"><lsf-icon name="warn" :size="26" /></view>
-        <view class="empty-title">操作日志加载失败</view>
+        <view class="empty-title">{{ $t('boss.logs.loadFailed') }}</view>
         <view class="empty-sub">{{ error }}</view>
         <view class="empty-btn" @click="loadLogs(1)">
-          <text>重新加载</text>
+          <text>{{ $t('boss.logs.reload') }}</text>
         </view>
       </view>
 
@@ -90,9 +90,9 @@
         <!-- 空态 -->
         <view v-if="!list.length" class="empty">
           <view class="empty-ic blue"><lsf-icon name="log" :size="26" /></view>
-          <view class="empty-title">暂无操作记录</view>
+          <view class="empty-title">{{ $t('boss.logs.empty') }}</view>
           <view class="empty-sub">
-            {{ activeRole === '全部' ? '本店员工还没有产生操作日志' : `「${activeRole}」角色下暂无操作记录` }}
+            {{ activeRole === '全部' ? $t('boss.logs.emptyAll') : $t('boss.logs.emptyRole', { role: roleLabel(activeRole) }) }}
           </view>
         </view>
 
@@ -102,7 +102,7 @@
             <view class="av" :class="roleCls(it.role)">{{ avatarOf(it.operator) }}</view>
             <view class="who">
               <text class="who-name">{{ it.operator }}</text>
-              <text class="role-tag" :class="roleCls(it.role)">{{ it.role }}</text>
+              <text class="role-tag" :class="roleCls(it.role)">{{ roleLabel(it.role) }}</text>
             </view>
             <text class="log-time">{{ fmtTime(it.time) }}</text>
           </view>
@@ -110,7 +110,7 @@
           <view class="log-act">
             <text class="act-txt">{{ it.action }}</text>
             <text v-if="it.levelText" class="lv-tag" :class="it.level === 'danger' ? 'red' : 'orange'">
-              {{ it.levelText }}
+              {{ levelLabel(it.levelText) }}
             </text>
           </view>
 
@@ -133,19 +133,19 @@
         <view v-if="total > pageSize" class="pager">
           <view class="pg-btn" :class="{ dis: page <= 1 || loading }" @click="goPrev">
             <lsf-icon name="back" :size="15" />
-            <text>上一页</text>
+            <text>{{ $t('boss.logs.previous') }}</text>
           </view>
           <view class="pg-btn" :class="{ dis: page >= pages || loading }" @click="goNext">
-            <text>下一页</text>
+            <text>{{ $t('boss.logs.next') }}</text>
             <lsf-icon name="chev" :size="15" />
           </view>
         </view>
 
         <view class="pager-tip">
-          <text>每页 {{ pageSize }} 条 · 第 {{ page }} / {{ pages }} 页 · 共 {{ total }} 条记录</text>
+          <text>{{ $t('boss.logs.pageInfo', { size: pageSize, page, pages, total }) }}</text>
         </view>
 
-        <view class="ver">日志由服务端实时写入，不可修改</view>
+        <view class="ver">{{ $t('boss.logs.footer') }}</view>
       </template>
     </scroll-view>
   </view>
@@ -207,11 +207,30 @@ export default {
   },
   methods: {
     goBack() { goBackOr('/pages/boss/settings/settings') },
+    roleLabel(role) {
+      const keys = {
+        店长: 'roleManager',
+        收银员: 'roleCashier',
+        服务员: 'roleWaiter',
+        后厨: 'roleKitchen',
+        经理: 'roleManager2',
+        区域经理: 'roleAreaManager',
+        管理员: 'roleAdmin',
+        老板: 'roleBoss',
+        系统: 'roleSystem'
+      }
+      return keys[role] ? this.$t('boss.staff.' + keys[role]) : role
+    },
+    levelLabel(level) {
+      if (level === '重要') return this.$t('boss.logs.levelImportant')
+      if (level === '一般') return this.$t('boss.logs.levelNormal')
+      return level
+    },
 
     async refresh() {
       if (this.loading) return
       await this.reloadCurrent()
-      if (!this.error) uni.showToast({ title: '已刷新', icon: 'none' })
+      if (!this.error) uni.showToast({ title: this.$t('boss.logs.refreshed'), icon: 'none' })
     },
 
     /** 刷新当前页：第 1 页直接重拉，其它页用上一页尾 id 定位，不漂移 */
@@ -251,7 +270,7 @@ export default {
         this.loaded = true
       } catch (e) {
         if (e && e.code === 401) return // request 层已跳登录
-        this.error = (e && (e.message || e.errMsg)) || '网络异常，请稍后重试'
+        this.error = (e && (e.message || e.errMsg)) || this.$t('boss.logs.networkError')
       } finally {
         this.loading = false
       }
@@ -284,11 +303,13 @@ export default {
      */
     netPrint() {
       if (this.printing) return
-      const scopeTip = this.activeRole === '全部' ? '全部记录' : `角色「${this.activeRole}」`
+      const scopeTip = this.activeRole === '全部'
+        ? this.$t('boss.logs.printAll')
+        : this.$t('boss.logs.printRole', { role: this.roleLabel(this.activeRole) })
       uni.showActionSheet({
         itemList: [
-          `打印最近 5 条（${scopeTip}）`,
-          `打印本页 ${this.pageSize} 条（${scopeTip}）`
+          this.$t('boss.logs.printRecent', { count: 5, scope: scopeTip }),
+          this.$t('boss.logs.printPage', { count: this.pageSize, scope: scopeTip })
         ],
         success: (r) => this.doPrint(r.tapIndex === 0 ? 5 : this.pageSize)
       })
@@ -298,7 +319,7 @@ export default {
     async doPrint(limit) {
       if (this.printing) return
       this.printing = true
-      uni.showLoading({ title: '打印中…', mask: true })
+      uni.showLoading({ title: this.$t('boss.shifts.printing'), mask: true })
       try {
         const d = await boss.opLogPrint({
           limit,
@@ -307,8 +328,8 @@ export default {
         })
         uni.hideLoading()
         const n = (d && d.count) || limit
-        const pn = (d && d.printer && d.printer.name) || '网络小票机'
-        uni.showToast({ title: `已打印 ${n} 条 · ${pn}`, icon: 'none', duration: 2200 })
+        const pn = (d && d.printer && d.printer.name) || this.$t('boss.logs.printerFallback')
+        uni.showToast({ title: this.$t('boss.logs.printSent', { count: n, printer: pn }), icon: 'none', duration: 2200 })
       } catch (e) {
         uni.hideLoading()   // 失败原因由请求层统一 toast
       } finally {
