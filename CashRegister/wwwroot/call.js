@@ -25,6 +25,7 @@
     };
 
     function $(id) { return document.getElementById(id); }
+    function T(key, params, fallback) { return App.t(key, params, fallback); }
     function esc(s) { return App.escapeHtml ? App.escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s); }
     function operatorNo() { return App.operatorNo ? App.operatorNo() : ''; }
     function operatorName() { return App.operatorName ? App.operatorName() : ''; }
@@ -32,15 +33,18 @@
 
     function fmtWait(sec) {
         sec = Math.max(0, Number(sec) || 0);
-        if (sec < 60) return sec + ' 秒';
+        if (sec < 60) return T('cashier.call.seconds', { count: sec }, sec + ' 秒');
         var m = Math.floor(sec / 60), s = sec % 60;
-        if (m < 60) return m + ' 分 ' + (s > 0 ? s + ' 秒' : '');
-        return Math.floor(m / 60) + ' 小时 ' + (m % 60) + ' 分';
+        if (m < 60) return T('cashier.call.minutes', { count: m }, m + ' 分') + (s > 0
+            ? ' ' + T('cashier.call.seconds', { count: s }, s + ' 秒') : '');
+        return T('cashier.call.hoursMinutes', { hours: Math.floor(m / 60), minutes: m % 60 },
+            Math.floor(m / 60) + ' 小时 ' + (m % 60) + ' 分');
     }
     function fmtAvg(sec) {
         sec = Math.round(Number(sec) || 0);
         if (sec <= 0) return '—';
-        return (sec / 60).toFixed(1).replace(/\.0$/, '') + ' 分钟';
+        var n = (sec / 60).toFixed(1).replace(/\.0$/, '');
+        return T('cashier.call.minuteShort', { count: n }, n + ' 分钟');
     }
 
     // ===================== 启动 =====================
@@ -62,7 +66,8 @@
     // ===================== 渲染 =====================
     function onData(d) {
         if (!d || !d.success) {
-            $('queueGrid').innerHTML = '<div class="empty-tip">加载失败：' + esc(d && d.message) + '</div>';
+            $('queueGrid').innerHTML = '<div class="empty-tip">' +
+                T('cashier.call.loadFailed', { message: esc(d && d.message) }, '加载失败：' + (d && d.message || '')) + '</div>';
             return;
         }
         var r = d.data || {};
@@ -88,44 +93,50 @@
         var card = $('callingCard');
         if (!c) {
             card.classList.add('idle');
-            $('callLabel').textContent = '暂无叫号';
+            $('callLabel').textContent = T('cashier.call.noCalling', null, '暂无叫号');
             $('callingNo').textContent = '—';
-            $('callingMeta').textContent = '队列空闲 · 点击下方队列卡片开始叫号';
+            $('callingMeta').textContent = T('cashier.call.idleHint', null, '队列空闲 · 点击下方队列卡片开始叫号');
             $('callingActions').hidden = true;
             return;
         }
         card.classList.remove('idle');
-        $('callLabel').textContent = '正在叫号' + (c.callCount > 1 ? ' · 已重复 ' + (c.callCount - 1) + ' 次' : '');
+        $('callLabel').textContent = T('cashier.call.calling', null, '正在叫号') +
+            (c.callCount > 1 ? ' · ' + T('cashier.call.calledTimes', { count: c.callCount - 1 },
+                '已重复 ' + (c.callCount - 1) + ' 次') : '');
         $('callingNo').textContent = c.pickupNo;
         $('callingMeta').textContent = srcLine(c) +
-            (c.cookedAt ? ' · 出餐于 ' + c.cookedAt : '') +
-            ' · 已等待 ' + fmtWait(c.waitSec);
+            (c.cookedAt ? ' · ' + T('cashier.call.cookedAt', { time: c.cookedAt }, '出餐于 ' + c.cookedAt) : '') +
+            ' · ' + T('cashier.call.waited', { time: fmtWait(c.waitSec) }, '已等待 ' + fmtWait(c.waitSec));
         $('callingActions').hidden = false;
     }
 
     function renderQueue() {
         var grid = $('queueGrid');
         if (!state.queue.length) {
-            grid.innerHTML = '<div class="empty-tip" style="grid-column:1/-1;">暂无待取餐订单</div>';
+            grid.innerHTML = '<div class="empty-tip" style="grid-column:1/-1;">' +
+                T('cashier.call.noOrders', null, '暂无待取餐订单') + '</div>';
             return;
         }
         grid.innerHTML = state.queue.map(function (q) {
             var cls = q.status === '已叫号' ? 'called' : (q.status === '待叫号' ? 'ready' : 'making');
             var tag, wait = '';
             if (q.status === '已叫号') {
-                tag = '已叫号' + (q.callCount > 1 ? ' ' + q.callCount + ' 次' : '') + ' · 待取餐';
-                wait = '<div class="queue-wait">已等待 ' + fmtWait(q.waitSec) + '</div>';
+                tag = T('cashier.call.statusCalled', null, '已叫号') +
+                    (q.callCount > 1 ? ' ' + T('cashier.call.statusCalledCount', { count: q.callCount }, q.callCount + ' 次') : '') +
+                    ' · ' + T('cashier.call.statusWaitingPickup', null, '待取餐');
+                wait = '<div class="queue-wait">' + T('cashier.call.waited', { time: fmtWait(q.waitSec) },
+                    '已等待 ' + fmtWait(q.waitSec)) + '</div>';
             } else if (q.status === '待叫号') {
-                tag = '已出餐 · 待叫号';
+                tag = T('cashier.call.statusReady', null, '已出餐 · 待叫号');
             } else {
-                tag = '后厨制作中';
+                tag = T('cashier.call.statusMaking', null, '后厨制作中');
             }
             return '<div class="queue-card ' + cls + ' clickable" onclick="onCardClick(' + q.id + ')">' +
                 '<div class="queue-no">' + esc(q.pickupNo) + '</div>' +
                 '<div class="queue-meta">' + srcLine(q) + '</div>' +
                 '<span class="queue-tag ' + cls + '">' + tag + '</span>' + wait + '</div>';
         }).join('');
-        $('qBadge').textContent = state.total + ' 单';
+        $('qBadge').textContent = T('cashier.call.orderCount', { count: state.total }, state.total + ' 单');
     }
 
     function pageNumbers(pages, cur) {
@@ -150,7 +161,9 @@
         var p = $('pager');
         if (state.pages <= 1) { p.hidden = true; return; }
         p.hidden = false;
-        $('pgInfo').textContent = '共 ' + state.total + ' 条 · 每页 10 条 · ' + state.page + ' / ' + state.pages;
+        $('pgInfo').textContent = T('cashier.call.pageInfo', {
+            total: state.total, page: state.page, pages: state.pages
+        }, '共 ' + state.total + ' 条 · 每页 10 条 · ' + state.page + ' / ' + state.pages);
         $('pgPrev').disabled = state.page <= 1;
         $('pgNext').disabled = state.page >= state.pages;
         $('pgNums').innerHTML = pageNumbers(state.pages, state.page);
@@ -160,20 +173,23 @@
         var s = state.summary;
         $('sumWaiting').textContent = s.waitingCount || 0;
         $('sumAvg').textContent = fmtAvg(s.avgWaitSec);
-        $('bizHours').textContent = '营业时间 ' + (s.businessHours || '—');
-        $('todayPicked').textContent = (s.servedCount || 0) + ' 单';
-        $('todayWaiting').textContent = (s.waitingCount || 0) + ' 单';
+        $('bizHours').textContent = T('cashier.call.businessHours', { hours: s.businessHours || '—' },
+            '营业时间 ' + (s.businessHours || '—'));
+        var countText = function (n) { return T('cashier.call.orderCount', { count: n || 0 }, (n || 0) + ' 单'); };
+        $('todayPicked').textContent = countText(s.servedCount);
+        $('todayWaiting').textContent = countText(s.waitingCount);
         $('todayAvg').textContent = fmtAvg(s.avgWaitSec);
-        $('todayCalling').textContent = (s.callingNotTaken || 0) + ' 单';
+        $('todayCalling').textContent = countText(s.callingNotTaken);
 
         $('recentList').innerHTML = (state.recent.length)
             ? state.recent.map(function (q) {
                 return '<div class="recent-item">' +
                     '<div class="recent-no">' + esc(q.pickupNo) + '</div>' +
                     '<div class="recent-info"><div class="recent-title">' + srcLine(q) + '</div>' +
-                    '<div class="recent-meta">' + esc(q.servedAt) + ' · 等待 ' + fmtWait(q.waitSec) + '</div></div></div>';
+                    '<div class="recent-meta">' + esc(q.servedAt) + ' · ' +
+                    T('cashier.call.waited', { time: fmtWait(q.waitSec) }, '已等待 ' + fmtWait(q.waitSec)) + '</div></div></div>';
             }).join('')
-            : '<div class="recent-meta">今天还没有取餐记录</div>';
+            : '<div class="recent-meta">' + T('cashier.call.noRecent', null, '今天还没有取餐记录') + '</div>';
     }
 
     // ===================== 操作 =====================
@@ -181,7 +197,9 @@
         var q = state.queue.filter(function (x) { return x.id === id; })[0];
         if (!q) return;
         if (q.status === '制作中') {
-            if (App.confirm(q.pickupNo + '（' + q.source + ' · ' + q.tableDisp + '）已做好，标记出餐？')) doCook(id);
+            if (App.confirm(T('cashier.call.confirmCook', {
+                number: q.pickupNo, source: q.source, table: q.tableDisp
+            }, q.pickupNo + '（' + q.source + ' · ' + q.tableDisp + '）已做好，标记出餐？'))) doCook(id);
         } else if (q.status === '待叫号') {
             doCall(id);
         } else if (q.status === '已叫号') {
@@ -229,12 +247,12 @@
     function renderVoiceBtn() {
         var b = $('voiceBtn');
         if (voiceOn()) {
-            b.innerHTML = '🔊 语音播报 已开启';
+            b.innerHTML = '🔊 ' + T('cashier.call.voiceOn', null, '语音播报 已开启');
             b.style.color = '#1677ff';
             b.style.borderColor = '#91caff';
             b.style.background = '#e6f0ff';
         } else {
-            b.innerHTML = '🔇 语音播报 已关闭';
+            b.innerHTML = '🔇 ' + T('cashier.call.voiceOff', null, '语音播报 已关闭');
             b.style.color = '#999';
             b.style.borderColor = '#d9d9d9';
             b.style.background = 'white';
@@ -244,25 +262,32 @@
     window.toggleVoice = function () {
         try { localStorage.setItem('callVoice', voiceOn() ? '0' : '1'); } catch (e) { }
         renderVoiceBtn();
-        App.toast(voiceOn() ? '语音播报已开启' : '语音播报已关闭', 'info');
+        App.toast(voiceOn()
+            ? T('cashier.call.voiceEnabled', null, '语音播报已开启')
+            : T('cashier.call.voiceDisabled', null, '语音播报已关闭'), 'info');
     };
 
     function speak(q) {
         if (!voiceOn() || !q) return;
         // A-018 → 「请A018号顾客到取餐口取餐」
         var no = String(q.pickupNo || '').replace('-', '');
-        App.post({ action: 'pickupSpeak', data: { text: '请' + no + '号顾客到取餐口取餐' } });
+        App.post({ action: 'pickupSpeak', data: {
+            text: T('cashier.call.announcement', { number: no }, '请' + no + '号顾客到取餐口取餐')
+        } });
     }
 
     window.testVoice = function () {
-        App.post({ action: 'pickupSpeak', data: { text: '请A018号顾客到取餐口取餐' } });
-        App.toast('正在试听播报', 'info');
+        App.post({ action: 'pickupSpeak', data: {
+            text: T('cashier.call.announcement', { number: 'A018' }, '请A018号顾客到取餐口取餐')
+        } });
+        App.toast(T('cashier.call.testingSpeech', null, '正在试听播报'), 'info');
     };
 
     // ===================== 设置弹窗 =====================
     window.openSettings = function () {
         $('voiceSwitch').checked = voiceOn();
-        $('setHours').textContent = '营业时间 ' + (state.summary.businessHours || '—');
+        $('setHours').textContent = T('cashier.call.businessHours', { hours: state.summary.businessHours || '—' },
+            '营业时间 ' + (state.summary.businessHours || '—'));
         $('settingsModal').hidden = false;
     };
 
@@ -287,19 +312,20 @@
             onData(msg.data || {});
         } else if (msg.action === 'pickupCookResult') {
             var c = msg.data || {};
-            if (c.success) { App.toast('已出餐，等待叫号', 'success'); load(true); }
-            else App.toast(c.message || '出餐失败', 'error');
+            if (c.success) { App.toast(T('cashier.call.cookSuccess', null, '已出餐，等待叫号'), 'success'); load(true); }
+            else App.toast(c.message || T('cashier.call.cookFailed', null, '出餐失败'), 'error');
         } else if (msg.action === 'pickupCallResult') {
             var k = msg.data || {};
             if (k.success) {
-                App.toast('已叫号 ' + (k.data && k.data.pickupNo || ''), 'success');
+                App.toast(T('cashier.call.callSuccess', { number: k.data && k.data.pickupNo || '' },
+                    '已叫号 ' + (k.data && k.data.pickupNo || '')), 'success');
                 speak(k.data);
                 load(true);
-            } else App.toast(k.message || '叫号失败', 'error');
+            } else App.toast(k.message || T('cashier.call.callFailed', null, '叫号失败'), 'error');
         } else if (msg.action === 'pickupServeResult') {
             var s = msg.data || {};
-            if (s.success) { App.toast('顾客已取餐，辛苦了～', 'success'); load(true); }
-            else App.toast(s.message || '操作失败', 'error');
+            if (s.success) { App.toast(T('cashier.call.serveSuccess', null, '顾客已取餐，辛苦了～'), 'success'); load(true); }
+            else App.toast(s.message || T('cashier.call.operationFailed', null, '操作失败'), 'error');
         }
     });
 })();
