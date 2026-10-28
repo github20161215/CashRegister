@@ -33,9 +33,17 @@
 
     function $(id) { return document.getElementById(id); }
     function esc(s) { return App.escapeHtml ? App.escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s); }
+    function T(key, params, fallback) { return App.t(key, params, fallback); }
     function operatorNo() { return App.operatorNo ? App.operatorNo() : ''; }
     function operatorName() { return App.operatorName ? App.operatorName() : ''; }
     function deviceName() { return App.deviceName ? App.deviceName() : ''; }
+    function unitLabel(value) {
+        var keys = {
+            '瓶': 'bottle', '罐': 'can', '盒': 'box', '件': 'piece',
+            '个': 'item', '箱': 'case'
+        };
+        return keys[value] ? T('cashier.storage.' + keys[value], null, value) : value;
+    }
 
     // ===================== 启动 =====================
     window.addEventListener('DOMContentLoaded', function () {
@@ -55,7 +63,9 @@
     // ===================== 列表 =====================
     function onListResult(d) {
         if (!d || !d.success) {
-            $('recordList').innerHTML = '<div class="empty-tip">加载失败：' + esc(d && d.message) + '</div>';
+            $('recordList').innerHTML = '<div class="empty-tip">' +
+                esc(T('cashier.storage.loadFailed', { message: (d && d.message) || '' },
+                    '加载失败：' + ((d && d.message) || ''))) + '</div>';
             return;
         }
         var r = d.data || {};
@@ -68,6 +78,11 @@
         $('sumStored').textContent = state.summary.stored;
         $('sumTodayIn').textContent = state.summary.todayIn;
         $('sumTodayOut').textContent = state.summary.todayOut;
+        $('storageSummary').innerHTML = T('cashier.storage.summary', {
+            stored: '<b id="sumStored">' + (state.summary.stored || 0) + '</b>',
+            todayIn: '<b id="sumTodayIn">' + (state.summary.todayIn || 0) + '</b>',
+            todayOut: '<b id="sumTodayOut">' + (state.summary.todayOut || 0) + '</b>'
+        }, '在存 ' + state.summary.stored + ' 件 · 今日新存 ' + state.summary.todayIn + ' 件 · 今日取出 ' + state.summary.todayOut + ' 件');
         $('countAll').textContent = state.counts.all;
         $('countStored').textContent = state.counts.stored;
         $('countPicked').textContent = state.counts.picked;
@@ -80,23 +95,26 @@
         var box = $('recordList');
         if (!state.list.length) {
             box.innerHTML = '<div class="empty-tip" style="padding:60px 0;">' +
-                (state.keyword ? '没有匹配的存取记录' : '暂无存取记录，从左侧登记第一单寄存') + '</div>';
+                (state.keyword ? T('cashier.storage.noMatch', null, '没有匹配的存取记录')
+                    : T('cashier.storage.noRecords', null, '暂无存取记录，从左侧登记第一单寄存')) + '</div>';
             return;
         }
         box.innerHTML = state.list.map(function (r) {
             var stored = r.status === '在存';
-            var time = esc(r.storedAt) + ' 存入' + (r.pickedAt ? ' · ' + esc(r.pickedAt) + ' 取出' : '');
+            var time = T('cashier.storage.storedTime', { time: esc(r.storedAt) }, esc(r.storedAt) + ' 存入') +
+                (r.pickedAt ? T('cashier.storage.pickedTime', { time: esc(r.pickedAt) }, ' · ' + esc(r.pickedAt) + ' 取出') : '');
             var action = stored
-                ? '<button class="btn-pick" onclick="pickItem(' + r.id + ')">取出</button>'
-                : '<button class="btn-voucher" onclick="viewVoucher(' + r.id + ')">凭证</button>';
+                ? '<button class="btn-pick" onclick="pickItem(' + r.id + ')">' + T('cashier.storage.pick', null, '取出') + '</button>'
+                : '<button class="btn-voucher" onclick="viewVoucher(' + r.id + ')">' + T('cashier.storage.voucher', null, '凭证') + '</button>';
             return '<div class="record-item' + (stored ? '' : ' done') + '">' +
                 '<div class="record-icon ' + (stored ? 'stored' : 'picked') + '">' + (stored ? '📦' : '✓') + '</div>' +
                 '<div class="record-info">' +
                     '<div class="record-name-row"><span class="record-name">' + esc(r.productName) +
                         (r.spec ? ' <small>' + esc(r.spec) + '</small>' : '') + ' x' + r.quantity + '</span>' +
                         '<span class="record-tag ' + (stored ? 'stored' : 'picked') + '">' + r.status + '</span></div>' +
-                    '<div class="record-meta">' + esc(r.memberName) + ' · ' + esc(r.memberPhone || '未留手机') +
-                        ' · 凭证 ' + esc(r.voucherNo) + '</div>' +
+                    '<div class="record-meta">' + esc(r.memberName) + ' · ' +
+                        esc(r.memberPhone || T('cashier.storage.noPhone', null, '未留手机')) + ' · ' +
+                        T('cashier.storage.voucherNo', { number: esc(r.voucherNo) }, '凭证 ' + esc(r.voucherNo)) + '</div>' +
                 '</div>' +
                 '<div class="record-right">' +
                     '<div class="record-location"><div class="location-name">' + esc(r.location) + '</div>' +
@@ -109,7 +127,11 @@
         var p = $('pager');
         if (state.pages <= 1) { p.hidden = true; return; }
         p.hidden = false;
-        $('pgInfo').textContent = '共 ' + state.total + ' 条 · ' + state.page + ' / ' + state.pages;
+        $('pgInfo').textContent = T('cashier.storage.pageInfo', {
+            total: state.total,
+            page: state.page,
+            pages: state.pages
+        }, '共 ' + state.total + ' 条 · ' + state.page + ' / ' + state.pages);
         $('pgPrev').disabled = state.page <= 1;
         $('pgNext').disabled = state.page >= state.pages;
     }
@@ -194,22 +216,25 @@
 
     function doSave(payload) {
         if (payload.mode === 'member' && !payload.memberId) {
-            App.toast('请先选择会员，或切换为手动登记', 'warn'); return;
+            App.toast(T('cashier.storage.selectMemberFirst', null, '请先选择会员，或切换为手动登记'), 'warn'); return;
         }
         if (payload.mode === 'manual' && !payload.name) {
-            App.toast('姓名必填：无姓名的寄存无法核销', 'warn'); return;
+            App.toast(T('cashier.storage.nameRequiredToast', null, '姓名必填：无姓名的寄存无法核销'), 'warn'); return;
         }
-        if (!payload.location) { App.toast('请选择存放位置', 'warn'); return; }
+        if (!payload.location) { App.toast(T('cashier.storage.locationRequired', null, '请选择存放位置'), 'warn'); return; }
         var empty = payload.items.filter(function (i) { return !i.name; });
-        if (empty.length || !payload.items.length) { App.toast('请填写商品名称', 'warn'); return; }
+        if (empty.length || !payload.items.length) { App.toast(T('cashier.storage.itemRequired', null, '请填写商品名称'), 'warn'); return; }
         App.post({ action: 'saveStorage', data: payload });
     }
 
     function onSaveResult(d) {
-        if (!d || !d.success) { App.toast((d && d.message) || '存入失败', 'error'); return; }
+        if (!d || !d.success) { App.toast((d && d.message) || T('cashier.storage.saveFailed', null, '存入失败'), 'error'); return; }
         var r = d.data || {};
         var first = (r.items && r.items[0]) || {};
-        App.toast('已存入 ' + (r.items || []).length + ' 件 · 凭证 ' + (first.voucherNo || ''), 'success');
+        App.toast(T('cashier.storage.saved', {
+            count: (r.items || []).length,
+            voucher: first.voucherNo || ''
+        }, '已存入 ' + (r.items || []).length + ' 件 · 凭证 ' + (first.voucherNo || '')), 'success');
         // 清空左侧表单
         $('fProduct').value = ''; $('fSpec').value = ''; $('fQty').value = 1; $('fRemark').value = '';
         // 打印凭证（一张，列出全部商品与凭证号）
@@ -264,14 +289,15 @@
     function renderRegLines() {
         var box = $('regLines');
         if (!state.regLines.length) {
-            box.innerHTML = '<div class="empty-tip">暂无商品，搜索品名回车或点「＋ 手填」</div>';
+            box.innerHTML = '<div class="empty-tip">' +
+                T('cashier.storage.emptyLines', null, '暂无商品，搜索品名回车或点「＋ 手填」') + '</div>';
             return;
         }
         box.innerHTML = state.regLines.map(function (l, i) {
             return '<div class="prod-line">' +
                 '<div class="prod-line-main">' +
-                    '<input type="text" class="pl-name" value="' + esc(l.name) + '" placeholder="商品名称" oninput="regEdit(' + i + ',\'name\',this.value)">' +
-                    '<input type="text" class="pl-spec" value="' + esc(l.spec) + '" placeholder="规格（选填）" oninput="regEdit(' + i + ',\'spec\',this.value)">' +
+                    '<input type="text" class="pl-name" value="' + esc(l.name) + '" placeholder="' + T('cashier.storage.itemName', null, '商品名称') + '" oninput="regEdit(' + i + ',\'name\',this.value)">' +
+                    '<input type="text" class="pl-spec" value="' + esc(l.spec) + '" placeholder="' + T('cashier.storage.specOptional', null, '规格（选填）') + '" oninput="regEdit(' + i + ',\'spec\',this.value)">' +
                 '</div>' +
                 '<div class="prod-line-qty">' +
                     '<button onclick="regQty(' + i + ',-1)">−</button>' +
@@ -279,7 +305,7 @@
                     '<button onclick="regQty(' + i + ',1)">＋</button>' +
                     '<select onchange="regEdit(' + i + ',\'unit\',this.value)">' +
                         ['瓶', '罐', '盒', '件', '个', '箱'].map(function (u) {
-                            return '<option' + (u === l.unit ? ' selected' : '') + '>' + u + '</option>';
+                            return '<option value="' + u + '"' + (u === l.unit ? ' selected' : '') + '>' + unitLabel(u) + '</option>';
                         }).join('') +
                     '</select>' +
                     '<button class="pl-del" onclick="regDelLine(' + i + ')">✕</button>' +
@@ -313,7 +339,10 @@
     function pickItem(id) {
         var rec = state.list.filter(function (r) { return r.id === id; })[0];
         if (!rec) return;
-        if (!App.confirm('确认取出「' + rec.productName + ' x' + rec.quantity + '」？')) return;
+        if (!App.confirm(T('cashier.storage.confirmPickNamed', {
+            name: rec.productName,
+            qty: rec.quantity
+        }, '确认取出「' + rec.productName + ' x' + rec.quantity + '」？'))) return;
         App.post({
             action: 'pickStorage',
             data: { id: id, operatorNo: operatorNo(), operatorName: operatorName(), device: deviceName() }
@@ -321,9 +350,13 @@
     }
 
     function onPickResult(d) {
-        if (!d || !d.success) { App.toast((d && d.message) || '取出失败', 'error'); return; }
+        if (!d || !d.success) { App.toast((d && d.message) || T('cashier.storage.pickFailed', null, '取出失败'), 'error'); return; }
         var r = d.data || {};
-        App.toast('已取出：' + (r.productName || '') + ' x' + (r.quantity || 1) + '（' + (r.voucherNo || '') + '）', 'success');
+        App.toast(T('cashier.storage.pickedSuccess', {
+            name: r.productName || '',
+            qty: r.quantity || 1,
+            voucher: r.voucherNo || ''
+        }, '已取出：' + (r.productName || '') + ' x' + (r.quantity || 1) + '（' + (r.voucherNo || '') + '）'), 'success');
         closeModal('scanModal');
         load();
     }
@@ -336,7 +369,7 @@
 
     function submitScan() {
         var v = $('scanCode').value.trim();
-        if (!v) { App.toast('请输入或扫描凭证号', 'warn'); return; }
+        if (!v) { App.toast(T('cashier.storage.scanRequired', null, '请输入或扫描凭证号'), 'warn'); return; }
         App.post({
             action: 'pickStorage',
             data: { voucherNo: v, operatorNo: operatorNo(), operatorName: operatorName(), device: deviceName() }
@@ -349,14 +382,15 @@
         if (!rec) return;
         state.voucher = rec;
         $('voucherBody').innerHTML =
-            '<div class="vch-row"><span>凭证号</span><b>' + esc(rec.voucherNo) + '</b></div>' +
-            '<div class="vch-row"><span>存入人</span><b>' + esc(rec.memberName) + (rec.memberPhone ? ' · ' + esc(rec.memberPhone) : '') + '</b></div>' +
-            '<div class="vch-row"><span>商品</span><b>' + esc(rec.productName) + (rec.spec ? '（' + esc(rec.spec) + '）' : '') + ' x' + rec.quantity + rec.unit + '</b></div>' +
-            '<div class="vch-row"><span>存放位置</span><b>' + esc(rec.location) + '</b></div>' +
-            (rec.expectedPickup ? '<div class="vch-row"><span>预计取走</span><b>' + esc(rec.expectedPickup) + '</b></div>' : '') +
-            '<div class="vch-row"><span>存入时间</span><b>' + esc(rec.storedAtFull) + '</b></div>' +
-            (rec.pickedAtFull ? '<div class="vch-row"><span>取出时间</span><b>' + esc(rec.pickedAtFull) + '</b></div>' : '<div class="vch-row"><span>状态</span><b style="color:#2563eb;">在存</b></div>') +
-            (rec.remark ? '<div class="vch-row"><span>备注</span><b>' + esc(rec.remark) + '</b></div>' : '');
+            '<div class="vch-row"><span>' + T('cashier.storage.voucherNoLabel', null, '凭证号') + '</span><b>' + esc(rec.voucherNo) + '</b></div>' +
+            '<div class="vch-row"><span>' + T('cashier.storage.depositorLabel', null, '存入人') + '</span><b>' + esc(rec.memberName) + (rec.memberPhone ? ' · ' + esc(rec.memberPhone) : '') + '</b></div>' +
+            '<div class="vch-row"><span>' + T('cashier.storage.productLabel', null, '商品') + '</span><b>' + esc(rec.productName) + (rec.spec ? '（' + esc(rec.spec) + '）' : '') + ' x' + rec.quantity + unitLabel(rec.unit) + '</b></div>' +
+            '<div class="vch-row"><span>' + T('cashier.storage.locationLabel', null, '存放位置') + '</span><b>' + esc(rec.location) + '</b></div>' +
+            (rec.expectedPickup ? '<div class="vch-row"><span>' + T('cashier.storage.pickupLabel', null, '预计取走') + '</span><b>' + esc(rec.expectedPickup) + '</b></div>' : '') +
+            '<div class="vch-row"><span>' + T('cashier.storage.storedAt', null, '存入时间') + '</span><b>' + esc(rec.storedAtFull) + '</b></div>' +
+            (rec.pickedAtFull ? '<div class="vch-row"><span>' + T('cashier.storage.pickedAt', null, '取出时间') + '</span><b>' + esc(rec.pickedAtFull) + '</b></div>'
+                : '<div class="vch-row"><span>' + T('cashier.storage.status', null, '状态') + '</span><b style="color:#2563eb;">' + T('cashier.storage.stored', null, '在存') + '</b></div>') +
+            (rec.remark ? '<div class="vch-row"><span>' + T('cashier.storage.remarkLabel', null, '备注') + '</span><b>' + esc(rec.remark) + '</b></div>' : '');
         $('voucherModal').hidden = false;
     }
 
@@ -382,13 +416,14 @@
             return { name: it.productName || it.name || '', spec: it.spec || '', price: 0, qty: Number(it.qty) || 1 };
         });
         var voucherNos = (r.items || []).map(function (it) { return it.voucherNo; }).join(' / ');
-        var remark = '存放位置：' + (r.location || '') +
-            (r.pickedAt ? ' · 取出时间：' + r.pickedAt : '') +
-            (r.remark ? ' · 备注：' + r.remark : '') +
-            ' · 取件请出示凭证号';
+        var remark = T('cashier.storage.receiptRemark', {
+            location: r.location || '',
+            picked: r.pickedAt ? T('cashier.storage.receiptPicked', { time: r.pickedAt }, ' · 取出时间：' + r.pickedAt) : '',
+            remark: r.remark ? T('cashier.storage.receiptNote', { remark: r.remark }, ' · 备注：' + r.remark) : ''
+        }, '存放位置：' + (r.location || '') + ' · 取件请出示凭证号');
         var receipt = {
             shopName: shop.shopName || shop.name || '',
-            title: '商品寄存凭证',
+            title: T('cashier.storage.receiptTitle', null, '商品寄存凭证'),
             orderNo: voucherNos,
             memberName: r.name || '',
             memberPhone: r.phone || '',
@@ -403,14 +438,19 @@
 
     function onPrintReceiptResult(d) {
         d = d || {};
-        if (d.success) App.toast('凭证已发送到打印机' + (d.printer ? '（' + d.printer + '）' : ''), 'success');
-        else App.toast('凭证打印失败：' + (d.message || '未知错误'), 'error', 3500);
+        if (d.success) App.toast(T('cashier.storage.printSent', {
+            printer: d.printer ? T('cashier.storage.printPrinter', { printer: d.printer }, '（' + d.printer + '）') : ''
+        }, '凭证已发送到打印机' + (d.printer ? '（' + d.printer + '）' : '')), 'success');
+        else App.toast(T('cashier.storage.printFailed', {
+            message: d.message || T('cashier.storage.unknownError', null, '未知错误')
+        }, '凭证打印失败：' + (d.message || '未知错误')), 'error', 3500);
     }
 
     // ===================== 会员选择 =====================
     function openMemberPicker() {
         $('memberKeyword').value = '';
-        $('memberResults').innerHTML = '<div class="empty-tip">输入手机号后查询本店会员</div>';
+        $('memberResults').innerHTML = '<div class="empty-tip">' +
+            T('cashier.storage.memberSearchHint', null, '输入手机号后查询本店会员') + '</div>';
         $('memberModal').hidden = false;
         setTimeout(function () { $('memberKeyword').focus(); }, 50);
         state.pickingFor = document.getElementById('regModal').hidden === false ? 'reg' : 'form';
@@ -418,8 +458,8 @@
 
     function lookupMember() {
         var kw = $('memberKeyword').value.trim();
-        if (!kw) { App.toast('请输入手机号', 'warn'); return; }
-        $('memberResults').innerHTML = '<div class="empty-tip">查询中…</div>';
+        if (!kw) { App.toast(T('cashier.storage.phoneRequired', null, '请输入手机号'), 'warn'); return; }
+        $('memberResults').innerHTML = '<div class="empty-tip">' + T('cashier.storage.searching', null, '查询中…') + '</div>';
         App.post({ action: 'memberLookup', data: { phone: kw } });
     }
 
@@ -427,7 +467,8 @@
         var box = $('memberResults');
         var members = (d && d.members) || [];
         if (!members.length) {
-            box.innerHTML = '<div class="empty-tip">未找到会员，可切换「手动登记」</div>';
+            box.innerHTML = '<div class="empty-tip">' +
+                T('cashier.storage.memberNotFound', null, '未找到会员，可切换「手动登记」') + '</div>';
             return;
         }
         box.innerHTML = members.map(function (m, i) {
@@ -478,7 +519,7 @@
 
     function saveLocations() {
         var locs = $('locText').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
-        if (!locs.length) { App.toast('请至少保留一个存放位置', 'warn'); return; }
+        if (!locs.length) { App.toast(T('cashier.storage.locationRequiredSetting', null, '请至少保留一个存放位置'), 'warn'); return; }
         App.post({
             action: 'storageLocations',
             data: { locations: locs, operatorNo: operatorNo(), device: deviceName() }
@@ -486,12 +527,12 @@
     }
 
     function onLocationsSaved(d) {
-        if (!d || !d.success) { App.toast((d && d.message) || '保存失败', 'error'); return; }
+        if (!d || !d.success) { App.toast((d && d.message) || T('cashier.settings.saveFailed', null, '保存失败'), 'error'); return; }
         state.locations = (d.data && d.data.locations) || [];
         fillLocationSelect('fLocation');
         fillLocationSelect('rLocation');
         closeModal('settingsModal');
-        App.toast('柜位设置已保存', 'success');
+        App.toast(T('cashier.storage.settingsSaved', null, '柜位设置已保存'), 'success');
     }
 
     // ===================== 公共 =====================

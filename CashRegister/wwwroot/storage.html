@@ -3,42 +3,42 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>商品存取</title>
+    <title data-i18n="cashier.storage.title">商品存取</title>
     <link rel="stylesheet" href="storage.css">
 </head>
 <body>
     <!-- 顶部 -->
     <header class="topbar">
         <div class="topbar-left">
-            <button class="btn-back" onclick="goBack()">←</button>
-            <span class="page-title">商品存取</span>
-            <span class="summary">在存 <b id="sumStored">0</b> 件 · 今日新存 <b id="sumTodayIn">0</b> 件 · 今日取出 <b id="sumTodayOut">0</b> 件</span>
+            <button class="btn-back" onclick="goBack()" data-i18n-title="cashier.products.back">←</button>
+            <span class="page-title" data-i18n="cashier.storage.title">商品存取</span>
+            <span class="summary" id="storageSummary">在存 <b id="sumStored">0</b> 件 · 今日新存 <b id="sumTodayIn">0</b> 件 · 今日取出 <b id="sumTodayOut">0</b> 件</span>
         </div>
         <div class="top-actions">
-            <button class="btn-ghost" onclick="openScanPick()">📋 扫码取出</button>
-            <button class="btn-ghost" onclick="openSettings()">存取设置</button>
+            <button class="btn-ghost" onclick="openScanPick()">📋 <span data-i18n="cashier.storage.scanPick">扫码取出</span></button>
+            <button class="btn-ghost" onclick="openSettings()" data-i18n="cashier.storage.settings">存取设置</button>
         </div>
     </header>
 
     <main class="content">
         <!-- 左侧：商品存入 -->
         <section class="left-panel">
-            <div class="form-title">商品存入</div>
-            <div class="form-sub">登记顾客寄存在店内的酒水 / 物品</div>
+            <div class="form-title" data-i18n="cashier.storage.storeTitle">商品存入</div>
+            <div class="form-sub" data-i18n="cashier.storage.storeHint">登记顾客寄存在店内的酒水 / 物品</div>
 
             <div class="form-group">
-                <label>存入人</label>
+                <label data-i18n="cashier.storage.depositor">存入人</label>
                 <div class="seg-tabs">
-                    <button class="seg-tab active" id="segMember" onclick="setMode('member')">刷会员卡</button>
-                    <button class="seg-tab" id="segManual" onclick="setMode('manual')">手动登记</button>
+                    <button class="seg-tab active" id="segMember" onclick="setMode('member')" data-i18n="cashier.storage.memberCard">刷会员卡</button>
+                    <button class="seg-tab" id="segManual" onclick="setMode('manual')" data-i18n="cashier.storage.manual">手动登记</button>
                 </div>
                 <!-- 会员模式 -->
                 <div id="memberBox">
                     <div class="member-select" id="memberCard" onclick="openMemberPicker()">
                         <div class="avatar" id="mAvatar">客</div>
                         <div class="member-info">
-                            <div class="member-name" id="mName">点击选择会员</div>
-                            <div class="member-phone" id="mPhone">输入手机号查询</div>
+                            <div class="member-name" id="mName" data-i18n="cashier.storage.selectMember">点击选择会员</div>
+                            <div class="member-phone" id="mPhone" data-i18n="cashier.storage.phoneLookup">输入手机号查询</div>
                         </div>
                         <div class="member-level" id="mLevel" hidden></div>
                     </div>
@@ -47,12 +47,12 @@
                 <div id="manualBox" hidden>
                     <div class="form-row">
                         <div class="form-group">
-                            <label>姓名（手动必填）</label>
-                            <input type="text" id="fName" placeholder="手动输入顾客姓名">
+                            <label data-i18n="cashier.storage.manualName">姓名（手动必填）</label>
+                            <input type="text" id="fName" placeholder="手动输入顾客姓名" data-i18n-placeholder="cashier.storage.manualNamePlaceholder">
                         </div>
                         <div class="form-group">
-                            <label>手机号（手动选填）</label>
-                            <input type="text" id="fPhone" placeholder="用于取件核对">
+                            <label data-i18n="cashier.storage.manualPhone">手机号（手动选填）</label>
+                            <input type="text" id="fPhone" placeholder="用于取件核对" data-i18n-placeholder="cashier.storage.manualPhonePlaceholder">
                         </div>
                     </div>
                 </div>
@@ -60,64 +60,64 @@
 
             <div class="form-group">
                 <div class="label-row">
-                    <label>寄存商品</label>
-                    <button class="link-btn" onclick="openRegister()">＋ 手动录入商品</button>
+                    <label data-i18n="cashier.storage.items">寄存商品</label>
+                    <button class="link-btn" onclick="openRegister()">＋ <span data-i18n="cashier.storage.manualItem">手动录入商品</span></button>
                 </div>
-                <input type="text" id="fProduct" placeholder="商品名称（如：梅子酒）">
-                <input type="text" id="fSpec" placeholder="规格 / 数量描述（如：规格 500ml）" style="margin-top:10px;">
+                <input type="text" id="fProduct" placeholder="商品名称（如：梅子酒）" data-i18n-placeholder="cashier.storage.itemPlaceholder">
+                <input type="text" id="fSpec" placeholder="规格 / 数量描述（如：规格 500ml）" data-i18n-placeholder="cashier.storage.specPlaceholder" style="margin-top:10px;">
             </div>
 
             <div class="form-row">
                 <div class="form-group">
-                    <label>数量</label>
+                    <label data-i18n="cashier.storage.quantity">数量</label>
                     <div class="qty-input">
                         <input type="number" id="fQty" value="1" min="1">
                         <select id="fUnit">
-                            <option>瓶</option>
-                            <option>罐</option>
-                            <option>盒</option>
-                            <option>件</option>
-                            <option>个</option>
-                            <option>箱</option>
+                            <option value="瓶">瓶</option>
+                            <option value="罐">罐</option>
+                            <option value="盒">盒</option>
+                            <option value="件">件</option>
+                            <option value="个">个</option>
+                            <option value="箱">箱</option>
                         </select>
                     </div>
                 </div>
                 <div class="form-group">
-                    <label>存放位置</label>
+                    <label data-i18n="cashier.storage.location">存放位置</label>
                     <select id="fLocation" class="location-select"></select>
                 </div>
             </div>
 
             <div class="form-group">
-                <label>备注（选填）</label>
-                <input type="text" id="fRemark" placeholder="顾客自带 · 剩余约 400ml">
+                <label data-i18n="cashier.storage.remark">备注（选填）</label>
+                <input type="text" id="fRemark" placeholder="顾客自带 · 剩余约 400ml" data-i18n-placeholder="cashier.storage.remarkPlaceholder">
             </div>
 
-            <button class="btn-submit" onclick="submitStorage()">🖨️ 确认存入并打印凭证</button>
+            <button class="btn-submit" onclick="submitStorage()">🖨️ <span data-i18n="cashier.storage.submit">确认存入并打印凭证</span></button>
 
             <div class="form-tip">
-                确认后会打印一张带凭证号的寄存凭证给顾客，顾客凭码取件，避免"认人脸"扯皮。
+                <span data-i18n="cashier.storage.storeTip">确认后会打印一张带凭证号的寄存凭证给顾客，顾客凭码取件。</span>
             </div>
         </section>
 
         <!-- 右侧：存取记录 -->
         <section class="right-panel">
             <div class="list-header">
-                <div class="list-title">存取记录</div>
+                <div class="list-title" data-i18n="cashier.storage.records">存取记录</div>
                 <div class="list-actions">
-                    <input type="text" id="searchInput" placeholder="🔍 搜索会员 / 凭证号 / 商品">
+                    <input type="text" id="searchInput" placeholder="🔍 搜索会员 / 凭证号 / 商品" data-i18n-placeholder="cashier.storage.search">
                     <div class="filter-tabs" id="filterTabs">
-                        <button class="tab active" data-filter="">全部 <span id="countAll">0</span></button>
-                        <button class="tab" data-filter="在存">在存 <span id="countStored">0</span></button>
-                        <button class="tab" data-filter="已取出">已取出 <span id="countPicked">0</span></button>
+                        <button class="tab active" data-filter=""><span data-i18n="cashier.storage.all">全部</span> <span id="countAll">0</span></button>
+                        <button class="tab" data-filter="在存"><span data-i18n="cashier.storage.stored">在存</span> <span id="countStored">0</span></button>
+                        <button class="tab" data-filter="已取出"><span data-i18n="cashier.storage.picked">已取出</span> <span id="countPicked">0</span></button>
                     </div>
                 </div>
             </div>
             <div class="record-list" id="recordList"></div>
             <div class="pager" id="pager" hidden>
-                <button class="pg-btn" id="pgPrev" onclick="turnPage(-1)">‹ 上一页</button>
+                <button class="pg-btn" id="pgPrev" onclick="turnPage(-1)">‹ <span data-i18n="cashier.storage.previous">上一页</span></button>
                 <span class="pg-info" id="pgInfo">1 / 1</span>
-                <button class="pg-btn" id="pgNext" onclick="turnPage(1)">下一页 ›</button>
+                <button class="pg-btn" id="pgNext" onclick="turnPage(1)"><span data-i18n="cashier.storage.next">下一页</span> ›</button>
             </div>
         </section>
     </main>
@@ -126,16 +126,16 @@
     <div class="modal-mask" id="memberModal" hidden onclick="maskClose(event,'memberModal')">
         <div class="modal" style="width:460px;">
             <div class="modal-head">
-                <span>选择会员</span>
+                <span data-i18n="cashier.storage.chooseMember">选择会员</span>
                 <button class="modal-close" onclick="closeModal('memberModal')">✕</button>
             </div>
             <div class="modal-body">
                 <div class="lookup-row">
-                    <input type="text" id="memberKeyword" placeholder="输入手机号（支持后 4 位以上）" onkeydown="if(event.key==='Enter')lookupMember()">
-                    <button class="btn-primary" onclick="lookupMember()">查询</button>
+                    <input type="text" id="memberKeyword" placeholder="输入手机号（支持后 4 位以上）" data-i18n-placeholder="cashier.storage.memberLookupPlaceholder" onkeydown="if(event.key==='Enter')lookupMember()">
+                    <button class="btn-primary" onclick="lookupMember()" data-i18n="cashier.storage.query">查询</button>
                 </div>
                 <div class="member-results" id="memberResults">
-                    <div class="empty-tip">输入手机号后查询本店会员</div>
+                    <div class="empty-tip" data-i18n="cashier.storage.lookupHint">输入手机号后查询本店会员</div>
                 </div>
             </div>
         </div>
@@ -145,68 +145,68 @@
     <div class="modal-mask" id="regModal" hidden onclick="maskClose(event,'regModal')">
         <div class="modal" style="width:820px;">
             <div class="modal-head">
-                <span>🗂️ 存入登记 <small style="color:#9ca3af;font-weight:400;">会员 / 散客两路</small></span>
+                <span>🗂️ <span data-i18n="cashier.storage.registerTitle">存入登记</span> <small style="color:#9ca3af;font-weight:400;" data-i18n="cashier.storage.memberOrWalkIn">会员 / 散客两路</small></span>
                 <button class="modal-close" onclick="closeModal('regModal')">✕</button>
             </div>
             <div class="modal-body reg-body">
                 <div class="seg-tabs seg-full">
-                    <button class="seg-tab active" id="rSegMember" onclick="regSetMode('member')">刷会员卡</button>
-                    <button class="seg-tab" id="rSegManual" onclick="regSetMode('manual')">手动登记</button>
+                    <button class="seg-tab active" id="rSegMember" onclick="regSetMode('member')" data-i18n="cashier.storage.memberCard">刷会员卡</button>
+                    <button class="seg-tab" id="rSegManual" onclick="regSetMode('manual')" data-i18n="cashier.storage.manual">手动登记</button>
                 </div>
                 <div class="reg-cols">
                     <div class="reg-col">
                         <div class="form-group">
-                            <label>存入人信息</label>
+                            <label data-i18n="cashier.storage.personInfo">存入人信息</label>
                             <div id="rMemberBox">
                                 <div class="member-select" onclick="openMemberPicker()">
                                     <div class="avatar" id="rAvatar">客</div>
                                     <div class="member-info">
-                                        <div class="member-name" id="rName">点击选择会员</div>
-                                        <div class="member-phone" id="rPhone">输入手机号查询</div>
+                                        <div class="member-name" id="rName" data-i18n="cashier.storage.selectMember">点击选择会员</div>
+                                        <div class="member-phone" id="rPhone" data-i18n="cashier.storage.phoneLookup">输入手机号查询</div>
                                     </div>
                                     <div class="member-level" id="rLevel" hidden></div>
                                 </div>
                             </div>
                             <div id="rManualBox" hidden>
-                                <label style="margin-top:6px;">姓名 <b class="req">*</b></label>
-                                <input type="text" id="rFName" placeholder="必填 · 如：王先生">
-                                <label style="margin-top:8px;">手机号</label>
-                                <input type="text" id="rFPhone" placeholder="选填 · 便于到店提醒">
+                                <label style="margin-top:6px;"><span data-i18n="cashier.storage.nameRequired">姓名</span> <b class="req">*</b></label>
+                                <input type="text" id="rFName" placeholder="必填 · 如：王先生" data-i18n-placeholder="cashier.storage.requiredShort">
+                                <label style="margin-top:8px;" data-i18n="cashier.storage.optionalPhone">手机号</label>
+                                <input type="text" id="rFPhone" placeholder="选填 · 便于到店提醒" data-i18n-placeholder="cashier.storage.optionalPhoneHint">
                             </div>
                         </div>
                         <div class="form-group">
-                            <label>存放位置 <b class="req">*</b></label>
+                            <label><span data-i18n="cashier.storage.location">存放位置</span> <b class="req">*</b></label>
                             <select id="rLocation" class="location-select"></select>
                         </div>
                         <div class="form-group">
-                            <label>预计取走</label>
+                            <label data-i18n="cashier.storage.expectedPickup">预计取走</label>
                             <select id="rExpected">
-                                <option>7天内</option>
-                                <option>15天内</option>
-                                <option>30天内</option>
-                                <option>长期存放</option>
+                                <option value="7天内" data-i18n="cashier.storage.within7">7天内</option>
+                                <option value="15天内" data-i18n="cashier.storage.within15">15天内</option>
+                                <option value="30天内" data-i18n="cashier.storage.within30">30天内</option>
+                                <option value="长期存放" data-i18n="cashier.storage.longTerm">长期存放</option>
                             </select>
                         </div>
                     </div>
                     <div class="reg-col">
-                        <label>存取商品</label>
+                        <label data-i18n="cashier.storage.storedItems">存取商品</label>
                         <div class="prod-add-row">
-                            <input type="text" id="regSearch" placeholder="🔍 搜索或单品品名，回车添加" onkeydown="if(event.key==='Enter')regAddFromSearch()">
-                            <button class="btn-ghost" onclick="regAddLine('','','1','件')">＋ 手填</button>
+                            <input type="text" id="regSearch" placeholder="🔍 搜索或单品品名，回车添加" data-i18n-placeholder="cashier.storage.searchAdd" onkeydown="if(event.key==='Enter')regAddFromSearch()">
+                            <button class="btn-ghost" onclick="regAddLine('','','1','件')">＋ <span data-i18n="cashier.storage.manualFill">手填</span></button>
                         </div>
                         <div class="prod-suggest" id="prodSuggest" hidden></div>
                         <div class="prod-lines" id="regLines"></div>
                         <div class="form-tip" style="margin-top:10px;">
-                            保存后生成寄存凭证，顾客凭凭证号取件；无手机可打印纸质凭证。
+                            <span data-i18n="cashier.storage.registerTip">保存后生成寄存凭证，顾客凭凭证号取件；无手机可打印纸质凭证。</span>
                         </div>
                     </div>
                 </div>
             </div>
             <div class="modal-foot">
-                <span class="foot-tip">ⓘ 姓名必填：无姓名的寄存无法核销</span>
+                <span class="foot-tip" data-i18n="cashier.storage.footRequired">ⓘ 姓名必填：无姓名的寄存无法核销</span>
                 <div>
-                    <button class="btn-ghost" onclick="closeModal('regModal')">取消</button>
-                    <button class="btn-primary" onclick="submitRegister()">✓ 确定</button>
+                    <button class="btn-ghost" onclick="closeModal('regModal')" data-i18n="cashier.storage.cancel">取消</button>
+                    <button class="btn-primary" onclick="submitRegister()">✓ <span data-i18n="cashier.storage.confirm">确定</span></button>
                 </div>
             </div>
         </div>
@@ -216,20 +216,20 @@
     <div class="modal-mask" id="scanModal" hidden onclick="maskClose(event,'scanModal')">
         <div class="modal" style="width:420px;">
             <div class="modal-head">
-                <span>📋 扫码取出</span>
+                <span>📋 <span data-i18n="cashier.storage.scanTitle">扫码取出</span></span>
                 <button class="modal-close" onclick="closeModal('scanModal')">✕</button>
             </div>
             <div class="modal-body">
                 <div class="form-group">
-                    <label>凭证号 / 扫码枪输入</label>
-                    <input type="text" id="scanCode" placeholder="如：JY20261003-001，回车确认" onkeydown="if(event.key==='Enter')submitScan()">
+                    <label data-i18n="cashier.storage.scanCode">凭证号 / 扫码枪输入</label>
+                    <input type="text" id="scanCode" placeholder="如：JY20261003-001，回车确认" data-i18n-placeholder="cashier.storage.scanCodePlaceholder" onkeydown="if(event.key==='Enter')submitScan()">
                 </div>
-                <div class="form-tip">光标定位后用扫码枪扫顾客凭证，或手动输入凭证号后回车。</div>
+                <div class="form-tip" data-i18n="cashier.storage.scanHint">光标定位后用扫码枪扫顾客凭证，或手动输入凭证号后回车。</div>
             </div>
             <div class="modal-foot">
                 <div>
-                    <button class="btn-ghost" onclick="closeModal('scanModal')">取消</button>
-                    <button class="btn-primary" onclick="submitScan()">确认取出</button>
+                    <button class="btn-ghost" onclick="closeModal('scanModal')" data-i18n="cashier.storage.cancel">取消</button>
+                    <button class="btn-primary" onclick="submitScan()" data-i18n="cashier.storage.confirmPick">确认取出</button>
                 </div>
             </div>
         </div>
@@ -239,14 +239,14 @@
     <div class="modal-mask" id="voucherModal" hidden onclick="maskClose(event,'voucherModal')">
         <div class="modal" style="width:460px;">
             <div class="modal-head">
-                <span>🧾 寄存凭证</span>
+                <span>🧾 <span data-i18n="cashier.storage.voucherTitle">寄存凭证</span></span>
                 <button class="modal-close" onclick="closeModal('voucherModal')">✕</button>
             </div>
             <div class="modal-body" id="voucherBody"></div>
             <div class="modal-foot">
                 <div>
-                    <button class="btn-ghost" onclick="closeModal('voucherModal')">关闭</button>
-                    <button class="btn-primary" onclick="printVoucher()">🖨️ 打印凭证</button>
+                    <button class="btn-ghost" onclick="closeModal('voucherModal')" data-i18n="cashier.storage.close">关闭</button>
+                    <button class="btn-primary" onclick="printVoucher()">🖨️ <span data-i18n="cashier.storage.printVoucher">打印凭证</span></button>
                 </div>
             </div>
         </div>
@@ -256,20 +256,20 @@
     <div class="modal-mask" id="settingsModal" hidden onclick="maskClose(event,'settingsModal')">
         <div class="modal" style="width:460px;">
             <div class="modal-head">
-                <span>⚙️ 存取设置</span>
+                <span>⚙️ <span data-i18n="cashier.storage.settingsTitle">存取设置</span></span>
                 <button class="modal-close" onclick="closeModal('settingsModal')">✕</button>
             </div>
             <div class="modal-body">
                 <div class="form-group">
-                    <label>存放位置（每行一个，最多 30 字）</label>
+                    <label><span data-i18n="cashier.storage.location">存放位置</span>（<span data-i18n="cashier.storage.locationHint">每行一个，最多 30 字</span>）</label>
                     <textarea id="locText" rows="8" style="width:100%;padding:10px;border:1px solid #e5e7eb;border-radius:8px;font-size:14px;font-family:inherit;resize:vertical;"></textarea>
                 </div>
-                <div class="form-tip">保存后存入表单与登记弹窗的柜位下拉即时更新。</div>
+                <div class="form-tip" data-i18n="cashier.storage.locationSaveHint">保存后存入表单与登记弹窗的柜位下拉即时更新。</div>
             </div>
             <div class="modal-foot">
                 <div>
-                    <button class="btn-ghost" onclick="closeModal('settingsModal')">取消</button>
-                    <button class="btn-primary" onclick="saveLocations()">保存</button>
+                    <button class="btn-ghost" onclick="closeModal('settingsModal')" data-i18n="cashier.storage.cancel">取消</button>
+                    <button class="btn-primary" onclick="saveLocations()" data-i18n="cashier.storage.save">保存</button>
                 </div>
             </div>
         </div>
