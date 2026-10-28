@@ -3,11 +3,11 @@
     <!-- 顶部栏 -->
     <view class="topbar">
       <text class="nav-back" @click="goBack">‹</text>
-      <view class="tb-title">设置<text class="tb-sub" v-if="section !== 'base'"> · {{ sectionName }}</text></view>
+      <view class="tb-title">{{ $t('kds.settings.title') }}<text class="tb-sub" v-if="section !== 'base'"> · {{ sectionName }}</text></view>
       <view class="tb-right">
         <text class="tb-dev">{{ deviceName }}</text>
         <text class="tb-gear">⚙</text>
-        <text class="tb-exit" @click="logout">⏻ 退出</text>
+        <text class="tb-exit" @click="logout">⏻ {{ $t('kds.settings.exit') }}</text>
       </view>
     </view>
 
@@ -18,12 +18,12 @@
           :class="{ on: section === s.key }" @click="section = s.key">
           <text class="si-ico">{{ s.icon }}</text>
           <view class="si-main">
-            <view class="si-name">{{ s.name }}</view>
-            <view class="si-sub">{{ s.sub }}</view>
+            <view class="si-name">{{ $t('kds.settings.' + s.nameKey) }}</view>
+            <view class="si-sub">{{ $t('kds.settings.' + s.subKey) }}</view>
           </view>
         </view>
         <view class="side-tip" v-if="modes.length < 3">
-          <text>配菜 / 制作 / 传菜 三项设置，需在「本机工作模式」启用对应模式后才生效。</text>
+          <text>{{ $t('kds.settings.sectionModeTip') }}</text>
         </view>
       </view>
 
@@ -31,10 +31,10 @@
       <scroll-view class="content" scroll-y>
         <!-- ============ 基础设置 ============ -->
         <template v-if="section === 'base'">
-          <view class="sec-label">⊞ 工作模式</view>
+          <view class="sec-label">⊞ {{ $t('kds.settings.workModeSection') }}</view>
           <view class="c-card row-card" @click="openModal('modes')">
             <view class="row-main">
-              <view class="row-title">🗒 本机工作模式</view>
+              <view class="row-title">🗒 {{ $t('kds.settings.workMode') }}</view>
             </view>
             <view class="row-right">
               <text class="mini-tag" v-for="m in modes" :key="m">{{ modeName(m) }}</text>
@@ -42,23 +42,23 @@
             </view>
           </view>
 
-          <view class="sec-label">🖥 设备与接单范围</view>
+          <view class="sec-label">🖥 {{ $t('kds.settings.deviceScope') }}</view>
           <view class="c-card">
             <view class="row-card" @click="editName">
-              <view class="row-main"><view class="row-title">🗒 KDS 名称</view></view>
+              <view class="row-main"><view class="row-title">🗒 {{ $t('kds.settings.kdsName') }}</view></view>
               <view class="row-right"><text class="row-val">{{ device.name }}</text><text class="arrow">›</text></view>
             </view>
             <view class="row-card" @click="openModal('stalls')">
-              <view class="row-main"><view class="row-title">🍳 关联后厨档口</view></view>
+              <view class="row-main"><view class="row-title">🍳 {{ $t('kds.settings.linkedStalls') }}</view></view>
               <view class="row-right">
-                <text class="mini-tag" v-if="!stallNames.length">全部档口</text>
+                <text class="mini-tag" v-if="!stallNames.length">{{ $t('kds.settings.allStalls') }}</text>
                 <text class="mini-tag" v-for="s in stallNames" :key="s">{{ s }}</text>
                 <text class="arrow">›</text>
               </view>
             </view>
             <view class="row-card" @click="openModal('sources')">
-              <view class="row-main"><view class="row-title">🧾 订单来源</view>
-                <view class="row-sub">关联后决定 KDS 可接收哪些渠道的菜品</view>
+              <view class="row-main"><view class="row-title">🧾 {{ $t('kds.settings.orderSource') }}</view>
+                <view class="row-sub">{{ $t('kds.settings.orderSourceHelp') }}</view>
               </view>
               <view class="row-right">
                 <text class="mini-tag" v-for="s in device.sources" :key="s">{{ s }}</text>
@@ -66,44 +66,44 @@
               </view>
             </view>
             <view class="row-card" @click="editRange">
-              <view class="row-main"><view class="row-title">🕐 订单显示范围</view></view>
+              <view class="row-main"><view class="row-title">🕐 {{ $t('kds.settings.displayRange') }}</view></view>
               <view class="row-right">
-                <view class="row-col"><view class="row-val">最近 {{ device.rangeHours }} 小时</view>
-                  <view class="row-sub r">超时未划菜的菜品会被隐藏，可调大</view></view>
+                <view class="row-col"><view class="row-val">{{ $t('kds.settings.recentHours', { hours: device.rangeHours }) }}</view>
+                  <view class="row-sub r">{{ $t('kds.settings.displayRangeHelp') }}</view></view>
                 <text class="arrow">›</text>
               </view>
             </view>
           </view>
 
-          <view class="sec-label">🔔 提醒与通知</view>
+          <view class="sec-label">🔔 {{ $t('kds.settings.notifications') }}</view>
           <view class="c-card">
             <view class="row-card" @click="openModal('voice')">
               <view class="row-main">
-                <view class="row-title-row"><text class="row-title">🔊 语音提醒</text>
+                <view class="row-title-row"><text class="row-title">🔊 {{ $t('kds.settings.voiceReminder') }}</text>
                   <view class="switch" :class="{ on: device.voice }"><view class="dot"></view></view>
                 </view>
-                <view class="row-sub">开启后，来新订单、加菜时 KDS 播报语音提醒</view>
+                <view class="row-sub">{{ $t('kds.settings.voiceReminderHelp') }}</view>
               </view>
             </view>
             <view class="row-card" @click="openModal('return')">
               <view class="row-main">
-                <view class="row-title-row"><text class="row-title">🔔 退菜通知</text>
+                <view class="row-title-row"><text class="row-title">🔔 {{ $t('kds.settings.returnNotice') }}</text>
                   <view class="switch" :class="{ on: device.returnNotify }"><view class="dot"></view></view>
                 </view>
-                <view class="row-sub">收银或点餐宝退菜后，KDS 弹窗提示退菜通知</view>
+                <view class="row-sub">{{ $t('kds.settings.returnNoticeHelp') }}</view>
               </view>
             </view>
           </view>
 
-          <view class="sec-label">⏱ 超时预警</view>
+          <view class="sec-label">⏱ {{ $t('kds.settings.timeoutAlerts') }}</view>
           <view class="c-card">
             <view class="row-card" @click="openModal('timeout')">
-              <view class="row-main"><view class="row-title">⏱ 一级超时</view></view>
-              <view class="row-right"><text class="row-val warn">{{ device.timeout1 }} 分钟</text><text class="arrow">›</text></view>
+              <view class="row-main"><view class="row-title">⏱ {{ $t('kds.settings.timeout1') }}</view></view>
+              <view class="row-right"><text class="row-val warn">{{ $t('kds.settings.minuteValue', { count: device.timeout1 }) }}</text><text class="arrow">›</text></view>
             </view>
             <view class="row-card" @click="openModal('timeout')">
-              <view class="row-main"><view class="row-title">⏱ 二级超时</view></view>
-              <view class="row-right"><text class="row-val danger">{{ device.timeout2 }} 分钟</text><text class="arrow">›</text></view>
+              <view class="row-main"><view class="row-title">⏱ {{ $t('kds.settings.timeout2') }}</view></view>
+              <view class="row-right"><text class="row-val danger">{{ $t('kds.settings.minuteValue', { count: device.timeout2 }) }}</text><text class="arrow">›</text></view>
             </view>
           </view>
         </template>
@@ -115,40 +115,40 @@
             <text>{{ sceneTip }}</text>
           </view>
 
-          <view class="sec-label">＋ 合并相同菜</view>
+          <view class="sec-label">＋ {{ $t('kds.settings.mergeSection') }}</view>
           <view class="c-card">
             <view class="row-card" @click="openModal('merge')">
               <view class="row-main">
-                <view class="row-title-row"><text class="row-title">同一订单，合并相同菜</text>
+                <view class="row-title-row"><text class="row-title">{{ $t('kds.settings.sameOrderMerge') }}</text>
                   <view class="switch" :class="{ on: conf.mergeSameOrder !== false }"><view class="dot"></view></view>
                 </view>
-                <view class="row-sub">同一订单内同一次或多次下单的同一菜品，五项完全相同则合并</view>
+                <view class="row-sub">{{ $t('kds.settings.sameOrderMergeHelp') }}</view>
               </view>
             </view>
             <view class="row-card" @click="openModal('merge')">
               <view class="row-main">
-                <view class="row-title-row"><text class="row-title">▦ 不同订单，合并相同菜</text>
+                <view class="row-title-row"><text class="row-title">▦ {{ $t('kds.settings.crossOrderMerge') }}</text>
                   <view class="switch" :class="{ on: conf.mergeCrossOrder }"><view class="dot"></view></view>
                 </view>
-                <view class="row-sub">不同订单或不同桌台，多次下单同一菜品，五项完全相同则合并</view>
+                <view class="row-sub">{{ $t('kds.settings.crossOrderMergeHelp') }}</view>
               </view>
             </view>
             <view class="row-card" @click="openModal('merge')">
               <view class="row-main">
-                <view class="row-title-row"><text class="row-title">📦 合并套餐子菜和普通菜</text>
+                <view class="row-title-row"><text class="row-title">📦 {{ $t('kds.settings.comboMerge') }}</text>
                   <view class="switch" :class="{ on: conf.mergeCombo }"><view class="dot"></view></view>
                 </view>
-                <view class="row-sub">同一菜品既作为套餐子菜又单独售卖，五项完全相同则合并</view>
+                <view class="row-sub">{{ $t('kds.settings.comboMergeHelp') }}</view>
               </view>
             </view>
-            <view class="merge-note">合并条件（<text class="strong">五项完全相同</text>）：规格、做法、加料、单品备注、打包。五项全不匹配则每张卡片数量恒为 1。</view>
+            <view class="merge-note">{{ $t('kds.settings.mergeConditionBefore') }}<text class="strong">{{ $t('kds.settings.fiveIdentical') }}</text>{{ $t('kds.settings.mergeConditionAfter') }}</view>
           </view>
 
-          <view class="sec-label">☰ 例外与划菜方式</view>
+          <view class="sec-label">☰ {{ $t('kds.settings.exceptionsSection') }}</view>
           <view class="c-card">
             <view class="row-card" @click="openModal('noMerge')">
-              <view class="row-main"><view class="row-title">📄 指定菜品不合并</view>
-                <view class="row-sub">所选菜品不受上方开关影响，始终按单份显示</view>
+              <view class="row-main"><view class="row-title">📄 {{ $t('kds.settings.excludeMerge') }}</view>
+                <view class="row-sub">{{ $t('kds.settings.excludeMergeHelp') }}</view>
               </view>
               <view class="row-right">
                 <text class="mini-tag" v-for="n in (conf.noMergeList || [])" :key="n">{{ n }}</text>
@@ -163,58 +163,58 @@
             </view>
           </view>
 
-          <view class="sec-label" v-if="section === 'cook'">🖨 打印设置</view>
+          <view class="sec-label" v-if="section === 'cook'">🖨 {{ $t('kds.settings.printSettings') }}</view>
           <view class="c-card" v-if="section === 'cook'">
             <view class="row-card" @click="openModal('autoPrint')">
               <view class="row-main">
-                <view class="row-title-row"><text class="row-title">⚡ 划菜后自动打印</text>
+                <view class="row-title-row"><text class="row-title">⚡ {{ $t('kds.settings.autoPrint') }}</text>
                   <view class="switch" :class="{ on: autoPrintOn }"><view class="dot"></view></view>
                 </view>
-                <view class="row-sub">开启的环节：{{ autoPrintOn ? autoPrintDesc : '全部关闭（仅手动打印）' }}</view>
+                <view class="row-sub">{{ $t('kds.settings.enabledStages', { stages: autoPrintOn ? autoPrintDesc : $t('kds.settings.allManual') }) }}</view>
               </view>
             </view>
             <view class="row-card" @click="openModal('autoPrint')">
-              <view class="row-main"><view class="row-title">🍳 配菜环节出单</view>
-                <view class="row-sub">划菜进入「待制作」时自动打配菜单</view>
+              <view class="row-main"><view class="row-title">🍳 {{ $t('kds.settings.prepPrint') }}</view>
+                <view class="row-sub">{{ $t('kds.settings.prepPrintHelp') }}</view>
               </view>
-              <view class="row-right"><text class="row-val" :class="{ off: !printConf.auto.prep }">{{ printConf.auto.prep ? '开' : '关' }}</text></view>
+              <view class="row-right"><text class="row-val" :class="{ off: !printConf.auto.prep }">{{ printConf.auto.prep ? $t('kds.settings.on') : $t('kds.settings.off') }}</text></view>
             </view>
             <view class="row-card" @click="openModal('autoPrint')">
-              <view class="row-main"><view class="row-title">🔥 制作环节出单</view>
-                <view class="row-sub">划菜进入「待传菜」时自动打制作单</view>
+              <view class="row-main"><view class="row-title">🔥 {{ $t('kds.settings.cookPrint') }}</view>
+                <view class="row-sub">{{ $t('kds.settings.cookPrintHelp') }}</view>
               </view>
-              <view class="row-right"><text class="row-val" :class="{ off: !printConf.auto.cook }">{{ printConf.auto.cook ? '开' : '关' }}</text></view>
+              <view class="row-right"><text class="row-val" :class="{ off: !printConf.auto.cook }">{{ printConf.auto.cook ? $t('kds.settings.on') : $t('kds.settings.off') }}</text></view>
             </view>
             <view class="row-card" @click="openModal('autoPrint')">
-              <view class="row-main"><view class="row-title">🍱 传菜环节出单</view>
-                <view class="row-sub">划菜完成时自动打传菜单（一般不需要）</view>
+              <view class="row-main"><view class="row-title">🍱 {{ $t('kds.settings.servePrint') }}</view>
+                <view class="row-sub">{{ $t('kds.settings.servePrintHelp') }}</view>
               </view>
-              <view class="row-right"><text class="row-val" :class="{ off: !printConf.auto.serve }">{{ printConf.auto.serve ? '开' : '关' }}</text></view>
+              <view class="row-right"><text class="row-val" :class="{ off: !printConf.auto.serve }">{{ printConf.auto.serve ? $t('kds.settings.on') : $t('kds.settings.off') }}</text></view>
             </view>
           </view>
 
           <view class="c-card" v-if="section === 'cook'">
             <view class="row-card" @click="openModal('printer')">
-              <view class="row-main"><view class="row-title">🖨 指定打印机</view>
+              <view class="row-main"><view class="row-title">🖨 {{ $t('kds.settings.selectedPrinter') }}</view>
                 <view class="row-sub">{{ printerLabel }}</view>
               </view>
               <view class="row-right"><text class="arrow">›</text></view>
             </view>
             <view class="row-card" @click="openModal('printer')">
-              <view class="row-main"><view class="row-title">#️⃣ 打印份数</view></view>
-              <view class="row-right"><text class="row-val">{{ printConf.copies }} 份</text><text class="arrow">›</text></view>
+              <view class="row-main"><view class="row-title">#️⃣ {{ $t('kds.settings.copies') }}</view></view>
+              <view class="row-right"><text class="row-val">{{ $t('kds.settings.copiesValue', { count: printConf.copies }) }}</text><text class="arrow">›</text></view>
             </view>
             <view class="row-card" @click="toggleStallRoute">
               <view class="row-main">
-                <view class="row-title-row"><text class="row-title">🗂 按档口分开出单</text>
+                <view class="row-title-row"><text class="row-title">🗂 {{ $t('kds.settings.stallSplit') }}</text>
                   <view class="switch" :class="{ on: printConf.stallRoute }"><view class="dot"></view></view>
                 </view>
-                <view class="row-sub">{{ printConf.stallRoute ? '同一档口的菜合并在一张单，不同档口分别出票' : '所有菜品合并成一张单' }}</view>
+                <view class="row-sub">{{ printConf.stallRoute ? $t('kds.settings.stallSplitOn') : $t('kds.settings.stallSplitOff') }}</view>
               </view>
             </view>
             <view class="row-card" @click="testPrint">
-              <view class="row-main"><view class="row-title">🧪 打印测试页</view>
-                <view class="row-sub">向当前打印机发送一张测试小票，验证链路</view>
+              <view class="row-main"><view class="row-title">🧪 {{ $t('kds.settings.testPage') }}</view>
+                <view class="row-sub">{{ $t('kds.settings.testPageHelp') }}</view>
               </view>
               <view class="row-right"><text class="arrow">›</text></view>
             </view>
@@ -222,8 +222,8 @@
 
           <!-- ============ 打印机管理（制作设置页内） ============ -->
           <view class="sec-label" v-if="section === 'cook'">
-            🖨 打印机管理
-            <text class="sec-refresh" @click.stop="loadPrinters(true)">↻ 检测</text>
+            🖨 {{ $t('kds.settings.printerManagement') }}
+            <text class="sec-refresh" @click.stop="loadPrinters(true)">↻ {{ $t('kds.settings.detect') }}</text>
           </view>
           <view class="c-card" v-if="section === 'cook'">
             <view class="printer-row" v-for="p in printerList" :key="p.id" @click="editPrinter(p)">
@@ -231,56 +231,56 @@
               <view class="pr-main">
                 <view class="pr-title">
                   <text class="pr-name">{{ p.name }}</text>
-                  <text class="pr-tag default" v-if="p.isDefault">默认</text>
-                  <text class="pr-tag stop" v-if="!p.enabled">停用</text>
-                  <text class="pr-tag online" v-else-if="p.status === '在线'">在线</text>
-                  <text class="pr-tag offline" v-else-if="p.status === '离线'">{{ p.status }}</text>
-                  <text class="pr-tag none" v-else-if="p.status === '停用'">停用</text>
+                  <text class="pr-tag default" v-if="p.isDefault">{{ $t('kds.settings.default') }}</text>
+                  <text class="pr-tag stop" v-if="!p.enabled">{{ $t('kds.settings.disabled') }}</text>
+                  <text class="pr-tag online" v-else-if="p.status === '在线'">{{ $t('kds.settings.online') }}</text>
+                  <text class="pr-tag offline" v-else-if="p.status === '离线'">{{ printerStatusLabel(p.status) }}</text>
+                  <text class="pr-tag none" v-else-if="p.status === '停用'">{{ $t('kds.settings.disabled') }}</text>
                 </view>
-                <view class="pr-sub">{{ p.type }} · {{ p.connection }} · {{ p.address || p.localName || '未设置地址' }}</view>
-                <view class="pr-sub dim" v-if="p.statusDetail">{{ p.statusDetail }} · 今日 {{ p.todayPrints || 0 }} 张</view>
+                <view class="pr-sub">{{ printerTypeLabel(p.type) }} · {{ printerConnectionLabel(p.connection) }} · {{ p.address || p.localName || $t('kds.settings.notSetAddress') }}</view>
+                <view class="pr-sub dim" v-if="p.statusDetail">{{ p.statusDetail }} · {{ $t('kds.settings.todayPrints', { count: p.todayPrints || 0 }) }}</view>
               </view>
               <view class="pr-ops">
-                <text class="pr-btn" @click.stop="testPrinter(p)">测试</text>
-                <text class="pr-btn" v-if="!p.isDefault && p.enabled" @click.stop="setDefaultPrinter(p)">设默认</text>
-                <text class="pr-btn" :class="{ danger: p.enabled }" @click.stop="togglePrinter(p)">{{ p.enabled ? '停用' : '启用' }}</text>
+                <text class="pr-btn" @click.stop="testPrinter(p)">{{ $t('kds.settings.test') }}</text>
+                <text class="pr-btn" v-if="!p.isDefault && p.enabled" @click.stop="setDefaultPrinter(p)">{{ $t('kds.settings.setDefault') }}</text>
+                <text class="pr-btn" :class="{ danger: p.enabled }" @click.stop="togglePrinter(p)">{{ p.enabled ? $t('kds.settings.disabled') : $t('kds.settings.enable') }}</text>
               </view>
             </view>
-            <view class="empty-hint" v-if="!printerList.length">本店还没有登记打印机，点下方「新增打印机」开始添加</view>
-            <view class="add-row" @click="editPrinter(null)">＋ 新增打印机</view>
+            <view class="empty-hint" v-if="!printerList.length">{{ $t('kds.settings.printerEmpty') }}</view>
+            <view class="add-row" @click="editPrinter(null)">＋ {{ $t('kds.settings.addPrinter') }}</view>
           </view>
 
           <!-- ============ 档口管理（制作设置页内） ============ -->
           <view class="sec-label" v-if="section === 'cook'">
-            🍳 档口管理
-            <text class="sec-refresh" @click.stop="loadStalls()">↻ 刷新</text>
+            🍳 {{ $t('kds.settings.stallManagement') }}
+            <text class="sec-refresh" @click.stop="loadStalls()">↻ {{ $t('kds.settings.refresh') }}</text>
           </view>
           <view class="c-card" v-if="section === 'cook'">
             <view class="stall-row" v-for="s in stallList" :key="s.id" @click="editStall(s)">
               <view class="sr-head">
                 <text class="sr-name">{{ s.name }}</text>
                 <text class="sr-code">{{ s.code }}</text>
-                <text class="pr-tag" :class="s.status === '营业中' ? 'online' : 'none'">{{ s.status }}</text>
+                <text class="pr-tag" :class="s.status === '营业中' ? 'online' : 'none'">{{ stallStatusLabel(s.status) }}</text>
                 <view class="switch small" :class="{ on: s.autoPrint }" @click.stop="toggleStallAuto(s)"><view class="dot"></view></view>
               </view>
               <view class="sr-printer" :class="{ warn: !s.printerId }">
                 <text class="srp-ico">🖨</text>
-                <text class="srp-txt">{{ s.printerId ? (s.printerName + ' · ' + (s.printerAddress || '本机 USB')) : '默认连接默认打印机' }}</text>
-                <text class="srp-edit">更换 ›</text>
+                <text class="srp-txt">{{ s.printerId ? (s.printerName + ' · ' + (s.printerAddress || $t('kds.settings.localUsb'))) : $t('kds.settings.defaultPrinterConnection') }}</text>
+                <text class="srp-edit">{{ $t('kds.settings.change') }} ›</text>
               </view>
             </view>
-            <view class="empty-hint" v-if="!stallList.length">本店还没有档口</view>
-            <view class="add-row" @click="editStall(null)">＋ 新增档口</view>
+            <view class="empty-hint" v-if="!stallList.length">{{ $t('kds.settings.stallEmpty') }}</view>
+            <view class="add-row" @click="editStall(null)">＋ {{ $t('kds.settings.addStall') }}</view>
           </view>
 
-          <view class="sec-label" v-if="section === 'serve'">🥤 直达规则</view>
+          <view class="sec-label" v-if="section === 'serve'">🥤 {{ $t('kds.settings.directRules') }}</view>
           <view class="c-card" v-if="section === 'serve'">
             <view class="row-card" @click="toggleServeDirect">
               <view class="row-main">
-                <view class="row-title-row"><text class="row-title">🥤 酒水饮料直达传菜屏</text>
+                <view class="row-title-row"><text class="row-title">🥤 {{ $t('kds.settings.drinkDirect') }}</text>
                   <view class="switch" :class="{ on: conf.drinkDirect }"><view class="dot"></view></view>
                 </view>
-                <view class="row-sub">酒水饮料类跳过配菜/制作环节，直接进入待传菜</view>
+                <view class="row-sub">{{ $t('kds.settings.drinkDirectHelp') }}</view>
               </view>
             </view>
           </view>
@@ -293,20 +293,20 @@
     <!-- ======== 弹窗：工作模式 ======== -->
     <view class="kds-mask" v-if="modal === 'modes'" @click="modal = null">
       <view class="kds-modal" @click.stop>
-        <view class="kds-modal-title">⊞ 选择本机工作模式</view>
+        <view class="kds-modal-title">⊞ {{ $t('kds.settings.selectModeTitle') }}</view>
         <view class="md-item" v-for="m in modeList" :key="m.key"
           :class="{ on: tmpModes.indexOf(m.key) >= 0 }" @click="toggleTmp(m.key)">
           <view class="mc-ico">{{ m.icon }}</view>
           <view class="md-main">
-            <view class="md-name">{{ m.name }}</view>
-            <view class="md-desc">{{ m.desc }}</view>
+            <view class="md-name">{{ $t('kds.settings.' + m.nameKey) }}</view>
+            <view class="md-desc">{{ $t('kds.settings.' + m.descKey) }}</view>
           </view>
           <view class="mc-check" :class="{ on: tmpModes.indexOf(m.key) >= 0 }">✓</view>
         </view>
-        <view class="dt-tip">⚠️ 推荐组合：正餐 = 配菜+制作+传菜；烧烤 = 制作+传菜；快餐（客人自选）= 仅传菜。</view>
+        <view class="dt-tip">⚠️ {{ $t('kds.settings.recommendedModes') }}</view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="modal = null">取消</button>
-          <button class="kds-btn kds-btn-primary" @click="saveModes">✓ 保存（已选 {{ tmpModes.length }} 项）</button>
+          <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.cancel') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="saveModes">✓ {{ $t('kds.settings.saveWithCount', { count: tmpModes.length }) }}</button>
         </view>
       </view>
     </view>
@@ -314,7 +314,7 @@
     <!-- ======== 弹窗：档口 / 来源 / 不合并 ======== -->
     <view class="kds-mask" v-if="modal === 'stalls' || modal === 'sources' || modal === 'noMerge'" @click="modal = null">
       <view class="kds-modal" @click.stop>
-        <view class="kds-modal-title">{{ modal === 'stalls' ? '🍳 关联后厨档口' : modal === 'sources' ? '🧾 订单来源' : '📄 指定菜品不合并' }}</view>
+        <view class="kds-modal-title">{{ modal === 'stalls' ? '🍳 ' + $t('kds.settings.linkStallsTitle') : modal === 'sources' ? '🧾 ' + $t('kds.settings.orderSourcesTitle') : '📄 ' + $t('kds.settings.excludeDishesTitle') }}</view>
         <view class="sel-list">
           <view class="sel-item" v-for="it in selOptions" :key="it.key"
             :class="{ on: tmpSel.indexOf(it.key) >= 0 }" @click="toggleSel(it.key)">
@@ -322,10 +322,10 @@
             <text class="sel-check" :class="{ on: tmpSel.indexOf(it.key) >= 0 }">✓</text>
           </view>
         </view>
-        <view class="dt-tip" v-if="modal === 'stalls'">不选任何档口 = 接收全部菜品；未分配档口的菜品所有屏都可见。</view>
+        <view class="dt-tip" v-if="modal === 'stalls'">{{ $t('kds.settings.stallsHelp') }}</view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="modal = null">取消</button>
-          <button class="kds-btn kds-btn-primary" @click="saveSel">✓ 保存</button>
+          <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.cancel') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="saveSel">✓ {{ $t('kds.settings.save') }}</button>
         </view>
       </view>
     </view>
@@ -333,21 +333,21 @@
     <!-- ======== 弹窗：语音提醒 ======== -->
     <view class="kds-mask" v-if="modal === 'voice'" @click="modal = null">
       <view class="kds-modal" @click.stop>
-        <view class="kds-modal-title">🔊 语音提醒</view>
-        <view class="st-row"><text>来新订单播报</text><view class="switch" :class="{ on: tmpVoice.newOrder }" @click="tmpVoice.newOrder = !tmpVoice.newOrder"><view class="dot"></view></view></view>
-        <view class="st-row"><text>加菜播报</text><view class="switch" :class="{ on: tmpVoice.addOrder }" @click="tmpVoice.addOrder = !tmpVoice.addOrder"><view class="dot"></view></view></view>
-        <view class="st-row"><text>播报次数</text>
+        <view class="kds-modal-title">🔊 {{ $t('kds.settings.voiceTitle') }}</view>
+        <view class="st-row"><text>{{ $t('kds.settings.newOrderAnnounce') }}</text><view class="switch" :class="{ on: tmpVoice.newOrder }" @click="tmpVoice.newOrder = !tmpVoice.newOrder"><view class="dot"></view></view></view>
+        <view class="st-row"><text>{{ $t('kds.settings.addOrderAnnounce') }}</text><view class="switch" :class="{ on: tmpVoice.addOrder }" @click="tmpVoice.addOrder = !tmpVoice.addOrder"><view class="dot"></view></view></view>
+        <view class="st-row"><text>{{ $t('kds.settings.announceTimes') }}</text>
           <view class="stepper"><text class="st-btn" @click="tmpVoice.times = Math.max(1, tmpVoice.times - 1)">−</text>
             <text class="st-num">{{ tmpVoice.times }}</text>
             <text class="st-btn" @click="tmpVoice.times = Math.min(3, tmpVoice.times + 1)">+</text></view>
         </view>
-        <view class="st-row"><text>音量 {{ tmpVoice.volume }}%</text>
+        <view class="st-row"><text>{{ $t('kds.settings.volume', { value: tmpVoice.volume }) }}</text>
           <slider class="st-slider" :value="tmpVoice.volume" :min="0" :max="100" :step="5"
             activeColor="#2563EB" @change="(e) => tmpVoice.volume = e.detail.value" />
         </view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="modal = null">取消</button>
-          <button class="kds-btn kds-btn-primary" @click="saveVoice">✓ 保存</button>
+          <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.cancel') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="saveVoice">✓ {{ $t('kds.settings.save') }}</button>
         </view>
       </view>
     </view>
@@ -355,22 +355,22 @@
     <!-- ======== 弹窗：超时设置 ======== -->
     <view class="kds-mask" v-if="modal === 'timeout'" @click="modal = null">
       <view class="kds-modal" @click.stop>
-        <view class="kds-modal-title">⏱ 超时设置</view>
-        <view class="t1-preview"><text class="p1">一级超时变黄</text><text class="p2">二级超时变红</text></view>
-        <view class="st-row"><text>一级超时（分钟）</text>
+        <view class="kds-modal-title">⏱ {{ $t('kds.settings.timeoutTitle') }}</view>
+        <view class="t1-preview"><text class="p1">{{ $t('kds.settings.timeoutOneYellow') }}</text><text class="p2">{{ $t('kds.settings.timeoutTwoRed') }}</text></view>
+        <view class="st-row"><text>{{ $t('kds.settings.timeoutOneMinutes') }}</text>
           <view class="stepper"><text class="st-btn" @click="tmpTimeout.t1 = Math.max(1, tmpTimeout.t1 - 1)">−</text>
             <text class="st-num">{{ tmpTimeout.t1 }}</text>
             <text class="st-btn" @click="tmpTimeout.t1 = Math.min(120, tmpTimeout.t1 + 1)">+</text></view>
         </view>
-        <view class="st-row"><text>二级超时（分钟）</text>
+        <view class="st-row"><text>{{ $t('kds.settings.timeoutTwoMinutes') }}</text>
           <view class="stepper"><text class="st-btn" @click="tmpTimeout.t2 = Math.max(1, tmpTimeout.t2 - 1)">−</text>
             <text class="st-num">{{ tmpTimeout.t2 }}</text>
             <text class="st-btn" @click="tmpTimeout.t2 = Math.min(240, tmpTimeout.t2 + 1)">+</text></view>
         </view>
-        <view class="dt-tip">⚠️ 超出一级超时，卡片左侧色条与底色变黄；超出二级超时变红，便于后厨远距离识别。</view>
+        <view class="dt-tip">⚠️ {{ $t('kds.settings.timeoutHelp') }}</view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="modal = null">取消</button>
-          <button class="kds-btn kds-btn-primary" @click="saveTimeout">✓ 保存</button>
+          <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.cancel') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="saveTimeout">✓ {{ $t('kds.settings.save') }}</button>
         </view>
       </view>
     </view>
@@ -378,12 +378,12 @@
     <!-- ======== 弹窗：退菜通知 ======== -->
     <view class="kds-mask" v-if="modal === 'return'" @click="modal = null">
       <view class="kds-modal" @click.stop>
-        <view class="kds-modal-title">🔔 退菜通知</view>
-        <view class="st-row"><text>退菜弹窗提醒</text><view class="switch" :class="{ on: tmpReturn }" @click="tmpReturn = !tmpReturn"><view class="dot"></view></view></view>
-        <view class="dt-tip">ℹ️ 关闭后，收银或点餐宝退菜时 KDS 不再弹窗提示（等叫/起菜/催菜标记不受影响）。</view>
+        <view class="kds-modal-title">🔔 {{ $t('kds.settings.returnNotice') }}</view>
+        <view class="st-row"><text>{{ $t('kds.settings.returnPopup') }}</text><view class="switch" :class="{ on: tmpReturn }" @click="tmpReturn = !tmpReturn"><view class="dot"></view></view></view>
+        <view class="dt-tip">ℹ️ {{ $t('kds.settings.returnPopupHelp') }}</view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="modal = null">取消</button>
-          <button class="kds-btn kds-btn-primary" @click="saveReturn">✓ 保存</button>
+          <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.cancel') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="saveReturn">✓ {{ $t('kds.settings.save') }}</button>
         </view>
       </view>
     </view>
@@ -391,35 +391,35 @@
     <!-- ======== 弹窗：合并相同菜 ======== -->
     <view class="kds-mask" v-if="modal === 'merge'" @click="modal = null">
       <view class="kds-modal" @click.stop>
-        <view class="kds-modal-title">＋ 合并相同菜</view>
+        <view class="kds-modal-title">＋ {{ $t('kds.settings.mergeSection') }}</view>
         <view class="md-item" :class="{ on: tmpMerge.mergeSameOrder }" @click="tmpMerge.mergeSameOrder = !tmpMerge.mergeSameOrder">
           <view class="mc-ico">🗒</view>
           <view class="md-main">
-            <view class="md-name">同一订单，合并相同菜</view>
-            <view class="md-desc">同一订单，同一次或多次下单的同一菜品，五项完全相同则数量合并为一张卡片</view>
+            <view class="md-name">{{ $t('kds.settings.sameOrderMerge') }}</view>
+            <view class="md-desc">{{ $t('kds.settings.sameOrderMergeDetail') }}</view>
           </view>
           <view class="mc-check" :class="{ on: tmpMerge.mergeSameOrder }">✓</view>
         </view>
         <view class="md-item" :class="{ on: tmpMerge.mergeCrossOrder }" @click="tmpMerge.mergeCrossOrder = !tmpMerge.mergeCrossOrder">
           <view class="mc-ico">▦</view>
           <view class="md-main">
-            <view class="md-name">不同订单，合并相同菜</view>
-            <view class="md-desc">不同订单或不同桌台，多次下单同一菜品，五项完全相同则合并</view>
+            <view class="md-name">{{ $t('kds.settings.crossOrderMerge') }}</view>
+            <view class="md-desc">{{ $t('kds.settings.crossOrderMergeHelp') }}</view>
           </view>
           <view class="mc-check" :class="{ on: tmpMerge.mergeCrossOrder }">✓</view>
         </view>
         <view class="md-item" :class="{ on: tmpMerge.mergeCombo }" @click="tmpMerge.mergeCombo = !tmpMerge.mergeCombo">
           <view class="mc-ico">📦</view>
           <view class="md-main">
-            <view class="md-name">合并套餐子菜和普通菜</view>
-            <view class="md-desc">同一菜品既作为套餐子菜又单独售卖，五项完全相同则合并</view>
+            <view class="md-name">{{ $t('kds.settings.comboMerge') }}</view>
+            <view class="md-desc">{{ $t('kds.settings.comboMergeHelp') }}</view>
           </view>
           <view class="mc-check" :class="{ on: tmpMerge.mergeCombo }">✓</view>
         </view>
-        <view class="dt-tip">⚠️ 合并条件（五项完全相同）：规格、做法、加料、单品备注、打包。三项开关全关闭时，无论是否相同都不合并，每张卡片数量恒为 1。</view>
+        <view class="dt-tip">⚠️ {{ $t('kds.settings.mergeDetailHelp') }}</view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="modal = null">取消</button>
-          <button class="kds-btn kds-btn-primary" @click="saveMerge">✓ 保存（已开启 {{ mergeOnCount }} 项）</button>
+          <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.cancel') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="saveMerge">✓ {{ $t('kds.settings.saveWithEnabled', { count: mergeOnCount }) }}</button>
         </view>
       </view>
     </view>
@@ -427,18 +427,18 @@
     <!-- ======== 弹窗：分批 ======== -->
     <view class="kds-mask" v-if="modal === 'batch'" @click="modal = null">
       <view class="kds-modal" @click.stop>
-        <view class="kds-modal-title">🖐 分批划菜</view>
+        <view class="kds-modal-title">🖐 {{ $t('kds.settings.batchTitle') }}</view>
         <view class="bt-item" v-for="b in batchList" :key="b.key"
           :class="{ on: tmpBatch === b.key }" @click="tmpBatch = b.key">
           <view class="radio" :class="{ on: tmpBatch === b.key }">●</view>
           <view class="bt-main">
-            <view class="bt-name">{{ b.name }}</view>
-            <view class="bt-desc">{{ b.desc }}</view>
+            <view class="bt-name">{{ $t('kds.settings.' + b.nameKey) }}</view>
+            <view class="bt-desc">{{ $t('kds.settings.' + b.descKey) }}</view>
           </view>
         </view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="modal = null">取消</button>
-          <button class="kds-btn kds-btn-primary" @click="saveBatch">✓ 保存</button>
+          <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.cancel') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="saveBatch">✓ {{ $t('kds.settings.save') }}</button>
         </view>
       </view>
     </view>
@@ -446,22 +446,22 @@
     <!-- ======== 弹窗：自动打印环节 ======== -->
     <view class="kds-mask" v-if="modal === 'autoPrint'" @click="modal = null">
       <view class="kds-modal" @click.stop>
-        <view class="kds-modal-title">⚡ 划菜后自动打印</view>
+        <view class="kds-modal-title">⚡ {{ $t('kds.settings.autoPrint') }}</view>
         <view class="ap-item" v-for="s in stageList" :key="s.key" @click="toggleAutoStage(s.key)">
           <view class="mc-ico">{{ s.icon }}</view>
           <view class="md-main">
-            <view class="md-name">{{ s.name }}环节出单</view>
-            <view class="md-desc">{{ s.desc }}</view>
+            <view class="md-name">{{ $t('kds.settings.' + s.nameKey) }}</view>
+            <view class="md-desc">{{ $t('kds.settings.' + s.descKey) }}</view>
           </view>
           <view class="switch" :class="{ on: tmpPrint.auto[s.key] }"><view class="dot"></view></view>
         </view>
         <view class="dt-tip">
           <text class="et-ico">ℹ️</text>
-          <text>开启后，在对应环节点卡片划菜时自动出单；未开启的环节仍可用卡片下方「🖨 打印」或顶部「批量补打」手动出单。</text>
+          <text>{{ $t('kds.settings.autoPrintHelp') }}</text>
         </view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="modal = null">取消</button>
-          <button class="kds-btn kds-btn-primary" @click="saveAutoPrint">✓ 保存</button>
+          <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.cancel') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="saveAutoPrint">✓ {{ $t('kds.settings.save') }}</button>
         </view>
       </view>
     </view>
@@ -469,80 +469,80 @@
     <!-- ======== 弹窗：指定打印机 ======== -->
     <view class="kds-mask" v-if="modal === 'printer'" @click="modal = null">
       <view class="kds-modal" @click.stop>
-        <view class="kds-modal-title">🖨 指定打印机</view>
+        <view class="kds-modal-title">🖨 {{ $t('kds.settings.selectedPrinter') }}</view>
         <view class="ap-item" @click="tmpPrinter.id = 0">
           <view class="mc-ico">🔄</view>
           <view class="md-main">
-            <view class="md-name">自动择优（推荐）</view>
-            <view class="md-desc">本店默认网口小票机 → 任意网口设备 → 内置地址</view>
+            <view class="md-name">{{ $t('kds.settings.printerAuto') }}</view>
+            <view class="md-desc">{{ $t('kds.settings.printerAutoHelp') }}</view>
           </view>
           <view class="mc-check" :class="{ on: tmpPrinter.id === 0 }">✓</view>
         </view>
         <view class="ap-item" v-for="p in printers" :key="p.id" @click="tmpPrinter.id = p.id">
           <view class="mc-ico">🖨</view>
           <view class="md-main">
-            <view class="md-name">{{ p.name }}{{ p.isDefault ? ' · 默认' : '' }}</view>
-            <view class="md-desc">{{ p.type }} · {{ p.connection }} · {{ p.address }}</view>
+            <view class="md-name">{{ p.name }}{{ p.isDefault ? ' · ' + $t('kds.settings.default') : '' }}</view>
+            <view class="md-desc">{{ printerTypeLabel(p.type) }} · {{ printerConnectionLabel(p.connection) }} · {{ p.address }}</view>
           </view>
           <view class="mc-check" :class="{ on: tmpPrinter.id === p.id }">✓</view>
         </view>
-        <view class="empty-hint" v-if="!printers.length">本店未登记可直打的网络打印机，将使用内置地址</view>
-        <view class="st-row"><text>打印份数</text>
+        <view class="empty-hint" v-if="!printers.length">{{ $t('kds.settings.printerNone') }}</view>
+        <view class="st-row"><text>{{ $t('kds.settings.copies') }}</text>
           <view class="stepper"><text class="st-btn" @click="tmpPrinter.copies = Math.max(1, tmpPrinter.copies - 1)">−</text>
             <text class="st-num">{{ tmpPrinter.copies }}</text>
             <text class="st-btn" @click="tmpPrinter.copies = Math.min(5, tmpPrinter.copies + 1)">+</text></view>
         </view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="modal = null">取消</button>
-          <button class="kds-btn kds-btn-primary" @click="savePrinter">✓ 保存</button>
+          <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.cancel') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="savePrinter">✓ {{ $t('kds.settings.save') }}</button>
         </view>
       </view>
     </view>
     <!-- ======== 弹窗：新增/编辑打印机 ======== -->
     <view class="kds-mask" v-if="modal === 'printerEdit'" @click="modal = null">
       <view class="kds-modal" @click.stop>
-        <view class="kds-modal-title">{{ tmpPrinterForm.id ? '✏️ 编辑打印机' : '➕ 新增打印机' }}</view>
-        <view class="fm-row"><text class="fm-label">设备名称</text>
-          <input class="fm-input" v-model="tmpPrinterForm.name" placeholder="如：热菜档厨打机" placeholder-class="ph" /></view>
-        <view class="fm-row"><text class="fm-label">设备类型</text>
+        <view class="kds-modal-title">{{ tmpPrinterForm.id ? '✏️ ' + $t('kds.settings.editPrinter') : '➕ ' + $t('kds.settings.addPrinterTitle') }}</view>
+        <view class="fm-row"><text class="fm-label">{{ $t('kds.settings.deviceName') }}</text>
+          <input class="fm-input" v-model="tmpPrinterForm.name" :placeholder="$t('kds.settings.deviceNamePlaceholder')" placeholder-class="ph" /></view>
+        <view class="fm-row"><text class="fm-label">{{ $t('kds.settings.deviceType') }}</text>
           <view class="seg">
             <text class="seg-i" v-for="t in ['小票机','厨打机','标签机']" :key="t"
-              :class="{ on: tmpPrinterForm.type === t }" @click="tmpPrinterForm.type = t">{{ t }}</text>
+              :class="{ on: tmpPrinterForm.type === t }" @click="tmpPrinterForm.type = t">{{ printerTypeLabel(t) }}</text>
           </view>
         </view>
-        <view class="fm-row"><text class="fm-label">连接方式</text>
+        <view class="fm-row"><text class="fm-label">{{ $t('kds.settings.connectionType') }}</text>
           <view class="seg">
             <text class="seg-i" v-for="t in printerConns" :key="t"
-              :class="{ on: tmpPrinterForm.connection === t }" @click="onConnChange(t)">{{ t }}</text>
+              :class="{ on: tmpPrinterForm.connection === t }" @click="onConnChange(t)">{{ printerConnectionLabel(t) }}</text>
           </view>
         </view>
         <view class="fm-row" v-if="tmpPrinterForm.connection === '网口'">
-          <text class="fm-label">IP 地址</text>
+          <text class="fm-label">{{ $t('kds.settings.ipAddress') }}</text>
           <input class="fm-input" v-model="tmpPrinterForm.address" placeholder="192.168.1.143:9100" placeholder-class="ph" /></view>
         <view class="fm-row" v-else-if="tmpPrinterForm.connection === 'USB'">
-          <text class="fm-label">本机打印机</text>
-          <input class="fm-input" v-model="tmpPrinterForm.localName" placeholder="与小票机名称一致，如 XP-80C" placeholder-class="ph" /></view>
+          <text class="fm-label">{{ $t('kds.settings.localPrinter') }}</text>
+          <input class="fm-input" v-model="tmpPrinterForm.localName" :placeholder="$t('kds.settings.localPrinterPlaceholder')" placeholder-class="ph" /></view>
         <view class="fm-row" v-else>
-          <text class="fm-label">蓝牙 MAC</text>
-          <input class="fm-input" v-model="tmpPrinterForm.address" placeholder="如 00:11:22:33:44:55" placeholder-class="ph" /></view>
-        <view class="fm-row"><text class="fm-label">纸张规格</text>
+          <text class="fm-label">{{ $t('kds.settings.bluetoothMac') }}</text>
+          <input class="fm-input" v-model="tmpPrinterForm.address" :placeholder="$t('kds.settings.bluetoothMacPlaceholder')" placeholder-class="ph" /></view>
+        <view class="fm-row"><text class="fm-label">{{ $t('kds.settings.paperSpec') }}</text>
           <view class="seg">
             <text class="seg-i" v-for="t in ['58mm','80mm']" :key="t"
               :class="{ on: tmpPrinterForm.paperSpec === t }" @click="tmpPrinterForm.paperSpec = t">{{ t }}</text>
           </view>
         </view>
-        <view class="st-row" style="margin-top:6px"><text>启用该设备</text>
+        <view class="st-row" style="margin-top:6px"><text>{{ $t('kds.settings.enableDevice') }}</text>
           <view class="switch" :class="{ on: tmpPrinterForm.enabled }" @click="tmpPrinterForm.enabled = !tmpPrinterForm.enabled"><view class="dot"></view></view></view>
-        <view class="st-row"><text>设为默认打印机</text>
+        <view class="st-row"><text>{{ $t('kds.settings.setDefaultPrinter') }}</text>
           <view class="switch" :class="{ on: tmpPrinterForm.isDefault }" @click="tmpPrinterForm.isDefault = !tmpPrinterForm.isDefault"><view class="dot"></view></view></view>
         <view class="dt-tip">
           <text class="et-ico">ℹ️</text>
-          <text>网口设备由后端直接发送打印数据，需与后端服务器同一局域网；USB 设备由本机打印服务输出。</text>
+          <text>{{ $t('kds.settings.networkPrinterHelp') }}</text>
         </view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="modal = null">取消</button>
-          <button class="kds-btn kds-btn-danger" v-if="tmpPrinterForm.id" @click="deletePrinter">删除</button>
-          <button class="kds-btn kds-btn-primary" @click="savePrinterForm">✓ 保存</button>
+          <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.cancel') }}</button>
+          <button class="kds-btn kds-btn-danger" v-if="tmpPrinterForm.id" @click="deletePrinter">{{ $t('kds.settings.delete') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="savePrinterForm">✓ {{ $t('kds.settings.save') }}</button>
         </view>
       </view>
     </view>
@@ -550,16 +550,16 @@
     <!-- ======== 弹窗：档口绑定打印机 ======== -->
     <view class="kds-mask" v-if="modal === 'stallEdit'" @click="modal = null">
       <view class="kds-modal" @click.stop>
-        <view class="kds-modal-title">{{ tmpStallForm.id ? '✏️ 编辑档口' : '➕ 新增档口' }}</view>
-        <view class="fm-row"><text class="fm-label">档口名称</text>
-          <input class="fm-input" v-model="tmpStallForm.name" placeholder="如：热菜档" placeholder-class="ph" /></view>
-        <view class="fm-row"><text class="fm-label">档口编号</text>
-          <input class="fm-input" v-model="tmpStallForm.code" placeholder="如：A1" placeholder-class="ph" /></view>
+        <view class="kds-modal-title">{{ tmpStallForm.id ? '✏️ ' + $t('kds.settings.editStall') : '➕ ' + $t('kds.settings.addStallTitle') }}</view>
+        <view class="fm-row"><text class="fm-label">{{ $t('kds.settings.stallName') }}</text>
+          <input class="fm-input" v-model="tmpStallForm.name" :placeholder="$t('kds.settings.stallNamePlaceholder')" placeholder-class="ph" /></view>
+        <view class="fm-row"><text class="fm-label">{{ $t('kds.settings.stallCode') }}</text>
+          <input class="fm-input" v-model="tmpStallForm.code" :placeholder="$t('kds.settings.stallCodePlaceholder')" placeholder-class="ph" /></view>
 
-        <view class="fm-sec">🖨 绑定打印机</view>
+        <view class="fm-sec">🖨 {{ $t('kds.settings.bindPrinter') }}</view>
         <view class="bind-item" @click="tmpStallForm.printerId = 0">
           <view class="bi-main">
-            <view class="bi-name">不绑定 · 用默认打印机</view>
+            <view class="bi-name">{{ $t('kds.settings.noPrinterBinding') }}</view>
             <view class="bi-sub">{{ defaultPrinterName }}</view>
           </view>
           <view class="mc-check" :class="{ on: tmpStallForm.printerId === 0 }">✓</view>
@@ -567,18 +567,18 @@
         <view class="bind-item" v-for="p in printerList" :key="p.id"
           :class="{ dis: !p.enabled }" @click="p.enabled && (tmpStallForm.printerId = p.id)">
           <view class="bi-main">
-            <view class="bi-name">{{ p.name }}<text class="pr-tag default" v-if="p.isDefault" style="margin-left:6px">默认</text></view>
-            <view class="bi-sub">{{ p.type }} · {{ p.connection }} · {{ p.address || p.localName || '未设置地址' }}{{ p.enabled ? '' : '（已停用）' }}</view>
+            <view class="bi-name">{{ p.name }}<text class="pr-tag default" v-if="p.isDefault" style="margin-left:6px">{{ $t('kds.settings.default') }}</text></view>
+            <view class="bi-sub">{{ printerTypeLabel(p.type) }} · {{ printerConnectionLabel(p.connection) }} · {{ p.address || p.localName || $t('kds.settings.notSetAddress') }}{{ p.enabled ? '' : $t('kds.settings.stallDisabledSuffix') }}</view>
           </view>
           <view class="mc-check" :class="{ on: tmpStallForm.printerId === p.id }">✓</view>
         </view>
-        <view class="empty-hint" v-if="!printerList.length">本店暂无打印机，请先在上方「打印机管理」新增</view>
+        <view class="empty-hint" v-if="!printerList.length">{{ $t('kds.settings.stallPrinterEmpty') }}</view>
 
-        <view class="st-row" style="margin-top:10px"><text>下单后自动出厨房单</text>
+        <view class="st-row" style="margin-top:10px"><text>{{ $t('kds.settings.autoKitchenPrint') }}</text>
           <view class="switch" :class="{ on: tmpStallForm.autoPrint }" @click="tmpStallForm.autoPrint = !tmpStallForm.autoPrint"><view class="dot"></view></view></view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="modal = null">取消</button>
-          <button class="kds-btn kds-btn-primary" @click="saveStallForm">✓ 保存</button>
+          <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.cancel') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="saveStallForm">✓ {{ $t('kds.settings.save') }}</button>
         </view>
       </view>
     </view>
@@ -590,19 +590,19 @@ import api from '@/utils/api.js'
 import storage from '@/utils/storage.js'
 
 const MODE_LIST = [
-  { key: 'prep', icon: '🍳', name: '配菜', desc: '切菜、清洗、备料环节 · 适用于需要粗加工的菜品' },
-  { key: 'cook', icon: '🔥', name: '制作', desc: '煎、炒、烹、炸环节 · 厨师按屏出餐' },
-  { key: 'serve', icon: '🍱', name: '传菜', desc: '装盘、打包、送餐到桌 · 含外卖与自取订单' }
+  { key: 'prep', icon: '🍳', nameKey: 'modePrepName', descKey: 'modePrepDescription' },
+  { key: 'cook', icon: '🔥', nameKey: 'modeCookName', descKey: 'modeCookDescription' },
+  { key: 'serve', icon: '🍱', nameKey: 'modeServeName', descKey: 'modeServeDescription' }
 ]
 const BATCH_LIST = [
-  { key: 'none', name: '不使用分批划菜', desc: '点卡片即全部数量一起划菜' },
-  { key: 'occasional', name: '偶尔使用分批划菜', desc: '点卡片中间 = 全部划菜；点卡片下方 = 改本次划菜数量' },
-  { key: 'frequent', name: '频繁使用分批划菜', desc: '点卡片中间和下方，都支持修改本次划菜数量' }
+  { key: 'none', nameKey: 'batchNone', descKey: 'batchNoneDescription' },
+  { key: 'occasional', nameKey: 'batchOccasional', descKey: 'batchOccasionalDescription' },
+  { key: 'frequent', nameKey: 'batchFrequent', descKey: 'batchFrequentDescription' }
 ]
-const SECTION_TIP = {
-  prep: '场景：高峰期多桌重复点同一招牌菜（如清蒸鲈鱼），按相同规格 / 做法 / 加料合并数量，方便批量清洗、切菜、备料。',
-  cook: '场景：烧烤等重复点单多的门店，不同桌重复点同一菜品（如羊肉串）概率高，按相同规格 / 做法 / 加料合并数量，方便批量制作、批量出餐。',
-  serve: '场景：传菜口按同一目的地（同订单 / 同桌台）聚合菜品，划菜即确认上桌。'
+const SECTION_TIP_KEY = {
+  prep: 'scenePrep',
+  cook: 'sceneCook',
+  serve: 'sceneServe'
 }
 
 export default {
@@ -612,10 +612,10 @@ export default {
       stalls: [],
       section: 'base',
       sections: [
-        { key: 'base', icon: '⚙️', name: '基础设置', sub: '工作模式 · 档口 · 预警' },
-        { key: 'prep', icon: '🍳', name: '配菜设置', sub: '合并 · 分批 · 卡片' },
-        { key: 'cook', icon: '🔥', name: '制作设置', sub: '合并 · 分批 · 传菜单' },
-        { key: 'serve', icon: '🍱', name: '传菜设置', sub: '合并 · 分批 · 直达' }
+        { key: 'base', icon: '⚙️', nameKey: 'sectionBase', subKey: 'sectionBaseHelp' },
+        { key: 'prep', icon: '🍳', nameKey: 'sectionPrep', subKey: 'sectionPrepHelp' },
+        { key: 'cook', icon: '🔥', nameKey: 'sectionCook', subKey: 'sectionCookHelp' },
+        { key: 'serve', icon: '🍱', nameKey: 'sectionServe', subKey: 'sectionServeHelp' }
       ],
       modeList: MODE_LIST,
       batchList: BATCH_LIST,
@@ -636,9 +636,9 @@ export default {
       printers: [],
       printerConns: ['USB', '网口', '蓝牙'],
       stageList: [
-        { key: 'prep', icon: '🍳', name: '配菜', desc: '划菜进入「待制作」时出单' },
-        { key: 'cook', icon: '🔥', name: '制作', desc: '划菜进入「待传菜」时出单' },
-        { key: 'serve', icon: '🍱', name: '传菜', desc: '划菜完成时出单' }
+        { key: 'prep', icon: '🍳', nameKey: 'modePrepName', descKey: 'stagePrepPrintDescription' },
+        { key: 'cook', icon: '🔥', nameKey: 'modeCookName', descKey: 'stageCookPrintDescription' },
+        { key: 'serve', icon: '🍱', nameKey: 'modeServeName', descKey: 'stageServePrintDescription' }
       ]
     }
   },
@@ -647,16 +647,20 @@ export default {
     deviceName() { return this.device.name || '' },
     sectionName() {
       const s = this.sections.find((x) => x.key === this.section)
-      return s ? s.name : ''
+      return s ? this.$t('kds.settings.' + s.nameKey) : ''
     },
-    sceneTip() { return SECTION_TIP[this.section] || '' },
+    sceneTip() {
+      const key = SECTION_TIP_KEY[this.section]
+      return key ? this.$t('kds.settings.' + key) : ''
+    },
     conf() {
       const key = this.section + 'Conf'
       return (this.device && this.device[key]) || {}
     },
     batchLabel() {
       const b = this.conf.batch || 'none'
-      return BATCH_LIST.find((x) => x.key === b).name
+      const item = BATCH_LIST.find((x) => x.key === b) || BATCH_LIST[0]
+      return this.$t('kds.settings.' + item.nameKey)
     },
     stallNames() {
       return (this.device.stalls || []).map((id) => {
@@ -667,7 +671,7 @@ export default {
     selOptions() {
       if (this.modal === 'stalls') return this.stalls.map((s) => ({ key: String(s.id), name: s.name }))
       if (this.modal === 'sources') {
-        return ['堂食扫码', '收银机', '外卖', '自取', '点餐宝'].map((s) => ({ key: s, name: s }))
+        return ['堂食扫码', '收银机', '外卖', '自取', '点餐宝'].map((s) => ({ key: s, name: this.sourceLabel(s) }))
       }
       // noMerge：取本店菜品名
       return (this._productNames || []).map((n) => ({ key: n, name: n }))
@@ -691,22 +695,25 @@ export default {
     },
     autoPrintDesc() {
       const a = this.printConf.auto
-      const names = this.stageList.filter((s) => a[s.key]).map((s) => s.name)
-      return names.length ? names.join(' / ') : '无'
+      const names = this.stageList.filter((s) => a[s.key]).map((s) => this.$t('kds.settings.' + s.nameKey))
+      return names.length ? names.join(' / ') : this.$t('kds.settings.none')
     },
     printerLabel() {
       const id = this.printConf.printerId
-      if (!id) return '自动择优（默认网络小票机）'
+      if (!id) return this.$t('kds.settings.printerAutoSelect')
       const p = this.printers.find((x) => x.id === id)
-      return p ? (p.name + ' · ' + p.address) : '已停用或不可用（ID ' + id + '）'
+      return p ? (p.name + ' · ' + p.address) : this.$t('kds.settings.printerUnavailable', { id })
     },
     /** 全量打印机里找默认那台的名字（档口未绑定时的回落目标） */
     defaultPrinterName() {
       const d = this.printerList.find((x) => x.isDefault && x.enabled)
-      if (d) return '默认：' + d.name + ' · ' + (d.address || d.localName || '未设置地址')
+      if (d) return this.$t('kds.settings.defaultPrinter', {
+        name: d.name,
+        address: d.address || d.localName || this.$t('kds.settings.notSetAddress')
+      })
       const n = this.printerList.find((x) => x.enabled && x.address)
-      if (n) return '未设默认，将用：' + n.name
-      return '暂无可用打印机，请先新增'
+      if (n) return this.$t('kds.settings.fallbackPrinter', { name: n.name })
+      return this.$t('kds.settings.noAvailablePrinter')
     }
   },
   async onLoad() {
@@ -736,10 +743,10 @@ export default {
     /** 退出登录 */
     logout() {
       uni.showModal({
-        title: '退出登录',
-        content: '退出后本机需重新输入账号密码登录，确定退出吗？',
-        confirmText: '退出',
-        cancelText: '取消',
+        title: this.$t('kds.settings.logoutTitle'),
+        content: this.$t('kds.settings.logoutConfirm'),
+        confirmText: this.$t('kds.settings.exit'),
+        cancelText: this.$t('kds.settings.cancel'),
         success: (r) => {
           if (!r.confirm) return
           try {
@@ -752,7 +759,36 @@ export default {
         }
       })
     },
-    modeName(k) { const m = MODE_LIST.find((x) => x.key === k); return m ? m.name : k },
+    modeName(k) {
+      const m = MODE_LIST.find((x) => x.key === k)
+      return m ? this.$t('kds.settings.' + m.nameKey) : k
+    },
+    sourceLabel(value) {
+      const keys = {
+        堂食扫码: 'sourceDineInQr',
+        收银机: 'sourceCashier',
+        外卖: 'sourceDelivery',
+        自取: 'sourcePickup',
+        点餐宝: 'sourceOrderDevice'
+      }
+      return keys[value] ? this.$t('kds.settings.' + keys[value]) : value
+    },
+    printerTypeLabel(value) {
+      const keys = { 小票机: 'receiptPrinter', 厨打机: 'kitchenPrinter', 标签机: 'labelPrinter' }
+      return keys[value] ? this.$t('kds.settings.' + keys[value]) : value
+    },
+    printerConnectionLabel(value) {
+      const keys = { USB: 'localUsb', 网口: 'networkConnection', 蓝牙: 'bluetoothConnection' }
+      return keys[value] ? this.$t('kds.settings.' + keys[value]) : value
+    },
+    printerStatusLabel(value) {
+      const keys = { 在线: 'online', 离线: 'offline', 停用: 'disabled' }
+      return keys[value] ? this.$t('kds.settings.' + keys[value]) : value
+    },
+    stallStatusLabel(value) {
+      const keys = { 营业中: 'businessOpen', 休息中: 'businessClosed' }
+      return keys[value] ? this.$t('kds.settings.' + keys[value]) : value
+    },
     async loadProducts() {
       try {
         const res = await api.goodsNames()
@@ -798,11 +834,11 @@ export default {
       const res = await api.deviceSave(patch)
       this.applyDevice(res.device)
       this.modal = null
-      uni.showToast({ title: '设置已保存', icon: 'none' })
+      uni.showToast({ title: this.$t('kds.settings.saved'), icon: 'none' })
     },
 
     async saveModes() {
-      if (!this.tmpModes.length) { uni.showToast({ title: '至少选择一项', icon: 'none' }); return }
+      if (!this.tmpModes.length) { uni.showToast({ title: this.$t('kds.settings.pickAtLeastOne'), icon: 'none' }); return }
       const order = ['prep', 'cook', 'serve']
       await this.patchSave({ modes: order.filter((k) => this.tmpModes.indexOf(k) >= 0) })
     },
@@ -818,7 +854,7 @@ export default {
     async saveReturn() { await this.patchSave({ returnNotify: this.tmpReturn }) },
     async saveTimeout() {
       if (this.tmpTimeout.t2 < this.tmpTimeout.t1) {
-        uni.showToast({ title: '二级超时应不小于一级超时', icon: 'none' })
+        uni.showToast({ title: this.$t('kds.settings.timeoutOrderInvalid'), icon: 'none' })
         return
       }
       await this.patchSave({ timeout1: this.tmpTimeout.t1, timeout2: this.tmpTimeout.t2 })
@@ -855,13 +891,13 @@ export default {
     },
     /** 打印测试页：拉取一张待处理票行，以预览模式验证链路 */
     async testPrint() {
-      uni.showLoading({ title: '发送中…' })
+      uni.showLoading({ title: this.$t('kds.settings.sending') })
       try {
         const poll = await api.poll()
         const row = (poll.tickets || []).find((t) => t.state !== 'done')
         if (!row) {
           uni.hideLoading()
-          uni.showToast({ title: '暂无待处理菜品，无法测试', icon: 'none', duration: 2400 })
+          uni.showToast({ title: this.$t('kds.settings.noPendingTest'), icon: 'none', duration: 2400 })
           return
         }
         const res = await api.print([{ id: row.id }], {
@@ -870,16 +906,16 @@ export default {
           copies: 1
         })
         uni.hideLoading()
-        const printer = (res.printer && res.printer.name) || '打印机'
+        const printer = (res.printer && res.printer.name) || this.$t('kds.settings.selectedPrinter')
         if (res.success > 0) {
-          uni.showToast({ title: '测试页已发往 ' + printer, icon: 'none', duration: 2600 })
+          uni.showToast({ title: this.$t('kds.settings.testSentTo', { printer }), icon: 'none', duration: 2600 })
         } else {
           const f = (res.results || [])[0] || {}
-          uni.showModal({ title: '打印失败', content: f.error || '未知错误（请检查打印机是否开机、与后端同一网段）', showCancel: false })
+          uni.showModal({ title: this.$t('kds.settings.printFailed'), content: f.error || this.$t('kds.settings.unknownPrinterError'), showCancel: false })
         }
       } catch (e) {
         uni.hideLoading()
-        uni.showModal({ title: '打印失败', content: (e && e.message) || '请求异常', showCancel: false })
+        uni.showModal({ title: this.$t('kds.settings.printFailed'), content: (e && e.message) || this.$t('kds.settings.requestError'), showCancel: false })
       }
     },
     // ==================== 打印机管理 ====================
@@ -893,7 +929,7 @@ export default {
     async loadPrinters(detect) {
       try {
         if (detect) {
-          uni.showLoading({ title: '检测中…' })
+          uni.showLoading({ title: this.$t('kds.settings.detecting') })
           const r = await api.printerDetect()
           const l = this.takeList(r)
           if (l) this.printerList = l
@@ -923,12 +959,12 @@ export default {
     },
     async savePrinterForm() {
       const f = this.tmpPrinterForm
-      if (!String(f.name).trim()) { uni.showToast({ title: '请填写设备名称', icon: 'none' }); return }
+      if (!String(f.name).trim()) { uni.showToast({ title: this.$t('kds.settings.fillDeviceName'), icon: 'none' }); return }
       if (f.connection === '网口' && !String(f.address).trim()) {
-        uni.showToast({ title: '网口设备请填写 IP 地址', icon: 'none' }); return
+        uni.showToast({ title: this.$t('kds.settings.networkPrinterIpRequired'), icon: 'none' }); return
       }
       if (f.connection === 'USB' && !String(f.localName).trim()) {
-        uni.showToast({ title: 'USB 设备请填写本机打印机名', icon: 'none' }); return
+        uni.showToast({ title: this.$t('kds.settings.usbPrinterNameRequired'), icon: 'none' }); return
       }
       try {
         const res = await api.printerSave({
@@ -940,15 +976,16 @@ export default {
         if (list) this.printerList = list
         else await this.loadPrinters()
         this.modal = null
-        uni.showToast({ title: '已保存', icon: 'none' })
+        uni.showToast({ title: this.$t('kds.settings.saved'), icon: 'none' })
       } catch (e) { /* toast 已弹 */ }
     },
     async deletePrinter() {
       const self = this
       uni.showModal({
-        title: '删除打印机',
-        content: '确定删除「' + this.tmpPrinterForm.name + '」？已绑定该打印机的档口会回到「默认打印机」。',
-        confirmText: '删除',
+        title: this.$t('kds.settings.deletePrinterTitle'),
+        content: this.$t('kds.settings.deletePrinterConfirm', { name: this.tmpPrinterForm.name }),
+        confirmText: this.$t('kds.settings.delete'),
+        cancelText: this.$t('kds.settings.cancel'),
         success: async (r) => {
           if (!r.confirm) return
           try {
@@ -958,7 +995,7 @@ export default {
             else await self.loadPrinters()
             self.modal = null
             await self.loadStalls()
-            uni.showToast({ title: '已删除', icon: 'none' })
+            uni.showToast({ title: this.$t('kds.settings.deleted'), icon: 'none' })
           } catch (e) { /* ignore */ }
         }
       })
@@ -969,7 +1006,7 @@ export default {
         const list = this.takeList(res)
         if (list) this.printerList = list
         else await this.loadPrinters()
-        uni.showToast({ title: p.enabled ? '已停用' : '已启用', icon: 'none' })
+        uni.showToast({ title: p.enabled ? this.$t('kds.settings.disabledSuccess') : this.$t('kds.settings.enabledSuccess'), icon: 'none' })
       } catch (e) { /* ignore */ }
     },
     async setDefaultPrinter(p) {
@@ -978,22 +1015,22 @@ export default {
         const list = this.takeList(res)
         if (list) this.printerList = list
         else await this.loadPrinters()
-        uni.showToast({ title: '已设为默认', icon: 'none' })
+        uni.showToast({ title: this.$t('kds.settings.defaultSet'), icon: 'none' })
       } catch (e) { /* ignore */ }
     },
     async testPrinter(p) {
-      uni.showLoading({ title: '发送中…' })
+      uni.showLoading({ title: this.$t('kds.settings.sending') })
       try {
         const res = await api.printerTest(p.id)
         uni.hideLoading()
         if (res && res.success === false) {
-          uni.showModal({ title: '打印失败', content: (res.message || '打印机无响应'), showCancel: false })
+          uni.showModal({ title: this.$t('kds.settings.printFailed'), content: (res.message || this.$t('kds.settings.printerNoResponse')), showCancel: false })
         } else {
-          uni.showToast({ title: (res && res.message) || '测试页已发送', icon: 'none', duration: 2600 })
+          uni.showToast({ title: (res && res.message) || this.$t('kds.settings.testPageSent'), icon: 'none', duration: 2600 })
         }
       } catch (e) {
         uni.hideLoading()
-        uni.showModal({ title: '打印失败', content: (e && e.message) || '请求异常', showCancel: false })
+        uni.showModal({ title: this.$t('kds.settings.printFailed'), content: (e && e.message) || this.$t('kds.settings.requestError'), showCancel: false })
       }
     },
 
@@ -1013,7 +1050,7 @@ export default {
     },
     async saveStallForm() {
       const f = this.tmpStallForm
-      if (!String(f.name).trim()) { uni.showToast({ title: '请填写档口名称', icon: 'none' }); return }
+      if (!String(f.name).trim()) { uni.showToast({ title: this.$t('kds.settings.fillStallName'), icon: 'none' }); return }
       try {
         const res = await api.stallSave({
           id: f.id || 0, name: f.name.trim(), code: String(f.code).trim(),
@@ -1024,7 +1061,7 @@ export default {
         if (list) this.stallList = list
         else await this.loadStalls()
         this.modal = null
-        uni.showToast({ title: '已保存', icon: 'none' })
+        uni.showToast({ title: this.$t('kds.settings.saved'), icon: 'none' })
       } catch (e) { /* toast 已弹 */ }
     },
     async toggleStallAuto(s) {
@@ -1033,7 +1070,7 @@ export default {
         const list = this.takeList(res)
         if (list) this.stallList = list
         else await this.loadStalls()
-        uni.showToast({ title: s.autoPrint ? '已关闭该档口出单' : '已开启该档口出单', icon: 'none' })
+        uni.showToast({ title: s.autoPrint ? this.$t('kds.settings.stallPrintOff') : this.$t('kds.settings.stallPrintOn'), icon: 'none' })
       } catch (e) { /* ignore */ }
     },
 
@@ -1044,9 +1081,9 @@ export default {
     editName() {
       const self = this
       uni.showModal({
-        title: 'KDS 名称',
+        title: this.$t('kds.settings.kdsName'),
         editable: true,
-        placeholderText: '如：热菜档口屏 01',
+        placeholderText: this.$t('kds.settings.kdsNamePlaceholder'),
         content: this.device.name,
         success: async (r) => {
           if (r.confirm && r.content) {
@@ -1057,7 +1094,7 @@ export default {
     },
     editRange() {
       const self = this
-      const opts = ['最近 1 小时', '最近 2 小时', '最近 4 小时', '最近 8 小时']
+      const opts = [1, 2, 4, 8].map((hours) => this.$t('kds.settings.recentHourOption', { hours }))
       uni.showActionSheet({
         itemList: opts,
         success: async (r) => {
