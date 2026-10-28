@@ -3,18 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>供应商管理</title>
+    <title data-i18n="cashier.suppliers.title">供应商管理</title>
     <link rel="stylesheet" href="suppliers.css">
 </head>
 <body>
     <header class="topbar">
         <div class="topbar-left">
-            <button class="btn-back" onclick="App.back()">←</button>
-            <span class="page-title">供应商管理</span>
-            <span class="sub-info" id="subInfo">共 0 家供应商 · 本月进货 0 单</span>
+            <button class="btn-back" onclick="App.back()" data-i18n-title="cashier.products.back">←</button>
+            <span class="page-title" data-i18n="cashier.suppliers.title">供应商管理</span>
+            <span class="sub-info" id="subInfo" data-i18n="cashier.suppliers.summary" data-i18n-params='{"total":0,"count":0}'>共 0 家供应商 · 本月进货 0 单</span>
         </div>
         <div class="top-actions">
-            <button class="btn-primary" onclick="newSupplier()">＋ 新建供应商</button>
+            <button class="btn-primary" onclick="newSupplier()">＋ <span data-i18n="cashier.suppliers.newSupplier">新建供应商</span></button>
         </div>
     </header>
 
@@ -22,8 +22,8 @@
         <!-- 左：供应商列表 -->
         <section class="panel">
             <div class="panel-head">
-                <span class="panel-title">供应商列表</span>
-                <input type="text" id="sSearch" placeholder="🔍 搜名称 / 联系人" oninput="onSearchInput()">
+                <span class="panel-title" data-i18n="cashier.suppliers.list">供应商列表</span>
+                <input type="text" id="sSearch" placeholder="🔍 搜名称 / 联系人" data-i18n-placeholder="cashier.suppliers.search" oninput="onSearchInput()">
             </div>
             <div class="sup-list" id="supList"></div>
             <div class="pager" id="supPager" hidden>
@@ -38,7 +38,7 @@
             <!-- 空态 -->
             <div id="emptyView" class="empty-view">
                 <div class="empty-icon">▦</div>
-                <p>从左侧选择供应商查看详情，<br>或点右上角「＋ 新建供应商」。</p>
+                <p data-i18n="cashier.suppliers.selectHint">从左侧选择供应商查看详情，或点右上角「＋ 新建供应商」。</p>
             </div>
 
             <!-- 编辑视图 -->
@@ -46,67 +46,67 @@
                 <div class="detail-head">
                     <div>
                         <span class="sup-name" id="dName">—</span>
-                        <span class="badge-default" id="dDefaultBadge" hidden>默认供应商</span>
-                        <span class="badge-stop" id="dStopBadge" hidden>已停用</span>
+                        <span class="badge-default" id="dDefaultBadge" hidden data-i18n="cashier.suppliers.default">默认供应商</span>
+                        <span class="badge-stop" id="dStopBadge" hidden data-i18n="cashier.suppliers.disabled">已停用</span>
                     </div>
-                    <span class="action-link" onclick="toggleEdit()">✎ 编辑</span>
+                    <span class="action-link" onclick="toggleEdit()">✎ <span data-i18n="cashier.suppliers.edit">编辑</span></span>
                 </div>
 
                 <div class="stat-row">
-                    <div class="s-card"><div class="s-label">近 30 天进货</div><div class="s-value" id="dM30Count">0 单</div></div>
-                    <div class="s-card"><div class="s-label">进货金额</div><div class="s-value" id="dM30Amount">¥0.00</div></div>
-                    <div class="s-card"><div class="s-label">最近进货</div><div class="s-value small" id="dLast">—</div></div>
+                    <div class="s-card"><div class="s-label" data-i18n="cashier.suppliers.recentPurchase">近 30 天进货</div><div class="s-value" id="dM30Count">0 单</div></div>
+                    <div class="s-card"><div class="s-label" data-i18n="cashier.suppliers.purchaseAmount">进货金额</div><div class="s-value" id="dM30Amount">¥0.00</div></div>
+                    <div class="s-card"><div class="s-label" data-i18n="cashier.suppliers.lastPurchase">最近进货</div><div class="s-value small" id="dLast">—</div></div>
                 </div>
 
                 <div class="form-grid">
                     <div class="form-group">
-                        <label>供应商名称 <i>*</i></label>
-                        <input type="text" id="fName" maxlength="50" placeholder="如：郑州万邦鲜肉批发">
+                        <label><span data-i18n="cashier.suppliers.name">供应商名称</span> <i>*</i></label>
+                        <input type="text" id="fName" maxlength="50" placeholder="如：郑州万邦鲜肉批发" data-i18n-placeholder="cashier.suppliers.namePlaceholder">
                     </div>
                     <div class="form-group">
-                        <label>联系人</label>
-                        <input type="text" id="fContact" maxlength="20" placeholder="如：刘国强">
+                        <label data-i18n="cashier.suppliers.contact">联系人</label>
+                        <input type="text" id="fContact" maxlength="20" placeholder="如：刘国强" data-i18n-placeholder="cashier.suppliers.contactPlaceholder">
                     </div>
                     <div class="form-group">
-                        <label>联系电话 <i>*</i></label>
-                        <input type="text" id="fPhone" maxlength="15" placeholder="11 位手机号">
+                        <label><span data-i18n="cashier.suppliers.phone">联系电话</span> <i>*</i></label>
+                        <input type="text" id="fPhone" maxlength="15" placeholder="11 位手机号" data-i18n-placeholder="cashier.suppliers.phonePlaceholder">
                     </div>
                     <div class="form-group">
-                        <label>结算方式</label>
+                        <label data-i18n="cashier.suppliers.settleType">结算方式</label>
                         <div class="seg" id="fSettle">
-                            <button type="button" data-v="现结">现结</button>
-                            <button type="button" data-v="周结">周结</button>
-                            <button type="button" data-v="月结">月结</button>
+                            <button type="button" data-v="现结" data-i18n="cashier.suppliers.settleCash">现结</button>
+                            <button type="button" data-v="周结" data-i18n="cashier.suppliers.settleWeekly">周结</button>
+                            <button type="button" data-v="月结" data-i18n="cashier.suppliers.settleMonthly">月结</button>
                         </div>
                     </div>
                     <div class="form-group form-group-full">
-                        <label>供货分类</label>
+                        <label data-i18n="cashier.suppliers.supplyCategory">供货分类</label>
                         <div class="seg wrap" id="fCategory">
-                            <button type="button" data-v="肉类">肉类</button>
-                            <button type="button" data-v="冻品">冻品</button>
-                            <button type="button" data-v="蔬菜">蔬菜</button>
-                            <button type="button" data-v="调料">调料</button>
-                            <button type="button" data-v="饮品原料">饮品原料</button>
-                            <button type="button" data-v="">其他</button>
+                            <button type="button" data-v="肉类" data-i18n="cashier.suppliers.catMeat">肉类</button>
+                            <button type="button" data-v="冻品" data-i18n="cashier.suppliers.catFrozen">冻品</button>
+                            <button type="button" data-v="蔬菜" data-i18n="cashier.suppliers.catVegetable">蔬菜</button>
+                            <button type="button" data-v="调料" data-i18n="cashier.suppliers.catSeasoning">调料</button>
+                            <button type="button" data-v="饮品原料" data-i18n="cashier.suppliers.catDrink">饮品原料</button>
+                            <button type="button" data-v="" data-i18n="cashier.suppliers.catOther">其他</button>
                         </div>
                     </div>
                     <div class="form-group">
-                        <label>待结款金额（元）</label>
+                        <label data-i18n="cashier.suppliers.pendingAmount">待结款金额（元）</label>
                         <input type="number" id="fPending" min="0" step="0.01" placeholder="0.00">
                     </div>
                     <div class="form-group">
-                        <label>设为默认供应商</label>
-                        <label class="chk-line"><input type="checkbox" id="fDefault"> 默认供应商在进货页优先选中</label>
+                        <label data-i18n="cashier.suppliers.setDefault">设为默认供应商</label>
+                        <label class="chk-line"><input type="checkbox" id="fDefault"> <span data-i18n="cashier.suppliers.defaultHint">默认供应商在进货页优先选中</span></label>
                     </div>
                     <div class="form-group form-group-full">
-                        <label>地址 / 备注</label>
-                        <input type="text" id="fAddress" maxlength="100" placeholder="如：中牟县万邦物流园鲜肉区 B12 · 每日 6:00 前送货到店">
+                        <label data-i18n="cashier.suppliers.address">地址 / 备注</label>
+                        <input type="text" id="fAddress" maxlength="100" placeholder="如：中牟县万邦物流园鲜肉区 B12 · 每日 6:00 前送货到店" data-i18n-placeholder="cashier.suppliers.addressPlaceholder">
                     </div>
                 </div>
 
                 <div class="form-foot">
-                    <button class="btn-ghost danger" id="toggleBtn" onclick="toggleStatus()">停用</button>
-                    <button class="btn-primary" id="saveBtn" onclick="saveSupplier()">✓ 保存修改</button>
+                    <button class="btn-ghost danger" id="toggleBtn" onclick="toggleStatus()" data-i18n="cashier.suppliers.disable">停用</button>
+                    <button class="btn-primary" id="saveBtn" onclick="saveSupplier()">✓ <span data-i18n="cashier.suppliers.saveChanges">保存修改</span></button>
                 </div>
             </div>
         </section>

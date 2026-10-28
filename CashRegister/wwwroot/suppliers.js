@@ -29,6 +29,25 @@
     function $(id) { return document.getElementById(id); }
     function money(n) { return '¥' + (Math.round((Number(n) || 0) * 100) / 100).toFixed(2); }
     function esc(s) { return App.escapeHtml ? App.escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s); }
+    function T(key, params, fallback) { return App.t(key, params, fallback); }
+    var CATEGORY_KEYS = {
+        '肉类': 'catMeat',
+        '冻品': 'catFrozen',
+        '蔬菜': 'catVegetable',
+        '调料': 'catSeasoning',
+        '饮品原料': 'catDrink'
+    };
+    var SETTLE_KEYS = {
+        '现结': 'settleCash',
+        '周结': 'settleWeekly',
+        '月结': 'settleMonthly'
+    };
+    function categoryLabel(value) {
+        return CATEGORY_KEYS[value] ? T('cashier.suppliers.' + CATEGORY_KEYS[value], null, value) : value;
+    }
+    function settleLabel(value) {
+        return SETTLE_KEYS[value] ? T('cashier.suppliers.' + SETTLE_KEYS[value], null, value) : value;
+    }
     function operatorNo() { return App.operatorNo ? App.operatorNo() : ''; }
 
     function find(id) {
@@ -46,15 +65,25 @@
     }
 
     function onListResult(d) {
-        if (!d || !d.success) { $('supList').innerHTML = '<div class="empty-tip">加载失败</div>'; return; }
+        if (!d || !d.success) {
+            $('supList').innerHTML = '<div class="empty-tip">' +
+                T('cashier.suppliers.loadFailed', null, '加载失败') + '</div>';
+            return;
+        }
         var r = d.data || {};
         state.list = r.list || [];
         state.page = r.page || 1;
         state.pages = Math.max(1, r.pages || 1);
         state.total = r.total || 0;
-        $('subInfo').textContent = (state.keyword ? '匹配 ' + state.total + ' 家供应商' : '共 ' + state.total + ' 家供应商') +
-            ' · 本月进货 ' + (r.monthCount || 0) + ' 单' +
-            ((r.pendingCount || 0) > 0 ? ' · 待结款 ' + r.pendingCount + ' 家' : '');
+        $('subInfo').textContent = (state.keyword
+            ? T('cashier.suppliers.matchedSummary', { total: state.total }, '匹配 ' + state.total + ' 家供应商')
+            : T('cashier.suppliers.summary', {
+                total: state.total,
+                count: r.monthCount || 0
+            }, '共 ' + state.total + ' 家供应商 · 本月进货 ' + (r.monthCount || 0) + ' 单')) +
+            ((r.pendingCount || 0) > 0
+                ? T('cashier.suppliers.pendingSummary', { count: r.pendingCount }, ' · 待结款 ' + r.pendingCount + ' 家')
+                : '');
 
         var cur = state.currentId ? state.list.filter(function (s) { return s.id === state.currentId; })[0] : null;
         if (cur) state.current = cur;
@@ -106,20 +135,38 @@
         var box = $('supList');
         var list = state.list;
         if (!list.length) {
-            box.innerHTML = '<div class="empty-tip" style="padding:60px 0;">' + (kw ? '没有匹配的供应商' : '还没有供应商，点右上角新建') + '</div>';
+            box.innerHTML = '<div class="empty-tip" style="padding:60px 0;">' +
+                (kw ? T('cashier.suppliers.emptySearch', null, '没有匹配的供应商')
+                    : T('cashier.suppliers.emptyNew', null, '还没有供应商，点右上角新建')) + '</div>';
             return;
         }
         box.innerHTML = list.map(function (s) {
             var badges = '';
-            if (s.isDefault) badges += '<span class="badge badge-default">默认</span>';
-            if (s.category && CATS.indexOf(s.category) > -1) badges += '<span class="badge badge-cat">' + esc(s.category) + '</span>';
-            if (s.pendingAmount > 0) badges += '<span class="badge badge-pending">待结款</span>';
-            if (s.status !== '启用') badges += '<span class="badge badge-stop">已停用</span>';
-            var settleDesc = s.settleType === '现结' ? '现结' : s.settleType + (s.pendingAmount > 0 ? ' · 待结 ' + money(s.pendingAmount) : '');
+            if (s.isDefault) badges += '<span class="badge badge-default">' +
+                T('cashier.suppliers.badgeDefault', null, '默认') + '</span>';
+            if (s.category && CATS.indexOf(s.category) > -1) {
+                badges += '<span class="badge badge-cat">' + esc(categoryLabel(s.category)) + '</span>';
+            }
+            if (s.pendingAmount > 0) {
+                badges += '<span class="badge badge-pending">' +
+                    T('cashier.suppliers.badgePending', null, '待结款') + '</span>';
+            }
+            if (s.status !== '启用') {
+                badges += '<span class="badge badge-stop">' +
+                    T('cashier.suppliers.badgeDisabled', null, '已停用') + '</span>';
+            }
+            var settleDesc = s.settleType === '现结'
+                ? settleLabel(s.settleType)
+                : settleLabel(s.settleType) + (s.pendingAmount > 0
+                    ? ' · ' + T('cashier.suppliers.pendingShort', { amount: money(s.pendingAmount) },
+                        '待结 ' + money(s.pendingAmount))
+                    : '');
             return '<div class="sup-card' + (s.id === state.currentId ? ' active' : '') + (s.status !== '启用' ? ' disabled' : '') + '" onclick="select(' + s.id + ')">' +
                 '<div class="sup-card-head">' +
                     '<span class="sup-card-name">' + esc(s.name) + '</span>' + badges +
-                    '<span class="sup-card-count" style="margin-left:auto;">近30天 ' + (s.m30Count || 0) + ' 单</span>' +
+                    '<span class="sup-card-count" style="margin-left:auto;">' +
+                        esc(T('cashier.suppliers.last30', { count: s.m30Count || 0 }, '近30天 ' + (s.m30Count || 0) + ' 单')) +
+                    '</span>' +
                 '</div>' +
                 '<div class="sup-card-meta">' + esc(s.contact || '—') + ' · ' + esc(s.phone || '—') + ' · ' + esc(settleDesc) + '</div>' +
             '</div>';
@@ -179,13 +226,17 @@
         segSet('fSettle', s ? s.settleType : '现结');
         segSet('fCategory', s && s.category ? s.category : '');
 
-        $('dName').textContent = s ? s.name : '新建供应商';
+        $('dName').textContent = s ? s.name : T('cashier.suppliers.newSupplierTitle', null, '新建供应商');
         $('dDefaultBadge').hidden = !(s && s.isDefault);
         $('dStopBadge').hidden = !(s && s.status !== '启用');
-        $('dM30Count').textContent = s ? (s.m30Count || 0) + ' 单' : '0 单';
+        $('dM30Count').textContent = s
+            ? T('cashier.suppliers.purchaseCount', { count: s.m30Count || 0 }, (s.m30Count || 0) + ' 单')
+            : T('cashier.suppliers.purchaseCount', { count: 0 }, '0 单');
         $('dM30Amount').textContent = s ? money(s.m30Amount) : '¥0.00';
         $('dLast').textContent = s ? (s.lastPurchase || '—') : '—';
-        $('toggleBtn').textContent = s && s.status !== '启用' ? '启用' : '停用';
+        $('toggleBtn').textContent = s && s.status !== '启用'
+            ? T('cashier.suppliers.enable', null, '启用')
+            : T('cashier.suppliers.disable', null, '停用');
     }
 
     function setEditing(on) {
@@ -195,7 +246,9 @@
         });
         segEditable('fSettle', on || state.currentId === 0);
         segEditable('fCategory', on || state.currentId === 0);
-        $('saveBtn').textContent = state.currentId > 0 ? '✓ 保存修改' : '✓ 保存';
+        $('saveBtn').textContent = state.currentId > 0
+            ? '✓ ' + T('cashier.suppliers.saveChanges', null, '保存修改')
+            : '✓ ' + T('cashier.suppliers.save', null, '保存');
     }
 
     function toggleEdit() {
@@ -207,10 +260,10 @@
         if (state.busy) return;
         var name = $('fName').value.trim();
         var phone = $('fPhone').value.trim();
-        if (!name) { App.toast('请填写供应商名称', 'warn'); return; }
-        if (!phone) { App.toast('请填写联系电话', 'warn'); return; }
+        if (!name) { App.toast(T('cashier.suppliers.nameRequired', null, '请填写供应商名称'), 'warn'); return; }
+        if (!phone) { App.toast(T('cashier.suppliers.phoneRequired', null, '请填写联系电话'), 'warn'); return; }
         if (!/^1\d{10}$/.test(phone) && !/^\d{3,4}-?\d{7,8}$/.test(phone)) {
-            App.toast('联系电话格式不正确', 'warn');
+            App.toast(T('cashier.suppliers.phoneInvalid', null, '联系电话格式不正确'), 'warn');
             return;
         }
         state.busy = true;
@@ -236,8 +289,11 @@
     function onSaveResult(d) {
         state.busy = false;
         $('saveBtn').disabled = false;
-        if (!d || !d.success) { App.toast((d && d.message) || '保存失败', 'error'); return; }
-        App.toast(d.message || '已保存', 'success');
+        if (!d || !d.success) {
+            App.toast((d && d.message) || T('cashier.suppliers.saveFailed', null, '保存失败'), 'error');
+            return;
+        }
+        App.toast(d.message || T('cashier.suppliers.saved', null, '已保存'), 'success');
         var newId = (d.data && d.data.id) || 0;
         var wasNew = !!state._wasNew;
         state._wasNew = false;
@@ -267,18 +323,30 @@
     }
 
     function toggleStatus() {
-        if (state.busy || !state.currentId) { App.toast('请先选择供应商', 'warn'); return; }
+        if (state.busy || !state.currentId) {
+            App.toast(T('cashier.suppliers.selectFirst', null, '请先选择供应商'), 'warn');
+            return;
+        }
         var s = find(state.currentId);
         if (!s) return;
-        if (App.confirm && !App.confirm('确认' + (s.status === '启用' ? '停用' : '启用') + '「' + s.name + '」？')) return;
+        var action = s.status === '启用'
+            ? T('cashier.suppliers.disable', null, '停用')
+            : T('cashier.suppliers.enable', null, '启用');
+        if (App.confirm && !App.confirm(T('cashier.suppliers.toggleConfirm', {
+            action: action,
+            name: s.name
+        }, '确认' + action + '「' + s.name + '」？'))) return;
         state.busy = true;
         App.post({ action: 'stockSupplierToggle', data: { id: state.currentId, operatorNo: operatorNo() } });
     }
 
     function onToggleResult(d) {
         state.busy = false;
-        if (!d || !d.success) { App.toast((d && d.message) || '操作失败', 'error'); return; }
-        App.toast(d.message || '已操作', 'success');
+        if (!d || !d.success) {
+            App.toast((d && d.message) || T('cashier.suppliers.operationFailed', null, '操作失败'), 'error');
+            return;
+        }
+        App.toast(d.message || T('cashier.suppliers.operated', null, '已操作'), 'success');
         load();
     }
 

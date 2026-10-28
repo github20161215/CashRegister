@@ -22,6 +22,17 @@
     function $(id) { return document.getElementById(id); }
     function money(n) { return '¥' + Math.abs(Math.round((Number(n) || 0) * 100) / 100).toFixed(2); }
     function esc(s) { return App.escapeHtml ? App.escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s); }
+    function T(key, params, fallback) { return App.t(key, params, fallback); }
+    function statusLabel(status) {
+        if (status === '已提交') return T('cashier.count.statusSubmitted', null, '已提交');
+        if (status === '暂存') return T('cashier.count.statusPaused', null, '暂存');
+        return T('cashier.count.statusDoing', null, '进行中');
+    }
+    function unitLabel(unit) {
+        if (unit === '份') return T('cashier.stock.unitPortion', null, '份');
+        if (unit === '称重') return T('cashier.stock.unitWeight', null, '称重');
+        return unit || '—';
+    }
     function num(n) {
         var v = Number(n) || 0;
         return v % 1 === 0 ? String(v) : String(Math.round(v * 100) / 100);
@@ -49,7 +60,10 @@
         var chip = document.querySelector('#scopeView .scope-chip.active');
         var mode = chip && chip.dataset.scope === 'cat' ? '分类' : '全部';
         var cat = $('catSelect').value;
-        if (mode === '分类' && !cat) { App.toast('请选择要盘点的分类', 'warn'); return; }
+        if (mode === '分类' && !cat) {
+            App.toast(T('cashier.count.chooseCategory', null, '请选择要盘点的分类'), 'warn');
+            return;
+        }
         state.busy = true;
         App.post({
             action: 'stockCountCreate',
@@ -71,14 +85,25 @@
         $('pauseBtn').hidden = false;
         $('submitBtn').hidden = false;
 
-        var scopeDesc = c.scope === '分类' ? '按分类盘点 · ' + c.category : '全部商品';
+        var scopeDesc = c.scope === '分类'
+            ? T('cashier.count.categoryCount', {
+                category: c.category,
+                count: c.itemCount || c.items.length || 0
+            }, '按分类盘点 · ' + c.category + ' · ' + (c.itemCount || c.items.length || 0) + ' 种')
+            : T('cashier.count.allProducts', null, '全部商品');
         $('scopeChipAll').hidden = c.scope !== '全部';
         $('scopeChipCat').hidden = c.scope !== '分类';
-        $('scopeChipAll').textContent = '全部商品 ' + (c.itemCount || c.items.length || 0);
-        if (c.scope === '分类') $('scopeChipCat').textContent = scopeDesc + ' · ' + (c.itemCount || 0) + ' 种';
+        $('scopeChipAll').textContent = T('cashier.count.allProductsCount', {
+            count: c.itemCount || c.items.length || 0
+        }, '全部商品 ' + (c.itemCount || c.items.length || 0));
+        if (c.scope === '分类') $('scopeChipCat').textContent = scopeDesc;
 
-        $('subInfo').innerHTML = '盘点单 <b>' + esc(c.orderNo) + '</b> · ' +
-            (c.status === '暂存' ? '暂存' : '进行中') + ' · 盘点人 ' + esc(c.operatorName || '—');
+        $('subInfo').innerHTML = T('cashier.count.countOrder', {
+            orderNo: '<b>' + esc(c.orderNo) + '</b>',
+            status: statusLabel(c.status),
+            operator: esc(c.operatorName || '—')
+        }, '盘点单 <b>' + esc(c.orderNo) + '</b> · ' +
+            (c.status === '暂存' ? '暂存' : '进行中') + ' · 盘点人 ' + esc(c.operatorName || '—'));
         $('startedAt').textContent = (c.startedAt || '').replace('T', ' ');
 
         renderRows();
@@ -89,7 +114,8 @@
         if (!c) return;
         var tbody = $('countBody');
         if (!c.items.length) {
-            tbody.innerHTML = '<tr><td colspan="6" class="empty-tip">该范围内没有启用库存的菜品</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" class="empty-tip">' +
+                T('cashier.count.noProducts', null, '该范围内没有启用库存的菜品') + '</td></tr>';
             renderSum();
             return;
         }
@@ -102,7 +128,7 @@
             return '<tr>' +
                 '<td><div class="ct-name">' + esc(it.productName) + '</div>' +
                     (it.productCode ? '<div class="ct-sub">' + esc(it.productCode) + '</div>' : '') + '</td>' +
-                '<td>' + esc(it.unit) + '</td>' +
+                '<td>' + esc(unitLabel(it.unit)) + '</td>' +
                 '<td class="ct-book">' + num(it.bookQty) + '</td>' +
                 '<td class="ct-actual"><input type="number" min="0" step="0.01" ' +
                     'value="' + (it.actualQty === null || it.actualQty === undefined ? '' : it.actualQty) + '" ' +
@@ -148,8 +174,10 @@
             if (diff > 0) { plant++; amount += diff * (it.avgCost || 0); }
             if (diff < 0) { loss++; amount += diff * (it.avgCost || 0); }
         });
-        $('sumDone').textContent = done;
-        $('sumTotal').textContent = c.items.length;
+        $('sumDoneLine').textContent = T('cashier.count.doneItems', {
+            done: done,
+            total: c.items.length
+        }, '已盘 ' + done + ' / ' + c.items.length + ' 种');
         $('sumPlant').textContent = plant;
         $('sumLoss').textContent = loss;
         var el = $('sumAmount');
@@ -173,8 +201,12 @@
     function submitCount() {
         if (state.busy || !state.count) return;
         var undone = state.count.items.filter(function (it) { return it.actualQty === null || it.actualQty === undefined; }).length;
-        var msg = '提交后账面库存将自动调整为实盘数，并生成盘盈/盘亏流水。';
-        if (undone > 0) msg = '还有 ' + undone + ' 种未填实盘（按账面库存处理）。' + msg;
+        var msg = T('cashier.count.submitConfirm', null,
+            '提交后账面库存将自动调整为实盘数，并生成盘盈/盘亏流水。');
+        if (undone > 0) {
+            msg = T('cashier.count.submitUndone', { count: undone },
+                '还有 ' + undone + ' 种未填实盘（按账面库存处理）。') + msg;
+        }
         if (App.confirm && !App.confirm(msg)) return;
         state.busy = true;
         App.post({
@@ -185,14 +217,17 @@
 
     function onSubmitted(d) {
         state.busy = false;
-        if (!d || !d.success) { App.toast((d && d.message) || '提交失败', 'error'); return; }
-        App.toast(d.message || '盘点已提交', 'success');
+        if (!d || !d.success) {
+            App.toast((d && d.message) || T('cashier.count.submitFailed', null, '提交失败'), 'error');
+            return;
+        }
+        App.toast(d.message || T('cashier.count.submitted', null, '盘点已提交'), 'success');
         state.count = null;
         $('countView').hidden = true;
         $('pauseBtn').hidden = true;
         $('submitBtn').hidden = true;
         $('scopeView').hidden = false;
-        $('subInfo').textContent = '选择盘点范围开始盘点';
+        $('subInfo').textContent = T('cashier.count.selectRangeHint', null, '选择盘点范围开始盘点');
     }
 
     // ===================== 盘点记录 =====================
@@ -204,30 +239,49 @@
     function closeRecords() { $('recordsModal').hidden = true; }
 
     function onRecListResult(d) {
-        if (!d || !d.success) { $('recList').innerHTML = '<div class="empty-tip">加载失败</div>'; return; }
+        if (!d || !d.success) {
+            $('recList').innerHTML = '<div class="empty-tip">' +
+                T('cashier.count.loadFailed', null, '加载失败') + '</div>';
+            return;
+        }
         var r = d.data || {};
         state.recPages = Math.max(1, r.pages || 1);
         var pg = $('recPager');
         if (pg) pg.hidden = state.recPages <= 1;
-        $('recInfo').textContent = '共 ' + (r.total || 0) + ' 单 · ' + state.recPage + ' / ' + state.recPages;
+        $('recInfo').textContent = T('cashier.count.recordInfo', {
+            total: r.total || 0,
+            page: state.recPage,
+            pages: state.recPages
+        }, '共 ' + (r.total || 0) + ' 单 · ' + state.recPage + ' / ' + state.recPages);
         $('recPrev').disabled = state.recPage <= 1;
         $('recNext').disabled = state.recPage >= state.recPages;
         var list = r.list || [];
-        if (!list.length) { $('recList').innerHTML = '<div class="empty-tip">还没有盘点记录</div>'; return; }
+        if (!list.length) {
+            $('recList').innerHTML = '<div class="empty-tip">' +
+                T('cashier.count.noRecords', null, '还没有盘点记录') + '</div>';
+            return;
+        }
         $('recList').innerHTML = list.map(function (p) {
             var cls = p.status === '已提交' ? 'done' : (p.status === '暂存' ? 'pause' : 'doing');
             var amt = p.lossAmount || 0;
             return '<div class="rec-row">' +
                 '<div>' +
                     '<div class="rec-no">' + esc(p.orderNo) + '</div>' +
-                    '<div class="rec-meta">' + esc(p.scope === '分类' ? '按分类 · ' + p.category : '全部商品') +
-                        ' · ' + esc((p.submittedAt || p.startedAt).slice(0, 16)) + ' · ' + esc(p.operatorName || '—') + '</div>' +
+                    '<div class="rec-meta">' + esc(T('cashier.count.recordMeta', {
+                        scope: p.scope === '分类' ? T('cashier.count.byCategory', null, '按分类盘点') + ' · ' + p.category : T('cashier.count.allProducts', null, '全部商品'),
+                        time: (p.submittedAt || p.startedAt).slice(0, 16),
+                        operator: p.operatorName || '—'
+                    }, (p.scope === '分类' ? '按分类 · ' + p.category : '全部商品') +
+                        ' · ' + (p.submittedAt || p.startedAt).slice(0, 16) + ' · ' + (p.operatorName || '—'))) + '</div>' +
                 '</div>' +
                 '<div class="rec-right">' +
-                    '<span class="rec-status ' + cls + '">' + esc(p.status) + '</span>' +
-                    '<div class="rec-amt' + (amt < 0 ? ' neg' : '') + '">盈亏 ' +
-                        (amt > 0 ? '+' : (amt < 0 ? '-' : '')) + '¥' + Math.abs(amt).toFixed(2) + '</div>' +
-                    (p.status !== '已提交' ? '<button class="rec-btn" onclick="resumeCount()">回到盘点</button>' : '') +
+                    '<span class="rec-status ' + cls + '">' + esc(statusLabel(p.status)) + '</span>' +
+                    '<div class="rec-amt' + (amt < 0 ? ' neg' : '') + '">' +
+                        esc(T('cashier.count.recordAmount', {
+                            amount: (amt > 0 ? '+' : (amt < 0 ? '-' : '')) + '¥' + Math.abs(amt).toFixed(2)
+                        }, '盈亏 ' + (amt > 0 ? '+' : (amt < 0 ? '-' : '')) + '¥' + Math.abs(amt).toFixed(2))) + '</div>' +
+                    (p.status !== '已提交' ? '<button class="rec-btn" onclick="resumeCount()">' +
+                        T('cashier.count.backToCount', null, '回到盘点') + '</button>' : '') +
                 '</div>' +
             '</div>';
         }).join('');
@@ -251,19 +305,29 @@
         switch (msg.action) {
             case 'stockCountCreateResult':
                 state.busy = false;
-                if (!msg.data || !msg.data.success) { App.toast((msg.data && msg.data.message) || '创建盘点单失败', 'error'); return; }
+                if (!msg.data || !msg.data.success) {
+                    App.toast((msg.data && msg.data.message) || T('cashier.count.createFailed', null, '创建盘点单失败'), 'error');
+                    return;
+                }
                 var cd = (msg.data.data || {});
                 if (cd.none) return;   // 无进行中单，停留在范围选择
-                if (cd.resumed) App.toast(msg.data.message || '已恢复进行中的盘点单', 'success');
+                if (cd.resumed) App.toast(msg.data.message || T('cashier.count.resumed', null, '已恢复进行中的盘点单'), 'success');
                 showCount(cd);
                 break;
             case 'stockCountSaveResult':
                 state.busy = false;
-                if (!msg.data || !msg.data.success) { App.toast((msg.data && msg.data.message) || '暂存失败', 'error'); return; }
+                if (!msg.data || !msg.data.success) {
+                    App.toast((msg.data && msg.data.message) || T('cashier.count.pauseFailed', null, '暂存失败'), 'error');
+                    return;
+                }
                 if (state.count) state.count.status = '暂存';
                 renderRows();
-                $('subInfo').innerHTML = '盘点单 <b>' + esc(state.count.orderNo) + '</b> · 暂存 · 盘点人 ' + esc(state.count.operatorName || '—');
-                App.toast('盘点单已暂存', 'success');
+                $('subInfo').innerHTML = T('cashier.count.countOrder', {
+                    orderNo: '<b>' + esc(state.count.orderNo) + '</b>',
+                    status: T('cashier.count.paused', null, '暂存'),
+                    operator: esc(state.count.operatorName || '—')
+                }, '盘点单 <b>' + esc(state.count.orderNo) + '</b> · 暂存 · 盘点人 ' + esc(state.count.operatorName || '—'));
+                App.toast(T('cashier.count.pausedSuccess', null, '盘点单已暂存'), 'success');
                 break;
             case 'stockCountSubmitResult': onSubmitted(msg.data); break;
             case 'stockCountListResult': onRecListResult(msg.data); break;
@@ -271,7 +335,8 @@
                 if (msg.data && msg.data.success) {
                     var cats = (msg.data.data && msg.data.data.categories) || [];
                     if (!$('catSelect').options.length && cats.length) {
-                        $('catSelect').innerHTML = '<option value="">请选择分类</option>' + cats.map(function (n) {
+                        $('catSelect').innerHTML = '<option value="">' +
+                            T('cashier.count.selectCategory', null, '请选择分类') + '</option>' + cats.map(function (n) {
                             return '<option value="' + esc(n) + '">' + esc(n) + '</option>';
                         }).join('');
                     }
