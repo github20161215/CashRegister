@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace app\controllers;
 
 use app\services\license\H5SessionService;
+use app\services\license\H5OpenRateLimiter;
 use app\services\license\LicenseFailure;
 use app\services\license\LicenseScope;
 use app\services\license\TableQrService;
@@ -20,7 +21,10 @@ trait TblgoodsH5SessionTrait
         if ($qrToken === '') {
             return $this->h5Fail('缺少桌台二维码凭据', 400, 'E_TABLE_QR_REQUIRED');
         }
+        $ip = (string)\Yii::$app->request->userIP;
+        $limiter = new H5OpenRateLimiter(\Yii::$app->db->getMasterPdo());
         try {
+            $limiter->assertAllowed($ip, $qrToken);
             $service = $this->h5SessionService();
             $resolved = $service->preview($qrToken);
             $shopCode = (string)$resolved['qr']['shop_code'];
@@ -32,8 +36,16 @@ trait TblgoodsH5SessionTrait
                     $allowed = false;
                 }
             }
-            return $this->h5Ok($service->openResolved($resolved, $allowed));
+            $session = $service->openResolved($resolved, $allowed);
+            $limiter->record($ip, $qrToken, true);
+            return $this->h5Ok($session);
         } catch (LicenseFailure $e) {
+            if ($e->errorCode() !== 'E_H5_RATE_LIMITED') {
+                try {
+                    $limiter->record($ip, $qrToken, false, $e->errorCode());
+                } catch (\Throwable $ignored) {
+                }
+            }
             return $this->h5Failure($e);
         }
     }
@@ -256,18 +268,23 @@ trait TblgoodsH5SessionTrait
 
     private function h5SessionService(): H5SessionService
     {
+        return new H5SessionService(
+            \Yii::$app->db->getMasterPdo(),
+            $this->tableQrService()
+        );
+    }
+
+    private function tableQrService(): TableQrService
+    {
         $config = $this->h5LicenseConfig();
         $keys = (array)$config['qrKeys'];
         $version = (string)$config['qrCurrentKeyVersion'];
         if ($keys === [] || $version === '') {
             throw new LicenseFailure('E_TOKEN_KEY_MISSING', 'H5 QR encryption keys are not configured');
         }
-        return new H5SessionService(
+        return new TableQrService(
             \Yii::$app->db->getMasterPdo(),
-            new TableQrService(
-                \Yii::$app->db->getMasterPdo(),
-                new TokenCipher($keys, $version)
-            )
+            new TokenCipher($keys, $version)
         );
     }
 

@@ -54,6 +54,19 @@
           <view class="copy" v-if="diagnostics.installationId" @click="copyInstallationId">复制安装 ID</view>
         </view>
 
+        <view class="section" v-if="diagnostics && diagnostics.deploymentMode === 'cloud'">
+          <view class="section-head">
+            <text class="section-title">在线授权租约</text>
+            <text class="section-sub">{{ rentalStatusText }}</text>
+          </view>
+          <view class="kv"><text>最近续约</text><text>{{ rental.issuedAt || '—' }}</text></view>
+          <view class="kv"><text>租约到期</text><text>{{ rental.expiresAt || '—' }}</text></view>
+          <view class="kv"><text>宽限截止</text><text>{{ rental.graceUntil || '—' }}</text></view>
+          <button class="import-btn" :disabled="renewing" @click="renewRental">
+            {{ renewing ? '续约中…' : '立即续约' }}
+          </button>
+        </view>
+
         <view class="section">
           <view class="section-head">
             <text class="section-title">设备点位</text>
@@ -87,8 +100,11 @@
         <view class="section" v-if="diagnostics && diagnostics.deploymentMode === 'offline'">
           <view class="section-head">
             <text class="section-title">导入离线许可证</text>
-            <text class="section-sub">支持 .lic / JSON</text>
+            <text class="section-sub">基础 / 续费 / 吊销文件</text>
           </view>
+          <button class="import-btn" :disabled="requestingCode" @click="copyRequestCode">
+            {{ requestingCode ? '生成中…' : '生成安装/续费申请码' }}
+          </button>
           <!-- #ifdef H5 -->
           <label class="file-pick">
             <input type="file" accept=".lic,.json,application/json" @change="onFilePicked" />
@@ -126,6 +142,8 @@ export default {
     return {
       loading: false,
       importing: false,
+      renewing: false,
+      requestingCode: false,
       error: '',
       summary: null,
       diagnostics: null,
@@ -158,6 +176,15 @@ export default {
     },
     usedSeats() { return (this.diagnostics && this.diagnostics.usedSeats) || {} },
     devices() { return (this.diagnostics && this.diagnostics.devices) || [] },
+    rental() { return (this.summary && this.summary.rental) || {} },
+    rentalStatusText() {
+      return {
+        active: '租约有效',
+        grace: '断网宽限期',
+        pending: '尚未生效',
+        expired: '租约已过期'
+      }[this.rental.status] || '尚未续约'
+    },
     entitlements() {
       return Object.keys(this.source).map((code) => {
         const e = this.source[code]
@@ -259,6 +286,40 @@ export default {
         })
       } finally {
         this.importing = false
+      }
+    },
+    async renewRental() {
+      if (this.renewing) return
+      this.renewing = true
+      try {
+        await boss.licenseRental()
+        uni.showToast({ title: '租约已续约', icon: 'none' })
+        await this.loadData()
+      } catch (e) {
+        uni.showModal({
+          title: '续约失败',
+          content: (e && (e.message || e.errorCode)) || '请检查厂商授权服务配置和网络',
+          showCancel: false
+        })
+      } finally {
+        this.renewing = false
+      }
+    },
+    async copyRequestCode() {
+      if (this.requestingCode) return
+      this.requestingCode = true
+      try {
+        const result = await boss.licenseRequestCode(
+          this.diagnostics && this.diagnostics.hardwareFingerprintComponents
+        )
+        uni.setClipboardData({
+          data: result.requestCode,
+          success: () => uni.showToast({ title: '申请码已复制', icon: 'none' })
+        })
+      } catch (e) {
+        this.error = (e && (e.message || e.errorCode)) || '申请码生成失败'
+      } finally {
+        this.requestingCode = false
       }
     },
     goBack() {

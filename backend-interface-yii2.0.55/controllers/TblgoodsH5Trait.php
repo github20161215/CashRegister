@@ -401,7 +401,10 @@ trait TblgoodsH5Trait
 	{
 		$base = trim((string)$this->shopSetting($shop, 'h5_order_url', ''));
 		if ($base === '') {
-			$base = \Yii::$app->request->getHostInfo();
+			$base = (string)\Yii::$app->request->getHostInfo();
+			if ($base === '') {
+				$base = 'http://127.0.0.1:8081';
+			}
 		}
 		$base = rtrim($base, '/');
 		if (substr($base, -10) !== 'index.html') {

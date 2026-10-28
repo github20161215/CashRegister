@@ -53,6 +53,40 @@ final class TableQrService
         }
     }
 
+    /**
+     * Return the current printable token, creating it only when the table has no
+     * active token. Reading/downloading QR pages must not rotate a valid poster.
+     */
+    public function ensureActive(string $shopCode, int $tableId): string
+    {
+        if ($shopCode === '' || $tableId <= 0) {
+            throw new LicenseFailure('E_TABLE_QR_PARAMS', 'shopCode and tableId are required');
+        }
+        $st = $this->pdo->prepare(
+            "SELECT id FROM tbl_table_qr_tokens
+              WHERE shop_code=:shop AND table_id=:table AND status='active'
+              ORDER BY id DESC LIMIT 1"
+        );
+        $st->execute([':shop' => $shopCode, ':table' => $tableId]);
+        $id = (int)($st->fetchColumn() ?: 0);
+        if ($id > 0) {
+            return $this->plaintext($id);
+        }
+        try {
+            return $this->createOrRotate($shopCode, $tableId);
+        } catch (\Throwable $e) {
+            // Concurrent creation: another request won the active-token unique key.
+            $st->execute([':shop' => $shopCode, ':table' => $tableId]);
+            $id = (int)($st->fetchColumn() ?: 0);
+            if ($id > 0) {
+                return $this->plaintext($id);
+            }
+            throw $e instanceof LicenseFailure
+                ? $e
+                : new LicenseFailure('E_TABLE_QR_CREATE', $e->getMessage());
+        }
+    }
+
     public function resolve(string $token): array
     {
         $st = $this->pdo->prepare(

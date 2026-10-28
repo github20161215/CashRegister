@@ -8,8 +8,10 @@ require $service . '/LicenseFailure.php';
 require $service . '/TokenCipher.php';
 require $service . '/TableQrService.php';
 require $service . '/H5SessionService.php';
+require $service . '/H5OpenRateLimiter.php';
 
 use app\services\license\H5SessionService;
+use app\services\license\H5OpenRateLimiter;
 use app\services\license\LicenseFailure;
 use app\services\license\TableQrService;
 use app\services\license\TokenCipher;
@@ -28,6 +30,7 @@ $pdo = new PDO($dsn, $user, $pass, [
 $pdo->exec('DELETE FROM tbl_h5_sessions');
 $pdo->exec('DELETE FROM tbl_table_qr_tokens');
 $pdo->exec('DELETE FROM tbl_order_keys');
+$pdo->exec('DELETE FROM tbl_h5_open_attempts');
 $pdo->exec('DELETE FROM tbl_tables');
 $pdo->exec('DELETE FROM tbl_orders WHERE Id IN (101,102,103)');
 $pdo->exec(
@@ -80,6 +83,7 @@ check('TokenCipher：旧 keyVersion 可解密', $rotatedKeys->decrypt($encrypted
 
 $qr = new TableQrService($pdo, $cipher);
 $token1 = $qr->createOrRotate('S-H5', 1);
+check('TableQR：重复读取保持同一张有效码', $qr->ensureActive('S-H5', 1) === $token1);
 $row = $qr->resolve($token1);
 check('TableQR：解析门店桌台', $row['shop_code'] === 'S-H5' && (int)$row['table_id'] === 1);
 check('TableQR：合法重印可解密密文', $qr->plaintext((int)$row['id']) === $token1);
@@ -94,6 +98,7 @@ check(
         && $session['table']['status'] === '用餐中'
 );
 $token2 = $qr->createOrRotate('S-H5', 1);
+check('TableQR：显式轮换后返回新码', $qr->ensureActive('S-H5', 1) === $token2);
 expectFailure('TableQR：轮换后旧 QR 不能新建会话', 'E_TABLE_QR_INVALID', static function () use ($sessions, $token1): void {
     $sessions->open($token1, true);
 });
@@ -126,6 +131,20 @@ expectFailure('H5Session：已结账订单不能恢复', 'E_H5_ORDER_NOT_FOUND',
 $sessionId = (int)$bound['id'];
 $pdo->exec("UPDATE tbl_h5_sessions SET status='expired',expires_at='2020-01-01 00:00:00' WHERE id={$sessionId}");
 check('H5Session：清理过期会话', $sessions->cleanup(30) >= 1);
+
+$limiter = new H5OpenRateLimiter($pdo, 60, 3, 10);
+$rateToken = str_repeat('r', 64);
+for ($i = 0; $i < 3; $i++) {
+    $limiter->assertAllowed('192.0.2.10', $rateToken);
+    $limiter->record('192.0.2.10', $rateToken, false, 'E_TABLE_QR_INVALID');
+}
+expectFailure('H5限频：同 IP + QR 失败达到阈值拒绝', 'E_H5_RATE_LIMITED', static function () use ($limiter, $rateToken): void {
+    $limiter->assertAllowed('192.0.2.10', $rateToken);
+});
+$limiter->assertAllowed('192.0.2.10', str_repeat('s', 64));
+check('H5限频：不同 QR 不受其他 subject 影响', true);
+$pdo->exec("UPDATE tbl_h5_open_attempts SET attempted_at='2020-01-01 00:00:00'");
+check('H5限频：过期审计可清理', $limiter->cleanup(7) >= 3);
 
 echo "\n===== H5 SESSION PASS={$passCount} FAIL={$failCount} =====\n";
 exit($failCount === 0 ? 0 : 1);

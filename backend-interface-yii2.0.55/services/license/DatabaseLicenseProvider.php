@@ -13,17 +13,30 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
         private readonly FeatureCatalog $catalog,
         private readonly LicenseVerifier $verifier,
         private readonly LicensePayloadValidator $payloadValidator,
-        private readonly DeviceSeatService $seats
+        private readonly DeviceSeatService $seats,
+        private readonly ?LicenseRentalService $rentals = null,
+        private readonly ?LicenseRevocationService $revocations = null
     ) {
     }
 
     public function getSnapshot(LicenseScope $scope): array
     {
         $licenses = $this->loadLicenses($scope);
-        if ($licenses === []) {
+        $hadLicenses = $licenses !== [];
+        if ($this->revocations !== null) {
+            $licenses = array_values(array_filter($licenses, function (array $license) use ($scope): bool {
+                return !$this->revocations->isRevoked($scope, (string)$license['license_no']);
+            }));
+        }
+        $rental = $this->rentals?->current($scope);
+        if ($rental !== null && $this->revocations !== null
+            && $this->revocations->isRevoked($scope, (string)$rental['licenseNo'])) {
+            $rental = null;
+        }
+        if ($licenses === [] && $rental === null) {
             return [
                 'scope' => $scope->key(),
-                'status' => 'not_activated',
+                'status' => $hadLicenses ? 'revoked' : 'not_activated',
                 'license' => null,
                 'entitlements' => [],
                 'catalogVersion' => $this->catalog->version(),
@@ -43,12 +56,18 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
             }
         }
         $entitlements = (new EntitlementProjector())->project($rows);
-        $latest = $licenses[0];
+        $latest = $licenses[0] ?? null;
+
+        if ($rental !== null) {
+            foreach ($rental['entitlements'] as $code => $entitlement) {
+                $entitlements[(string)$code] = $entitlement;
+            }
+        }
 
         return [
             'scope' => $scope->key(),
-            'status' => (string)$latest['status'],
-            'license' => [
+            'status' => $rental !== null ? (string)$rental['status'] : (string)$latest['status'],
+            'license' => $latest !== null ? [
                 'id' => (int)$latest['id'],
                 'licenseNo' => (string)$latest['license_no'],
                 'sequence' => (int)$latest['sequence'],
@@ -56,10 +75,19 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
                 'validFrom' => $latest['valid_from'],
                 'validUntil' => $latest['valid_until'],
                 'perpetual' => (bool)$latest['perpetual'],
+            ] : [
+                'id' => 0,
+                'licenseNo' => (string)$rental['licenseNo'],
+                'sequence' => (int)$rental['sequence'],
+                'catalogVersion' => $this->catalog->version(),
+                'validFrom' => $rental['issuedAt'],
+                'validUntil' => $rental['expiresAt'],
+                'perpetual' => false,
             ],
             'entitlements' => $entitlements,
             'catalogVersion' => $this->catalog->version(),
             'licenseIds' => $ids,
+            'rental' => $rental,
         ];
     }
 

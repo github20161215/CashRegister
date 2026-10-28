@@ -200,6 +200,11 @@ export const boss = {
     return post('tblgoods/boss-table-qr-print', { tableIds })
   },
 
+  /** 显式轮换单桌二维码，旧桌贴立即失效 */
+  tableQrRotate(tableId) {
+    return post('tblgoods/boss-table-qr-rotate', { tableId })
+  },
+
   // ==================== 营销活动 ====================
   // 活动列表 {stats:{ongoing,ended,upcoming}, list:[...]}
   promoList() {
@@ -463,6 +468,11 @@ export const boss = {
   /** 离线许可证导入 */
   licenseImport(license, hardwareFingerprintComponents = {}) {
     return post('tblgoods/license-import', { license, hardwareFingerprintComponents })
+  },
+
+  /** 在线向厂商 License Service 续约并刷新本地签名租约 */
+  licenseRental(deviceId = '') {
+    return post('tblgoods/license-rental', { deviceId })
   },
 
   /** 生成离线安装申请信息 */

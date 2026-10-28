@@ -698,7 +698,8 @@ trait TblgoodsCommonTrait
 	/** 桌台二维码链接（扫码直达点餐首页并锁定桌台） */
 	private function tableQrUrl($base, $shopCode, $tableId)
 	{
-		return $base . '#/pages/index/index?shopCode=' . rawurlencode($shopCode) . '&tableId=' . (int)$tableId;
+		$token = $this->tableQrService()->ensureActive($shopCode, (int)$tableId);
+		return $base . '#/pages/index/index?qrToken=' . rawurlencode($token);
 	}
 
 

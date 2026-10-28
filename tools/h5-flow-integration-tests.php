@@ -117,6 +117,55 @@ $sessionToken = (string)$session['sessionToken'];
 
 $controller = new TblgoodsController('tblgoods', Yii::$app);
 
+$pdo->prepare('DELETE FROM tbl_cashiers WHERE employee_no=:employee')
+    ->execute([':employee' => 'H5-LICENSE-OWNER']);
+$pdo->prepare(
+    "INSERT INTO tbl_cashiers
+     (employee_no,name,password_hash,role,shop_code,status,token,token_expires_at)
+     VALUES ('H5-LICENSE-OWNER','授权店长','x','店长',:shop,'正常','h5-license-token',:expires)"
+)->execute([
+    ':shop' => $shop,
+    ':expires' => date('Y-m-d H:i:s', time() + 3600),
+]);
+Yii::$app->request->headers->set('Authorization', 'Bearer h5-license-token');
+$shopMethod = new ReflectionMethod(TblgoodsController::class, 'licenseRequestShopCode');
+$shopMethod->setAccessible(true);
+check('授权作用域使用 Bearer 账号门店', $shopMethod->invoke($controller) === $shop);
+actionBody([]);
+$rentalConfig = $controller->actionLicenseRental();
+check(
+    '在线续约未配置时 fail-closed',
+    ($rentalConfig['code'] ?? 0) === 503
+        && ($rentalConfig['errorCode'] ?? '') === 'E_LICENSE_SERVICE_NOT_CONFIGURED'
+);
+actionBody([]);
+$qrData1 = $controller->actionBossTableQr();
+$qrData2 = $controller->actionBossTableQr();
+$qrUrl1 = (string)($qrData1['data']['areas'][0]['tables'][0]['url'] ?? '');
+$qrUrl2 = (string)($qrData2['data']['areas'][0]['tables'][0]['url'] ?? '');
+check(
+    '老板端二维码使用稳定 qrToken',
+    $qrUrl1 !== '' && $qrUrl1 === $qrUrl2
+        && str_contains($qrUrl1, 'qrToken=')
+        && !str_contains($qrUrl1, 'shopCode=')
+        && !str_contains($qrUrl1, 'tableId=')
+);
+actionBody(['tableId' => $tableId]);
+$rotated = $controller->actionBossTableQrRotate();
+$rotatedUrl = (string)($rotated['data']['url'] ?? '');
+check(
+    '老板端显式换码生成新 qrToken',
+    ($rotated['code'] ?? 0) === 200 && $rotatedUrl !== '' && $rotatedUrl !== $qrUrl1
+);
+$oldQrRejected = false;
+try {
+    $sessions->open($qrToken, true);
+} catch (\app\services\license\LicenseFailure $e) {
+    $oldQrRejected = $e->errorCode() === 'E_TABLE_QR_INVALID';
+}
+check('换码后旧桌贴立即失效', $oldQrRejected);
+Yii::$app->request->headers->set('Authorization', '');
+
 // The body deliberately includes tableId=999 to prove it is ignored.
 actionBody(['tableId' => 999, 'people' => 3], $sessionToken);
 $opened = $controller->actionH5TableOpen();
@@ -188,7 +237,7 @@ check(
         && (string)scalar($pdo, 'SELECT Status FROM tbl_tables WHERE Id=:id AND shop_code=:shop', [':id' => $tableId, ':shop' => $shop]) === '待清台'
 );
 
-$second = $sessions->open($qrToken, true);
+$second = $sessions->open($qr->ensureActive($shop, $tableId), true);
 actionBody(['people' => 2], $second['sessionToken']);
 $busy = $controller->actionH5TableOpen();
 check(

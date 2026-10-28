@@ -32,6 +32,8 @@ $config = [
     // WP-04（M3）：Outbox 规划 worker——`php yii print-worker/run --batch=20 --interval=2 --once`
     'controllerMap' => [
         'print-worker' => ['class' => 'app\console\controllers\PrintWorkerController'],
+        'license-renew' => ['class' => 'app\console\controllers\LicenseRenewController'],
+        'license-maintenance' => ['class' => 'app\console\controllers\LicenseMaintenanceController'],
     ],
 ];
 

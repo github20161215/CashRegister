@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace app\controllers;
 
 use app\services\license\DatabaseLicenseProvider;
+use app\services\license\CurlVendorLicenseClient;
 use app\services\license\DeviceFingerprintVerifier;
 use app\services\license\DeviceSeatService;
 use app\services\license\FeatureCatalog;
@@ -12,6 +13,9 @@ use app\services\license\LicenseAuditService;
 use app\services\license\LicenseFailure;
 use app\services\license\LicenseImporter;
 use app\services\license\LicensePayloadValidator;
+use app\services\license\LicenseRentalService;
+use app\services\license\LicenseRentalValidator;
+use app\services\license\LicenseRevocationService;
 use app\services\license\LicenseScope;
 use app\services\license\LicenseVerifier;
 
@@ -54,6 +58,17 @@ trait TblgoodsLicenseTrait
 
         try {
             $config = $this->licenseConfig();
+            if (($license['payload']['documentType'] ?? '') === 'revocation') {
+                $result = (new LicenseRevocationService(
+                    \Yii::$app->db->getMasterPdo(),
+                    new LicenseVerifier((array)$config['publicKeys']),
+                    new LicenseAuditService(\Yii::$app->db->getMasterPdo())
+                ))->import($license, $this->licenseScope());
+                return $this->bossOk(
+                    $result,
+                    $result['idempotent'] ? '吊销清单已存在' : '吊销清单导入成功'
+                );
+            }
             $catalog = $this->licenseCatalog($config);
             $imported = (new LicenseImporter(
                 \Yii::$app->db->getMasterPdo(),
@@ -100,7 +115,7 @@ trait TblgoodsLicenseTrait
                   ORDER BY d.device_type,d.id
                   LIMIT 200"
             );
-            $deviceStmt->execute([':shop' => (string)$this->currentShopCode()]);
+            $deviceStmt->execute([':shop' => $scope->shopCode]);
             $devices = array_map(static function (array $row): array {
                 return [
                     'id' => (int)$row['id'],
@@ -219,6 +234,49 @@ trait TblgoodsLicenseTrait
         ]);
     }
 
+    public function actionLicenseRental()
+    {
+        \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        $config = $this->licenseConfig();
+        $serviceUrl = trim((string)($config['vendorLicenseServiceUrl'] ?? ''));
+        if ($serviceUrl === '') {
+            return $this->bossFail('厂商 License Service 尚未配置', 503, [
+                'errorCode' => 'E_LICENSE_SERVICE_NOT_CONFIGURED',
+            ]);
+        }
+        $body = $this->licenseJsonBody();
+        $deviceId = trim((string)($body['deviceId'] ?? ''));
+        if ($deviceId === '') {
+            $deviceId = trim((string)($config['rentalDeviceId'] ?? ''));
+        }
+        if ($deviceId === '') {
+            $deviceId = $this->machineCode();
+        }
+        try {
+            $client = new CurlVendorLicenseClient(
+                $serviceUrl,
+                (string)($config['vendorLicenseServiceToken'] ?? ''),
+                (string)($config['vendorLicenseServiceCaFile'] ?? ''),
+                (string)($config['vendorLicenseServiceCertFile'] ?? ''),
+                (string)($config['vendorLicenseServiceKeyFile'] ?? ''),
+                max(1, (int)($config['vendorLicenseServiceTimeout'] ?? 10))
+            );
+            $result = $this->licenseRentalService($config)->renew(
+                $client,
+                $this->licenseScope(),
+                $deviceId
+            );
+            $rental = $this->licenseRentalService($config)->current($this->licenseScope(), $deviceId);
+            return $this->bossOk(['renewal' => $result, 'rental' => $rental], '在线授权租约已续约');
+        } catch (LicenseFailure $e) {
+            return $this->licenseFailureResponse($e);
+        } catch (\Throwable $e) {
+            return $this->bossFail('在线续约失败：' . $e->getMessage(), 502, [
+                'errorCode' => 'E_LICENSE_RENTAL_FAILED',
+            ]);
+        }
+    }
+
     private function licenseProvider(): DatabaseLicenseProvider
     {
         $config = $this->licenseConfig();
@@ -229,7 +287,26 @@ trait TblgoodsLicenseTrait
             $this->licenseCatalog($config),
             new LicenseVerifier((array)$config['publicKeys']),
             new LicensePayloadValidator(),
-            new DeviceSeatService($pdo, $audit)
+            new DeviceSeatService($pdo, $audit),
+            $this->licenseRentalService($config),
+            new LicenseRevocationService(
+                $pdo,
+                new LicenseVerifier((array)$config['publicKeys']),
+                $audit
+            )
+        );
+    }
+
+    private function licenseRentalService(array $config): LicenseRentalService
+    {
+        $pdo = \Yii::$app->db->getMasterPdo();
+        return new LicenseRentalService(
+            $pdo,
+            new LicenseVerifier((array)$config['publicKeys']),
+            new LicenseRentalValidator(),
+            $this->licenseCatalog($config),
+            new LicenseAuditService($pdo),
+            (string)($config['rentalDeviceId'] ?? '')
         );
     }
 
@@ -243,7 +320,7 @@ trait TblgoodsLicenseTrait
         $config = $this->licenseConfig();
         return new LicenseScope(
             (string)$config['deploymentMode'],
-            (string)$this->currentShopCode(),
+            (string)$this->licenseRequestShopCode(),
             (string)$config['installationId']
         );
     }

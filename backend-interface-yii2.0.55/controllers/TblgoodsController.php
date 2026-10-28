@@ -147,10 +147,11 @@ class TblgoodsController extends \yii\web\Controller
 			'staff-create', 'staff-delete', 'staff-toggle', 'staff-reset-pwd', 'staff-perms-save',
 			'role-delete', 'role-save', 'level-save', 'level-reset',
 			// License administration
-			'license-import', 'license-request-code', 'license-diagnostics',
+			'license-import', 'license-request-code', 'license-diagnostics', 'license-rental',
 			'license-device-enable', 'license-device-release', 'license-device-replace',
 			// 系统设置
 			'settings-save', 'settings-payment-toggle', 'settings-reset', 'service-fee-save', 'oplog-clear',
+			'boss-table-qr-rotate',
 			// 打印机 / 档口配置中 KDS 也要用的部分 → kdsDeviceRoutes（后厨屏设置页管理本店设备）
 			'stall-map-save',
 			// 库存写操作

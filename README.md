@@ -41,6 +41,11 @@ php -S 127.0.0.1:8081 -t web web/index.php
 |---|---|
 | `DB_DSN` / `DB_USER` / `DB_PASS` | 数据库连接 |
 | `COOKIE_VALIDATION_KEY` | 框架 cookie 校验密钥（本项目无 session，仅框架内部使用） |
+| `LICENSE_ENFORCEMENT` | 商业授权强制开关，默认 `0`；完成许可证部署后再开启 |
+| `LICENSE_PUBLIC_KEYS_JSON` | 厂商 Ed25519 公钥 keyring |
+| `LICENSE_QR_KEYS_JSON` / `LICENSE_QR_CURRENT_KEY` | H5 桌台 QR AES keyring |
+| `LICENSE_SERVICE_*` | 厂商在线租约服务的 HTTPS/mTLS 配置 |
+| `LICENSE_RENTAL_DEVICE_ID` | 在线租约绑定的稳定设备 ID |
 
 ### 2. 数据库
 

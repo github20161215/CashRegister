@@ -67,6 +67,10 @@
               <lsf-icon name="print" :size="15" />
               <text>{{ printing ? '发送中…' : '打印' }}</text>
             </view>
+            <view class="pbtn ghost danger" :class="{ dim: rotating }" @click="rotateCur">
+              <lsf-icon name="refresh" :size="15" />
+              <text>{{ rotating ? '换码中…' : '换码' }}</text>
+            </view>
           </view>
         </view>
 
@@ -119,6 +123,7 @@ export default {
       loaded: false,
       error: '',
       printing: false,
+      rotating: false,
       downloading: false,
       shopName: '',
       dineText: '',
@@ -214,6 +219,27 @@ export default {
       } finally {
         this.printing = false
       }
+    },
+
+    rotateCur() {
+      if (this.rotating || !this.cur.id) return
+      uni.showModal({
+        title: '重新生成二维码',
+        content: '旧桌贴会立即失效，必须重新打印后使用。确定换码？',
+        success: async ({ confirm }) => {
+          if (!confirm) return
+          this.rotating = true
+          try {
+            await boss.tableQrRotate(this.cur.id)
+            uni.showToast({ title: '新二维码已生成', icon: 'none' })
+            await this.load()
+          } catch (e) {
+            uni.showToast({ title: (e && (e.message || e.errMsg)) || '换码失败', icon: 'none' })
+          } finally {
+            this.rotating = false
+          }
+        }
+      })
     },
 
     flipArea(area) {
@@ -391,6 +417,7 @@ export default {
 .pbtn.ghost { background: #fff; border: 1px solid #2563EB; color: #2563EB; }
 .pbtn.main { background: #2563EB; color: #fff; }
 .pbtn.main.dim { opacity: 0.65; }
+.pbtn.danger { color: #DC2626; border-color: #FCA5A5; }
 
 /* 批量下载 */
 .sec-title {

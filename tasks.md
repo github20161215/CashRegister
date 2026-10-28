@@ -6594,6 +6594,7 @@ PASS=238 FAIL=0
 | 项目 | 结果 |
 |---|---|
 | 老板端 `npm run build:h5` | PASS |
+| 授权路由目录 | **284 actions PASS** |
 | 新授权 Action 全路由目录 | 283 actions PASS |
 | 路由/Gate 测试 | 11/11 PASS |
 
@@ -6632,3 +6633,51 @@ PASS=238 FAIL=0
 
 第 5 批结束后，H5 新流程已具备服务端闭环。下一批实现在线租约、离线续费和供应商
 控制面契约；`LICENSE_ENFORCEMENT` 仍保持默认 `0`，生产数据库尚未应用新迁移。
+
+### 84.10 第 6 批：在线租约、离线续费与吊销
+
+已完成：
+
+- 修复许可证主表 `license_no` 全局唯一导致同一许可证的新 `sequence` 无法续费的缺陷；
+  保留历史版本，由 Provider 选择最新有效序列。
+- 导入器拒绝低于当前历史的缺失 sequence，旧文件重导保持幂等，不缩短现有到期日。
+- 新增 `tbl_license_rentals`、`tbl_license_rental_state`：签名租约缓存、序号、
+  nonce 哈希和单调时间锚点。
+- 新增 `LicenseRentalService`：Ed25519 验签、门店/安装/设备绑定、nonce 重放拒绝、
+  旧 sequence 拒绝、7 天租约与 3 天宽限。
+- 新增 `CurlVendorLicenseClient`：强制 HTTPS，可选 CA/mTLS/短期 Bearer 凭据。
+- 新增 `license-rental` 老板登录接口和授权中心“立即续约”按钮。
+- 新增 `php yii license-renew/run --shop=<code>`，供每 6 小时计划任务续约。
+- 新增 `tbl_license_revocations`、`tbl_license_revocation_state` 和
+  `LicenseRevocationService`；离线吊销文件随 `license-import` 导入，吊销后许可证
+  与同号在线租约立即失效。
+- 老板端离线授权页增加安装/续费申请码生成与复制，导入入口支持续费与吊销文件。
+
+验证结果：
+
+| 项目 | 结果 |
+|---|---|
+| 全新空库 schema + 迁移 28/29 连续执行两轮 | PASS |
+| 许可证导入/设备点位回归 | **10/10 PASS** |
+| 授权核心 | **21/21 PASS** |
+| 续费/租约/吊销 MySQL 集成 | **19/19 PASS** |
+| H5 真实链路回归（含授权作用域、稳定/轮换桌台码与续约 fail-closed） | **17/17 PASS** |
+| H5 QR Token / Session / 限频回归 | **21/21 PASS** |
+| 租约到期后宽限、超过宽限拒绝 | PASS |
+| nonce 换载荷、旧 sequence、deviceId 不匹配 | PASS |
+| 并发续约 `GET_LOCK` 只允许一个在途 | PASS |
+| 吊销后许可证和租约同时失效 | PASS |
+| 老板端 `npm run build:h5` | PASS |
+| `license-renew/run` 未配置服务时 fail-closed | `E_LICENSE_SERVICE_NOT_CONFIGURED` |
+| Bearer 老板账号授权作用域 | 按账号 `shop_code`，不回落 `SH-1027` |
+| 老板端重复打开二维码页 | 返回同一 `qrToken`，不误轮换已打印桌贴 |
+| 老板端显式换码 | 新 token 生效、旧桌贴立即失效 |
+| `h5-session-open` 同 IP + QR 失败阈值 | 持久化限频并拒绝 |
+
+补充修复：老板端只有 Bearer token、没有机器码时，`license-summary`、导入、诊断和
+在线续约现在按登录账号所属门店计算作用域；绑定设备仍优先使用设备绑定店，H5 使用
+Session 门店。该作用域测试已并入 H5 真实链路集成。
+
+`LICENSE_ENFORCEMENT` 仍保持默认 `0`；新迁移尚未应用到生产数据库。供应商控制面
+本体的客户/合同/订单/试用外部台账仍需按其独立部署边界实施，客户业务后端已完成
+可信消费契约。

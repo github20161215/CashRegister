@@ -1916,7 +1916,7 @@ trait TblgoodsBossTrait
 		if (!$boss) {
 			return $this->bossFail('登录已过期，请重新登录', 401);
 		}
-		$shop = $this->currentShopCode();
+		$shop = (string)$boss->shop_code;
 
 		$rows = \Yii::$app->db->createCommand(
 			'SELECT Id, TableNo, Area FROM tbl_tables
@@ -1938,6 +1938,15 @@ trait TblgoodsBossTrait
 			$groups[$area][] = $r;
 		}
 		$base = $this->h5OrderBase($shop);
+		try {
+			$this->tableQrService();
+		} catch (\Throwable $e) {
+			return $this->bossFail('桌台二维码密钥未配置，请联系安装人员', 503, [
+				'errorCode' => $e instanceof \app\services\license\LicenseFailure
+					? $e->errorCode()
+					: 'E_TABLE_QR_KEY_MISSING',
+			]);
+		}
 		$areas = [];
 		$total = 0;
 		foreach ($groups as $area => $list) {
@@ -1986,7 +1995,7 @@ trait TblgoodsBossTrait
 		if (!$boss) {
 			return $this->bossFail('登录已过期，请重新登录', 401);
 		}
-		$shop = $this->currentShopCode();
+		$shop = (string)$boss->shop_code;
 
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$ids = array_values(array_filter(array_map('intval', (array)($data['tableIds'] ?? []))));
@@ -2021,6 +2030,15 @@ trait TblgoodsBossTrait
 		if (!is_array($modes) || !$modes) $modes = ['堂食'];
 		$pay = $this->shopSetting($shop, 'pay_timing', 'prepay') === 'postpay' ? '先吃后付' : '先付后吃';
 		$base = $this->h5OrderBase($shop);
+		try {
+			$this->tableQrService();
+		} catch (\Throwable $e) {
+			return $this->bossFail('桌台二维码密钥未配置，请联系安装人员', 503, [
+				'errorCode' => $e instanceof \app\services\license\LicenseFailure
+					? $e->errorCode()
+					: 'E_TABLE_QR_KEY_MISSING',
+			]);
+		}
 
 		// 组票：店名 → 桌名（大字） → 区域·用餐方式 → QR → 提示
 		$bytes = "\x1b\x40\x1c\x26";
@@ -2072,6 +2090,58 @@ trait TblgoodsBossTrait
 			'count'   => count($rows),
 			'printer' => ['name' => $printer['name'], 'address' => $printer['ip'] . ':' . $printer['port']],
 		], '已发送 ' . count($rows) . ' 张到 ' . $printer['name']);
+	}
+
+	/**
+	 * Explicitly rotate one table QR. Normal downloads never rotate tokens because
+	 * that would silently invalidate already printed table stickers.
+	 */
+	public function actionBossTableQrRotate()
+	{
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		$shop = (string)$boss->shop_code;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$tableId = (int)($data['tableId'] ?? 0);
+		if ($tableId <= 0) {
+			return $this->bossFail('请选择要重新生成二维码的桌台');
+		}
+		$table = \Yii::$app->db->createCommand(
+			'SELECT Id, TableNo, Area FROM tbl_tables
+			  WHERE Id=:id AND shop_code=:shop AND Enabled=1 LIMIT 1',
+			[':id' => $tableId, ':shop' => $shop]
+		)->queryOne();
+		if (!$table) {
+			return $this->bossFail('桌台不存在或已停用');
+		}
+		try {
+			$token = $this->tableQrService()->createOrRotate($shop, $tableId);
+			$url = $this->h5OrderBase($shop)
+				. '#/pages/index/index?qrToken=' . rawurlencode($token);
+			$this->writeOpLog(
+				$boss->employee_no,
+				'重新生成桌台二维码',
+				(string)$table['Area'] . '-' . (string)$table['TableNo'],
+				'旧桌贴立即失效，需重新打印',
+				'重要',
+				'老板助手',
+				(string)$boss->name
+			);
+			return $this->bossOk([
+				'tableId' => $tableId,
+				'tableNo' => (string)$table['TableNo'],
+				'area' => (string)$table['Area'],
+				'url' => $url,
+			], '新二维码已生成，旧桌贴已失效');
+		} catch (\Throwable $e) {
+			return $this->bossFail('重新生成二维码失败', 400, [
+				'errorCode' => $e instanceof \app\services\license\LicenseFailure
+					? $e->errorCode()
+					: 'E_TABLE_QR_ROTATE',
+			]);
+		}
 	}
 
 

@@ -136,6 +136,7 @@
       "boss-table-open",
       "boss-table-qr",
       "boss-table-qr-print",
+      "boss-table-qr-rotate",
       "boss-table-reserve",
       "boss-table-save",
       "calllist",

@@ -63,6 +63,24 @@ final class LicenseImporter
                     'idempotent' => true,
                 ];
             }
+            $seqStmt = $this->pdo->prepare(
+                'SELECT COALESCE(MAX(sequence),0) FROM tbl_licenses
+                  WHERE license_no=:license_no AND deployment_mode=:mode
+                    AND shop_code=:shop AND installation_id=:installation'
+            );
+            $seqStmt->execute([
+                ':license_no' => $licenseNo,
+                ':mode' => $scope->deploymentMode,
+                ':shop' => $scope->shopCode,
+                ':installation' => $scope->installationId,
+            ]);
+            $latestSequence = (int)$seqStmt->fetchColumn();
+            if ($sequence < $latestSequence) {
+                throw new LicenseFailure('E_LICENSE_SEQUENCE_STALE', 'License sequence is older than the active history', [
+                    'received' => $sequence,
+                    'current' => $latestSequence,
+                ]);
+            }
 
             $base = $this->findEntitlement($payload, $payload['software']['licenseType'] === 'trial'
                 ? 'base.trial'

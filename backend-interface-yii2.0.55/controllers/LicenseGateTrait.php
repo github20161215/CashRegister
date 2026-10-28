@@ -12,6 +12,9 @@ use app\services\license\H5SessionService;
 use app\services\license\LicenseAuditService;
 use app\services\license\LicenseGate;
 use app\services\license\LicensePayloadValidator;
+use app\services\license\LicenseRentalService;
+use app\services\license\LicenseRentalValidator;
+use app\services\license\LicenseRevocationService;
 use app\services\license\LicenseRoutePolicy;
 use app\services\license\LicenseScope;
 use app\services\license\LicenseVerifier;
@@ -33,7 +36,24 @@ trait LicenseGateTrait
         $validator = new LicensePayloadValidator();
         $audit = new LicenseAuditService($pdo);
         $seats = new DeviceSeatService($pdo, $audit);
-        $provider = new DatabaseLicenseProvider($pdo, $catalog, $verifier, $validator, $seats);
+        $rentals = new LicenseRentalService(
+            $pdo,
+            $verifier,
+            new LicenseRentalValidator(),
+            $catalog,
+            $audit,
+            (string)($config['rentalDeviceId'] ?? '')
+        );
+        $revocations = new LicenseRevocationService($pdo, $verifier, $audit);
+        $provider = new DatabaseLicenseProvider(
+            $pdo,
+            $catalog,
+            $verifier,
+            $validator,
+            $seats,
+            $rentals,
+            $revocations
+        );
         $policy = new LicenseRoutePolicy((string)$config['routeCatalog']);
 
         $channel = $this->licenseRequestChannel($actionId);
@@ -54,7 +74,7 @@ trait LicenseGateTrait
         }
         $scope = new LicenseScope(
             (string)$config['deploymentMode'],
-            $sessionShopCode ?? (string)$this->currentShopCode(),
+            $sessionShopCode ?? (string)$this->licenseRequestShopCode(),
             (string)$config['installationId']
         );
 
@@ -127,5 +147,46 @@ trait LicenseGateTrait
             'message' => $e->getMessage(),
         ];
         return false;
+    }
+
+    /**
+     * Resolve the tenant for license-only operations. A bound machine remains the
+     * authority; browser/owner sessions fall back to the authenticated account's
+     * shop rather than the legacy SH-1027 default.
+     */
+    protected function licenseRequestShopCode(): string
+    {
+        $machineCode = $this->machineCode();
+        if ($machineCode !== '') {
+            $boundShop = \Yii::$app->db->createCommand(
+                "SELECT shop_code FROM tbl_device_binds
+                  WHERE machine_code=:machine AND status='正常'
+                  ORDER BY id DESC LIMIT 1",
+                [':machine' => $machineCode]
+            )->queryScalar();
+            if (is_string($boundShop) && $boundShop !== '') {
+                return $boundShop;
+            }
+        }
+
+        $header = (string)\Yii::$app->request->headers->get('Authorization', '');
+        $token = trim(preg_replace('/^Bearer\s+/i', '', $header));
+        if ($token === '') {
+            $body = json_decode((string)\Yii::$app->request->getRawBody(), true);
+            $token = is_array($body) ? trim((string)($body['token'] ?? '')) : '';
+        }
+        if ($token !== '') {
+            $tokenShop = \Yii::$app->db->createCommand(
+                "SELECT shop_code FROM tbl_cashiers
+                  WHERE token=:token AND status='正常'
+                    AND (token_expires_at IS NULL OR token_expires_at>=:now)
+                  LIMIT 1",
+                [':token' => $token, ':now' => date('Y-m-d H:i:s')]
+            )->queryScalar();
+            if (is_string($tokenShop) && $tokenShop !== '') {
+                return $tokenShop;
+            }
+        }
+        return (string)$this->currentShopCode();
     }
 }

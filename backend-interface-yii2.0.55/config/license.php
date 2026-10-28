@@ -17,4 +17,11 @@ return [
         getenv('LICENSE_FINGERPRINT_COMPONENTS_JSON') ?: '{}',
         true
     ) ?: [],
+    'vendorLicenseServiceUrl' => getenv('LICENSE_SERVICE_URL') ?: '',
+    'vendorLicenseServiceToken' => getenv('LICENSE_SERVICE_TOKEN') ?: '',
+    'vendorLicenseServiceCaFile' => getenv('LICENSE_SERVICE_CA_FILE') ?: '',
+    'vendorLicenseServiceCertFile' => getenv('LICENSE_SERVICE_CERT_FILE') ?: '',
+    'vendorLicenseServiceKeyFile' => getenv('LICENSE_SERVICE_KEY_FILE') ?: '',
+    'vendorLicenseServiceTimeout' => max(1, (int)(getenv('LICENSE_SERVICE_TIMEOUT') ?: 10)),
+    'rentalDeviceId' => getenv('LICENSE_RENTAL_DEVICE_ID') ?: '',
 ];
