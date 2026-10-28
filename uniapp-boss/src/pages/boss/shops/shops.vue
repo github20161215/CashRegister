@@ -7,8 +7,8 @@
       </view>
       <view class="nb-title-wrap">
         <view class="nb-title">
-          <text>门店管理</text>
-          <text v-if="total" class="nb-sub">共 {{ total }} 家</text>
+          <text>{{ $t('boss.shops.title') }}</text>
+          <text v-if="total" class="nb-sub">{{ $t('boss.shops.count', { count: total }) }}</text>
         </view>
       </view>
       <view class="nb-right">
@@ -24,22 +24,22 @@
       <view v-if="loaded" class="sum-card">
         <view class="sum">
           <view class="sum-num">{{ summary.shopTotal || 0 }}</view>
-          <view class="sum-label">门店总数</view>
+          <view class="sum-label">{{ $t('boss.shops.total') }}</view>
         </view>
         <view class="sum-div"></view>
         <view class="sum">
           <view class="sum-num c-green">{{ summary.openTotal || 0 }}</view>
-          <view class="sum-label">营业中</view>
+          <view class="sum-label">{{ $t('boss.shops.open') }}</view>
         </view>
         <view class="sum-div"></view>
         <view class="sum">
           <view class="sum-num c-gray">{{ summary.pendingTotal || 0 }}</view>
-          <view class="sum-label">待启用</view>
+          <view class="sum-label">{{ $t('boss.shops.pending') }}</view>
         </view>
         <view class="sum-div"></view>
         <view class="sum">
           <view class="sum-num">{{ summary.deviceTotal || 0 }}</view>
-          <view class="sum-label">收银设备</view>
+          <view class="sum-label">{{ $t('boss.shops.devices') }}</view>
         </view>
       </view>
 
@@ -53,10 +53,10 @@
       <!-- 加载失败 -->
       <view v-else-if="error && !loaded" class="empty">
         <view class="empty-ic"><lsf-icon name="warn" :size="26" /></view>
-        <view class="empty-title">门店列表加载失败</view>
+        <view class="empty-title">{{ $t('boss.shops.loadFailed') }}</view>
         <view class="empty-sub">{{ error }}</view>
         <view class="empty-btn" @click="loadList(1)">
-          <text>重新加载</text>
+          <text>{{ $t('boss.shops.reload') }}</text>
         </view>
       </view>
 
@@ -75,7 +75,7 @@
             <view class="shop-main">
               <view class="shop-name">
                 <text class="shop-name-txt">{{ s.shopName }}</text>
-                <text v-if="s.isCurrent" class="mini-tag blue">本店</text>
+                <text v-if="s.isCurrent" class="mini-tag blue">{{ $t('boss.shops.current') }}</text>
               </view>
               <view class="shop-code">
                 <text>{{ s.shopCode }}</text>
@@ -84,18 +84,18 @@
               </view>
             </view>
             <view class="tag" :class="s.open ? 'green' : 'gray'">
-              <text>{{ s.status }}</text>
+              <text>{{ statusLabel(s.status) }}</text>
             </view>
           </view>
 
           <view class="shop-info">
             <view class="info-row">
               <lsf-icon name="shop" :size="13" />
-              <text class="info-txt">{{ s.address || '尚未填写门店地址' }}</text>
+              <text class="info-txt">{{ s.address || $t('boss.shops.addressEmpty') }}</text>
             </view>
             <view class="info-row">
               <lsf-icon name="clock" :size="13" />
-              <text class="info-txt">{{ s.businessHours || '未设置营业时间' }}</text>
+              <text class="info-txt">{{ s.businessHours || $t('boss.shops.hoursEmpty') }}</text>
               <text v-if="s.phone" class="info-txt gap">{{ s.phone }}</text>
             </view>
           </view>
@@ -103,19 +103,19 @@
           <view class="shop-foot">
             <view class="foot-stat">
               <text class="fs-num">{{ s.deviceCount }}</text>
-              <text class="fs-label">设备</text>
+              <text class="fs-label">{{ $t('boss.shops.device') }}</text>
             </view>
             <view class="foot-stat">
               <text class="fs-num">{{ s.tableCount }}</text>
-              <text class="fs-label">桌台</text>
+              <text class="fs-label">{{ $t('boss.shops.table') }}</text>
             </view>
             <view class="foot-stat">
               <text class="fs-num">{{ s.staffCount }}</text>
-              <text class="fs-label">员工</text>
+              <text class="fs-label">{{ $t('boss.shops.staff') }}</text>
             </view>
             <view class="foot-bind" @click.stop="genBindCode(s, 'list')">
               <lsf-icon name="qr" :size="15" />
-              <text>绑定码</text>
+              <text>{{ $t('boss.shops.bindCode') }}</text>
             </view>
           </view>
         </view>
@@ -124,7 +124,7 @@
         <view v-if="pages > 1" class="pager">
           <view class="pg-btn" :class="{ dis: page <= 1 }" @click="goPage(page - 1)">
             <lsf-icon name="back" :size="15" />
-            <text>上一页</text>
+            <text>{{ $t('boss.shops.previous') }}</text>
           </view>
           <view class="pg-nums">
             <template v-for="(it, i) in pageItems" :key="i">
@@ -140,16 +140,16 @@
             </template>
           </view>
           <view class="pg-btn" :class="{ dis: page >= pages }" @click="goPage(page + 1)">
-            <text>下一页</text>
+            <text>{{ $t('boss.shops.next') }}</text>
             <lsf-icon name="chev" :size="15" />
           </view>
         </view>
 
         <view class="pager-tip">
-          <text>每页 {{ pageSize }} 家 · 第 {{ page }} / {{ pages }} 页 · 共 {{ total }} 家门店</text>
+          <text>{{ $t('boss.shops.pageInfo', { size: pageSize, page, pages, total }) }}</text>
         </view>
 
-        <view class="ver">门店信息与收银设备绑定实时同步</view>
+        <view class="ver">{{ $t('boss.shops.syncFooter') }}</view>
       </template>
     </scroll-view>
 
@@ -159,7 +159,7 @@
         <view class="sheet-head">
           <view class="sheet-title">
             <text class="sheet-name">{{ detail.shopName }}</text>
-            <text class="tag" :class="detail.open ? 'green' : 'gray'">{{ detail.status }}</text>
+            <text class="tag" :class="detail.open ? 'green' : 'gray'">{{ statusLabel(detail.status) }}</text>
           </view>
           <view class="sheet-close" @click="detail = null">
             <lsf-icon name="close" :size="18" />
@@ -168,52 +168,52 @@
 
         <scroll-view class="sheet-body" scroll-y>
           <view class="kv">
-            <text class="kv-k">门店编号</text>
+            <text class="kv-k">{{ $t('boss.shops.shopCode') }}</text>
             <text class="kv-v mono">{{ detail.shopCode }}</text>
           </view>
           <view class="kv">
-            <text class="kv-k">经营业态</text>
+            <text class="kv-k">{{ $t('boss.shops.businessType') }}</text>
             <text class="kv-v">{{ detail.businessType || '—' }}</text>
           </view>
           <view class="kv">
-            <text class="kv-k">营业时间</text>
+            <text class="kv-k">{{ $t('boss.shops.businessHours') }}</text>
             <text class="kv-v">{{ detail.businessHours || '—' }}</text>
           </view>
           <view class="kv">
-            <text class="kv-k">联系电话</text>
+            <text class="kv-k">{{ $t('boss.shops.phone') }}</text>
             <text class="kv-v">{{ detail.phone || '—' }}</text>
           </view>
           <view class="kv">
-            <text class="kv-k">门店地址</text>
+            <text class="kv-k">{{ $t('boss.shops.address') }}</text>
             <text class="kv-v">{{ detail.address || '—' }}</text>
           </view>
           <view class="kv">
-            <text class="kv-k">收银设备</text>
-            <text class="kv-v">{{ detail.deviceCount }} 台在网</text>
+            <text class="kv-k">{{ $t('boss.shops.cashierDevices') }}</text>
+            <text class="kv-v">{{ $t('boss.shops.deviceOnline', { count: detail.deviceCount }) }}</text>
           </view>
           <view class="kv">
-            <text class="kv-k">桌台 / 员工</text>
-            <text class="kv-v">{{ detail.tableCount }} 桌 · {{ detail.staffCount }} 人</text>
+            <text class="kv-k">{{ $t('boss.shops.tableStaff') }}</text>
+            <text class="kv-v">{{ $t('boss.shops.tableStaffValue', { tables: detail.tableCount, staff: detail.staffCount }) }}</text>
           </view>
           <view class="kv">
-            <text class="kv-k">会员</text>
-            <text class="kv-v">{{ detail.memberCount }} 人</text>
+            <text class="kv-k">{{ $t('boss.shops.members') }}</text>
+            <text class="kv-v">{{ $t('boss.shops.memberCount', { count: detail.memberCount }) }}</text>
           </view>
           <view class="kv">
-            <text class="kv-k">最近绑定</text>
-            <text class="kv-v">{{ fmtTime(detail.lastBindAt) || '暂无绑定记录' }}</text>
+            <text class="kv-k">{{ $t('boss.shops.lastBind') }}</text>
+            <text class="kv-v">{{ fmtTime(detail.lastBindAt) || $t('boss.shops.noBind') }}</text>
           </view>
           <view class="kv">
-            <text class="kv-k">信息更新</text>
+            <text class="kv-k">{{ $t('boss.shops.updatedAt') }}</text>
             <text class="kv-v">{{ fmtTime(detail.updatedAt) || '—' }}</text>
           </view>
         </scroll-view>
 
         <view class="sheet-btns">
-          <view class="btn ghost" @click="detail = null"><text>关闭</text></view>
+          <view class="btn ghost" @click="detail = null"><text>{{ $t('boss.shops.close') }}</text></view>
           <view class="btn primary" @click="genBindCode(detail, 'detail')">
             <lsf-icon name="qr" :size="16" />
-            <text>生成绑定码</text>
+            <text>{{ $t('boss.shops.generate') }}</text>
           </view>
         </view>
       </view>
@@ -223,47 +223,47 @@
     <view v-if="bindVisible" class="mask center" @click="closeBind">
       <view class="dialog" @click.stop>
         <view class="dlg-head">
-          <text class="dlg-title">门店绑定码</text>
+          <text class="dlg-title">{{ $t('boss.shops.bindTitle') }}</text>
           <view class="sheet-close" @click="closeBind">
             <lsf-icon name="close" :size="18" />
           </view>
         </view>
         <view class="dlg-shop">
           <text class="dlg-shop-name">{{ bindShop.shopName }}</text>
-          <text class="dlg-shop-code">门店编号 {{ bindShop.shopCode }}</text>
+          <text class="dlg-shop-code">{{ $t('boss.shops.shopCode') }} {{ bindShop.shopCode }}</text>
         </view>
 
         <view class="code-box">
           <text class="code-txt">{{ bindData ? bindCodeText : '·····' }}</text>
           <view v-if="bindData" class="code-copy" @click="copyCode">
             <lsf-icon name="copy" :size="15" />
-            <text>复制</text>
+            <text>{{ $t('boss.shops.copy') }}</text>
           </view>
         </view>
 
         <view class="code-left" :class="{ warn: leftSeconds <= 60 }">
           <lsf-icon name="clock" :size="14" />
           <text v-if="leftSeconds > 0">
-            剩余有效期 {{ countdownText }}，请在收银机登录页「绑定店铺」中输入
+            {{ $t('boss.shops.remaining', { time: countdownText }) }}
           </text>
-          <text v-else>该绑定码已过期，请重新生成</text>
+          <text v-else>{{ $t('boss.shops.expired') }}</text>
         </view>
 
         <view class="dlg-rows">
           <view class="kv small">
-            <text class="kv-k">到期时间</text>
+            <text class="kv-k">{{ $t('boss.shops.expiresAt') }}</text>
             <text class="kv-v">{{ bindData ? bindData.expiresAt : '—' }}</text>
           </view>
           <view class="kv small">
-            <text class="kv-k">使用规则</text>
-            <text class="kv-v">一次性，绑定成功后该门店显示「营业中」</text>
+            <text class="kv-k">{{ $t('boss.shops.rules') }}</text>
+            <text class="kv-v">{{ $t('boss.shops.oneTime') }}</text>
           </view>
         </view>
 
         <view class="sheet-btns">
-          <view class="btn ghost" @click="closeBind"><text>关闭</text></view>
+          <view class="btn ghost" @click="closeBind"><text>{{ $t('boss.shops.close') }}</text></view>
           <view class="btn primary" :class="{ dis: bindLoading }" @click="genBindCode(bindShop, 'dialog')">
-            <text>{{ bindLoading ? '生成中…' : '重新生成' }}</text>
+            <text>{{ bindLoading ? $t('boss.shops.generating') : $t('boss.shops.regenerate') }}</text>
           </view>
         </view>
       </view>
@@ -348,6 +348,11 @@ export default {
     this.loadList(this.page).then(() => uni.stopPullDownRefresh())
   },
   methods: {
+    statusLabel(status) {
+      if (status === '营业中') return this.$t('boss.shops.statusOpen')
+      if (status === '待启用') return this.$t('boss.shops.statusPending')
+      return status || '—'
+    },
     goBack() {
       this.clearTimer()
       goBackOr('/pages/boss/settings/settings')
@@ -356,7 +361,7 @@ export default {
     async refresh() {
       if (this.loading) return
       await this.loadList(this.page)
-      if (!this.error) uni.showToast({ title: '已刷新', icon: 'none' })
+      if (!this.error) uni.showToast({ title: this.$t('boss.shops.refreshed'), icon: 'none' })
     },
 
     /** 拉取门店列表（分页） */
@@ -375,7 +380,7 @@ export default {
         this.loaded = true
       } catch (e) {
         if (e && e.code === 401) return // request 层已跳登录
-        this.error = (e && (e.message || e.errMsg)) || '网络异常，请稍后重试'
+        this.error = (e && (e.message || e.errMsg)) || this.$t('boss.shops.networkError')
       } finally {
         this.loading = false
       }
@@ -395,7 +400,7 @@ export default {
     async genBindCode(shop, from = 'list') {
       if (!shop || !shop.shopCode || this.bindLoading) return
       if (from === 'detail') this.detail = null
-      if (from === 'list') uni.showLoading({ title: '生成中…', mask: true })
+      if (from === 'list') uni.showLoading({ title: this.$t('boss.shops.generating'), mask: true })
       this.bindLoading = true
       try {
         const data = await boss.shopBindCode(shop.shopCode, 10)
@@ -450,8 +455,8 @@ export default {
       if (!this.bindData) return
       uni.setClipboardData({
         data: this.bindData.bindCode,
-        success: () => uni.showToast({ title: '绑定码已复制', icon: 'none' }),
-        fail: () => uni.showToast({ title: '复制失败，请手动输入', icon: 'none' })
+        success: () => uni.showToast({ title: this.$t('boss.shops.bindCopied'), icon: 'none' }),
+        fail: () => uni.showToast({ title: this.$t('boss.shops.copyFailed'), icon: 'none' })
       })
     },
 

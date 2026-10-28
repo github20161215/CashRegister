@@ -7,8 +7,8 @@
       </view>
       <view class="nb-title-wrap">
         <view class="nb-title">
-          <text>门店管理</text>
-          <text v-if="user.name" class="nb-sub">{{ user.role }} · {{ user.name }}</text>
+          <text>{{ $t('boss.store.title') }}</text>
+          <text v-if="user.name" class="nb-sub">{{ roleLabel(user.role) }} · {{ user.name }}</text>
         </view>
       </view>
       <view class="nb-right">
@@ -35,10 +35,10 @@
       <!-- 加载失败 -->
       <view v-else-if="error && !loaded" class="empty">
         <view class="empty-ic"><lsf-icon name="warn" :size="26" /></view>
-        <view class="empty-title">门店信息加载失败</view>
+        <view class="empty-title">{{ $t('boss.store.loadFailed') }}</view>
         <view class="empty-sub">{{ error }}</view>
         <view class="empty-btn" @click="refresh">
-          <text>重新加载</text>
+          <text>{{ $t('boss.store.reload') }}</text>
         </view>
       </view>
 
@@ -50,19 +50,19 @@
               <lsf-icon name="store" :size="23" />
             </view>
             <view class="shop-main">
-              <view class="shop-name">{{ shop.shopName || '未命名门店' }}</view>
+              <view class="shop-name">{{ shop.shopName || $t('boss.store.unnamed') }}</view>
               <view class="shop-code">
-                <text>门店编号 {{ shop.shopCode || '—' }}</text>
-                <text v-if="scope === 'all'" class="mini-tag amber">全部门店权限</text>
+                <text>{{ $t('boss.store.shopCode', { code: shop.shopCode || '—' }) }}</text>
+                <text v-if="scope === 'all'" class="mini-tag amber">{{ $t('boss.store.allScope') }}</text>
               </view>
             </view>
             <view class="tag" :class="shop.status === '营业中' ? 'green' : 'gray'">
-              <text>{{ shop.status || '—' }}</text>
+              <text>{{ statusLabel(shop.status) }}</text>
             </view>
           </view>
           <view class="shop-addr">
             <lsf-icon name="shop" :size="14" />
-            <text class="shop-addr-txt">{{ shop.address || '尚未填写门店地址' }}</text>
+            <text class="shop-addr-txt">{{ shop.address || $t('boss.store.addressEmpty') }}</text>
           </view>
           <view v-if="shop.businessHours || shop.phone" class="shop-meta">
             <text v-if="shop.businessHours" class="shop-meta-item">
@@ -82,9 +82,9 @@
             <lsf-icon name="log" :size="19" />
           </view>
           <view class="le-main">
-            <view class="le-title">操作日志查询</view>
+            <view class="le-title">{{ $t('boss.store.logTitle') }}</view>
             <view class="le-sub">
-              {{ scope === 'all' ? '按员工角色查看全部门店的操作记录' : '按员工角色查看本店员工的操作记录' }}
+              {{ scope === 'all' ? $t('boss.store.logAllHelp') : $t('boss.store.logShopHelp') }}
             </view>
           </view>
           <view class="le-arrow">
@@ -98,8 +98,8 @@
             <lsf-icon name="user" :size="19" />
           </view>
           <view class="le-main">
-            <view class="le-title">老板账号管理</view>
-            <view class="le-sub">新增老板账号、重置密码、启用停用</view>
+            <view class="le-title">{{ $t('boss.store.accountsTitle') }}</view>
+            <view class="le-sub">{{ $t('boss.store.accountsHelp') }}</view>
           </view>
           <view class="le-arrow">
             <lsf-icon name="chev" :size="16" />
@@ -108,7 +108,7 @@
 
         <!-- 分组管理入口（数据来自后端） -->
         <view v-for="g in groups" :key="g.title" class="group">
-          <view class="grp-t">{{ g.title }}</view>
+          <view class="grp-t">{{ groupLabel(g.title) }}</view>
           <view class="card list">
             <view
               v-for="it in g.items"
@@ -120,11 +120,11 @@
                 <lsf-icon :name="it.icon" :size="19" />
               </view>
               <view class="li-main">
-                <view class="lt">{{ it.title }}</view>
-                <view class="ls">{{ it.desc }}</view>
+                <view class="lt">{{ entryText(it, 'title') }}</view>
+                <view class="ls">{{ entryText(it, 'desc') }}</view>
               </view>
               <view class="rt">
-                <text class="rt-txt">{{ it.right }}</text>
+                <text class="rt-txt">{{ rightText(it) }}</text>
                 <lsf-icon name="chev" :size="16" />
               </view>
             </view>
@@ -133,28 +133,28 @@
 
         <!-- 数据概览 -->
         <view class="group">
-          <view class="grp-t">{{ scope === 'all' ? '全部门店数据' : '本店数据' }}</view>
+          <view class="grp-t">{{ scope === 'all' ? $t('boss.store.dataAll') : $t('boss.store.dataShop') }}</view>
           <view class="card stats">
             <view class="stat">
               <view class="stat-num">{{ stats.tableCount || 0 }}</view>
-              <view class="stat-label">桌台</view>
+              <view class="stat-label">{{ $t('boss.store.tables') }}</view>
             </view>
             <view class="stat">
               <view class="stat-num">{{ stats.dishCount || 0 }}</view>
-              <view class="stat-label">菜品</view>
+              <view class="stat-label">{{ $t('boss.store.dishes') }}</view>
             </view>
             <view class="stat">
               <view class="stat-num">{{ stats.memberCount || 0 }}</view>
-              <view class="stat-label">会员</view>
+              <view class="stat-label">{{ $t('boss.store.members') }}</view>
             </view>
             <view class="stat">
               <view class="stat-num">{{ stats.staffCount || 0 }}</view>
-              <view class="stat-label">员工</view>
+              <view class="stat-label">{{ $t('boss.store.staff') }}</view>
             </view>
           </view>
         </view>
 
-        <view class="ver">立收富 v3.2.1 · 数据实时来自收银服务</view>
+        <view class="ver">{{ $t('boss.store.footer') }}</view>
       </template>
     </view>
   </view>
@@ -205,6 +205,75 @@ export default {
     this.loadShopInfo()
   },
   methods: {
+    roleLabel(role) {
+      const keys = {
+        老板: 'boss.login.heroTitle',
+        店长: 'staff.roleManager',
+        收银员: 'staff.roleCashier',
+        服务员: 'staff.roleWaiter',
+        后厨: 'staff.roleKitchen',
+        经理: 'staff.roleManager2',
+        区域经理: 'staff.roleAreaManager'
+      }
+      if (role === '老板') return this.$t('boss.login.heroTitle')
+      return keys[role] ? this.$t('boss.' + keys[role]) : role
+    },
+    statusLabel(status) {
+      if (status === '营业中') return this.$t('boss.store.statusOpen')
+      if (status === '待启用') return this.$t('boss.store.statusPending')
+      return status || '—'
+    },
+    groupLabel(title) {
+      const keys = {
+        门店与桌台: 'groupShopTables',
+        营销: 'groupMarketing',
+        扫码点餐: 'groupScan',
+        菜品与权限: 'groupProductsPermissions'
+      }
+      return keys[title] ? this.$t('boss.store.' + keys[title]) : title
+    },
+    entryText(item, field) {
+      const keys = {
+        shops: 'Shops',
+        tables: 'Tables',
+        payments: 'Payments',
+        addons: 'Addons',
+        members: 'Members',
+        promos: 'Promos',
+        'scan-setting': 'Scan',
+        'table-qr': 'TableQr',
+        dishes: 'Dishes',
+        staff: 'Staff'
+      }
+      const key = keys[item.key]
+      if (!key) return item[field]
+      return this.$t(`boss.store.entry${key}${field === 'desc' ? 'Desc' : ''}`)
+    },
+    rightText(item) {
+      const s = String(item.right || '')
+      let m
+      if ((m = s.match(/^(\d+) 家 · (\d+) 家营业中$/))) return this.$t('boss.store.rightShops', { shops: m[1], open: m[2] })
+      if ((m = s.match(/^(\d+) 区 · (\d+) 桌$/))) return this.$t('boss.store.rightTables', { areas: m[1], tables: m[2] })
+      if ((m = s.match(/^(\d+) 种$/))) return this.$t('boss.store.rightCountKinds', { count: m[1] })
+      if ((m = s.match(/^(\d+) 组 · (\d+) 项$/))) return this.$t('boss.store.rightCountGroups', { groups: m[1], items: m[2] })
+      if ((m = s.match(/^(\d+) 人$/))) return this.$t('boss.store.rightCountMembers', { count: m[1] })
+      if ((m = s.match(/^(\d+) 个进行中$/))) return this.$t('boss.store.rightPromos', { count: m[1] })
+      if ((m = s.match(/^(\d+) 张$/))) return this.$t('boss.store.rightQr', { count: m[1] })
+      if ((m = s.match(/^(\d+) 个菜品 · (\d+) 个分类$/))) return this.$t('boss.store.rightDishes', { dishes: m[1], categories: m[2] })
+      if ((m = s.match(/^(\d+) 个账号$/))) return this.$t('boss.store.rightAccounts', { count: m[1] })
+      const exact = {
+        已启用: 'rightEnabled',
+        未启用: 'rightDisabled',
+        暂无门店: 'noShops',
+        暂无桌台: 'noTables',
+        未配置: 'notConfiguredShort',
+        暂无会员: 'noMembers',
+        暂无活动: 'noPromos',
+        暂无菜品: 'noDishes',
+        暂无账号: 'noAccounts'
+      }
+      return exact[s] ? this.$t('boss.store.' + exact[s]) : s
+    },
     licStyle(key) {
       return ICON_THEME[key] || {}
     },
@@ -214,7 +283,7 @@ export default {
     async refresh() {
       if (this.loading) return
       await this.loadShopInfo(true)
-      if (!this.error) uni.showToast({ title: '已刷新', icon: 'none' })
+      if (!this.error) uni.showToast({ title: this.$t('boss.store.refreshed'), icon: 'none' })
     },
 
     /** 拉取门店管理页数据 */
@@ -242,7 +311,7 @@ export default {
         storage.user.set(this.user)
       } catch (e) {
         if (e && e.code === 401) return   // 已由 request 层跳登录
-        this.error = (e && (e.message || e.errMsg)) || '网络异常，请稍后重试'
+        this.error = (e && (e.message || e.errMsg)) || this.$t('boss.store.networkError')
         if (this.loaded && force) {
           uni.showToast({ title: this.error, icon: 'none' })
         }
@@ -264,7 +333,7 @@ export default {
     /** 点击管理入口 */
     onEntry(item) {
       if (!item.ready) {
-        uni.showToast({ title: item.title + '尚未配置', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.store.notConfigured', { name: this.entryText(item, 'title') }), icon: 'none' })
         return
       }
       // 门店管理：门店列表（营业状态、店铺信息、生成绑定码）
@@ -277,14 +346,14 @@ export default {
         uni.navigateTo({ url: '/pages/boss/tables/tables' })
         return
       }
-      uni.showToast({ title: item.title + ' 页面开发中', icon: 'none' })
+      uni.showToast({ title: this.$t('boss.store.pagePending', { name: this.entryText(item, 'title') }), icon: 'none' })
     },
 
     /** 退出登录 */
     handleLogout() {
       uni.showModal({
-        title: '退出登录',
-        content: '确定要退出当前账号吗？',
+        title: this.$t('boss.store.logout'),
+        content: this.$t('boss.store.logoutConfirm'),
         confirmColor: '#2563EB',
         success: async (res) => {
           if (!res.confirm) return

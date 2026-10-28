@@ -6,10 +6,10 @@
         <lsf-icon name="back" :size="22" />
       </view>
       <view class="nb-title-wrap">
-        <text class="nb-title">角色权限</text>
+        <text class="nb-title">{{ $t('boss.permissions.title') }}</text>
       </view>
       <view class="nb-right" @click="save">
-        <text class="save-btn" :class="{ dim: saving }">保存</text>
+        <text class="save-btn" :class="{ dim: saving }">{{ $t('boss.staff.save') }}</text>
       </view>
     </view>
 
@@ -24,9 +24,9 @@
       <!-- 加载失败 -->
       <view v-else-if="error && !loaded" class="empty">
         <view class="empty-ic"><lsf-icon name="warn" :size="26" /></view>
-        <view class="empty-title">权限配置加载失败</view>
+        <view class="empty-title">{{ $t('boss.permissions.loadFailed') }}</view>
         <view class="empty-sub">{{ error }}</view>
-        <view class="empty-btn" @click="load"><text>重新加载</text></view>
+        <view class="empty-btn" @click="load"><text>{{ $t('boss.permissions.reload') }}</text></view>
       </view>
 
       <template v-else>
@@ -38,18 +38,18 @@
             class="chip"
             :class="{ on: cur === r }"
             @click="switchRole(r)"
-          >{{ r }}</view>
+          >{{ roleLabel(r) }}</view>
         </scroll-view>
 
         <!-- ============ 计数 + 全选 ============ -->
         <view class="count-line">
-          <text class="count">共 {{ totalItems }} 项权限 · 已勾选 {{ checkedCount }} 项</text>
-          <text class="all-btn" @click="toggleAll">全选</text>
+          <text class="count">{{ $t('boss.permissions.count', { total: totalItems, checked: checkedCount }) }}</text>
+          <text class="all-btn" @click="toggleAll">{{ $t('boss.permissions.selectAll') }}</text>
         </view>
 
         <!-- ============ 权限分组 ============ -->
         <view v-for="(items, group) in catalog" :key="group" class="group-sec">
-          <view class="group-title">{{ group }}</view>
+          <view class="group-title">{{ permissionGroupLabel(group) }}</view>
           <view class="card">
             <view
               v-for="(label, key) in items"
@@ -61,14 +61,14 @@
               <view class="cb" :class="{ on: checked[key] }">
                 <lsf-icon v-if="checked[key]" name="check" :size="13" />
               </view>
-              <text class="p-label">{{ label }}</text>
+              <text class="p-label">{{ permissionLabel(key, label) }}</text>
             </view>
           </view>
         </view>
 
         <view class="tip">
           <lsf-icon name="shield" :size="13" />
-          <text>权限按角色生效，保存后该岗位所有员工在收银机上的可用功能同步更新</text>
+          <text>{{ $t('boss.permissions.tip') }}</text>
         </view>
       </template>
     </scroll-view>
@@ -122,6 +122,50 @@ export default {
   },
   methods: {
     goBack() { goBackOr('/pages/boss/staff/staff') },
+    roleLabel(role) {
+      const keys = {
+        店长: 'roleManager',
+        收银员: 'roleCashier',
+        服务员: 'roleWaiter',
+        后厨: 'roleKitchen',
+        经理: 'roleManager2',
+        区域经理: 'roleAreaManager'
+      }
+      return keys[role] ? this.$t('boss.staff.' + keys[role]) : role
+    },
+    permissionGroupLabel(group) {
+      const keys = {
+        营业数据: 'groupRevenue',
+        订单与结账: 'groupOrders',
+        会员与营销: 'groupMembers',
+        商品与库存: 'groupInventory',
+        系统操作: 'groupSystem'
+      }
+      return keys[group] ? this.$t('boss.permissions.' + keys[group]) : group
+    },
+    permissionLabel(key, label) {
+      const keys = {
+        view_report: 'viewReport',
+        export_recon: 'exportRecon',
+        view_cost: 'viewCost',
+        view_shift: 'viewShift',
+        open_order: 'openOrder',
+        checkout: 'checkout',
+        refund: 'refund',
+        discount: 'discount',
+        hold_order: 'holdOrder',
+        member_edit: 'memberEdit',
+        member_recharge: 'memberRecharge',
+        member_balance: 'memberBalance',
+        coupon_verify: 'couponVerify',
+        gift: 'gift',
+        soldout: 'soldout',
+        price_change: 'priceChange',
+        do_shift: 'doShift',
+        view_log: 'viewLog'
+      }
+      return keys[key] ? this.$t('boss.permissions.' + keys[key]) : label
+    },
 
     async load() {
       if (this.loading) return
@@ -144,7 +188,7 @@ export default {
         this.loaded = true
       } catch (e) {
         if (e && e.code === 401) return
-        this.error = (e && (e.message || e.errMsg)) || '网络异常，请稍后重试'
+        this.error = (e && (e.message || e.errMsg)) || this.$t('boss.permissions.networkError')
       } finally {
         this.loading = false
       }
@@ -157,7 +201,7 @@ export default {
     switchRole(r) {
       if (this.cur === r) return
       if (this.dirty) {
-        uni.showToast({ title: '有未保存的修改，请先保存', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.permissions.unsaved'), icon: 'none' })
         return
       }
       this.cur = r
@@ -185,10 +229,10 @@ export default {
       try {
         await boss.rolePermSave(this.cur, this.permMap[this.cur] || {})
         this.dirty = false
-        uni.showToast({ title: '权限已保存', icon: 'success' })
+        uni.showToast({ title: this.$t('boss.permissions.saved'), icon: 'success' })
       } catch (e) {
         if (e && e.code === 401) return
-        uni.showToast({ title: (e && (e.message || e.errMsg)) || '保存失败', icon: 'none' })
+        uni.showToast({ title: (e && (e.message || e.errMsg)) || this.$t('boss.permissions.saveFailed'), icon: 'none' })
       } finally {
         this.saving = false
       }
