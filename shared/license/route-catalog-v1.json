@@ -30,6 +30,7 @@
       "license-export-request",
       "license-import",
       "license-rental",
+      "license-request-code",
       "license-summary",
       "license-trial-start"
     ],

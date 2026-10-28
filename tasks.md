@@ -6557,3 +6557,22 @@ PASS=238 FAIL=0
 - 路由目录覆盖 282 个 Action；路由与 Gate 测试 `11/11 PASS`。
 
 尚未实现 H5 控制器 API 和授权状态/导入 API；下一批继续。
+
+### 84.7 第 4 批：授权 API
+
+已新增 `TblgoodsLicenseTrait`：
+
+- `license-summary`
+- `license-import`
+- `license-request-code`
+- `license-diagnostics`
+- `license-device-enable`
+- `license-device-release`
+- `license-device-replace`
+- `license-trial-start`（明确禁止客户后端自行签发，必须走厂商控制面）
+
+路由目录已更新到 283 个 Action；未知路由默认拒绝测试继续通过。
+授权管理写接口进入登录令牌级鉴权，诊断/摘要可在已绑定设备或有效登录令牌下调用。
+`LICENSE_ENFORCEMENT` 仍默认关闭。
+
+尚未实现老板端授权中心 UI、在线租约接口和离线文件上传 UI。

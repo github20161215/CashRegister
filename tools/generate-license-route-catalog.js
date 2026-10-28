@@ -19,7 +19,7 @@ const special = {
   recovery: new Set([
     'license-summary', 'license-rental', 'license-trial-start',
     'license-device-enable', 'license-device-release', 'license-device-replace',
-    'license-import', 'license-diagnostics', 'license-export-request'
+    'license-import', 'license-request-code', 'license-diagnostics', 'license-export-request'
   ]),
   h5Write: new Set(['h5-table-open', 'h5-order-submit']),
   h5Existing: new Set([

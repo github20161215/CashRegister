@@ -24,6 +24,7 @@ class TblgoodsController extends \yii\web\Controller
 	use TblgoodsTicketTrait;
 	use PrintTaskTrait;
 	use TblgoodsWaiterTrait;
+	use TblgoodsLicenseTrait;
 // 纯无状态 API（Bearer / 机器码 / KDS 自定义 header 鉴权，无 cookie/session），CSRF 不适用；决策依据见 controllers/AuthGate.php 头注
 	public $enableCsrfValidation = false;
 
@@ -142,6 +143,9 @@ class TblgoodsController extends \yii\web\Controller
 			// 员工与权限管理
 			'staff-create', 'staff-delete', 'staff-toggle', 'staff-reset-pwd', 'staff-perms-save',
 			'role-delete', 'role-save', 'level-save', 'level-reset',
+			// License administration
+			'license-import', 'license-request-code', 'license-diagnostics',
+			'license-device-enable', 'license-device-release', 'license-device-replace',
 			// 系统设置
 			'settings-save', 'settings-payment-toggle', 'settings-reset', 'service-fee-save', 'oplog-clear',
 			// 打印机 / 档口配置中 KDS 也要用的部分 → kdsDeviceRoutes（后厨屏设置页管理本店设备）

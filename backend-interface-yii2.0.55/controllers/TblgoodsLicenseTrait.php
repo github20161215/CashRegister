@@ -1,0 +1,237 @@
+<?php
+
+declare(strict_types=1);
+
+namespace app\controllers;
+
+use app\services\license\DatabaseLicenseProvider;
+use app\services\license\DeviceFingerprintVerifier;
+use app\services\license\DeviceSeatService;
+use app\services\license\FeatureCatalog;
+use app\services\license\LicenseAuditService;
+use app\services\license\LicenseFailure;
+use app\services\license\LicenseImporter;
+use app\services\license\LicensePayloadValidator;
+use app\services\license\LicenseScope;
+use app\services\license\LicenseVerifier;
+
+trait TblgoodsLicenseTrait
+{
+    public function actionLicenseSummary()
+    {
+        \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        try {
+            $provider = $this->licenseProvider();
+            return $this->bossOk($provider->getSnapshot($this->licenseScope()));
+        } catch (LicenseFailure $e) {
+            return $this->licenseFailureResponse($e);
+        } catch (\Throwable $e) {
+            return $this->bossFail('授权状态读取失败：' . $e->getMessage(), 500);
+        }
+    }
+
+    public function actionLicenseImport()
+    {
+        \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        $data = $this->licenseJsonBody();
+        $license = $data['license'] ?? null;
+        if (is_string($license)) {
+            $license = json_decode($license, true);
+        }
+        if (!is_array($license)) {
+            return $this->bossFail('许可证内容必须是 JSON 对象', 400, [
+                'errorCode' => 'E_LICENSE_PAYLOAD_INVALID',
+            ]);
+        }
+        $components = $data['hardwareFingerprintComponents'] ?? [];
+        if (!is_array($components)) {
+            return $this->bossFail('硬件指纹格式错误', 400, [
+                'errorCode' => 'E_LICENSE_FINGERPRINT_INVALID',
+            ]);
+        }
+
+        try {
+            $config = $this->licenseConfig();
+            $catalog = $this->licenseCatalog($config);
+            $imported = (new LicenseImporter(
+                \Yii::$app->db->getMasterPdo(),
+                new LicenseVerifier((array)$config['publicKeys']),
+                new LicensePayloadValidator(),
+                $catalog,
+                new DeviceFingerprintVerifier()
+            ))->import($license, $this->licenseScope(), $components);
+            return $this->bossOk($imported, $imported['idempotent'] ? '许可证已存在，无需重复导入' : '许可证导入成功');
+        } catch (LicenseFailure $e) {
+            return $this->licenseFailureResponse($e);
+        } catch (\Throwable $e) {
+            return $this->bossFail('许可证导入失败：' . $e->getMessage(), 500);
+        }
+    }
+
+    public function actionLicenseDiagnostics()
+    {
+        \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        try {
+            $config = $this->licenseConfig();
+            $scope = $this->licenseScope();
+            $snapshot = $this->licenseProvider()->getSnapshot($scope);
+            $pdo = \Yii::$app->db->getMasterPdo();
+            $used = [];
+            foreach (['tablet_seat', 'kds_seat'] as $code) {
+                $st = $pdo->prepare(
+                    "SELECT COUNT(*) FROM tbl_license_device_assignments a
+                       JOIN tbl_license_entitlements e ON e.id=a.entitlement_id
+                      WHERE e.entitlement_code=:code AND a.status='active'"
+                );
+                $st->execute([':code' => $code]);
+                $used[$code] = (int)$st->fetchColumn();
+            }
+            return $this->bossOk([
+                'deploymentMode' => (string)$config['deploymentMode'],
+                'installationId' => (string)$config['installationId'],
+                'scope' => $scope->key(),
+                'snapshot' => $snapshot,
+                'usedSeats' => $used,
+                'enforcementEnabled' => (bool)$config['enforcement'],
+            ]);
+        } catch (LicenseFailure $e) {
+            return $this->licenseFailureResponse($e);
+        }
+    }
+
+    public function actionLicenseRequestCode()
+    {
+        \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        $config = $this->licenseConfig();
+        $data = $this->licenseJsonBody();
+        $components = $data['hardwareFingerprintComponents'] ?? [];
+        if (!is_array($components) || $components === []) {
+            return $this->bossFail('缺少硬件指纹组件', 400, [
+                'errorCode' => 'E_LICENSE_FINGERPRINT_INVALID',
+            ]);
+        }
+        $payload = [
+            'installationId' => (string)$config['installationId'],
+            'deploymentMode' => (string)$config['deploymentMode'],
+            'catalogVersion' => $this->licenseCatalog($config)->version(),
+            'hardwareFingerprint' => [
+                'version' => 1,
+                'algorithm' => 'sha256',
+                'matchMin' => 2,
+                'components' => $components,
+            ],
+            'requestedAt' => date(DATE_ATOM),
+        ];
+        return $this->bossOk([
+            'requestCode' => base64_encode(json_encode($payload, JSON_UNESCAPED_UNICODE)),
+            'payload' => $payload,
+        ]);
+    }
+
+    public function actionLicenseDeviceEnable()
+    {
+        \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        $data = $this->licenseJsonBody();
+        try {
+            $result = $this->licenseProvider()->enrollDevice(
+                $this->licenseScope(),
+                (string)($data['entitlementCode'] ?? ''),
+                (array)($data['device'] ?? [])
+            );
+            return $this->bossOk($result, '设备点位已激活');
+        } catch (LicenseFailure $e) {
+            return $this->licenseFailureResponse($e);
+        }
+    }
+
+    public function actionLicenseDeviceRelease()
+    {
+        \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        $data = $this->licenseJsonBody();
+        try {
+            $this->licenseProvider()->releaseDevice(
+                $this->licenseScope(),
+                (int)($data['assignmentId'] ?? 0),
+                (string)($data['operatorNo'] ?? '')
+            );
+            return $this->bossOk([], '设备点位已释放');
+        } catch (LicenseFailure $e) {
+            return $this->licenseFailureResponse($e);
+        }
+    }
+
+    public function actionLicenseDeviceReplace()
+    {
+        \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        $data = $this->licenseJsonBody();
+        try {
+            $provider = $this->licenseProvider();
+            $scope = $this->licenseScope();
+            $provider->releaseDevice($scope, (int)($data['assignmentId'] ?? 0), (string)($data['operatorNo'] ?? ''));
+            $result = $provider->enrollDevice(
+                $scope,
+                (string)($data['entitlementCode'] ?? ''),
+                (array)($data['device'] ?? [])
+            );
+            return $this->bossOk($result, '设备点位已转移');
+        } catch (LicenseFailure $e) {
+            return $this->licenseFailureResponse($e);
+        }
+    }
+
+    public function actionLicenseTrialStart()
+    {
+        \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        return $this->bossFail('在线试用由厂商 License Service 签发，客户后端不能自行创建', 403, [
+            'errorCode' => 'E_LICENSE_VENDOR_REQUIRED',
+        ]);
+    }
+
+    private function licenseProvider(): DatabaseLicenseProvider
+    {
+        $config = $this->licenseConfig();
+        $pdo = \Yii::$app->db->getMasterPdo();
+        $audit = new LicenseAuditService($pdo);
+        return new DatabaseLicenseProvider(
+            $pdo,
+            $this->licenseCatalog($config),
+            new LicenseVerifier((array)$config['publicKeys']),
+            new LicensePayloadValidator(),
+            new DeviceSeatService($pdo, $audit)
+        );
+    }
+
+    private function licenseCatalog(array $config): FeatureCatalog
+    {
+        return new FeatureCatalog((string)$config['featureCatalog']);
+    }
+
+    private function licenseScope(): LicenseScope
+    {
+        $config = $this->licenseConfig();
+        return new LicenseScope(
+            (string)$config['deploymentMode'],
+            (string)$this->currentShopCode(),
+            (string)$config['installationId']
+        );
+    }
+
+    private function licenseConfig(): array
+    {
+        return require \Yii::getAlias('@app/config/license.php');
+    }
+
+    private function licenseJsonBody(): array
+    {
+        $data = json_decode((string)\Yii::$app->request->getRawBody(), true);
+        return is_array($data) ? $data : [];
+    }
+
+    private function licenseFailureResponse(LicenseFailure $e)
+    {
+        return $this->bossFail($e->getMessage(), 400, [
+            'errorCode' => $e->errorCode(),
+            'params' => $e->params(),
+        ]);
+    }
+}
