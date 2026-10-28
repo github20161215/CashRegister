@@ -38,9 +38,15 @@ $required = array_values(array_unique(array_merge(
     $requirements[$profile]
 )));
 $loaded = array_map('strtolower', get_loaded_extensions());
+$extensionAliases = [
+    'opcache' => 'Zend OPcache',
+];
 $missing = array_values(array_filter(
     $required,
-    static fn(string $name): bool => !in_array(strtolower($name), $loaded, true)
+    static function (string $name) use ($loaded, $extensionAliases): bool {
+        $reportedName = $extensionAliases[strtolower($name)] ?? $name;
+        return !in_array(strtolower($reportedName), $loaded, true);
+    }
 ));
 
 $result = [
