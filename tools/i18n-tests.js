@@ -107,6 +107,44 @@ try {
   fail(`generated app copies are stale: ${String(error.stdout || error.message).trim()}`)
 }
 
+try {
+  execFileSync(process.execPath, [path.join(__dirname, 'sync-cashier-i18n-html.js'), '--check'], {
+    cwd: root,
+    stdio: 'pipe'
+  })
+} catch (error) {
+  fail(`cashier HTML i18n bootstrap is stale: ${String(error.stdout || error.message).trim()}`)
+}
+
+try {
+  execFileSync(process.execPath, [path.join(__dirname, 'cashier-i18n-runtime-tests.js')], {
+    cwd: root,
+    stdio: 'pipe'
+  })
+} catch (error) {
+  fail(`cashier runtime tests failed: ${String(error.stdout || error.message).trim()}`)
+}
+
+const cashierRoot = path.join(root, 'CashRegister', 'wwwroot')
+for (const file of sourceFiles(cashierRoot)) {
+  if (path.basename(file) === 'i18n.js') continue
+  const text = fs.readFileSync(file, 'utf8')
+  for (const match of text.matchAll(/(?:I18n|App)\.t\(\s*['"]([A-Za-z0-9_.-]+)['"]/g)) {
+    if (match[1].endsWith('.')) continue
+    if (!(match[1] in baseline)) {
+      fail(`${path.relative(root, file)} references missing cashier i18n key ${match[1]}`)
+    }
+  }
+}
+for (const name of fs.readdirSync(cashierRoot).filter(file => file.endsWith('.html'))) {
+  const text = fs.readFileSync(path.join(cashierRoot, name), 'utf8')
+  for (const match of text.matchAll(/data-i18n(?:-placeholder|-title|-aria-label|-alt)?="([A-Za-z0-9_.-]+)"/g)) {
+    if (!(match[1] in baseline)) {
+      fail(`${path.relative(root, path.join(cashierRoot, name))} references missing cashier i18n key ${match[1]}`)
+    }
+  }
+}
+
 if (failures.length) {
   for (const failure of failures) console.error(`FAIL ${failure}`)
   process.exit(1)

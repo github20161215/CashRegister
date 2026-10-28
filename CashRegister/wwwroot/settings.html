@@ -14,6 +14,7 @@
 			<span class="summary" id="topSummary">加载中…</span>
 		</div>
 		<div class="top-actions" id="topActions">
+			<button class="btn-ghost" onclick="I18n && I18n.openPicker()" data-i18n="common.language">语言</button>
 			<button class="btn-ghost" onclick="resetDefault()">恢复默认</button>
 			<button class="btn-primary" onclick="saveSettings()">✓ 保存设置</button>
 		</div>
@@ -100,7 +101,8 @@
 		</div>
 	</div>
 
-	<script src="common.js"></script>
+	<script src="i18n.js"></script>
+    <script src="common.js"></script>
 	<script src="settings.js"></script>
 </body>
 </html>

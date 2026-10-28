@@ -13,6 +13,8 @@ Object.assign(App, {
     password: null,
 });
 
+const T = (key, params, fallback) => App.t(key, params, fallback);
+
 // ===== 网络状态指示灯 =====
 // 公共逻辑在 common.js（App.netState / App.onNetwork / App.checkNetwork / App.renderNetworkStatus）
 // C# 宿主每 10 秒探测一次（本机网络 + 收银服务），状态变化时推送 networkStatus 消息
@@ -33,7 +35,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const el = networkEl();
     if (!el) return;
     el.addEventListener('click', () => {
-        App.renderNetworkStatus(el, 'checking', { detail: '正在重新检测…' });
+        App.renderNetworkStatus(el, 'checking', { detail: T('cashier.login.rechecking', null, '正在重新检测…') });
         App.checkNetwork();
     });
 });
@@ -76,10 +78,14 @@ function updateDateTime() {
     const el = document.getElementById('datetime');
     if (el) el.textContent = `${hh}:${mm}`;
 
-    const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+    const weekdays = T('cashier.login.weekdays', null, '星期日,星期一,星期二,星期三,星期四,星期五,星期六').split(',');
     const dateEl = document.getElementById('date');
     if (dateEl) dateEl.textContent =
-        `${now.getMonth() + 1} 月 ${now.getDate()} 日 ${weekdays[now.getDay()]}`;
+        T('cashier.login.weekdayFormat', {
+            month: now.getMonth() + 1,
+            day: now.getDate(),
+            weekday: weekdays[now.getDay()] || ''
+        }, `${now.getMonth() + 1} 月 ${now.getDate()} 日 ${weekdays[now.getDay()] || ''}`);
 }
 
 // ===== 密码显示/隐藏 =====
@@ -88,10 +94,10 @@ function togglePassword(btn) {
     const target = btn || window.event?.target;
     if (input.type === 'password') {
         input.type = 'text';
-        if (target) target.textContent = '隐藏';
+        if (target) target.textContent = T('cashier.login.hidePassword', null, '隐藏');
     } else {
         input.type = 'password';
-        if (target) target.textContent = '显示';
+        if (target) target.textContent = T('cashier.login.showPassword', null, '显示');
     }
 }
 
@@ -115,21 +121,21 @@ function doLogin() {
     // 表单验证
     if (!employeeNo) {
         setError(App.empInput);
-        showToast('请输入工号或手机号', 'error');
+        showToast(T('cashier.login.employeeRequired', null, '请输入工号或手机号'), 'error');
         App.empInput.focus();
         return;
     }
     if (!password) {
         setError(App.pwdInput);
-        showToast('请输入登录密码', 'error');
+        showToast(T('cashier.login.passwordRequired', null, '请输入登录密码'), 'error');
         App.pwdInput.focus();
         return;
     }
 
     // 断网时提前给出明确提示，避免提交后只看到一条泛泛的失败信息
     if (App.netState === 'offline') {
-        showToast('网络未连接，请检查网线或 WiFi 后重试', 'error', 2500);
-        App.renderNetworkStatus(networkEl(), 'checking', { detail: '正在重新检测…' });
+        showToast(T('cashier.login.networkOffline', null, '网络未连接，请检查网线或 WiFi 后重试'), 'error', 2500);
+        App.renderNetworkStatus(networkEl(), 'checking', { detail: T('cashier.login.rechecking', null, '正在重新检测…') });
         App.checkNetwork();     // 顺手重测：网络已恢复的话，再点一次就能登录
         return;
     }
@@ -154,12 +160,12 @@ function doLogin() {
         // 浏览器调试模式：模拟登录
         setTimeout(() => {
             if (employeeNo === 'GX1027' && password === '123456') {
-                showToast('登录成功（模拟）', 'success', 1500);
+                showToast(T('cashier.login.mockSuccess', null, '登录成功（模拟）'), 'success', 1500);
                 setTimeout(() => {
                     window.location.href = 'main.html';
                 }, 1000);
             } else {
-                showToast('工号或密码错误（模拟：GX1027 / 123456）', 'error', 3000);
+                showToast(T('cashier.login.mockInvalid', null, '工号或密码错误（模拟：GX1027 / 123456）'), 'error', 3000);
                 setLoading(false);
             }
         }, 800);
@@ -187,14 +193,14 @@ function switchShop() {
     if (App.isWebView) {
         App.post({ action: 'switchShop' });
     } else {
-        showToast('切换门店功能（WebView环境可用）');
+        showToast(T('cashier.login.switchShopWebViewOnly', null, '切换门店功能（WebView环境可用）'));
     }
 }
 
 // ===== 忘记密码 =====
 function forgotPassword(e) {
     if (e) e.preventDefault();
-    showToast('请联系店长在后台重置密码');
+    showToast(T('cashier.login.contactManager', null, '请联系店长在后台重置密码'));
 }
 
 // ===== 扫码登录 =====
@@ -202,13 +208,13 @@ function loginByScan() {
     if (App.isWebView) {
         App.post({ action: 'loginByScan' });
     } else {
-        showToast('请使用老板助手APP扫码登录');
+        showToast(T('cashier.login.useBossAppScan', null, '请使用老板助手APP扫码登录'));
     }
 }
 
 // ===== 切换语言 =====
 function switchLanguage() {
-    showToast('多语言功能开发中');
+    if (window.I18n) I18n.openPicker();
 }
 
 // ===== 绑定店铺 =====
@@ -243,7 +249,7 @@ function openBindDialog() {
     // 重置弹窗状态
     setBindError('');
     document.getElementById('bindInfoRow').textContent =
-        '输入绑定码确认后，将自动带出门店名称、门店编号与本机收银台号。';
+        T('cashier.binding.infoPlaceholder', null, '输入绑定码确认后，将自动带出门店名称、门店编号与本机收银台号。');
     document.getElementById('bindCodeInput').value = '';
     // 请求本机机器码（展示给老板，供后台核对登记）；已取到或正在取则不重复请求
     if (!App.machineCode && !App.machineCodePending) {
@@ -279,7 +285,7 @@ function confirmBind() {
     const terminalNo = (document.getElementById('bindTerminalNo').value || '01').replace(/\D/g, '') || '01';
 
     if (code.length !== 8) {
-        setBindError('请输入完整的 8 位门店绑定码');
+        setBindError(T('cashier.binding.invalidCode', null, '请输入完整的 8 位门店绑定码'));
         input.focus();
         return;
     }
@@ -287,12 +293,17 @@ function confirmBind() {
     App.binding = true;
     const btn = document.getElementById('bindConfirmBtn');
     btn.disabled = true;
-    btn.innerHTML = '绑定中…';
+    btn.innerHTML = T('cashier.binding.binding', null, '绑定中…');
     setBindError('');
 
     App.post({
         action: 'bindShop',
-        data: { bindCode: code, machineCode: App.machineCode, terminalNo, deviceName: '收银台 ' + terminalNo }
+        data: {
+            bindCode: code,
+            machineCode: App.machineCode,
+            terminalNo,
+            deviceName: T('cashier.binding.deviceName', { terminal: terminalNo }, '收银台 ' + terminalNo)
+        }
     });
 }
 
@@ -302,7 +313,8 @@ function bindFinished() {
     if (btn) {
         btn.disabled = false;
         btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none">' +
-            '<path d="M5 13l4 4L19 7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>确认绑定';
+            '<path d="M5 13l4 4L19 7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+            T('cashier.binding.confirm', null, '确认绑定');
     }
 }
 
@@ -332,13 +344,15 @@ function applyShopInfo(d) {
     const metaEl = document.querySelector('.shop-meta');
 
     if (d.bound === false || !d.shopName) {
-        if (nameEl) nameEl.textContent = '未绑定店铺';
-        if (metaEl) metaEl.textContent = '本机尚未绑定，点击右上角「绑定店铺」完成绑定';
+        if (nameEl) nameEl.textContent = T('cashier.binding.unbound', null, '未绑定店铺');
+        if (metaEl) metaEl.textContent = T('cashier.binding.unboundHint', null, '本机尚未绑定，点击「绑定店铺」完成绑定');
         try { localStorage.removeItem('shopInfo'); } catch (e) { }
         return;
     }
     if (nameEl) nameEl.textContent = d.shopName;
-    if (metaEl) metaEl.textContent = `门店编号 ${d.shopCode} · 本机为 ${d.terminalNo || '01'} 号收银台`;
+    if (metaEl) metaEl.textContent =
+        T('cashier.common.shopCode', { code: d.shopCode || '--' }, `门店编号 ${d.shopCode || '--'}`) + ' · ' +
+        T('cashier.common.terminal', { terminal: d.terminalNo || '01' }, `本机为 ${d.terminalNo || '01'} 号收银台`);
     try { localStorage.setItem('shopInfo', JSON.stringify(d)); } catch (e) { }
 }
 
@@ -378,10 +392,15 @@ App.onMessage((event) => {
                 });
                 const user = App.getUser();
 
-                showToast(`欢迎回来，${user.name || user.employeeNo}（${user.role}）`, 'success', 1200);
+                showToast(T('cashier.login.welcomeBack', {
+                    name: user.name || user.employeeNo,
+                    role: user.role
+                }, `欢迎回来，${user.name || user.employeeNo}（${user.role}）`), 'success', 1200);
                 setTimeout(() => App.navTo('main'), 800);
             } else {
-                showToast('登录失败：' + (msg.data?.message || '账号或密码错误'), 'error', 3000);
+                showToast(T('cashier.login.loginFailed', {
+                    message: msg.data?.message || T('cashier.login.defaultInvalidCredentials', null, '账号或密码错误')
+                }, '登录失败：' + (msg.data?.message || '账号或密码错误')), 'error', 3000);
             }
             break;
 
@@ -389,7 +408,8 @@ App.onMessage((event) => {
             App.machineCode = (msg.data && msg.data.machineCode) || '';
             App.machineCodePending = false;
             const mcEl = document.getElementById('bindMachineCode');
-            if (mcEl) mcEl.textContent = (msg.data && msg.data.display) || '获取失败，请关闭后重开';
+            if (mcEl) mcEl.textContent = (msg.data && msg.data.display) ||
+                T('cashier.binding.machineCodeFailed', null, '获取失败，请关闭后重开');
             break;
 
         case 'bindShopResult': {
@@ -398,12 +418,14 @@ App.onMessage((event) => {
             if (d.success) {
                 // 弹窗内的信息卡片先展示带出的店铺信息
                 const row = document.getElementById('bindInfoRow');
-                if (row) row.textContent = `${d.shopName}　门店编号 ${d.shopCode}　本机登记为 ${d.terminalNo} 号收银台`;
+                if (row) row.textContent = d.shopName + '　' +
+                    T('cashier.common.shopCode', { code: d.shopCode || '--' }, `门店编号 ${d.shopCode || '--'}`) + '　' +
+                    T('cashier.common.terminal', { terminal: d.terminalNo || '01' }, `本机为 ${d.terminalNo || '01'} 号收银台`);
                 applyShopInfo(d);
-                showToast('绑定成功：' + d.shopName, 'success', 2500);
+                showToast(T('cashier.binding.success', { shop: d.shopName }, '绑定成功：' + d.shopName), 'success', 2500);
                 setTimeout(closeBindDialog, 900);
             } else {
-                setBindError(d.message || '绑定失败，请核对绑定码');
+                setBindError(d.message || T('cashier.binding.failed', null, '绑定失败，请核对绑定码'));
             }
             break;
         }

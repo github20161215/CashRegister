@@ -10,7 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
              data-index="${i}"
              onclick="${m.disabled ? '' : `goTo('${m.page}')`}">
             <div class="card-icon">${m.icon}</div>
-            <div class="card-title">${m.title}</div>
+            <div class="card-title">${App.moduleTitle(m)}</div>
         </div>
     `).join('');
 });

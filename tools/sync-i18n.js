@@ -39,6 +39,10 @@ export default { locales, defaultLocale, fallbackLocale, messages }
 
 const runtimeTemplate = fs.readFileSync(path.join(sourceDir, 'runtime.template.js'), 'utf8')
 const pickerTemplate = fs.readFileSync(path.join(sourceDir, 'locale-picker.template.vue'), 'utf8')
+const cashierRuntimeTemplate = fs.readFileSync(
+  path.join(sourceDir, 'cashier-runtime.template.js'),
+  'utf8'
+)
 
 let stale = 0
 for (const app of apps) {
@@ -80,7 +84,32 @@ for (const app of apps) {
   }
 }
 
+const releasedMessages = {}
+for (const locale of metadata.locales) {
+  if (locale.status === 'released') {
+    releasedMessages[locale.code] = JSON.parse(
+      fs.readFileSync(path.join(sourceDir, `${locale.code}.json`), 'utf8')
+    )
+  }
+}
+const cashierRuntime = cashierRuntimeTemplate
+  .replace('__LOCALES__', JSON.stringify(metadata.locales))
+  .replace('__MESSAGES__', JSON.stringify(releasedMessages))
+const cashierTarget = path.join(root, 'CashRegister', 'wwwroot', 'i18n.js')
+const cashierCurrent = fs.existsSync(cashierTarget)
+  ? fs.readFileSync(cashierTarget, 'utf8')
+  : null
+if (cashierCurrent !== cashierRuntime) {
+  stale++
+  if (checkOnly) {
+    console.error(`STALE ${path.relative(root, cashierTarget)}`)
+  } else {
+    fs.mkdirSync(path.dirname(cashierTarget), { recursive: true })
+    fs.writeFileSync(cashierTarget, cashierRuntime)
+  }
+}
+
 if (checkOnly && stale > 0) {
   process.exit(1)
 }
-console.log(checkOnly ? 'I18N_SYNC_PASS' : `I18N_SYNC_WRITTEN apps=${apps.length} locales=${codes.length}`)
+console.log(checkOnly ? 'I18N_SYNC_PASS' : `I18N_SYNC_WRITTEN apps=${apps.length} cashier=1 locales=${codes.length}`)

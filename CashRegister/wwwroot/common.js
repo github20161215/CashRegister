@@ -31,19 +31,18 @@
     App.isWebView = isWebView;
 
     // ===================== 界面语言 =====================
-    // 原生宿主在页面脚本执行前注入 __LSF_LOCALE__。浏览器调试时沿用本地选择。
-    const LOCALE_CODES = new Set([
-        'zh-CN', 'zh-TW', 'en-US', 'es-ES', 'ja-JP', 'ko-KR', 'th-TH',
-        'vi-VN', 'ms-MY', 'id-ID', 'ar-SA', 'de-DE', 'fr-FR', 'pt-BR',
-        'it-IT', 'tr-TR', 'ug-CN', 'ru-RU', 'lo-LA', 'km-KH', 'my-MM',
-        'fil-PH', 'bo-CN'
-    ]);
+    // 统一运行时由 shared/i18n/cashier-runtime.template.js 生成，页面必须先加载 i18n.js。
     App.getLocale = function () {
+        if (W.I18n) return W.I18n.current();
         if (W.__LSF_LOCALE__) return String(W.__LSF_LOCALE__);
         try { return W.localStorage.getItem('lsf_locale') || 'zh-CN'; }
         catch (e) { return 'zh-CN'; }
     };
     App.applyLocale = function (code) {
+        if (W.I18n) {
+            if (code) W.I18n.setLocale(code, { notifyHost: false });
+            return W.I18n.applyDocumentLocale();
+        }
         var direction = /^(ar-SA|ug-CN)$/i.test(code) ? 'rtl' : 'ltr';
         if (W.document && W.document.documentElement) {
             W.document.documentElement.lang = code;
@@ -52,16 +51,13 @@
         return direction;
     };
     App.setLocale = function (code) {
-        code = String(code || '').trim();
-        if (!LOCALE_CODES.has(code)) return false;
-        W.__LSF_LOCALE__ = code;
-        try { W.localStorage.setItem('lsf_locale', code); }
-        catch (e) { /* storage may be unavailable */ }
-        App.applyLocale(code);
-        App.post({ action: 'setLocale', data: { locale: code } });
-        return true;
+        if (W.I18n) return W.I18n.setLocale(code);
+        return false;
     };
-    App.applyLocale(App.getLocale());
+    App.t = function (key, params, fallback) {
+        return W.I18n ? W.I18n.t(key, params, fallback) : (fallback || key);
+    };
+    if (W.I18n) W.I18n.applyDocumentLocale();
 
     // ===================== WebView2 消息通道 =====================
     /**
@@ -339,10 +335,18 @@
         el.dataset.state = state;
 
         const textEl = el.querySelector('.status-text');
-        if (textEl) textEl.textContent = cfg.text;
+        const stateKeys = {
+            checking: 'cashier.network.checking',
+            online: 'cashier.network.online',
+            offline: 'cashier.network.offline',
+            'service-offline': 'cashier.network.serviceOffline'
+        };
+        if (textEl) textEl.textContent = App.t(stateKeys[state] || stateKeys.checking, null, cfg.text);
 
         const detail = (info && info.detail) || '';
-        el.title = detail ? detail + '（点击重新检测）' : '点击重新检测';
+        el.title = detail
+            ? App.t('cashier.network.recheckWithDetail', { detail }, detail + '（点击重新检测）')
+            : App.t('cashier.network.recheck', null, '点击重新检测');
     };
 
     // 宿主推来的网络状态：走公共通道统一分发，所有页面都能用
@@ -382,25 +386,30 @@
 
 /* ===== 全部功能模块（更多页 与 首页自选卡片 共用） ===== */
 window.APP_MODULES = [
-    { icon: '📄', title: '订单', page: 'orders' },
-    { icon: '📊', title: '报表', page: 'report' },
-    { icon: '👤', title: '会员管理', page: 'member' },
-    { icon: '📦', title: '商品管理', page: 'products' },
-    { icon: '🍱', title: '套餐设置', page: 'combo' },
-    { icon: '🎯', title: '优惠活动', page: 'promo' },
-    { icon: '🏆', title: '会员等级', page: 'member-level' },
-    { icon: '📥', title: '库存管理', page: 'stock' },
-    { icon: '🏪', title: '档口管理', page: 'stall' },
-    { icon: '🛵', title: '聚合外卖', page: 'takeout' },
-    { icon: '🖨️', title: '打印机管理', page: 'printer' },
-    { icon: '🚫', title: '沽清', page: 'soldout' },
-    { icon: '🗄️', title: '商品存取', page: 'storage' },
-    { icon: '💳', title: '订金', page: 'deposit' },
-    { icon: '📅', title: '桌台预订', page: 'reserve' },
-    { icon: '🔔', title: '叫号取餐', page: 'call' },
-    { icon: '📝', title: '挂账管理', page: 'credit' },
-    { icon: '⚙️', title: '设置', page: 'settings' }
+    { icon: '📄', title: '订单', i18n: 'orders', page: 'orders' },
+    { icon: '📊', title: '报表', i18n: 'report', page: 'report' },
+    { icon: '👤', title: '会员管理', i18n: 'member', page: 'member' },
+    { icon: '📦', title: '商品管理', i18n: 'products', page: 'products' },
+    { icon: '🍱', title: '套餐设置', i18n: 'combo', page: 'combo' },
+    { icon: '🎯', title: '优惠活动', i18n: 'promo', page: 'promo' },
+    { icon: '🏆', title: '会员等级', i18n: 'memberLevel', page: 'member-level' },
+    { icon: '📥', title: '库存管理', i18n: 'stock', page: 'stock' },
+    { icon: '🏪', title: '档口管理', i18n: 'stall', page: 'stall' },
+    { icon: '🛵', title: '聚合外卖', i18n: 'takeout', page: 'takeout' },
+    { icon: '🖨️', title: '打印机管理', i18n: 'printer', page: 'printer' },
+    { icon: '🚫', title: '沽清', i18n: 'soldout', page: 'soldout' },
+    { icon: '🗄️', title: '商品存取', i18n: 'storage', page: 'storage' },
+    { icon: '💳', title: '订金', i18n: 'deposit', page: 'deposit' },
+    { icon: '📅', title: '桌台预订', i18n: 'reserve', page: 'reserve' },
+    { icon: '🔔', title: '叫号取餐', i18n: 'call', page: 'call' },
+    { icon: '📝', title: '挂账管理', i18n: 'credit', page: 'credit' },
+    { icon: '⚙️', title: '设置', i18n: 'settings', page: 'settings' }
 ];
+
+App.moduleTitle = function (module) {
+    if (!module) return '';
+    return App.t('cashier.modules.' + (module.i18n || module.page), null, module.title || '');
+};
 
 /* ===== 首页自选卡片（固定卡之外，最多 5 个，存页面 id，本机生效） ===== */
 App.HOME_CARDS_KEY = 'homeCards';

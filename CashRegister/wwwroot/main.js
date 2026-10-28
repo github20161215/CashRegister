@@ -3,6 +3,8 @@
  * 公共能力（App.isWebView / App.navTo / App.getUser 等）见 common.js
  */
 
+const T = (key, params, fallback) => App.t(key, params, fallback);
+
 // 显示当前登录用户信息（登录页写入 localStorage.currentUser）
 function renderCurrentUser() {
     const user = App.getUser();
@@ -11,7 +13,10 @@ function renderCurrentUser() {
     const roleEl = document.querySelector('.user-role');
     const avatarEl = document.querySelector('.avatar');
     if (nameEl && user.name) nameEl.textContent = user.name;
-    if (roleEl) roleEl.textContent = `${user.role || '收银员'} · 工号 ${user.employeeNo || ''}`;
+    if (roleEl) roleEl.textContent = T('cashier.main.employeeLine', {
+        role: user.role || T('cashier.common.cashierRole', null, '收银员'),
+        employeeNo: user.employeeNo || ''
+    }, `${user.role || '收银员'} · 工号 ${user.employeeNo || ''}`);
     if (avatarEl) avatarEl.textContent = App.avatarText(user.name);
 }
 
@@ -24,13 +29,16 @@ function renderShopInfo(d) {
     const subEl = document.getElementById('brandSub');
     if (!nameEl) return;
     if (!d || d.bound === false || !d.shopName) {
-        nameEl.textContent = '立收富 · 未绑定门店';
-        if (subEl) subEl.textContent = '请回到登录页绑定店铺';
+        nameEl.textContent = T('cashier.main.unboundShop', null, '立收富 · 未绑定门店');
+        if (subEl) subEl.textContent = T('cashier.main.boundShopHint', null, '请回到登录页绑定店铺');
         return;
     }
     nameEl.textContent = d.shopName;
     // 与登录页 shop-meta 保持同一格式
-    if (subEl) subEl.textContent = `门店编号 ${d.shopCode || '--'} · 本机为 ${d.terminalNo || '01'} 号收银台`;
+    if (subEl) subEl.textContent = T('cashier.main.shopSummary', {
+        shopCode: T('cashier.common.shopCode', { code: d.shopCode || '--' }, `门店编号 ${d.shopCode || '--'}`),
+        terminal: d.terminalNo || '01'
+    }, `门店编号 ${d.shopCode || '--'} · 本机为 ${d.terminalNo || '01'} 号收银台`);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -91,13 +99,19 @@ function renderTableStat(d) {
     const el = document.getElementById('tableStatDesc');
     if (!el) return;
     const list = (d && Array.isArray(d.list)) ? d.list.filter(t => t.state !== 'disabled') : [];
-    if (!list.length) { el.textContent = '暂无桌台'; return; }
+    if (!list.length) { el.textContent = T('cashier.main.noTables', null, '暂无桌台'); return; }
     const s = (d && d.summary) || {};
-    el.textContent = list.length + ' 桌 · ' + (s.dining || 0) + ' 桌使用中';
+    el.textContent = T('cashier.main.tableSummary', {
+        total: list.length,
+        dining: s.dining || 0
+    }, list.length + ' 桌 · ' + (s.dining || 0) + ' 桌使用中');
 }
 
 function fmtMoney(v) {
-    return '¥' + Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return '¥' + Number(v || 0).toLocaleString(
+        window.I18n ? I18n.current() : 'zh-CN',
+        { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+    );
 }
 
 function renderHomeStatus(d) {
@@ -111,10 +125,12 @@ function renderHomeStatus(d) {
         if (ok && prev > 0) {
             const pct = (Number(d.revenue) - prev) / prev * 100;
             cmpEl.innerHTML = Math.abs(pct) < 0.05
-                ? '与上周同期持平'
+                ? T('cashier.main.flat', null, '与上周同期持平')
                 : (pct > 0
-                    ? `同比上周 <b class="up">↑ ${pct.toFixed(1)}%</b>`
-                    : `同比上周 <b class="down">↓ ${Math.abs(pct).toFixed(1)}%</b>`);
+                    ? T('cashier.main.up', { percent: pct.toFixed(1) }, `同比上周 ↑ ${pct.toFixed(1)}%`)
+                        .replace(/↑\s*([\d.]+%)/, '<b class="up">↑ $1</b>')
+                    : T('cashier.main.down', { percent: Math.abs(pct).toFixed(1) }, `同比上周 ↓ ${Math.abs(pct).toFixed(1)}%`)
+                        .replace(/↓\s*([\d.]+%)/, '<b class="down">↓ $1</b>'));
         } else {
             cmpEl.textContent = '';
         }
@@ -130,16 +146,19 @@ function renderHomeStatus(d) {
     if (prEl) {
         const pr = d && d.printer;
         if (!pr || !pr.found) {
-            prEl.textContent = '🖨️ 未检测到小票机';
+            prEl.textContent = '🖨️ ' + T('cashier.main.printerMissing', null, '未检测到小票机');
             prEl.style.color = '#f59e0b';
         } else if (pr.online) {
-            prEl.textContent = '🖨️ 小票机就绪';
+            prEl.textContent = '🖨️ ' + T('cashier.main.printerReady', null, '小票机就绪');
             prEl.style.color = '';
         } else {
-            prEl.textContent = `🖨️ 小票机${pr.statusText || '离线'}`;
+            prEl.textContent = '🖨️ ' + T('cashier.main.printerStatus', {
+                status: pr.statusText || T('cashier.main.printerOffline', null, '离线')
+            }, `小票机${pr.statusText || '离线'}`);
             prEl.style.color = '#ef4444';
         }
-        prEl.title = (pr && pr.name ? pr.name : '小票机') + (pr && pr.statusText ? ' · ' + pr.statusText : '');
+        prEl.title = (pr && pr.name ? pr.name : T('cashier.main.printer', null, '小票机')) +
+            (pr && pr.statusText ? ' · ' + pr.statusText : '');
     }
 }
 
@@ -154,7 +173,7 @@ function renderHomeCards() {
         if (!m) return '';
         return `<div class="module-card" onclick="goToModule('${m.page}')">
                 <div class="card-icon">${m.icon}</div>
-                <div class="card-title">${m.title}</div>
+                <div class="card-title">${App.moduleTitle(m)}</div>
             </div>`;
     }).join('');
     moreCard.insertAdjacentHTML('beforebegin', html);
@@ -163,7 +182,7 @@ function goToModule(page) { App.navTo(page); }
 
 // 退出登录：清登录态并返回登录页
 function logout() {
-    if (!App.confirm('确定退出登录吗？退出后需要重新输入工号和密码。')) return;
+    if (!App.confirm(T('cashier.main.logoutConfirm', null, '确定退出登录吗？退出后需要重新输入工号和密码。'))) return;
     App.clearUser();
     App.navTo('login');
 }

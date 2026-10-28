@@ -549,7 +549,7 @@ function renderHomeCards() {
         const tag = dis ? '已禁用' : (on ? '已固定' : '');
         return `<div class="hc-chip ${cls}" onclick="hcToggle('${m.page}')">
                 <span class="hc-ico">${m.icon}</span>
-                <span class="hc-name">${m.title}</span>
+                <span class="hc-name">${App.moduleTitle(m)}</span>
                 ${tag ? `<span class="hc-tag">${tag}</span>` : ''}
                 ${locked
                     ? '<span class="hc-lock">系统必需</span>'
