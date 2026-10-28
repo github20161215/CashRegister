@@ -1,51 +1,51 @@
 <template>
   <view class="ce-page">
     <view class="nav-bar">
-      <text class="nav-cancel" @click="goBack">取消</text>
-      <text class="nav-title">编辑套餐</text>
-      <text class="nav-save" :class="{ off: saving }" @click="save">保存</text>
+      <text class="nav-cancel" @click="goBack">{{ $t('boss.combo.cancel') }}</text>
+      <text class="nav-title">{{ $t('boss.combo.editTitle') }}</text>
+      <text class="nav-save" :class="{ off: saving }" @click="save">{{ $t('boss.combo.save') }}</text>
     </view>
 
     <scroll-view class="ce-body" scroll-y>
       <!-- 基础信息 -->
-      <view class="sec-label">套餐信息</view>
+      <view class="sec-label">{{ $t('boss.combo.info') }}</view>
       <view class="form-card">
         <view class="form-row">
-          <text class="f-label">套餐名称 <text class="req">*</text></text>
-          <input class="f-input right" v-model="form.name" placeholder="请输入套餐名称" placeholder-class="ph" />
+          <text class="f-label">{{ $t('boss.combo.name') }} <text class="req">*</text></text>
+          <input class="f-input right" v-model="form.name" :placeholder="$t('boss.combo.namePlaceholder')" placeholder-class="ph" />
         </view>
         <view class="form-row">
-          <text class="f-label">售价 <text class="req">*</text></text>
+          <text class="f-label">{{ $t('boss.combo.price') }} <text class="req">*</text></text>
           <view class="f-price">
             <text class="yen">¥</text>
             <input class="f-input num" type="digit" v-model="form.price" placeholder="0.00" placeholder-class="ph" />
           </view>
         </view>
         <view class="form-row">
-          <text class="f-label">限售时段</text>
+          <text class="f-label">{{ $t('boss.combo.timeLimit') }}</text>
           <view class="f-right" @click="pickTimeType">
-            <text class="f-value">{{ form.timeType }}</text>
+            <text class="f-value">{{ timeTypeLabel(form.timeType) }}</text>
             <lsf-icon name="arrow-right" :size="12" color="#C7CFDE" />
           </view>
         </view>
         <view class="form-row last" v-if="form.timeType === '时段'">
-          <text class="f-label">时段描述</text>
-          <input class="f-input right" v-model="form.timeDesc" placeholder="如：周一至周五 11:00-14:00" placeholder-class="ph" />
+          <text class="f-label">{{ $t('boss.combo.timeDesc') }}</text>
+          <input class="f-input right" v-model="form.timeDesc" :placeholder="$t('boss.combo.timeDescPlaceholder')" placeholder-class="ph" />
         </view>
       </view>
 
       <!-- 组与菜品 -->
-      <view class="sec-label">包含内容（组 → 菜品）</view>
+      <view class="sec-label">{{ $t('boss.combo.contents') }}</view>
       <view class="group-card" v-for="(g, gi) in form.groups" :key="gi">
         <view class="g-head">
-          <input class="g-name-ipt" v-model="g.name" placeholder="组名（如 锅底）" placeholder-class="ph" maxlength="10" />
+          <input class="g-name-ipt" v-model="g.name" :placeholder="$t('boss.combo.groupNamePlaceholder')" placeholder-class="ph" maxlength="10" />
           <view class="g-metas">
             <view class="g-meta">
-              <text>必选</text>
+              <text>{{ $t('boss.combo.required') }}</text>
               <switch :checked="g.required" color="#2563EB" style="transform: scale(0.7); margin: 0" @change="(e) => (g.required = e.detail.value)" />
             </view>
             <view class="g-meta">
-              <text>份数</text>
+              <text>{{ $t('boss.combo.quantity') }}</text>
               <input class="g-pick" type="number" v-model="g.pickCount" />
             </view>
           </view>
@@ -57,13 +57,13 @@
             <text class="gi-del" @click="g.productIds.splice(ii, 1)">✕</text>
           </view>
           <view class="g-item add" @click="openPicker(gi)">
-            <text>＋ 添加菜品</text>
+            <text>＋ {{ $t('boss.combo.addDish') }}</text>
           </view>
         </view>
       </view>
 
       <view class="toggle-row">
-        <text class="f-label">套餐上架</text>
+        <text class="f-label">{{ $t('boss.combo.enabled') }}</text>
         <switch :checked="form.status" color="#2563EB" style="transform: scale(0.8)" @change="(e) => (form.status = e.detail.value)" />
       </view>
       <view class="bottom-pad" />
@@ -72,7 +72,7 @@
     <!-- 菜品选择弹窗 -->
     <view class="mask" v-if="showPicker" @click="showPicker = false">
       <view class="modal" @click.stop>
-        <text class="modal-title">选择菜品（{{ pool.length }}）</text>
+        <text class="modal-title">{{ $t('boss.combo.selectDishes', { count: pool.length }) }}</text>
         <scroll-view class="pool-list" scroll-y>
           <view
             class="pool-row"
@@ -87,8 +87,8 @@
           </view>
         </scroll-view>
         <view class="modal-acts">
-          <view class="m-btn ghost" @click="showPicker = false">取消</view>
-          <view class="m-btn primary" @click="confirmPick">确定（{{ picking.length }}）</view>
+          <view class="m-btn ghost" @click="showPicker = false">{{ $t('boss.combo.cancel') }}</view>
+          <view class="m-btn primary" @click="confirmPick">{{ $t('boss.combo.confirmCount', { count: picking.length }) }}</view>
         </view>
       </view>
     </view>
@@ -129,9 +129,13 @@ export default {
       const n = Number(v || 0)
       return n % 1 === 0 ? String(n) : n.toFixed(2)
     },
+    timeTypeLabel(type) {
+      if (type === '时段') return this.$t('boss.combo.timeRange')
+      return this.$t('boss.combo.allDay')
+    },
     productName(pid) {
       const p = this.pool.find((x) => x.id === pid)
-      return p ? p.name : '菜品#' + pid
+      return p ? p.name : this.$t('boss.combo.dishFallback', { id: pid })
     },
     load() {
       boss.comboDetail(this.id)
@@ -151,11 +155,11 @@ export default {
           }
           this.pool = res.pool || []
         })
-        .catch(() => uni.showToast({ title: '加载失败', icon: 'none' }))
+        .catch(() => uni.showToast({ title: this.$t('boss.combo.loadFailedDetail'), icon: 'none' }))
     },
     pickTimeType() {
       uni.showActionSheet({
-        itemList: ['全天', '时段'],
+        itemList: [this.$t('boss.combo.allDay'), this.$t('boss.combo.timeRange')],
         success: (r) => { this.form.timeType = r.tapIndex === 1 ? '时段' : '全天' }
       })
     },
@@ -175,12 +179,12 @@ export default {
       this.showPicker = false
     },
     validate() {
-      if (!String(this.form.name).trim()) return '请填写套餐名称'
-      if (!(parseFloat(this.form.price) > 0)) return '请填写正确的售价'
-      if (!this.form.groups.length) return '请至少保留一个内容组'
+      if (!String(this.form.name).trim()) return this.$t('boss.combo.nameRequired')
+      if (!(parseFloat(this.form.price) > 0)) return this.$t('boss.combo.priceInvalid')
+      if (!this.form.groups.length) return this.$t('boss.combo.groupRequired')
       for (const g of this.form.groups) {
-        if (!String(g.name || '').trim()) return '内容组名称不能为空'
-        if (!g.productIds.length) return `「${g.name}」请至少选择一个菜品`
+        if (!String(g.name || '').trim()) return this.$t('boss.combo.groupNameRequired')
+        if (!g.productIds.length) return this.$t('boss.combo.dishesRequired', { name: g.name })
       }
       return ''
     },
@@ -204,10 +208,10 @@ export default {
         }))
       })
         .then(() => {
-          uni.showToast({ title: '套餐已保存', icon: 'none' })
+          uni.showToast({ title: this.$t('boss.combo.saved'), icon: 'none' })
           setTimeout(() => uni.navigateBack(), 600)
         })
-        .catch((e) => uni.showToast({ title: (e && e.message) || '保存失败', icon: 'none' }))
+        .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.combo.saveFailed'), icon: 'none' }))
         .finally(() => { this.saving = false })
     },
     goBack() { goBackOr('/pages/boss/combo-manage/combo-manage') }

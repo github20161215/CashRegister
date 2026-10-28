@@ -5,7 +5,7 @@
       <view class="nav-back" @click="goBack">
         <lsf-icon name="back" :size="18" />
       </view>
-      <text class="nav-title">SKU 组合</text>
+      <text class="nav-title">{{ $t('boss.sku.title') }}</text>
       <view class="nav-plus" />
     </view>
 
@@ -14,8 +14,8 @@
       <view class="gb-l">
         <text class="gb-name">{{ info.productName }}</text>
         <text class="gb-sub">
-          {{ info.priceMode === 'sku' ? '按 SKU 定价' : '统一价（开启后组合价才生效）' }}
-          · 菜品价 ¥{{ fmt(info.basePrice) }}
+          {{ info.priceMode === 'sku' ? $t('boss.sku.skuPricing') : $t('boss.sku.unitPricing') }}
+          · {{ $t('boss.sku.productPrice', { price: fmt(info.basePrice) }) }}
         </text>
       </view>
       <switch :checked="info.priceMode === 'sku'" color="#2563EB" style="transform: scale(0.8)"
@@ -25,18 +25,18 @@
     <!-- 生成组合 -->
     <view class="gen-card">
       <view class="gc-l">
-        <text class="gc-title">规格组合矩阵</text>
+        <text class="gc-title">{{ $t('boss.sku.matrixTitle') }}</text>
         <text class="gc-sub">
-          预估 {{ info.comboSize }} 个组合（上限 {{ info.comboLimit }}）
-          <block v-if="skuGroups.length"> · 维度：{{ skuGroupsText }}</block>
-          <block v-else> · 未勾选参与 SKU 的规格组</block>
+          {{ $t('boss.sku.estimated', { count: info.comboSize, limit: info.comboLimit }) }}
+          <block v-if="skuGroups.length">{{ $t('boss.sku.dimensions', { groups: skuGroupsText }) }}</block>
+          <block v-else>{{ $t('boss.sku.noGroups') }}</block>
         </text>
       </view>
-      <view class="gc-btn" @click="generate">生成</view>
+      <view class="gc-btn" @click="generate">{{ $t('boss.sku.generate') }}</view>
     </view>
 
     <view class="tip" v-if="info.priceMode !== 'sku'">
-      当前是「统一价」：组合价格仅用于展示，实际按菜品价 + 规格加价计算
+      {{ $t('boss.sku.unitTip') }}
     </view>
 
     <!-- 批量操作条 -->
@@ -45,14 +45,14 @@
         <view class="bb-check" :class="{ on: allChecked }">
           <lsf-icon v-if="allChecked" name="check" :size="11" color="#fff" />
         </view>
-        <text class="bb-txt">全选（{{ checkedIds.length }}/{{ skus.length }}）</text>
+        <text class="bb-txt">{{ $t('boss.sku.selectAll', { checked: checkedIds.length, total: skus.length }) }}</text>
       </view>
       <view class="bb-r">
-        <text class="bb-act" @click="batchStatus(1)">上架</text>
-        <text class="bb-act" @click="batchStatus(0)">下架</text>
-        <text class="bb-act" @click="batchStockZero">清零库存</text>
-        <text class="bb-act" @click="openBatchPrice">改价</text>
-        <text class="bb-act danger" @click="batchDelete">删除</text>
+        <text class="bb-act" @click="batchStatus(1)">{{ $t('boss.sku.onShelf') }}</text>
+        <text class="bb-act" @click="batchStatus(0)">{{ $t('boss.sku.offShelf') }}</text>
+        <text class="bb-act" @click="batchStockZero">{{ $t('boss.sku.clearStock') }}</text>
+        <text class="bb-act" @click="openBatchPrice">{{ $t('boss.sku.changePrice') }}</text>
+        <text class="bb-act danger" @click="batchDelete">{{ $t('boss.sku.delete') }}</text>
       </view>
     </view>
 
@@ -63,8 +63,8 @@
           <view class="sc-check" @click="toggleCheck(s.id)">
             <lsf-icon v-if="checkedIds.indexOf(s.id) >= 0" name="check" :size="11" color="#fff" />
           </view>
-          <text class="sc-name">{{ s.name || '未命名组合' }}</text>
-          <text class="sc-badge" :class="s.status ? 'on' : 'off'">{{ s.status ? '在售' : '已下架' }}</text>
+          <text class="sc-name">{{ s.name || $t('boss.sku.unnamed') }}</text>
+          <text class="sc-badge" :class="s.status ? 'on' : 'off'">{{ s.status ? $t('boss.sku.onSale') : $t('boss.sku.offShelf') }}</text>
           <switch :checked="!!s.status" color="#2563EB" style="transform: scale(0.7)"
             @change="(e) => (s.status = e.detail.value ? 1 : 0)" />
         </view>
@@ -73,23 +73,23 @@
         </view>
         <view class="sc-rows">
           <view class="sc-row">
-            <text class="sc-label">售价</text>
+            <text class="sc-label">{{ $t('boss.sku.price') }}</text>
             <input class="sc-ipt" type="digit" v-model="s.price" placeholder="0.00" placeholder-class="ph" />
           </view>
           <view class="sc-row">
-            <text class="sc-label">会员价</text>
-            <input class="sc-ipt" type="digit" v-model="s.memberPrice" placeholder="留空按折扣" placeholder-class="ph" />
+            <text class="sc-label">{{ $t('boss.sku.memberPrice') }}</text>
+            <input class="sc-ipt" type="digit" v-model="s.memberPrice" :placeholder="$t('boss.sku.memberPricePlaceholder')" placeholder-class="ph" />
           </view>
           <view class="sc-row">
-            <text class="sc-label">库存</text>
+            <text class="sc-label">{{ $t('boss.sku.stock') }}</text>
             <input class="sc-ipt" type="digit" v-model="s.stockQty" placeholder="0" placeholder-class="ph" />
           </view>
           <view class="sc-row">
-            <text class="sc-label">条码</text>
-            <input class="sc-ipt" v-model="s.barcode" placeholder="可选" placeholder-class="ph" />
+            <text class="sc-label">{{ $t('boss.sku.barcode') }}</text>
+            <input class="sc-ipt" v-model="s.barcode" :placeholder="$t('boss.sku.optional')" placeholder-class="ph" />
           </view>
           <view class="sc-row">
-            <text class="sc-label">启用库存</text>
+            <text class="sc-label">{{ $t('boss.sku.useStock') }}</text>
             <switch :checked="!!s.useStock" color="#2563EB" style="transform: scale(0.7)"
               @change="(e) => (s.useStock = e.detail.value)" />
           </view>
@@ -98,7 +98,7 @@
 
       <view class="empty" v-if="!loading && !skus.length">
         <text class="empty-icon">🧩</text>
-        <text class="empty-text">暂无组合，先到菜品编辑勾选「参与 SKU」的规格组，再点上方生成</text>
+        <text class="empty-text">{{ $t('boss.sku.empty') }}</text>
       </view>
     </view>
 
@@ -106,18 +106,18 @@
 
     <!-- 底部保存 -->
     <view class="foot-bar" v-if="skus.length">
-      <view class="fb-btn primary" @click="saveRows">保存修改</view>
+      <view class="fb-btn primary" @click="saveRows">{{ $t('boss.sku.saveChanges') }}</view>
     </view>
 
     <!-- 批量改价弹窗 -->
     <view class="mask" v-if="showPrice" @click="showPrice = false">
       <view class="modal" @click.stop>
-        <text class="modal-title">批量改价</text>
-        <text class="modal-sub">将选中的 {{ checkedIds.length }} 个组合统一设为该价格</text>
-        <input class="m-ipt2" type="digit" v-model="batchPrice" placeholder="请输入价格" placeholder-class="ph" />
+        <text class="modal-title">{{ $t('boss.sku.batchPriceTitle') }}</text>
+        <text class="modal-sub">{{ $t('boss.sku.batchPriceHelp', { count: checkedIds.length }) }}</text>
+        <input class="m-ipt2" type="digit" v-model="batchPrice" :placeholder="$t('boss.sku.pricePlaceholder')" placeholder-class="ph" />
         <view class="modal-acts">
-          <view class="m-btn ghost" @click="showPrice = false">取消</view>
-          <view class="m-btn primary" @click="applyBatchPrice">确定</view>
+          <view class="m-btn ghost" @click="showPrice = false">{{ $t('boss.sku.cancel') }}</view>
+          <view class="m-btn primary" @click="applyBatchPrice">{{ $t('boss.sku.confirm') }}</view>
         </view>
       </view>
     </view>
@@ -160,7 +160,7 @@ export default {
   onLoad(q) {
     this.productId = parseInt(q.productId || 0)
     if (!this.productId) {
-      uni.showToast({ title: '缺少菜品 ID', icon: 'none' })
+      uni.showToast({ title: this.$t('boss.sku.missingProductId'), icon: 'none' })
       return
     }
     this.load()
@@ -196,23 +196,23 @@ export default {
             barcode: s.barcode || ''
           }))
         })
-        .catch(() => uni.showToast({ title: '加载失败', icon: 'none' }))
+        .catch(() => uni.showToast({ title: this.$t('boss.sku.loadFailed'), icon: 'none' }))
         .finally(() => { this.loading = false })
     },
     generate() {
       if (!this.skuGroups.length) {
-        return uni.showToast({ title: '请先在菜品编辑里勾选参与 SKU 的规格组', icon: 'none' })
+        return uni.showToast({ title: this.$t('boss.sku.selectGroups'), icon: 'none' })
       }
       if (this.info.comboSize > this.info.comboLimit) {
-        return uni.showToast({ title: '组合数超过上限 ' + this.info.comboLimit, icon: 'none' })
+        return uni.showToast({ title: this.$t('boss.sku.comboLimit', { limit: this.info.comboLimit }), icon: 'none' })
       }
-      uni.showLoading({ title: '生成中' })
+      uni.showLoading({ title: this.$t('boss.sku.generating') })
       boss.skuGenerate(this.productId)
         .then((res) => {
-          uni.showToast({ title: res.generated > 0 ? ('新增 ' + res.generated + ' 个组合') : '没有新增组合', icon: 'none' })
+          uni.showToast({ title: res.generated > 0 ? this.$t('boss.sku.addedCount', { count: res.generated }) : this.$t('boss.sku.noAdded'), icon: 'none' })
           this.load()
         })
-        .catch((e) => uni.showToast({ title: (e && e.message) || '生成失败', icon: 'none' }))
+        .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.sku.generateFailed'), icon: 'none' }))
         .finally(() => uni.hideLoading())
     },
     togglePriceMode(e) {
@@ -220,9 +220,9 @@ export default {
       boss.skuSave({ productId: this.productId, priceMode: mode, action: 'save', skus: [] })
         .then(() => {
           this.info.priceMode = mode
-          uni.showToast({ title: mode === 'sku' ? '已切换为按 SKU 定价' : '已切换为统一价', icon: 'none' })
+          uni.showToast({ title: mode === 'sku' ? this.$t('boss.sku.switchedSku') : this.$t('boss.sku.switchedUnit'), icon: 'none' })
         })
-        .catch((err) => uni.showToast({ title: (err && err.message) || '切换失败', icon: 'none' }))
+        .catch((err) => uni.showToast({ title: (err && err.message) || this.$t('boss.sku.switchFailed'), icon: 'none' }))
     },
     toggleCheck(id) {
       const i = this.checkedIds.indexOf(id)
@@ -234,7 +234,7 @@ export default {
     },
     needChecked() {
       if (!this.checkedIds.length) {
-        uni.showToast({ title: '请先选择组合', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.sku.selectCombos'), icon: 'none' })
         return false
       }
       return true
@@ -242,25 +242,25 @@ export default {
     batchStatus(on) {
       if (!this.needChecked()) return
       boss.skuSave({ productId: this.productId, action: 'status', ids: this.checkedIds, on: !!on })
-        .then(() => { uni.showToast({ title: '已更新', icon: 'none' }); this.load() })
-        .catch((e) => uni.showToast({ title: (e && e.message) || '操作失败', icon: 'none' }))
+        .then(() => { uni.showToast({ title: this.$t('boss.sku.updated'), icon: 'none' }); this.load() })
+        .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.sku.operationFailed'), icon: 'none' }))
     },
     batchStockZero() {
       if (!this.needChecked()) return
       boss.skuSave({ productId: this.productId, action: 'stock-zero', ids: this.checkedIds })
-        .then(() => { uni.showToast({ title: '库存已清零', icon: 'none' }); this.load() })
-        .catch((e) => uni.showToast({ title: (e && e.message) || '操作失败', icon: 'none' }))
+        .then(() => { uni.showToast({ title: this.$t('boss.sku.stockCleared'), icon: 'none' }); this.load() })
+        .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.sku.operationFailed'), icon: 'none' }))
     },
     batchDelete() {
       if (!this.needChecked()) return
       uni.showModal({
-        title: '删除组合',
-        content: '将删除选中的 ' + this.checkedIds.length + ' 个组合，确定继续？',
+        title: this.$t('boss.sku.deleteTitle'),
+        content: this.$t('boss.sku.deleteConfirm', { count: this.checkedIds.length }),
         success: (r) => {
           if (!r.confirm) return
           boss.skuSave({ productId: this.productId, action: 'delete', ids: this.checkedIds })
-            .then(() => { uni.showToast({ title: '已删除', icon: 'none' }); this.load() })
-            .catch((e) => uni.showToast({ title: (e && e.message) || '删除失败', icon: 'none' }))
+            .then(() => { uni.showToast({ title: this.$t('boss.sku.deleted'), icon: 'none' }); this.load() })
+            .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.sku.deleteFailed'), icon: 'none' }))
         }
       })
     },
@@ -271,14 +271,14 @@ export default {
     },
     applyBatchPrice() {
       const p = parseFloat(this.batchPrice)
-      if (!(p >= 0)) return uni.showToast({ title: '请输入正确的价格', icon: 'none' })
+      if (!(p >= 0)) return uni.showToast({ title: this.$t('boss.sku.invalidPrice'), icon: 'none' })
       const rows = this.skus
         .filter((s) => this.checkedIds.indexOf(s.id) >= 0)
         .map((s) => ({ id: s.id, price: p }))
       this.showPrice = false
       boss.skuSave({ productId: this.productId, action: 'save', skus: rows })
-        .then(() => { uni.showToast({ title: '已改价', icon: 'none' }); this.load() })
-        .catch((e) => uni.showToast({ title: (e && e.message) || '改价失败', icon: 'none' }))
+        .then(() => { uni.showToast({ title: this.$t('boss.sku.priceUpdated'), icon: 'none' }); this.load() })
+        .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.sku.priceUpdateFailed'), icon: 'none' }))
     },
     saveRows() {
       if (this.saving) return
@@ -293,8 +293,8 @@ export default {
       }))
       this.saving = true
       boss.skuSave({ productId: this.productId, action: 'save', skus: rows })
-        .then(() => { uni.showToast({ title: '已保存', icon: 'none' }); this.load() })
-        .catch((e) => uni.showToast({ title: (e && e.message) || '保存失败', icon: 'none' }))
+        .then(() => { uni.showToast({ title: this.$t('boss.sku.saved'), icon: 'none' }); this.load() })
+        .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.sku.saveFailed'), icon: 'none' }))
         .finally(() => { this.saving = false })
     }
   }

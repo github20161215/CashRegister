@@ -2,119 +2,119 @@
   <view class="edit-page">
     <!-- 自定义导航：取消 / 保存 -->
     <view class="nav-bar">
-      <text class="nav-cancel" @click="goBack">取消</text>
-      <text class="nav-title">{{ isEdit ? '编辑菜品' : '新增菜品' }}</text>
-      <text class="nav-save" :class="{ off: saving }" @click="save">保存</text>
+      <text class="nav-cancel" @click="goBack">{{ $t('boss.goodsEdit.cancel') }}</text>
+      <text class="nav-title">{{ isEdit ? $t('boss.goodsEdit.editTitle') : $t('boss.goodsEdit.addTitle') }}</text>
+      <text class="nav-save" :class="{ off: saving }" @click="save">{{ $t('boss.goodsEdit.save') }}</text>
     </view>
 
     <scroll-view class="edit-body" scroll-y>
       <!-- 图片 -->
-      <view class="sec-label">菜品图片</view>
+      <view class="sec-label">{{ $t('boss.goodsEdit.image') }}</view>
       <view class="img-main" @click="chooseImage">
         <image v-if="form.image" :src="imgUrl(form.image)" mode="aspectFill" class="img-preview" />
         <view v-else class="img-empty">
           <lsf-icon name="home" :size="30" color="#B9C3D8" />
-          <text class="img-tip">点击上传图片 · 建议 800×800</text>
+          <text class="img-tip">{{ $t('boss.goodsEdit.imageTip') }}</text>
         </view>
         <view class="img-del" v-if="form.image" @click.stop="form.image = ''">✕</view>
       </view>
 
       <!-- 基本信息 -->
-      <view class="sec-label">基本信息</view>
+      <view class="sec-label">{{ $t('boss.goodsEdit.basic') }}</view>
       <view class="form-card">
         <view class="form-row">
-          <text class="f-label">菜品名称 <text class="req">*</text></text>
-          <input class="f-input right" v-model="form.name" placeholder="请输入菜品名称" placeholder-class="ph" />
+          <text class="f-label">{{ $t('boss.goodsEdit.name') }} <text class="req">*</text></text>
+          <input class="f-input right" v-model="form.name" :placeholder="$t('boss.goodsEdit.namePlaceholder')" placeholder-class="ph" />
         </view>
         <view class="form-row" @click="pickCategory">
-          <text class="f-label">所属分类 <text class="req">*</text></text>
+          <text class="f-label">{{ $t('boss.goodsEdit.category') }} <text class="req">*</text></text>
           <view class="f-right">
-            <text class="f-value" :class="{ ph: !form.category }">{{ form.category || '请选择' }}</text>
+            <text class="f-value" :class="{ ph: !form.category }">{{ form.category || $t('boss.goodsEdit.choose') }}</text>
             <lsf-icon name="arrow-right" :size="12" color="#C7CFDE" />
           </view>
         </view>
         <view class="form-row">
-          <text class="f-label">售价 <text class="req">*</text></text>
+          <text class="f-label">{{ $t('boss.goodsEdit.price') }} <text class="req">*</text></text>
           <view class="f-price">
             <text class="yen">¥</text>
             <input class="f-input num" type="digit" v-model="form.price" placeholder="0.00" placeholder-class="ph" />
           </view>
         </view>
         <view class="form-row">
-          <text class="f-label">划线价</text>
+          <text class="f-label">{{ $t('boss.goodsEdit.origPrice') }}</text>
           <view class="f-price">
             <text class="yen gray">¥</text>
-            <input class="f-input num" type="digit" v-model="form.origPrice" placeholder="选填" placeholder-class="ph" />
+            <input class="f-input num" type="digit" v-model="form.origPrice" :placeholder="$t('boss.goodsEdit.optional')" placeholder-class="ph" />
           </view>
         </view>
         <view class="form-row">
-          <text class="f-label">会员价</text>
+          <text class="f-label">{{ $t('boss.goodsEdit.memberPrice') }}</text>
           <view class="f-price">
             <text class="yen blue">¥</text>
-            <input class="f-input num" type="digit" v-model="form.memberPrice" placeholder="选填" placeholder-class="ph" />
+            <input class="f-input num" type="digit" v-model="form.memberPrice" :placeholder="$t('boss.goodsEdit.optional')" placeholder-class="ph" />
           </view>
         </view>
         <view class="form-row">
-          <text class="f-label">单位</text>
-          <input class="f-input right" v-model="form.unit" placeholder="份" placeholder-class="ph" />
+          <text class="f-label">{{ $t('boss.goodsEdit.unit') }}</text>
+          <input class="f-input right" v-model="form.unit" :placeholder="$t('boss.goodsEdit.unitPlaceholder')" placeholder-class="ph" />
         </view>
         <view class="form-row">
-          <text class="f-label">菜品标签</text>
-          <input class="f-input right" v-model="form.tag" placeholder="如：招牌 / 微辣 / 新品" placeholder-class="ph" />
+          <text class="f-label">{{ $t('boss.goodsEdit.tag') }}</text>
+          <input class="f-input right" v-model="form.tag" :placeholder="$t('boss.goodsEdit.tagPlaceholder')" placeholder-class="ph" />
         </view>
         <view class="form-row" @click="openAddonPick">
-          <text class="f-label">关联加料</text>
+          <text class="f-label">{{ $t('boss.goodsEdit.addons') }}</text>
           <view class="f-right">
-            <text class="f-value" :class="{ ph: !addonsSel.length }">{{ addonsText || '请选择' }}</text>
+            <text class="f-value" :class="{ ph: !addonsSel.length }">{{ addonsText || $t('boss.goodsEdit.choose') }}</text>
             <lsf-icon name="arrow-right" :size="12" color="#C7CFDE" />
           </view>
         </view>
         <view class="form-row" @click="openSpecPick">
-          <text class="f-label">关联规格组</text>
+          <text class="f-label">{{ $t('boss.goodsEdit.specGroups') }}</text>
           <view class="f-right">
-            <text class="f-value" :class="{ ph: !specSel.length }">{{ specText || '请选择' }}</text>
+            <text class="f-value" :class="{ ph: !specSel.length }">{{ specText || $t('boss.goodsEdit.choose') }}</text>
             <lsf-icon name="arrow-right" :size="12" color="#C7CFDE" />
           </view>
         </view>
         <view class="form-row">
           <view class="f-label-col">
-            <text class="f-label">按 SKU 定价</text>
-            <text class="f-sub">开启后各规格组合单独定价、库存、条码</text>
+            <text class="f-label">{{ $t('boss.goodsEdit.skuPricing') }}</text>
+            <text class="f-sub">{{ $t('boss.goodsEdit.skuHelp') }}</text>
           </view>
           <switch :checked="form.priceMode === 'sku'" color="#2563EB" style="transform: scale(0.8)" @change="(e) => (form.priceMode = e.detail.value ? 'sku' : 'unit')" />
         </view>
         <view class="form-row" v-if="form.priceMode === 'sku'" @click="openSkuManage">
-          <text class="f-label">SKU 组合管理</text>
+          <text class="f-label">{{ $t('boss.goodsEdit.skuManage') }}</text>
           <view class="f-right">
-            <text class="f-value ph">{{ skuCount ? '已配置 ' + skuCount + ' 个组合' : '去生成组合' }}</text>
+            <text class="f-value ph">{{ skuCount ? $t('boss.goodsEdit.configuredCount', { count: skuCount }) : $t('boss.goodsEdit.generateCombo') }}</text>
             <lsf-icon name="arrow-right" :size="12" color="#C7CFDE" />
           </view>
         </view>
         <view class="form-row last">
-          <text class="f-label">菜品描述</text>
-          <input class="f-input right" v-model="form.description" placeholder="简短介绍" placeholder-class="ph" />
+          <text class="f-label">{{ $t('boss.goodsEdit.description') }}</text>
+          <input class="f-input right" v-model="form.description" :placeholder="$t('boss.goodsEdit.descriptionPlaceholder')" placeholder-class="ph" />
         </view>
       </view>
 
       <!-- 库存与沽清 -->
-      <view class="sec-label">库存与沽清</view>
+      <view class="sec-label">{{ $t('boss.goodsEdit.stockSection') }}</view>
       <view class="form-card">
         <view class="form-row">
-          <text class="f-label">启用库存管理</text>
+          <text class="f-label">{{ $t('boss.goodsEdit.stockEnabled') }}</text>
           <switch :checked="form.useStock" color="#2563EB" style="transform: scale(0.8)" @change="(e) => (form.useStock = e.detail.value)" />
         </view>
         <view class="form-row" v-if="form.useStock">
-          <text class="f-label">当前库存</text>
+          <text class="f-label">{{ $t('boss.goodsEdit.currentStock') }}</text>
           <input class="f-input right" type="digit" v-model="form.stockQty" placeholder="0" placeholder-class="ph" />
         </view>
         <view class="form-row" v-if="form.useStock">
-          <text class="f-label">库存预警值</text>
+          <text class="f-label">{{ $t('boss.goodsEdit.alertQty') }}</text>
           <input class="f-input right" type="digit" v-model="form.alertQty" placeholder="0" placeholder-class="ph" />
         </view>
         <view class="form-row last">
           <view class="f-label-col">
-            <text class="f-label">售罄自动下架</text>
-            <text class="f-sub">库存为 0 时自动置为沽清</text>
+            <text class="f-label">{{ $t('boss.goodsEdit.soldoutAuto') }}</text>
+            <text class="f-sub">{{ $t('boss.goodsEdit.soldoutAutoHelp') }}</text>
           </view>
           <switch :checked="form.soldoutAuto" color="#2563EB" style="transform: scale(0.8)" @change="(e) => (form.soldoutAuto = e.detail.value)" />
         </view>
@@ -125,18 +125,18 @@
     <!-- 加料组多选弹窗 -->
     <view class="mask" v-if="showAddonPick" @click="showAddonPick = false">
       <view class="modal" @click.stop>
-        <text class="modal-title">关联加料组</text>
-        <text class="modal-sub">勾选后顾客点这道菜时可选对应加料</text>
+        <text class="modal-title">{{ $t('boss.goodsEdit.addonTitle') }}</text>
+        <text class="modal-sub">{{ $t('boss.goodsEdit.addonHelp') }}</text>
         <view class="ap-row" v-for="g in addonGroups" :key="g.id" @click="toggleAddon(g.id)">
-          <text class="ap-name">{{ g.name }}（{{ (g.items || []).length }} 项）</text>
+          <text class="ap-name">{{ g.name }}（{{ $t('boss.goodsEdit.itemCount', { count: (g.items || []).length }) }}）</text>
           <view class="ap-check" :class="{ on: addonsSel.indexOf(g.id) >= 0 }">
             <lsf-icon v-if="addonsSel.indexOf(g.id) >= 0" name="check" :size="12" color="#fff" />
           </view>
         </view>
-        <view class="ap-empty" v-if="!addonGroups.length">暂无加料组，请先到「设置 → 加料设置」新增</view>
+        <view class="ap-empty" v-if="!addonGroups.length">{{ $t('boss.goodsEdit.addonEmpty') }}</view>
         <view class="modal-acts">
-          <view class="m-btn ghost" @click="showAddonPick = false">取消</view>
-          <view class="m-btn primary" @click="showAddonPick = false">确定</view>
+          <view class="m-btn ghost" @click="showAddonPick = false">{{ $t('boss.goodsEdit.cancel') }}</view>
+          <view class="m-btn primary" @click="showAddonPick = false">{{ $t('boss.goodsEdit.confirm') }}</view>
         </view>
       </view>
     </view>
@@ -144,8 +144,8 @@
     <!-- 规格组多选弹窗 -->
     <view class="mask" v-if="showSpecPick" @click="showSpecPick = false">
       <view class="modal" @click.stop>
-        <text class="modal-title">关联规格组</text>
-        <text class="modal-sub">左侧勾选关联，右侧「SKU」标记该组是否决定价格与库存（仅单选组可标）</text>
+        <text class="modal-title">{{ $t('boss.goodsEdit.specTitle') }}</text>
+        <text class="modal-sub">{{ $t('boss.goodsEdit.specHelp') }}</text>
         <view class="ap-row" v-for="g in specGroups" :key="g.id">
           <view class="ap-l" @click="toggleSpec(g.id)">
             <view class="ap-check" :class="{ on: specSel.indexOf(g.id) >= 0 }">
@@ -157,18 +157,18 @@
             <text class="ap-sku-txt" :class="{ on: !!specInSku[g.id] }">SKU</text>
           </view>
         </view>
-        <view class="ap-empty" v-if="!specGroups.length">暂无规格组，请先到「商品 → 规格管理」新增</view>
+        <view class="ap-empty" v-if="!specGroups.length">{{ $t('boss.goodsEdit.specEmpty') }}</view>
         <view class="modal-acts">
-          <view class="m-btn ghost" @click="showSpecPick = false">取消</view>
-          <view class="m-btn primary" @click="showSpecPick = false">确定</view>
+          <view class="m-btn ghost" @click="showSpecPick = false">{{ $t('boss.goodsEdit.cancel') }}</view>
+          <view class="m-btn primary" @click="showSpecPick = false">{{ $t('boss.goodsEdit.confirm') }}</view>
         </view>
       </view>
     </view>
 
     <!-- 底部操作 -->
     <view class="footer">
-      <view class="btn-del" v-if="isEdit" @click="del">删除</view>
-      <view class="btn-save" @click="save">保存菜品</view>
+      <view class="btn-del" v-if="isEdit" @click="del">{{ $t('boss.goodsEdit.delete') }}</view>
+      <view class="btn-save" @click="save">{{ $t('boss.goodsEdit.saveDish') }}</view>
     </view>
   </view>
 </template>
@@ -242,7 +242,7 @@ export default {
     loadDetail() {
       boss.goodsList({}).then((res) => {
         const g = (res.list || []).find((x) => x.id === this.id)
-        if (!g) return uni.showToast({ title: '菜品不存在', icon: 'none' })
+        if (!g) return uni.showToast({ title: this.$t('boss.goodsEdit.dishMissing'), icon: 'none' })
         this.form = {
           name: g.name,
           category: g.category,
@@ -275,7 +275,7 @@ export default {
             .map((n) => this.idOfGroup(this.specGroups, n)).filter(Boolean)
         }
         if (this.form.priceMode === 'sku') this.loadSkuCount()
-      }).catch(() => uni.showToast({ title: '加载失败', icon: 'none' }))
+      }).catch(() => uni.showToast({ title: this.$t('boss.goodsEdit.loadFailed'), icon: 'none' }))
     },
     /** 组 ID → 名称 */
     nameOfGroup(list, id) {
@@ -295,7 +295,7 @@ export default {
     },
     openSkuManage() {
       if (!this.id) {
-        return uni.showToast({ title: '请先保存菜品，再配置 SKU 组合', icon: 'none' })
+        return uni.showToast({ title: this.$t('boss.goodsEdit.saveFirstSku'), icon: 'none' })
       }
       uni.navigateTo({ url: `/pages/boss/sku-manage/sku-manage?productId=${this.id}` })
     },
@@ -336,13 +336,13 @@ export default {
     /** 规格组一行摘要：小份 −10 / 标准 不加价 / 大份 +20；多选组只列名称 */
     specItemsText(g) {
       const items = g.items || []
-      if (!items.length) return '暂无规格项'
+      if (!items.length) return this.$t('boss.goodsEdit.noSpecItems')
       const list = items.map((it) => {
         const d = Number(it.priceDiff) || 0
         if (!d) return it.name
         return it.name + (d > 0 ? ' +' + d : ' ' + d)
       })
-      return list.join(' / ') + (g.multi ? '（可多选）' : '（必选 1 项）')
+      return list.join(' / ') + (g.multi ? this.$t('boss.goodsEdit.multiSuffix') : this.$t('boss.goodsEdit.requiredSuffix'))
     },
     chooseImage() {
       uni.chooseImage({
@@ -351,29 +351,29 @@ export default {
         success: (r) => {
           const path = r.tempFilePaths && r.tempFilePaths[0]
           if (!path) return
-          uni.showLoading({ title: '上传中' })
+          uni.showLoading({ title: this.$t('boss.goodsEdit.uploading') })
           // #ifdef H5
           const reader = new FileReader()
           reader.onload = () => {
             boss.goodsUpload(String(reader.result))
               .then((res) => { this.form.image = res.url || '' })
-              .catch(() => uni.showToast({ title: '上传失败', icon: 'none' }))
+              .catch(() => uni.showToast({ title: this.$t('boss.goodsEdit.uploadFailed'), icon: 'none' }))
               .finally(() => uni.hideLoading())
           }
           reader.readAsDataURL(path)
           // #endif
           // #ifndef H5
           uni.hideLoading()
-          uni.showToast({ title: '请在 H5 端上传图片', icon: 'none' })
+          uni.showToast({ title: this.$t('boss.goodsEdit.h5UploadOnly'), icon: 'none' })
           // #endif
         }
       })
     },
     validate() {
-      if (!String(this.form.name).trim()) return '请填写菜品名称'
-      if (!String(this.form.category).trim()) return '请选择所属分类'
+      if (!String(this.form.name).trim()) return this.$t('boss.goodsEdit.nameRequired')
+      if (!String(this.form.category).trim()) return this.$t('boss.goodsEdit.categoryRequired')
       const p = parseFloat(this.form.price)
-      if (!(p > 0)) return '请填写正确的售价'
+      if (!(p > 0)) return this.$t('boss.goodsEdit.priceInvalid')
       return ''
     },
     save() {
@@ -404,25 +404,25 @@ export default {
       }
       boss.goodsSave(p)
         .then((res) => {
-          uni.showToast({ title: res && res.id ? '已保存' : '已创建', icon: 'none' })
+          uni.showToast({ title: res && res.id ? this.$t('boss.goodsEdit.saved') : this.$t('boss.goodsEdit.created'), icon: 'none' })
           setTimeout(() => uni.navigateBack(), 600)
         })
-        .catch((e) => uni.showToast({ title: (e && e.message) || '保存失败', icon: 'none' }))
+        .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.goodsEdit.saveFailed'), icon: 'none' }))
         .finally(() => { this.saving = false })
     },
     del() {
       uni.showModal({
-        title: '删除菜品',
-        content: `确定删除「${this.form.name}」吗？删除后不可恢复`,
+        title: this.$t('boss.goodsEdit.deleteTitle'),
+        content: this.$t('boss.goodsEdit.deleteConfirm', { name: this.form.name }),
         confirmColor: '#E5484D',
         success: (r) => {
           if (!r.confirm) return
           boss.goodsSave({ action: 'delete', id: this.id })
             .then(() => {
-              uni.showToast({ title: '已删除', icon: 'none' })
+              uni.showToast({ title: this.$t('boss.goodsEdit.deleted'), icon: 'none' })
               setTimeout(() => uni.navigateBack(), 600)
             })
-            .catch(() => uni.showToast({ title: '删除失败', icon: 'none' }))
+            .catch(() => uni.showToast({ title: this.$t('boss.goodsEdit.deleteFailed'), icon: 'none' }))
         }
       })
     },

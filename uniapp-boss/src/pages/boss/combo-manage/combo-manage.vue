@@ -5,7 +5,7 @@
       <view class="nav-back" @click="goBack">
         <lsf-icon name="back" :size="18" />
       </view>
-      <text class="nav-title">套餐管理</text>
+      <text class="nav-title">{{ $t('boss.combo.manageTitle') }}</text>
       <view class="nav-plus" @click="addCombo">
         <lsf-icon name="plus" :size="20" color="#1F2430" />
       </view>
@@ -20,7 +20,7 @@
         :class="{ active: currentTab === t.key }"
         @click="currentTab = t.key"
       >
-        <text>{{ t.name }}</text>
+        <text>{{ $t('boss.combo.' + t.nameKey) }}</text>
         <text class="t-n">{{ t.count }}</text>
       </view>
     </view>
@@ -35,20 +35,20 @@
           <view class="c-info">
             <view class="c-name-row">
               <text class="c-name">{{ c.name }}</text>
-              <text class="c-status" :class="{ off: !c.status }">{{ c.status ? '在售' : '已下架' }}</text>
+              <text class="c-status" :class="{ off: !c.status }">{{ c.status ? $t('boss.combo.onSale') : $t('boss.combo.offShelf') }}</text>
             </view>
             <text class="c-summary">{{ summary(c) }}</text>
             <view class="c-price-row">
               <text class="c-price">¥{{ fmt(c.price) }}</text>
-              <text class="c-orig" v-if="c.origPrice">原价 ¥{{ fmt(c.origPrice) }}</text>
-              <text class="c-save" v-if="c.save">立省 {{ fmt(c.save) }}</text>
+              <text class="c-orig" v-if="c.origPrice">{{ $t('boss.combo.originalPrice', { amount: fmt(c.origPrice) }) }}</text>
+              <text class="c-save" v-if="c.save">{{ $t('boss.combo.saveAmount', { amount: fmt(c.save) }) }}</text>
             </view>
           </view>
         </view>
         <view class="c-bottom">
-          <text class="c-sales">月售 {{ c.sales }} 份{{ c.timeDesc ? ' · ' + c.timeDesc : '' }}</text>
+          <text class="c-sales">{{ $t('boss.combo.monthlySales', { count: c.sales }) }}{{ c.timeDesc ? ' · ' + c.timeDesc : '' }}</text>
           <view class="c-edit">
-            <text>编辑</text>
+            <text>{{ $t('boss.combo.edit') }}</text>
             <lsf-icon name="arrow-right" :size="11" color="#2563EB" />
           </view>
         </view>
@@ -56,7 +56,7 @@
 
       <view class="empty" v-if="!loading && filtered.length === 0">
         <text class="empty-icon">🍱</text>
-        <text class="empty-text">暂无套餐，点右上角 + 新增</text>
+        <text class="empty-text">{{ $t('boss.combo.empty') }}</text>
       </view>
       <view class="bottom-pad" />
     </scroll-view>
@@ -84,9 +84,9 @@ export default {
       const total = this.list.length
       const on = this.list.filter((c) => c.status).length
       return [
-        { key: 'all', name: '全部', count: total },
-        { key: 'on', name: '在售', count: on },
-        { key: 'off', name: '已下架', count: total - on }
+        { key: 'all', nameKey: 'all', count: total },
+        { key: 'on', nameKey: 'onSale', count: on },
+        { key: 'off', nameKey: 'offShelf', count: total - on }
       ]
     },
     filtered() {
@@ -109,7 +109,7 @@ export default {
   methods: {
     goBack() { goBackOr('/pages/boss/goods/goods') },
     addCombo() {
-      uni.showToast({ title: '套餐由模板创建，请编辑现有套餐', icon: 'none' })
+      uni.showToast({ title: this.$t('boss.combo.templateOnly'), icon: 'none' })
     },
     fmt(v) {
       const n = Number(v || 0)
@@ -117,14 +117,14 @@ export default {
     },
     summary(c) {
       let s = c.summary || ''
-      if (c.summaryMore > 0) s += ` 等${c.summaryMore + 2}类`
+      if (c.summaryMore > 0) s += this.$t('boss.combo.moreTypes', { count: c.summaryMore + 2 })
       return s
     },
     load(done) {
       this.loading = true
       boss.comboList()
         .then((res) => { this.list = res.list || [] })
-        .catch(() => uni.showToast({ title: '加载失败', icon: 'none' }))
+        .catch(() => uni.showToast({ title: this.$t('boss.combo.loadFailed'), icon: 'none' }))
         .finally(() => {
           this.loading = false
           if (done) done()
