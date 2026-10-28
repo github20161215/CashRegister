@@ -68,6 +68,47 @@ const AVATAR_COLORS = ['#1677ff', '#ff7a00', '#5b6b7f', '#0fa968', '#7b4dff', '#
 function roleNames() {
     return App.roleList.map(r => r.name);
 }
+function T(key, params, fallback) { return App.t(key, params, fallback); }
+const ROLE_KEYS = {
+    '老板': 'roleOwner', '店长': 'roleManager', '收银员': 'roleCashier',
+    '服务员': 'roleWaiter', '后厨': 'roleKitchen', '兼职收银': 'parttimeCashier'
+};
+const PERM_KEYS = {
+    open_order: { name: 'permOpen', desc: 'permOpenDesc' },
+    refund: { name: 'permRefund', desc: 'permRefundDesc' },
+    discount: { name: 'permDiscount', desc: 'permDiscountDesc' },
+    gift: { name: 'permGift', desc: 'permSensitive' },
+    member_recharge: { name: 'permRecharge', desc: 'permRechargeDesc' },
+    member_balance: { name: 'permBalance', desc: 'permBalanceDesc' },
+    coupon_verify: { name: 'permCoupon', desc: 'permCouponDesc' },
+    price_change: { name: 'permPrice', desc: 'permPriceDesc' },
+    soldout: { name: 'permSoldout', desc: 'permSoldoutDesc' },
+    view_cost: { name: 'permCost', desc: 'permSensitive' },
+    view_report: { name: 'permReport', desc: 'permReportDesc' },
+    do_shift: { name: 'permShift', desc: 'permShiftDesc' }
+};
+const GROUP_KEYS = {
+    '收银与点单': 'groupOrder', '会员与营销': 'groupMember',
+    '商品与库存': 'groupProduct', '报表与交班': 'groupReport'
+};
+function roleLabel(role) {
+    return ROLE_KEYS[role] ? T('cashier.staff.' + ROLE_KEYS[role], null, role) : role;
+}
+function scopeLabel(scope) {
+    return scope === 'all' ? T('cashier.staff.scopeAll', null, '全部门店')
+        : T('cashier.staff.scopeShop', null, '仅本店');
+}
+function permLabel(p) {
+    const keys = PERM_KEYS[p.key];
+    return keys ? T('cashier.staff.' + keys.name, null, p.name) : p.name;
+}
+function permDesc(p) {
+    const keys = PERM_KEYS[p.key];
+    return keys ? T('cashier.staff.' + keys.desc, null, p.description) : p.description;
+}
+function groupLabel(label) {
+    return GROUP_KEYS[label] ? T('cashier.staff.' + GROUP_KEYS[label], null, label) : label;
+}
 
 // ===== 初始化 =====
 document.addEventListener('DOMContentLoaded', () => {
@@ -206,6 +247,10 @@ function updateHeaderCounts() {
     const active = App.staffList.filter(s => s.status === '启用').length;
     document.getElementById('totalCount').textContent = total;
     document.getElementById('activeCount').textContent = active;
+    document.getElementById('pageSub').innerHTML = T('cashier.staff.summary', {
+        total: '<b id="totalCount">' + total + '</b>',
+        active: '<b id="activeCount">' + active + '</b>'
+    }, '共 ' + total + ' 个账号 · ' + active + ' 个启用中');
 }
 
 // ===== 角色筛选 Tabs =====
@@ -218,7 +263,10 @@ function renderFilterTabs() {
         else if (r === '兼职收银') cnt = App.staffList.filter(s => s.parttime).length;
         else cnt = App.staffList.filter(s => s.role === r).length;
         const active = App.currentFilter === r ? ' active' : '';
-        return `<button class="filter-tab${active}" onclick="setFilter('${r}')">${r} <span class="cnt">${cnt}</span></button>`;
+        const label = r === '全部' ? T('cashier.staff.all', null, '全部')
+            : r === '兼职收银' ? T('cashier.staff.parttimeCashier', null, '兼职收银')
+                : roleLabel(r);
+        return `<button class="filter-tab${active}" onclick="setFilter('${r}')">${label} <span class="cnt">${cnt}</span></button>`;
     }).join('');
 }
 
@@ -238,7 +286,8 @@ function renderTable() {
 
     const el = document.getElementById('staffTable');
     if (!list.length) {
-        el.innerHTML = '<div style="padding:40px;text-align:center;color:#bbb;">该角色下暂无员工</div>';
+        el.innerHTML = '<div style="padding:40px;text-align:center;color:#bbb;">' +
+            T('cashier.staff.emptyStaff', null, '该角色下暂无员工') + '</div>';
         return;
     }
 
@@ -246,14 +295,14 @@ function renderTable() {
         const disabled = s.status !== '启用';
         const color = AVATAR_COLORS[s.id % AVATAR_COLORS.length];
         const roleClass = { '店长': 'r-blue', '收银员': 'r-orange', '服务员': 'r-blue', '后厨': 'r-orange' }[s.role] || 'r-blue';
-        const roleText = s.parttime ? '兼职收银' : s.role;
+        const roleText = s.parttime ? T('cashier.staff.parttimeCashier', null, '兼职收银') : roleLabel(s.role);
         const selected = s.id === App.currentStaffId ? ' selected' : '';
         const ops = disabled
-            ? `<button class="link-btn" onclick="event.stopPropagation();toggleStaffStatus(${s.id}, '启用')">启用</button>
-               <button class="link-btn gray" onclick="event.stopPropagation();viewStaff(${s.id})">查看</button>`
-            : `<button class="link-btn" onclick="event.stopPropagation();selectStaff(${s.id})">权限</button>
-               <button class="link-btn" onclick="event.stopPropagation();resetPwd(${s.id})">重置密码</button>
-               <button class="link-btn danger" onclick="event.stopPropagation();toggleStaffStatus(${s.id}, '停用')">停用</button>`;
+            ? `<button class="link-btn" onclick="event.stopPropagation();toggleStaffStatus(${s.id}, '启用')">${T('cashier.staff.enable', null, '启用')}</button>
+               <button class="link-btn gray" onclick="event.stopPropagation();viewStaff(${s.id})">${T('cashier.staff.view', null, '查看')}</button>`
+            : `<button class="link-btn" onclick="event.stopPropagation();selectStaff(${s.id})">${T('cashier.staff.permissions', null, '权限')}</button>
+               <button class="link-btn" onclick="event.stopPropagation();resetPwd(${s.id})">${T('cashier.staff.resetPassword', null, '重置密码')}</button>
+               <button class="link-btn danger" onclick="event.stopPropagation();toggleStaffStatus(${s.id}, '停用')">${T('cashier.staff.disable', null, '停用')}</button>`;
         return `
         <div class="staff-row${selected}" onclick="selectStaff(${s.id})">
             <div class="emp-cell">
@@ -266,7 +315,9 @@ function renderTable() {
             <span class="col-no">${s.no}</span>
             <span><span class="role-tag ${roleClass}">${roleText}</span></span>
             <span class="last-login">${s.lastLogin}</span>
-            <span><span class="status-tag ${disabled ? 'status-off' : 'status-on'}">${disabled ? '已停用' : '启用'}</span></span>
+            <span><span class="status-tag ${disabled ? 'status-off' : 'status-on'}">${disabled
+                ? T('cashier.staff.disabled', null, '已停用')
+                : T('cashier.staff.enabled', null, '启用')}</span></span>
             <span class="row-ops">${ops}</span>
         </div>`;
     }).join('');
@@ -292,20 +343,21 @@ function renderRoleTabs() {
     const el = document.getElementById('roleTabs');
     if (!el) return;
     el.innerHTML = roleNames().map(r =>
-        `<button class="role-tab${r === current ? ' active' : ''}" onclick="applyRole('${r}')">${r}</button>`
+        `<button class="role-tab${r === current ? ' active' : ''}" onclick="applyRole('${r}')">${roleLabel(r)}</button>`
     ).join('');
 }
 
 // 按角色一键套用
 function applyRole(role) {
     const staff = App.staffList.find(s => s.id === App.currentStaffId);
-    if (!staff) { showToast('请先在左侧选择员工', 'error'); return; }
+    if (!staff) { showToast(T('cashier.staff.selectStaff', null, '请先在左侧选择员工'), 'error'); return; }
     App.currentRoleTab = role;
     App.permState[staff.id] = { ...(App.roleDefaults[role] || {}) };
     renderRoleTabs();
     renderPermissions();
     addOpLog('套用角色', staff.name, `一键套用「${role}」默认权限`);
-    showToast(`已为 ${staff.name} 套用「${role}」默认权限，可继续微调`);
+    showToast(T('cashier.staff.appliedRole', { name: staff.name, role: roleLabel(role) },
+        '已为 ' + staff.name + ' 套用「' + roleLabel(role) + '」默认权限，可继续微调'));
 }
 
 // ===== 权限列表 =====
@@ -313,12 +365,12 @@ function renderPermissions() {
     const state = App.permState[App.currentStaffId] || {};
     const el = document.getElementById('permGroups');
     el.innerHTML = permGroupsFor().map(g => `
-        <div class="perm-group-label">${g.label}</div>
+        <div class="perm-group-label">${groupLabel(g.label)}</div>
         ${g.items.map(p => `
             <div class="perm-item">
                 <div class="perm-info">
-                    <div class="perm-name">${p.name}${p.sensitive ? '<span class="sensitive-mark">敏感权限</span>' : ''}</div>
-                    <div class="perm-desc${p.sensitive ? ' sensitive' : ''}">${p.description}</div>
+                    <div class="perm-name">${permLabel(p)}${p.sensitive ? '<span class="sensitive-mark">' + T('cashier.staff.sensitive', null, '敏感权限') + '</span>' : ''}</div>
+                    <div class="perm-desc${p.sensitive ? ' sensitive' : ''}">${permDesc(p)}</div>
                 </div>
                 <label class="toggle">
                     <input type="checkbox" ${state[p.key] ? 'checked' : ''} onchange="togglePerm('${p.key}', this.checked)">
@@ -332,7 +384,7 @@ function renderPermissions() {
 
 function permNameOf(key) {
     const p = App.permList.find(x => x.key === key);
-    return p ? p.name : key;
+    return p ? permLabel(p) : key;
 }
 
 function permIsSensitive(key) {
@@ -345,7 +397,7 @@ function togglePerm(key, checked) {
     App.permState[App.currentStaffId][key] = checked ? 1 : 0;
     const staff = App.staffList.find(s => s.id === App.currentStaffId);
     addOpLog('修改权限', staff ? staff.name : '--',
-        `${permNameOf(key)} → ${checked ? '开启' : '关闭'}`,
+        `${permNameOf(key)} → ${checked ? T('cashier.staff.permissionOn', null, '开启') : T('cashier.staff.permissionOff', null, '关闭')}`,
         permIsSensitive(key) ? 'warn' : '');
     updateOnCount();
 }
@@ -356,21 +408,24 @@ function updateOnCount() {
     const on = Object.values(state).filter(Boolean).length;
     document.getElementById('onCount').textContent = on;
     document.getElementById('totalCount2').textContent = total;
+    const label = document.querySelector('.perm-count [data-i18n="cashier.staff.enabledCount"]');
+    if (label) label.textContent = T('cashier.staff.enabledCount', { count: on, total: total }, '已开启 ' + on + ' / ' + total + ' 项');
 }
 
 function resetToRoleDefault() {
     const staff = App.staffList.find(s => s.id === App.currentStaffId);
-    if (!staff) { showToast('请先在左侧选择员工', 'error'); return; }
+    if (!staff) { showToast(T('cashier.staff.selectStaff', null, '请先在左侧选择员工'), 'error'); return; }
     App.permState[staff.id] = { ...(App.roleDefaults[staff.role] || {}) };
     if (staff.parttime) App.permState[staff.id].do_shift = 0;
     renderPermissions();
     addOpLog('恢复默认', staff.name, `按「${staff.role}」恢复默认权限`);
-    showToast(`已恢复「${staff.role}」默认权限`);
+    showToast(T('cashier.staff.restoredRole', { role: roleLabel(staff.role) },
+        '已恢复「' + roleLabel(staff.role) + '」默认权限'));
 }
 
 function savePermissions() {
     const staff = App.staffList.find(s => s.id === App.currentStaffId);
-    if (!staff) { showToast('请先在左侧选择员工', 'error'); return; }
+    if (!staff) { showToast(T('cashier.staff.selectStaff', null, '请先在左侧选择员工'), 'error'); return; }
     const perms = App.permState[staff.id];
     const onCount = Object.values(perms).filter(Boolean).length;
     addOpLog('保存权限', staff.name, `保存权限配置（开启 ${onCount} 项）`);
@@ -383,7 +438,8 @@ function savePermissions() {
             }
         });
     } else {
-        showToast(`已保存 ${staff.name} 的权限（模拟）`, 'success');
+        showToast(T('cashier.staff.savedPermissions', { name: staff.name },
+            '已保存 ' + staff.name + ' 的权限'), 'success');
     }
 }
 
@@ -431,7 +487,8 @@ function closeOpLog() {
 // 请求指定页（WebView：后端分页）
 function loadOpLog(page) {
     App.oplog.page = page || 1;
-    document.getElementById('oplogList').innerHTML = '<div class="oplog-empty">正在加载…</div>';
+    document.getElementById('oplogList').innerHTML = '<div class="oplog-empty">' +
+        T('cashier.staff.loading', null, '加载中…') + '</div>';
     App.post({
         action: 'oplogList',
         data: {
@@ -457,12 +514,15 @@ function renderOpLogRows(rows) {
             <span class="detail" title="${l.detail || ''}">${l.detail || ''}</span>
             <span class="dev">${l.device || ''}</span>
         </div>
-    `).join('') : '<div class="oplog-empty">暂无操作记录</div>';
+    `).join('') : '<div class="oplog-empty">' + T('cashier.staff.noLogs', null, '暂无操作记录') + '</div>';
 }
 
 function renderOpLogPager(total, page, pageSize) {
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
-    document.getElementById('oplogTotal').textContent = `共 ${total} 条 · 每页 ${pageSize} 条`;
+    document.getElementById('oplogTotal').textContent = T('cashier.staff.oplogTotal', {
+        total: total,
+        size: pageSize
+    }, '共 ' + total + ' 条 · 每页 ' + pageSize + ' 条');
     document.getElementById('oplogPageNo').textContent = `${page} / ${totalPages}`;
     App.oplog.total = total;
     App.oplog.page = page;
@@ -497,14 +557,14 @@ function oplogLastPage() {
 }
 
 function clearOpLog() {
-    if (!confirm('确定清空全部操作日志吗？清空后不可恢复。')) return;
+    if (!confirm(T('cashier.staff.clearConfirm', null, '确定清空全部操作日志吗？清空后不可恢复。'))) return;
     if (App.isWebView) {
         App.post({ action: 'oplogClear', data: { operatorNo: App.operatorNo() } });
     } else {
         localStorage.removeItem(OPLOG_KEY);
         App.oplog.page = 1;
         renderLocalOpLog();
-        showToast('操作日志已清空', 'success');
+        showToast(T('cashier.staff.cleared', null, '操作日志已清空'), 'success');
     }
 }
 
@@ -521,7 +581,8 @@ function roleManage() {
     document.getElementById('roleModal').style.display = 'flex';
     addOpLog('点击按钮', '角色管理', '打开角色管理');
     document.getElementById('roleList').innerHTML =
-        '<div style="color:#98a2b3;font-size:13px;padding:8px;">加载中…</div>';
+        '<div style="color:#98a2b3;font-size:13px;padding:8px;">' +
+        T('cashier.staff.loading', null, '加载中…') + '</div>';
     if (!App.rolesReady && App.isWebView) {
         App.post({ action: 'roleList' });
         return;
@@ -552,14 +613,14 @@ function renderRoleList() {
     el.innerHTML = App.roleList.map(r => `
         <div class="role-item${r.id === App.roleEdit.id ? ' active' : ''}" onclick="selectRole(${r.id})">
             <div class="role-item-top">
-                ${r.name}
-                ${r.isSystem ? '<span class="badge-sys">内置</span>' : ''}
-                ${r.dataScope === 'all' ? '<span class="badge-scope">全部门店</span>' : ''}
-                ${r.staffCount > 0 ? `<span class="badge-using">${r.staffCount}人</span>` : ''}
+                ${roleLabel(r.name)}
+                ${r.isSystem ? '<span class="badge-sys">' + T('cashier.staff.builtIn', null, '内置') + '</span>' : ''}
+                ${r.dataScope === 'all' ? '<span class="badge-scope">' + T('cashier.staff.allStores', null, '全部门店') + '</span>' : ''}
+                ${r.staffCount > 0 ? `<span class="badge-using">${T('cashier.staff.staffUsing', { count: r.staffCount }, r.staffCount + '人')}</span>` : ''}
             </div>
             <div class="role-item-sub">${r.remark || '—'}</div>
         </div>
-    `).join('') || '<div style="color:#98a2b3;font-size:13px;padding:8px;">暂无角色</div>';
+    `).join('') || '<div style="color:#98a2b3;font-size:13px;padding:8px;">' + T('cashier.staff.noRoles', null, '暂无角色') + '</div>';
 }
 
 // 数据范围选择器：仅本店 / 全部门店（老板）
@@ -569,14 +630,16 @@ function renderRoleScope() {
     const scope = App.roleEdit.scope === 'all' ? 'all' : 'shop';
     el.innerHTML = ['shop', 'all'].map(s => `
         <button class="role-tab${s === scope ? ' active' : ''}" onclick="setRoleScope('${s}')">
-            ${SCOPE_TEXT[s].label}
+            ${scopeLabel(s)}
         </button>
     `).join('');
     const hint = document.getElementById('roleScopeHint');
     if (hint) {
         hint.textContent = isOwnerRoleEdit()
-            ? '「老板」是系统最高权限角色，数据范围固定为全部门店，不可修改'
-            : SCOPE_TEXT[scope].hint;
+            ? T('cashier.staff.ownerScopeFixed', null, '「老板」是系统最高权限角色，数据范围固定为全部门店，不可修改')
+            : (scope === 'all'
+                ? T('cashier.staff.scopeAllHint', null, '可跨门店查看与管理所有门店数据和操作日志')
+                : T('cashier.staff.scopeShopHint', null, '只能查看与管理自己所在门店的数据'));
     }
 }
 
@@ -589,7 +652,7 @@ function isOwnerRoleEdit() {
 
 function setRoleScope(scope) {
     if (isOwnerRoleEdit()) {
-        showToast('「老板」角色固定为全部门店，不可修改', 'error');
+        showToast(T('cashier.staff.ownerScopeDenied', null, '「老板」角色固定为全部门店，不可修改'), 'error');
         return;
     }
     App.roleEdit.scope = scope === 'all' ? 'all' : 'shop';
@@ -631,12 +694,12 @@ function newRole() {
 function renderRolePerms() {
     const state = App.roleEdit.perms || {};
     document.getElementById('rolePermGroups').innerHTML = permGroupsFor().map(g => `
-        <div class="perm-group-label">${g.label}</div>
+        <div class="perm-group-label">${groupLabel(g.label)}</div>
         ${g.items.map(p => `
             <div class="perm-item">
                 <div class="perm-info">
-                    <div class="perm-name">${p.name}${p.sensitive ? '<span class="sensitive-mark">敏感权限</span>' : ''}</div>
-                    <div class="perm-desc${p.sensitive ? ' sensitive' : ''}">${p.description}</div>
+                    <div class="perm-name">${permLabel(p)}${p.sensitive ? '<span class="sensitive-mark">' + T('cashier.staff.sensitive', null, '敏感权限') + '</span>' : ''}</div>
+                    <div class="perm-desc${p.sensitive ? ' sensitive' : ''}">${permDesc(p)}</div>
                 </div>
                 <label class="toggle">
                     <input type="checkbox" ${state[p.key] ? 'checked' : ''} onchange="toggleRolePerm('${p.key}', this.checked)">
@@ -657,12 +720,19 @@ function updateRoleOnCount() {
     const on = Object.values(App.roleEdit.perms || {}).filter(Boolean).length;
     document.getElementById('roleOnCount').textContent = on;
     document.getElementById('roleTotalCount').textContent = App.permList.length;
+    const countText = document.getElementById('roleCountText');
+    if (countText) {
+        countText.innerHTML = T('cashier.staff.roleDefaultCount', {
+            count: '<span id="roleOnCount">' + on + '</span>',
+            total: '<span id="roleTotalCount">' + App.permList.length + '</span>'
+        }, '该角色默认开启 ' + on + ' / ' + App.permList.length + ' 项');
+    }
 }
 
 function saveRole() {
     const name = document.getElementById('roleName').value.trim();
     if (!name) {
-        setFieldError('roleName', 'errRoleName', '请输入角色名称');
+        setFieldError('roleName', 'errRoleName', T('cashier.staff.roleNameRequired', null, '请输入角色名称'));
         return;
     }
     clearFieldError('roleName', 'errRoleName');
@@ -689,15 +759,16 @@ function saveRole() {
 }
 
 function deleteRole() {
-    if (!App.roleEdit.id) { showToast('请先选择要删除的角色', 'error'); return; }
+    if (!App.roleEdit.id) { showToast(T('cashier.staff.selectRoleFirst', null, '请先选择要删除的角色'), 'error'); return; }
     const role = App.roleList.find(r => r.id === App.roleEdit.id);
     if (!role) return;
-    if (role.isSystem) { showToast('系统内置角色不可删除', 'error'); return; }
+    if (role.isSystem) { showToast(T('cashier.staff.systemRoleProtected', null, '系统内置角色不可删除'), 'error'); return; }
     if (role.staffCount > 0) {
-        showToast(`还有 ${role.staffCount} 名员工使用该角色，请先调整他们的角色`, 'error');
+        showToast(T('cashier.staff.roleInUse', { count: role.staffCount }, '还有 ' + role.staffCount + ' 名员工使用该角色，请先调整他们的角色'), 'error');
         return;
     }
-    if (!confirm(`确定删除角色「${role.name}」吗？删除后不可恢复。`)) return;
+    if (!confirm(T('cashier.staff.deleteRoleConfirm', { name: roleLabel(role.name) },
+        '确定删除角色「' + roleLabel(role.name) + '」吗？删除后不可恢复。'))) return;
 
     addOpLog('删除角色', role.name, '删除自定义角色', 'danger');
     if (App.isWebView) {
@@ -706,7 +777,7 @@ function deleteRole() {
         App.roleList = App.roleList.filter(r => r.id !== role.id);
         App.roleEdit.id = 0;
         renderRoleManage();
-        showToast('角色已删除（模拟）', 'success');
+        showToast(T('cashier.staff.roleDeletedDemo', null, '角色已删除（模拟）'), 'success');
     }
 }
 
@@ -747,7 +818,7 @@ function applyRoleSaveLocally(payload) {
     refreshRoleDefaultsForStaff();
     renderRoleManage();
     renderAll();
-    showToast('角色已保存（模拟）', 'success');
+    showToast(T('cashier.staff.roleSavedDemo', null, '角色已保存（模拟）'), 'success');
 }
 
 // ===== 新建员工弹窗 =====
@@ -763,9 +834,9 @@ function openCreateStaff() {
     clearFieldError('nsPhone', 'errPhone');
 
     // 工号与初始密码由后端生成
-    document.getElementById('nsNo').value = '自动生成';
+    document.getElementById('nsNo').value = T('cashier.staff.autoGenerate', null, '自动生成');
     CreateForm.pwd = '';
-    document.getElementById('nsPwd').value = '提交后自动生成';
+    document.getElementById('nsPwd').value = T('cashier.staff.generatedAfterSubmit', null, '提交后自动生成');
 
     CreateForm.role = roleNames().includes('收银员') ? '收银员' : (roleNames()[0] || '');
     renderCreateRoleTabs();
@@ -782,7 +853,7 @@ function closeCreateStaff() {
 function renderCreateRoleTabs() {
     const el = document.getElementById('nsRoleTabs');
     el.innerHTML = roleNames().map(r =>
-        `<button class="role-tab${r === CreateForm.role ? ' active' : ''}" onclick="setCreateRole('${r}')">${r}</button>`
+        `<button class="role-tab${r === CreateForm.role ? ' active' : ''}" onclick="setCreateRole('${r}')">${roleLabel(r)}</button>`
     ).join('');
 }
 
@@ -817,20 +888,20 @@ function validateCreateForm() {
     const phone = document.getElementById('nsPhone').value.trim();
 
     if (!name) {
-        setFieldError('nsName', 'errName', '请输入员工姓名');
+        setFieldError('nsName', 'errName', T('cashier.staff.nameRequired', null, '请输入员工姓名'));
         ok = false;
     } else if (App.staffList.some(s => s.name === name && s.status === '启用')) {
-        setFieldError('nsName', 'errName', '已存在同名在职员工');
+        setFieldError('nsName', 'errName', T('cashier.staff.duplicateName', null, '已存在同名在职员工'));
         ok = false;
     } else {
         clearFieldError('nsName', 'errName');
     }
 
     if (!phone) {
-        setFieldError('nsPhone', 'errPhone', '请输入手机号');
+        setFieldError('nsPhone', 'errPhone', T('cashier.staff.phoneRequired', null, '请输入手机号'));
         ok = false;
     } else if (!/^1\d{10}$/.test(phone)) {
-        setFieldError('nsPhone', 'errPhone', '手机号格式不正确（11位数字）');
+        setFieldError('nsPhone', 'errPhone', T('cashier.staff.phoneInvalid', null, '手机号格式不正确（11位数字）'));
         ok = false;
     } else {
         clearFieldError('nsPhone', 'errPhone');
@@ -847,7 +918,9 @@ function submitCreateStaff() {
     const phone = document.getElementById('nsPhone').value.trim();
     const parttime = CreateForm.role === '收银员' && document.getElementById('nsParttime').checked;
 
-    addOpLog('提交新建', name, `角色：${parttime ? '兼职收银' : CreateForm.role}，等待后端创建`);
+    addOpLog('提交新建', name, T('cashier.staff.submittedCreate', { role: parttime
+        ? T('cashier.staff.parttimeCashier', null, '兼职收银')
+        : roleLabel(CreateForm.role) }, '角色：' + (parttime ? '兼职收银' : CreateForm.role) + '，等待后端创建'));
     App.creating = true;
 
     if (App.isWebView) {
@@ -869,7 +942,10 @@ function submitCreateStaff() {
 // 新建成功：重新拉库并提示真实工号/初始密码
 function onCreateSuccess(d) {
     closeCreateStaff();
-    showToast(d.message || `已创建员工，工号 ${d.employeeNo}，初始密码 ${d.initPwd}`, 'success', 4500);
+    showToast(d.message || T('cashier.staff.created', {
+        no: d.employeeNo,
+        password: d.initPwd
+    }, '已创建员工，工号 ' + d.employeeNo + '，初始密码 ' + d.initPwd), 'success', 4500);
     if (App.isWebView) {
         renderTableLoading();
         App.post({ action: 'staffList' });
@@ -877,7 +953,7 @@ function onCreateSuccess(d) {
         const parttime = CreateForm.role === '收银员' && document.getElementById('nsParttime').checked;
         App.staffList.push({
             id: Math.max(0, ...App.staffList.map(s => s.id)) + 1,
-            name: d.name || '新员工', phone: '—', no: d.employeeNo,
+            name: d.name || T('cashier.staff.newEmployee', null, '新员工'), phone: '—', no: d.employeeNo,
             role: CreateForm.role, lastLogin: '—', status: '启用', parttime
         });
         App.staffList.forEach(initPermStateFor);
@@ -892,7 +968,7 @@ function viewStaff(id) {
     const s = App.staffList.find(x => x.id === id);
     if (s) {
         addOpLog('查看账号', `${s.name}（${s.no}）`, '查看已停用账号');
-        showToast(`${s.name}（${s.no}）已停用，仅可查看`);
+        showToast(T('cashier.staff.viewDisabled', { name: s.name, no: s.no }, s.name + '（' + s.no + '）已停用，仅可查看'));
     }
 }
 
@@ -904,11 +980,12 @@ function toggleStaffStatus(id, target) {
         if (s.role === '店长') {
             const activeBoss = App.staffList.filter(x => x.role === '店长' && x.status === '启用').length;
             if (activeBoss <= 1) {
-                showToast('门店至少需要保留一位启用的店长', 'error');
+                showToast(T('cashier.staff.managerRequired', null, '门店至少需要保留一位启用的店长'), 'error');
                 return;
             }
         }
-        if (!confirm(`确定停用员工「${s.name}（${s.no}）」吗？停用后该账号将无法登录。`)) return;
+        if (!confirm(T('cashier.staff.disableConfirm', { name: s.name, no: s.no },
+            '确定停用员工「' + s.name + '（' + s.no + '）」吗？停用后该账号将无法登录。'))) return;
     }
 
     if (App.isWebView) {
@@ -925,8 +1002,8 @@ function toggleStaffStatus(id, target) {
         renderFilterTabs();
         updateHeaderCounts();
         showToast(target === '启用'
-            ? `已启用 ${s.name}（${s.no}），该账号可重新登录`
-            : `已停用 ${s.name}（${s.no}），该账号无法登录`, 'success');
+            ? T('cashier.staff.enabledToast', { name: s.name, no: s.no }, '已启用 ' + s.name + '（' + s.no + '），该账号可重新登录')
+            : T('cashier.staff.disabledToast', { name: s.name, no: s.no }, '已停用 ' + s.name + '（' + s.no + '），该账号无法登录'), 'success');
     }
 }
 
@@ -951,7 +1028,7 @@ function confirmResetPwd() {
     const pwd = document.getElementById('resetPwdInput').value.trim();
     const err = document.getElementById('errResetPwd');
     if (pwd.length < 6 || pwd.length > 20) {
-        err.textContent = '密码长度需为 6~20 位';
+        err.textContent = T('cashier.staff.passwordRange', null, '密码长度需为 6~20 位');
         err.classList.add('show');
         return;
     }
@@ -966,13 +1043,13 @@ function confirmResetPwd() {
             data: { employeeNo: s.no, newPwd: pwd, name: s.name, operatorNo: App.operatorNo(), device: App.deviceName() }
         });
     } else {
-        showToast(`已为 ${s.name} 设置自定义密码`, 'success', 4000);
+        showToast(T('cashier.staff.passwordSet', { name: s.name }, '已为 ' + s.name + ' 设置自定义密码'), 'success', 4000);
     }
 }
 
 // 员工账号只允许停用，不提供删除（历史遗留调用一并拦截）
 function deleteStaff() {
-    showToast('员工账号仅支持停用，不支持删除', 'error');
+    showToast(T('cashier.staff.deleteUnsupported', null, '员工账号仅支持停用，不支持删除'), 'error');
 }
 
 // ===== Toast =====
@@ -999,7 +1076,8 @@ App.onMessage((event) => {
                     App.post({ action: 'roleList' });   // 角色可能改名，员工也要重拉
                     App.post({ action: 'staffList' });
                 } else {
-                    showToast('保存失败：' + (msg.data?.message || '未知错误'), 'error');
+                    showToast(T('cashier.staff.saveFailed', { message: msg.data?.message || T('cashier.staff.unknownError', null, '未知错误') },
+                        '保存失败：' + (msg.data?.message || '未知错误')), 'error');
                 }
                 break;
 
@@ -1009,7 +1087,7 @@ App.onMessage((event) => {
                     App.roleEdit.id = 0;
                     App.post({ action: 'roleList' });
                 } else {
-                    showToast(msg.data?.message || '删除失败', 'error');
+                    showToast(msg.data?.message || T('cashier.staff.deleteFailed', null, '删除失败'), 'error');
                 }
                 break;
 
@@ -1031,7 +1109,8 @@ App.onMessage((event) => {
                 if (msg.data && msg.data.success) {
                     onCreateSuccess(msg.data);
                 } else {
-                    showToast('创建失败：' + (msg.data?.message || '未知错误'), 'error');
+                    showToast(T('cashier.staff.createFailed', { message: msg.data?.message || T('cashier.staff.unknownError', null, '未知错误') },
+                        '创建失败：' + (msg.data?.message || '未知错误')), 'error');
                 }
                 break;
 
@@ -1040,15 +1119,16 @@ App.onMessage((event) => {
                     App.post({ action: 'staffList' });
                     showToast(msg.data.message, 'success');
                 } else {
-                    showToast((msg.data?.message || '操作失败'), 'error');
+                    showToast((msg.data?.message || T('cashier.staff.operationFailed', null, '操作失败')), 'error');
                 }
                 break;
 
             case 'saveStaffPermissionsResult':
                 if (msg.data && msg.data.success) {
-                    showToast(msg.data.message || '权限已保存', 'success');
+                    showToast(msg.data.message || T('cashier.staff.permissionsSaved', null, '权限已保存'), 'success');
                 } else {
-                    showToast('保存失败：' + (msg.data?.message || '未知错误'), 'error');
+                    showToast(T('cashier.staff.saveFailed', { message: msg.data?.message || T('cashier.staff.unknownError', null, '未知错误') },
+                        '保存失败：' + (msg.data?.message || '未知错误')), 'error');
                 }
                 break;
 
@@ -1056,14 +1136,15 @@ App.onMessage((event) => {
                 if (msg.data && msg.data.success) {
                     showToast(msg.data.message, 'success', 4500);
                 } else {
-                    showToast('重置失败：' + (msg.data?.message || '未知错误'), 'error');
+                    showToast(T('cashier.staff.resetFailed', { message: msg.data?.message || T('cashier.staff.unknownError', null, '未知错误') },
+                        '重置失败：' + (msg.data?.message || '未知错误')), 'error');
                 }
                 App.pendingResetId = null;
                 break;
 
             // 员工账号不允许删除：即使收到删除结果也一律提示不支持
             case 'staffDeleteResult':
-                showToast((msg.data && msg.data.message) || '员工账号仅支持停用，不支持删除', 'error');
+                showToast((msg.data && msg.data.message) || T('cashier.staff.deleteUnsupported', null, '员工账号仅支持停用，不支持删除'), 'error');
                 break;
 
             // ---- 操作日志 ----
@@ -1076,7 +1157,7 @@ App.onMessage((event) => {
                     renderOpLogRows(msg.data.list || []);
                     renderOpLogPager(msg.data.total || 0, msg.data.page || 1, msg.data.pageSize || OPLOG_PAGE_SIZE);
                 } else {
-                    showToast('加载操作日志失败', 'error');
+                    showToast(T('cashier.staff.oplogFailed', null, '加载操作日志失败'), 'error');
                     renderOpLogRows([]);
                 }
                 break;
@@ -1086,7 +1167,7 @@ App.onMessage((event) => {
                     showToast(msg.data.message, 'success');
                     loadOpLog(1);
                 } else {
-                    showToast(msg.data?.message || '清空失败', 'error');
+                    showToast(msg.data?.message || T('cashier.staff.clearFailed', null, '清空失败'), 'error');
                 }
                 break;
         }
