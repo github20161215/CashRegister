@@ -28,6 +28,15 @@
 
     function $(id) { return document.getElementById(id); }
     function esc(s) { return App.escapeHtml(String(s == null ? '' : s)); }
+    function T(key, params, fallback) { return App.t(key, params, fallback); }
+    function typeLabel(type) {
+        var keys = { '小票机': 'receipt', '厨打机': 'kitchen', '标签机': 'label', '本机设备': 'pcDevice', '全部': 'all' };
+        return keys[type] ? T('cashier.printer.' + keys[type], null, type) : type;
+    }
+    function statusLabel(status) {
+        var keys = { '在线': 'statusOnline', '离线': 'statusOffline', '异常': 'statusError', '未知': 'statusUnknown' };
+        return keys[status] ? T('cashier.printer.' + keys[status], null, status) : status;
+    }
     function opNo() { return App.operatorNo(); }
     function opName() { return App.operatorName(); }
     function shopMeta() {
@@ -72,14 +81,16 @@
         var box = $('formStalls');
         if (!box) return;
         if (!state.stalls.length) {
-            box.innerHTML = '<span class="stall-none">暂无档口，可先到「档口管理」新增</span>';
+            box.innerHTML = '<span class="stall-none">' +
+                T('cashier.printer.noStalls', null, '暂无档口，可先到「档口管理」新增') + '</span>';
             return;
         }
         var on = boundStallIds(printerId);
         box.innerHTML = state.stalls.map(function (s) {
             var checked = on.indexOf(Number(s.id)) >= 0 ? ' checked' : '';
             var busy = (s.printerId && Number(s.printerId) !== Number(printerId))
-                ? '<i>（现绑 ' + esc(s.printerName || '其它设备') + '）</i>' : '';
+                ? '<i>' + T('cashier.printer.boundOther', { name: esc(s.printerName || T('cashier.printer.deviceList', null, '设备')) },
+                    '（现绑 ' + esc(s.printerName || '其它设备') + '）') + '</i>' : '';
             return '<label class="stall-chk"><input type="checkbox" value="' + s.id + '"' + checked + '>'
                 + esc(s.name) + busy + '</label>';
         }).join('');
@@ -150,31 +161,48 @@
         var cKitchen = all.filter(function (p) { return p.type === '厨打机'; }).length;
         var cLabel = all.filter(function (p) { return p.type === '标签机'; }).length;
 
-        setText('summary', '设备 ' + total + ' 台 · 在线 ' + online + ' 台'
-            + (bad.length ? ' · 离线/异常 ' + bad.length + ' 台' : '') + ' · 今日打印 ' + prints + ' 张');
+        setText('summary', T('cashier.printer.deviceSummary', {
+            total: total,
+            online: online,
+            offline: bad.length ? T('cashier.printer.offlineSuffix', { count: bad.length }, ' · 离线/异常 ' + bad.length + ' 台') : '',
+            prints: prints
+        }, '设备 ' + total + ' 台 · 在线 ' + online + ' 台 · 今日打印 ' + prints + ' 张'));
         setText('statTotal', total);
         setText('statOnline', online);
         setText('statOffline', bad.length);
         setText('statPrints', prints);
-        setText('statTypeSub', '小票机 ' + cReceipt + ' · 厨打机 ' + cKitchen + ' · 标签机 ' + cLabel);
+        setText('statTypeSub', T('cashier.printer.typeSummary', {
+            receipt: cReceipt,
+            kitchen: cKitchen,
+            label: cLabel
+        }, '小票机 ' + cReceipt + ' · 厨打机 ' + cKitchen + ' · 标签机 ' + cLabel));
         setText('statOnlineRate', total ? Math.round(online / total * 100) + '%' : '—');
 
         if (bad.length) {
             var p0 = bad[0];
-            setText('offlineDetail', p0.name + ' · ' + (p0.statusDetail || p0.status)
-                + (p0.offlineMinutes > 0 ? '（' + p0.offlineMinutes + ' 分钟）' : '')
-                + (bad.length > 1 ? ' 等 ' + bad.length + ' 台' : ''));
+            setText('offlineDetail', T('cashier.printer.offlineDevice', {
+                name: p0.name,
+                detail: p0.statusDetail || statusLabel(p0.status),
+                minutes: p0.offlineMinutes > 0
+                    ? T('cashier.printer.offlineMinutes', { count: p0.offlineMinutes }, '（' + p0.offlineMinutes + ' 分钟）') : '',
+                more: bad.length > 1
+                    ? T('cashier.printer.offlineMore', { count: bad.length }, ' 等 ' + bad.length + ' 台') : ''
+            }, p0.name + ' · ' + (p0.statusDetail || statusLabel(p0.status))));
         } else {
-            setText('offlineDetail', total ? '所有设备状态正常' : '暂无设备');
+            setText('offlineDetail', total
+                ? T('cashier.printer.allNormal', null, '所有设备状态正常')
+                : T('cashier.printer.noDevices', null, '暂无设备'));
         }
 
         setText('checkAtSub', state.checkedAt
-            ? '检测时间 ' + state.checkedAt.substring(11)
-            : '尚未检测，点右上角「全部检测」');
+            ? T('cashier.printer.checkedAt', { time: state.checkedAt.substring(11) }, '检测时间 ' + state.checkedAt.substring(11))
+            : T('cashier.printer.notCheckedHint', null, '尚未检测，点右上角「全部检测」'));
 
-        setText('listSub', '共 ' + filtered().length + ' 台'
-            + (state.showVirtual ? '' : '（已隐藏虚拟设备）')
-            + (state.detecting ? ' · 检测中…' : ''));
+        setText('listSub', T('cashier.printer.listSummary', {
+            count: filtered().length,
+            virtual: state.showVirtual ? '' : T('cashier.printer.hiddenVirtual', null, '（已隐藏虚拟设备）'),
+            detecting: state.detecting ? T('cashier.printer.detectingSuffix', null, ' · 检测中…') : ''
+        }, '共 ' + filtered().length + ' 台'));
     }
 
     function setText(id, t) { var el = $(id); if (el) el.textContent = t; }
@@ -188,7 +216,7 @@
                 : t === '本机设备' ? all.filter(function (p) { return p.source === 'pc'; }).length
                     : all.filter(function (p) { return p.type === t; }).length;
             var on = state.typeFilter === t ? ' active' : '';
-            return '<button class="tab' + on + '" data-t="' + esc(t) + '">' + esc(t) + ' ' + n + '</button>';
+            return '<button class="tab' + on + '" data-t="' + esc(t) + '">' + esc(typeLabel(t)) + ' ' + n + '</button>';
         }).join('');
         $('tabs').innerHTML = html;
         Array.prototype.forEach.call($('tabs').querySelectorAll('.tab'), function (b) {
@@ -222,11 +250,17 @@
 
         if (eff) {
             var conflict = manual && state.receiptSaved.toLowerCase() !== eff.toLowerCase();
-            txt.innerHTML = '收银机小票 / 钱箱使用：<b>' + esc(eff) + '</b>'
-                + '<span class="rb-mode">' + (manual ? '手动指定' : '自动挑选') + '</span>'
-                + (conflict ? '<span class="rb-warn">（指定的 ' + esc(state.receiptSaved) + ' 已不在本机，暂时回退）</span>' : '');
+            txt.innerHTML = T('cashier.printer.receiptUse', {
+                name: '<b>' + esc(eff) + '</b>'
+            }, '收银机小票 / 钱箱使用：<b>' + esc(eff) + '</b>')
+                + '<span class="rb-mode">' + (manual
+                    ? T('cashier.printer.manual', null, '手动指定')
+                    : T('cashier.printer.auto', null, '自动挑选')) + '</span>'
+                + (conflict ? '<span class="rb-warn">' +
+                    T('cashier.printer.receiptFallback', { name: esc(state.receiptSaved) },
+                        '（指定的 ' + esc(state.receiptSaved) + ' 已不在本机，暂时回退）') + '</span>' : '');
         } else {
-            txt.innerHTML = '本机没有可用的小票打印机，结账小票与钱箱将无法使用';
+            txt.innerHTML = T('cashier.printer.noReceipt', null, '本机没有可用的小票打印机，结账小票与钱箱将无法使用');
         }
 
         if (btn) btn.hidden = !manual;
@@ -238,8 +272,13 @@
         if (!box || !txt) return;
         box.hidden = false;
         var cloud = state.printMode === 'cloud';
-        txt.innerHTML = '打印链路：<b>' + (cloud ? 'PrintAgent 云打印' : '后端直连打印机') + '</b>'
-            + '<span class="rb-mode">' + (cloud ? '适用于在线后端 + 门店内网打印机' : '要求后端能直接访问打印机 IP') + '</span>';
+        txt.innerHTML = T('cashier.printer.printRoute', {
+            mode: '<b>' + (cloud
+                ? T('cashier.printer.cloudMode', null, 'PrintAgent 云打印')
+                : T('cashier.printer.directMode', null, '后端直连打印机')) + '</b>'
+        }, '打印链路') + '<span class="rb-mode">' + (cloud
+            ? T('cashier.printer.cloudRouteHint', null, '适用于在线后端 + 门店内网打印机')
+            : T('cashier.printer.directRouteHint', null, '要求后端能直接访问打印机 IP')) + '</span>';
         var directBtn = $('modeDirectBtn');
         var cloudBtn = $('modeCloudBtn');
         if (directBtn) directBtn.className = 'rb-btn' + (!cloud ? ' primary' : '');
@@ -250,14 +289,14 @@
         if (mode !== 'direct' && mode !== 'cloud') return;
         if (mode === state.printMode) return;
         var message = mode === 'cloud'
-            ? '切换为 PrintAgent 云打印？\n\n在线部署且打印机位于门店局域网时必须使用此模式。收银端必须保持运行并已绑定设备。'
-            : '切换为后端直连打印？\n\n只有后端服务器能直接访问打印机 IP:9100 时才可使用；云服务器通常无法访问门店内网。';
+            ? T('cashier.printer.switchCloud', null, '切换为 PrintAgent 云打印？')
+            : T('cashier.printer.switchDirect', null, '切换为后端直连打印？');
         if (!App.confirm(message)) return;
         App.post({ action: 'printerModeSave', data: { mode: mode, operatorNo: opNo() } });
     };
 
     window.clearReceipt = function () {
-        if (App.confirm('恢复为自动挑选小票打印机？\n\n之后会按「POS / 热敏 / 汉印」等关键词自动选择。')) {
+        if (App.confirm(T('cashier.printer.clearReceiptConfirm', null, '恢复为自动挑选小票打印机？'))) {
             App.post({ action: 'printerUseAsReceipt', data: { pcName: '', operatorNo: opNo() } });
         }
     };
@@ -275,7 +314,9 @@
     }
 
     function onCdSaveResult(d) {
-        App.toast(d.message || (d.success === false ? '保存失败' : '已保存'), d.success === false ? 'error' : 'success');
+        App.toast(d.message || (d.success === false
+            ? T('cashier.printer.saveFailed', null, '保存失败')
+            : T('cashier.printer.saved', null, '已保存')), d.success === false ? 'error' : 'success');
         if (d.success !== false) {
             $('cdTip').textContent = '';
             App.post({ action: 'customerDisplayConfigGet' });
@@ -290,11 +331,18 @@
         if (!cdCfg) { bar.hidden = true; return; }   // 没收到回执（旧宿主/浏览器调试）就整条隐藏
         bar.hidden = false;
         if (!cdCfg.enabled) {
-            txt.innerHTML = '顾客显示屏：<b>未启用</b>，结账金额不会展示给顾客';
+            txt.innerHTML = T('cashier.printer.noDisplay', null, '顾客显示屏：未启用，结账金额不会展示给顾客');
         } else {
-            txt.innerHTML = '顾客显示屏：<b>' + esc(cdCfg.port || '未配置') + '</b> · ' + cdCfg.baud + ' 波特率 · '
-                + (cdCfg.protocol === 'plain' ? '纯文本协议' : 'ESC/POS 客显协议')
-                + (cdPorts.indexOf(cdCfg.port) < 0 && cdCfg.port ? '<span class="rb-warn">（该串口本机未检测到）</span>' : '');
+            txt.innerHTML = T('cashier.printer.displayConfigured', {
+                port: '<b>' + esc(cdCfg.port || T('cashier.printer.notConfigured', null, '未配置')) + '</b>',
+                baud: cdCfg.baud,
+                protocol: cdCfg.protocol === 'plain'
+                    ? T('cashier.printer.plainProtocol', null, '纯文本协议')
+                    : T('cashier.printer.escposProtocol', null, 'ESC/POS 客显协议')
+            }, '顾客显示屏') +
+                (cdPorts.indexOf(cdCfg.port) < 0 && cdCfg.port
+                    ? '<span class="rb-warn">' + T('cashier.printer.portMissing', null, '（该串口本机未检测到）') + '</span>'
+                    : '');
         }
     }
 
@@ -330,30 +378,33 @@
     // ===================== 列表渲染 =====================
 
     function statusTag(p) {
-        if (!p.enabled) return '<span class="tag tag-disabled">停用</span>';
+        if (!p.enabled) return '<span class="tag tag-disabled">' + T('cashier.printer.statusDisabled', null, '停用') + '</span>';
         var map = { '在线': 'tag-online', '离线': 'tag-offline', '异常': 'tag-error', '未知': 'tag-unknown' };
-        return '<span class="tag ' + (map[p.status] || 'tag-unknown') + '">' + esc(p.status || '未知') + '</span>';
+        return '<span class="tag ' + (map[p.status] || 'tag-unknown') + '">' + esc(statusLabel(p.status || '未知')) + '</span>';
     }
 
     function metaLine(p) {
         var parts = [];
         parts.push(esc(p.connection || '—'));
-        if (p.pcName) parts.push('本机驱动 ' + esc(p.pcName));
+        if (p.pcName) parts.push(T('cashier.printer.localDriver', { name: esc(p.pcName) }, '本机驱动 ' + esc(p.pcName)));
         else if (p.address) parts.push(esc(p.address));
-        if (p.portName && p.portName !== p.pcName) parts.push('端口 ' + esc(p.portName));
+        if (p.portName && p.portName !== p.pcName) parts.push(T('cashier.printer.port', { name: esc(p.portName) }, '端口 ' + esc(p.portName)));
         if (p.paperSpec) parts.push(esc(p.paperSpec));
         if (p.extra) parts.push(esc(p.extra));
 
         var html = parts.join('<span class="sep">·</span>');
 
         var extra = [];
-        extra.push('今日打印 ' + (Number(p.todayPrints) || 0) + ' 张');
+        extra.push(T('cashier.printer.todayPrintsValue', { count: Number(p.todayPrints) || 0 },
+            '今日打印 ' + (Number(p.todayPrints) || 0) + ' 张'));
         if (p.enabled && (p.status === '离线' || p.status === '异常')) {
             if (p.statusDetail) extra.push('<span class="warn">' + esc(p.statusDetail) + '</span>');
-            if (p.offlineMinutes > 0) extra.push('<span class="warn">断连 ' + p.offlineMinutes + ' 分钟</span>');
+            if (p.offlineMinutes > 0) extra.push('<span class="warn">' +
+                T('cashier.printer.disconnected', { count: p.offlineMinutes }, '断连 ' + p.offlineMinutes + ' 分钟') + '</span>');
         }
-        if (p.jobCount > 0) extra.push('队列 ' + p.jobCount + ' 个作业');
-        if (p.lastCheckAt) extra.push('检测于 ' + esc(String(p.lastCheckAt).substring(11)));
+        if (p.jobCount > 0) extra.push(T('cashier.printer.queueJobs', { count: p.jobCount }, '队列 ' + p.jobCount + ' 个作业'));
+        if (p.lastCheckAt) extra.push(T('cashier.printer.checkedTime', { time: esc(String(p.lastCheckAt).substring(11)) },
+            '检测于 ' + esc(String(p.lastCheckAt).substring(11))));
 
         return html + '<br>' + extra.join('<span class="sep">·</span>');
     }
@@ -365,25 +416,25 @@
         var canSetReceipt = p.enabled && !!p.pcName && !isReceipt(p);
 
         if (canTest) {
-            b.push({ act: 'test', label: testing ? '打印中…' : '打印测试', cls: '', dis: testing || !!state.testingKey });
+            b.push({ act: 'test', label: testing ? T('cashier.printer.printing', null, '打印中…') : T('cashier.printer.printTest', null, '打印测试'), cls: '', dis: testing || !!state.testingKey });
         }
         if (p.enabled && (p.status === '离线' || p.status === '异常' || p.status === '未知') && p.source === 'db') {
-            b.push({ act: 'check', label: '重新检测', cls: '', dis: state.detecting });
+            b.push({ act: 'check', label: T('cashier.printer.recheck', null, '重新检测'), cls: '', dis: state.detecting });
         }
         if (canSetReceipt) {
-            b.push({ act: 'useAsReceipt', label: '设为收银小票机', cls: '' });
+            b.push({ act: 'useAsReceipt', label: T('cashier.printer.useAsReceipt', null, '设为收银小票机'), cls: '' });
         }
         if (p.source === 'db') {
             if (!p.enabled) {
-                b.push({ act: 'enable', label: '启用', cls: 'primary' });
+                b.push({ act: 'enable', label: T('cashier.printer.enable', null, '启用'), cls: 'primary' });
             } else {
-                if (!p.isDefault) b.push({ act: 'default', label: '设为默认', cls: '' });
-                b.push({ act: 'disable', label: '停用', cls: '' });
+                if (!p.isDefault) b.push({ act: 'default', label: T('cashier.printer.setAsDefault', null, '设为默认'), cls: '' });
+                b.push({ act: 'disable', label: T('cashier.printer.disable', null, '停用'), cls: '' });
             }
-            b.push({ act: 'edit', label: '设置', cls: '' });
-            b.push({ act: 'delete', label: '删除', cls: 'danger' });
+            b.push({ act: 'edit', label: T('cashier.printer.settings', null, '设置'), cls: '' });
+            b.push({ act: 'delete', label: T('cashier.printer.delete', null, '删除'), cls: 'danger' });
         } else {
-            b.push({ act: 'bind', label: '添加为设备', cls: 'primary' });
+            b.push({ act: 'bind', label: T('cashier.printer.bindDevice', null, '添加为设备'), cls: 'primary' });
         }
         return b;
     }
@@ -393,7 +444,8 @@
         var items = filtered();
         if (!items.length) {
             box.innerHTML = '<div class="empty-tip">'
-                + (state.loaded ? '没有符合条件的设备' : '读取设备列表…') + '</div>';
+                + (state.loaded ? T('cashier.printer.noMatch', null, '没有符合条件的设备')
+                    : T('cashier.printer.loadingDevices', null, '读取设备列表…')) + '</div>';
             return;
         }
 
@@ -405,13 +457,13 @@
             if (p.source === 'pc' && !p.bound) cls += ' unbound';
 
             var tags = statusTag(p);
-            if (isReceipt(p)) tags += '<span class="tag tag-receipt">收银小票机</span>';
-            if (p.isDefault) tags += '<span class="tag tag-default">默认设备</span>';
+            if (isReceipt(p)) tags += '<span class="tag tag-receipt">' + T('cashier.printer.receiptBadge', null, '收银小票机') + '</span>';
+            if (p.isDefault) tags += '<span class="tag tag-default">' + T('cashier.printer.defaultBadge', null, '默认设备') + '</span>';
             var boundN = boundStallIds(p.id).length;
-            if (boundN) tags += '<span class="tag tag-stall">关联 ' + boundN + ' 档口</span>';
-            if (p.source === 'pc') tags += '<span class="tag tag-pc">本机</span>';
-            if (p.isVirtual) tags += '<span class="tag tag-virtual">虚拟</span>';
-            if (p.source === 'pc' && !p.bound) tags += '<span class="tag tag-unbound">未接入</span>';
+            if (boundN) tags += '<span class="tag tag-stall">' + T('cashier.printer.stallBadge', { count: boundN }, '关联 ' + boundN + ' 档口') + '</span>';
+            if (p.source === 'pc') tags += '<span class="tag tag-pc">' + T('cashier.printer.pcBadge', null, '本机') + '</span>';
+            if (p.isVirtual) tags += '<span class="tag tag-virtual">' + T('cashier.printer.virtualBadge', null, '虚拟') + '</span>';
+            if (p.source === 'pc' && !p.bound) tags += '<span class="tag tag-unbound">' + T('cashier.printer.unboundBadge', null, '未接入') + '</span>';
 
             var icon = p.isVirtual ? '📄' : (p.type === '标签机' ? '🏷️' : (p.type === '厨打机' ? '🍳' : '🖨️'));
 
@@ -452,24 +504,25 @@
         else if (act === 'edit') openForm(key);
         else if (act === 'bind') openForm('', p.pcName || p.name);
         else if (act === 'useAsReceipt') {
-            if (App.confirm('把「' + (p.pcName || p.name) + '」设为收银机小票机？\n\n'
-                + '收银机的结账小票与钱箱都将使用这台打印机（需要本机已装好该打印机驱动）。')) {
+            if (App.confirm(T('cashier.printer.setReceiptConfirm', { name: p.pcName || p.name },
+                '把「' + (p.pcName || p.name) + '」设为收银机小票机？'))) {
                 App.post({ action: 'printerUseAsReceipt', data: { pcName: p.pcName || '', operatorNo: opNo() } });
             }
         } else if (act === 'default') {
-            if (App.confirm('把「' + p.name + '」设为默认设备？\n'
-                + '默认设备用于远程打印（老板助手日志、网口设备测试页）的自动选择。\n'
-                + '注意：收银机结账小票 / 钱箱用哪台，请用「设为收银小票机」。')) {
+            if (App.confirm(T('cashier.printer.setDefaultConfirm', { name: p.name },
+                '把「' + p.name + '」设为默认设备？'))) {
                 App.post({ action: 'printerSetDefault', data: { id: p.id, operatorNo: opNo() } });
             }
         } else if (act === 'disable') {
-            if (App.confirm('确定停用「' + p.name + '」？\n停用后该设备不再参与打印与检测。')) {
+            if (App.confirm(T('cashier.printer.disableConfirm', { name: p.name },
+                '确定停用「' + p.name + '」？'))) {
                 App.post({ action: 'printerToggle', data: { id: p.id, enabled: false, operatorNo: opNo() } });
             }
         } else if (act === 'enable') {
             App.post({ action: 'printerToggle', data: { id: p.id, enabled: true, operatorNo: opNo() } });
         } else if (act === 'delete') {
-            if (App.confirm('确定删除「' + p.name + '」？\n该操作不可撤销，删除后需重新添加。')) {
+            if (App.confirm(T('cashier.printer.deleteConfirm', { name: p.name },
+                '确定删除「' + p.name + '」？'))) {
                 App.post({ action: 'printerDelete', data: { id: p.id, operatorNo: opNo() } });
             }
         }
@@ -520,7 +573,9 @@
         var b = $('detectBtn');
         if (!b) return;
         b.disabled = state.detecting;
-        b.textContent = state.detecting ? '检测中…' : '↻ 全部检测';
+        b.textContent = state.detecting
+            ? T('cashier.printer.detecting', null, '检测中…')
+            : '↻ ' + T('cashier.printer.detectAll', null, '全部检测');
     }
 
     // ===================== 表单（新增 / 编辑） =====================
@@ -531,7 +586,9 @@
 
         var p = key ? byKey(key) : null;
 
-        $('formTitle').textContent = p ? '设置设备' : '添加设备';
+        $('formTitle').textContent = p
+            ? T('cashier.printer.editDevice', null, '设置设备')
+            : T('cashier.printer.addDevice', null, '添加设备');
         $('formName').value = p ? (p.name || '') : (presetPc || '');
         $('formType').value = p && TYPES.indexOf(p.type) > 0 ? p.type : '小票机';
         $('formConn').value = p ? (p.connection === '网口' ? '网口' : (p.connection === '蓝牙' ? '蓝牙' : 'USB')) : 'USB';
@@ -555,7 +612,8 @@
         var sel = $('formLocal');
         var names = state.pcNames || [];
         if (!names.length) {
-            sel.innerHTML = '<option value="">（未检测到本机打印机）</option>';
+            sel.innerHTML = '<option value="">' +
+                T('cashier.printer.localEmpty', null, '（未检测到本机打印机）') + '</option>';
             return;
         }
         sel.innerHTML = names.map(function (n) {
@@ -563,7 +621,8 @@
             return '<option value="' + esc(n) + '"' + s + '>' + esc(n) + '</option>';
         }).join('');
         if (selected && names.indexOf(selected) < 0) {
-            sel.innerHTML += '<option value="' + esc(selected) + '" selected>' + esc(selected) + '（已不在本机）</option>';
+            sel.innerHTML += '<option value="' + esc(selected) + '" selected>' + esc(selected) +
+                T('cashier.printer.noLongerLocal', null, '（已不在本机）') + '</option>';
         }
     }
 
@@ -572,9 +631,9 @@
         $('grpLocal').hidden = conn !== 'USB';
         $('grpNet').hidden = conn === 'USB';
         if (conn === '网口') {
-            $('formAddress').placeholder = '如 192.168.1.143:9100（不填端口默认 9100）';
+            $('formAddress').placeholder = T('cashier.printer.addressPlaceholder', null, '如 192.168.1.143:9100（不填端口默认 9100）');
         } else if (conn === '蓝牙') {
-            $('formAddress').placeholder = '如 MAC 3C:2E:FF:1A';
+            $('formAddress').placeholder = 'MAC: 3C:2E:FF:1A';
         }
     };
 
@@ -601,10 +660,10 @@
         };
 
         var err = '';
-        if (!dto.name) err = '请填写设备名称';
-        else if (conn === 'USB' && !dto.localName) err = '请选择该设备对应的本机打印机';
-        else if (conn === '网口' && !/^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(dto.address)) err = '请填写合法的 IP 或 IP:端口';
-        else if (conn === '蓝牙' && !dto.address) err = '请填写蓝牙设备地址';
+        if (!dto.name) err = T('cashier.printer.deviceNameRequired', null, '请填写设备名称');
+        else if (conn === 'USB' && !dto.localName) err = T('cashier.printer.localRequired', null, '请选择该设备对应的本机打印机');
+        else if (conn === '网口' && !/^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(dto.address)) err = T('cashier.printer.ipInvalid', null, '请填写合法的 IP 或 IP:端口');
+        else if (conn === '蓝牙' && !dto.address) err = T('cashier.printer.bluetoothRequired', null, '请填写蓝牙设备地址');
 
         if (err) {
             $('formTip').textContent = err;
