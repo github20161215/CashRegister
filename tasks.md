@@ -6490,12 +6490,12 @@ PASS=238 FAIL=0
 
 当前线上 `cr-php` 仍需重建镜像后确认 `intl` 实际加载；本地不能构建 Docker 镜像。
 
-### 84.3 尚未完成
+### 84.3 第 1 批结束时的后续项
 
-- 许可证导入仓储、`DatabaseLicenseProvider`、设备席位服务和 `LicenseGate` 尚未接线。
-- H5 QR Session 数据表已建契约，但生成、验证和清理服务尚未实现。
+- 许可证导入仓储、`DatabaseLicenseProvider` 和设备席位服务已由 §84.4 完成。
+- H5 QR Session 生成、验证和清理服务已由 §84.5 完成。
 - 供应商控制面网络服务、试用外部台账和许可证状态 UI 尚未实现。
-- 未启用 `LICENSE_ENFORCEMENT`，现有生产业务行为没有改变。
+- `LicenseGate` 尚未接线；未启用 `LICENSE_ENFORCEMENT`，现有生产业务行为没有改变。
 
 ### 84.4 第 2 批：许可证仓储与席位
 
@@ -6523,3 +6523,26 @@ PASS=238 FAIL=0
 | 合计 | **PASS=10 FAIL=0** |
 
 第 2 批仍未接线到 `TblgoodsController::beforeAction`，因此现网业务行为不变。
+
+### 84.5 第 3 批：H5 桌台凭据与 Session
+
+已完成：
+
+- `TokenCipher`：AES-256-GCM、keyVersion 和轮换。
+- `TableQrService`：QR token 生成、哈希查询、加密重印、轮换。
+- `H5SessionService`：门店/桌台绑定、旧订单恢复、orderKey 支付校验、过期清理。
+- `tools/h5-session-tests.php`。
+
+验证结果：
+
+| 项目 | 结果 |
+|---|---|
+| TokenCipher 加解密、篡改拒绝、旧 keyVersion | PASS |
+| QR token 解析、密文重印、轮换失效 | PASS |
+| H5 Session 创建、旧 session 有效期 | PASS |
+| 已有订单和 orderKey 绑定 | PASS |
+| 同订单支付、跨订单/错误 orderKey 拒绝 | PASS |
+| 过期会话清理 | PASS |
+| 合计 | **PASS=13 FAIL=0** |
+
+尚未接线到真实 H5 控制器；LicenseGate 和路由执行仍待下一批。
