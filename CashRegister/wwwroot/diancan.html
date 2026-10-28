@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>点餐</title>
+    <title data-i18n="cashier.dining.title">点餐</title>
     <link rel="stylesheet" href="diancan.css">
 </head>
 <body>
@@ -11,20 +11,20 @@
         <!-- 顶栏 -->
         <header class="topbar">
             <button class="btn-back" onclick="goBack()">←</button>
-            <span class="page-title" id="pageTitle">点餐</span>
-            <span class="table-info" id="tableInfo">当前桌台 —</span>
+            <span class="page-title" id="pageTitle" data-i18n="cashier.dining.title">点餐</span>
+            <span class="table-info" id="tableInfo" data-i18n="cashier.dining.currentTable" data-i18n-params='{"table":"—"}'>当前桌台 —</span>
             <div class="top-actions">
                 <button class="btn-ghost" onclick="goHome()">
-                    <span class="ic">⌂</span> 返回桌面
+                    <span class="ic">⌂</span> <span data-i18n="cashier.dining.home">返回桌面</span>
                 </button>
                 <button class="btn-ghost" onclick="openMember()">
-                    <span class="ic">👤</span> 会员
+                    <span class="ic">👤</span> <span data-i18n="cashier.dining.member">会员</span>
                 </button>
                 <button class="btn-ghost" onclick="openRemark()">
-                    <span class="ic">✏️</span> 整单备注
+                    <span class="ic">✏️</span> <span data-i18n="cashier.dining.remark">整单备注</span>
                 </button>
                 <button class="btn-ghost" onclick="printReceipt()">
-                    <span class="ic">🖨</span> 打印
+                    <span class="ic">🖨</span> <span data-i18n="cashier.dining.print">打印</span>
                 </button>
             </div>
         </header>
@@ -40,12 +40,12 @@
                 <div class="search-bar">
                     <div class="search-box">
                         <span class="search-ic">🔍</span>
-                        <input type="text" id="searchInput" placeholder="输入菜品首字或拼音搜菜...">
+                        <input type="text" id="searchInput" placeholder="输入菜品首字或拼音搜菜..." data-i18n-placeholder="cashier.dining.searchPlaceholder">
                     </div>
                     <div class="tabs" id="tagTabs">
-                        <button class="tab on" data-tag="全部">全部</button>
-                        <button class="tab" data-tag="招牌">招牌</button>
-                        <button class="tab" data-tag="新品">新品</button>
+                        <button class="tab on" data-tag="全部" data-i18n="cashier.dining.all">全部</button>
+                        <button class="tab" data-tag="招牌" data-i18n="cashier.dining.featured">招牌</button>
+                        <button class="tab" data-tag="新品" data-i18n="cashier.dining.new">新品</button>
                     </div>
                 </div>
                 <div id="productGrid" class="product-grid"></div>
@@ -57,7 +57,7 @@
                     <div class="table-box" id="ohTableNo">—</div>
                     <div class="table-detail">
                         <div class="line1">
-                            <span id="ohLine1">堂食</span>
+                            <span id="ohLine1" data-i18n="cashier.dining.dineIn">堂食</span>
                             <span class="badge-green" id="ohBadge" hidden>已下单 0 道 · 已送后厨</span>
                         </div>
                         <div class="line2" id="ohLine2">单号 —</div>
@@ -67,39 +67,39 @@
                 <div class="panel-scroll">
                     <div id="orderedSection" hidden>
                         <div class="section-head">
-                            <span class="section-title gray">已下单（勾选可催菜 / 退菜）</span>
+                            <span class="section-title gray" data-i18n="cashier.dining.orderedSection">已下单（勾选可催菜 / 退菜）</span>
                             <span class="ordered-tools">
-                                <button class="mini-btn" id="btnRush" onclick="rushSelected()" disabled>催菜</button>
-                                <button class="mini-btn danger" id="btnReturn" onclick="returnSelected()" disabled>退菜</button>
+                                <button class="mini-btn" id="btnRush" onclick="rushSelected()" disabled data-i18n="cashier.dining.rush">催菜</button>
+                                <button class="mini-btn danger" id="btnReturn" onclick="returnSelected()" disabled data-i18n="cashier.dining.returnDish">退菜</button>
                             </span>
                         </div>
                         <div id="orderedList"></div>
                     </div>
 
-                    <div class="section-title orange" id="newSectionTitle" hidden>新加 · 待下单（可增减 / 删除）</div>
+                    <div class="section-title orange" id="newSectionTitle" hidden data-i18n="cashier.dining.newAdded">新加 · 待下单（可增减 / 删除）</div>
                     <div id="giftBar" class="gift-bar" hidden></div>
                     <div id="cartList"></div>
                 </div>
 
                 <div class="order-footer">
                     <div class="summary-line gray">
-                        <span>已下单（不重复结算）</span><span id="orderedAmount">¥0.00</span>
+                        <span data-i18n="cashier.dining.orderedAmount">已下单（不重复结算）</span><span id="orderedAmount">¥0.00</span>
                     </div>
                     <div class="summary-line orange">
                         <span id="newLabel">本次点菜（0 项 / 0 件）</span><span id="newAmount">¥0.00</span>
                     </div>
                     <div class="total-line">
-                        <span>整单合计</span><span id="totalAmount" class="total-price">¥0.00</span>
+                        <span data-i18n="cashier.dining.total">整单合计</span><span id="totalAmount" class="total-price">¥0.00</span>
                     </div>
                     <div class="more-row">
-                        <button class="btn-mini-ghost" onclick="goQuickPay()" title="不点菜，直接输金额收款">💳 直接收款</button>
-                        <button class="btn-mini-ghost" id="btnMore" onclick="toggleMore()">⋯ 更多操作</button>
+                        <button class="btn-mini-ghost" onclick="goQuickPay()" title="不点菜，直接输金额收款">💳 <span data-i18n="cashier.dining.directPay">直接收款</span></button>
+                        <button class="btn-mini-ghost" id="btnMore" onclick="toggleMore()">⋯ <span data-i18n="cashier.dining.moreActions">更多操作</span></button>
                     </div>
                     <div id="moreMenu" class="more-menu" hidden>
-                        <button id="btnMoveTable" onclick="pickTable('move')">转台</button>
-                        <button id="btnMergeTable" onclick="pickTable('merge')">并台</button>
-                        <button id="btnCancelOrder" onclick="cancelOrder()">撤台（整单作废）</button>
-                        <button onclick="printPrebill()">打印预结单</button>
+                        <button id="btnMoveTable" onclick="pickTable('move')" data-i18n="cashier.dining.moveTable">转台</button>
+                        <button id="btnMergeTable" onclick="pickTable('merge')" data-i18n="cashier.dining.mergeTable">并台</button>
+                        <button id="btnCancelOrder" onclick="cancelOrder()" data-i18n="cashier.dining.cancelTable">撤台（整单作废）</button>
+                        <button onclick="printPrebill()" data-i18n="cashier.dining.printPrebill">打印预结单</button>
                     </div>
                     <div class="footer-btns">
                         <button class="btn-ghost2" id="btnCheckout" onclick="goPay()">去结账 · ¥0.00</button>
@@ -113,15 +113,15 @@
     <!-- 规格 / 加料 / 做法 统一弹窗（规格与加料决定价格，做法只作备注） -->
     <div id="specMask" class="mask" hidden>
         <div class="dialog spec-dialog">
-            <div class="dialog-title">规格与做法 <span id="specItemName" class="sub"></span></div>
+            <div class="dialog-title"><span data-i18n="cashier.dining.specTitle">规格与做法</span> <span id="specItemName" class="sub"></span></div>
             <div class="size-groups" id="specPickGroups"></div>
-            <div class="size-gname">快捷做法 <span class="size-req">可选 · 仅写入备注</span></div>
+            <div class="size-gname"><span data-i18n="cashier.dining.quickTaste">快捷做法</span> <span class="size-req" data-i18n="cashier.dining.optionalRemark">可选 · 仅写入备注</span></div>
             <div class="spec-tags" id="specTags"></div>
-            <input type="text" id="specInput" class="dialog-input" maxlength="50" placeholder="其他要求，如：微辣·免葱">
+            <input type="text" id="specInput" class="dialog-input" maxlength="50" placeholder="其他要求，如：微辣·免葱" data-i18n-placeholder="cashier.dining.specPlaceholder">
             <div class="size-summary" id="specSummary"></div>
             <div class="dialog-btns">
-                <button class="btn-plain" onclick="closeModal('specMask')">取消</button>
-                <button class="btn-primary" id="specOkBtn" onclick="confirmSpecPick()">加入待下单</button>
+                <button class="btn-plain" onclick="closeModal('specMask')" data-i18n="cashier.dining.cancel">取消</button>
+                <button class="btn-primary" id="specOkBtn" onclick="confirmSpecPick()" data-i18n="cashier.dining.add">加入待下单</button>
             </div>
         </div>
     </div>
@@ -129,12 +129,12 @@
     <!-- 套餐选菜弹窗（按分组 N 选 M） -->
     <div id="comboMask" class="mask" hidden>
         <div class="dialog">
-            <div class="dialog-title">套餐选菜 <span id="comboItemName" class="sub"></span></div>
+            <div class="dialog-title"><span data-i18n="cashier.dining.comboTitle">套餐选菜</span> <span id="comboItemName" class="sub"></span></div>
             <div class="size-groups" id="comboGroups"></div>
             <div class="size-summary" id="comboSummary"></div>
             <div class="dialog-btns">
-                <button class="btn-plain" onclick="closeModal('comboMask')">取消</button>
-                <button class="btn-primary" onclick="confirmComboPick()">加入待下单</button>
+                <button class="btn-plain" onclick="closeModal('comboMask')" data-i18n="cashier.dining.cancel">取消</button>
+                <button class="btn-primary" onclick="confirmComboPick()" data-i18n="cashier.dining.add">加入待下单</button>
             </div>
         </div>
     </div>
@@ -142,12 +142,12 @@
     <!-- 整单备注弹窗 -->
     <div id="remarkMask" class="mask" hidden>
         <div class="dialog">
-            <div class="dialog-title">整单备注</div>
+            <div class="dialog-title" data-i18n="cashier.dining.remark">整单备注</div>
             <textarea id="remarkInput" class="dialog-textarea" maxlength="200"
-                placeholder="如：客人赶时间请加快上菜 / 免辣整单等"></textarea>
+                placeholder="如：客人赶时间请加快上菜 / 免辣整单等" data-i18n-placeholder="cashier.dining.remarkPlaceholder"></textarea>
             <div class="dialog-btns">
-                <button class="btn-plain" onclick="closeModal('remarkMask')">取消</button>
-                <button class="btn-primary" onclick="saveRemark()">保存备注</button>
+                <button class="btn-plain" onclick="closeModal('remarkMask')" data-i18n="cashier.dining.cancel">取消</button>
+                <button class="btn-primary" onclick="saveRemark()" data-i18n="cashier.dining.saveRemark">保存备注</button>
             </div>
         </div>
     </div>
@@ -155,10 +155,10 @@
     <!-- 转台 / 并台：目标桌台选择 -->
     <div id="pickMask" class="mask" hidden>
         <div class="dialog">
-            <div class="dialog-title" id="pickTitle">选择目标桌台</div>
+            <div class="dialog-title" id="pickTitle" data-i18n="cashier.dining.pickTable">选择目标桌台</div>
             <div class="pick-list" id="pickList"></div>
             <div class="dialog-btns">
-                <button class="btn-plain" onclick="closeModal('pickMask')">取消</button>
+                <button class="btn-plain" onclick="closeModal('pickMask')" data-i18n="cashier.dining.cancel">取消</button>
             </div>
         </div>
     </div>
@@ -166,11 +166,11 @@
     <!-- 通用确认（退菜 / 撤台） -->
     <div id="confirmMask" class="mask" hidden>
         <div class="dialog">
-            <div class="dialog-title" id="confirmTitle">确认</div>
+            <div class="dialog-title" id="confirmTitle" data-i18n="cashier.dining.confirm">确认</div>
             <div class="confirm-text" id="confirmText"></div>
             <div class="dialog-btns">
-                <button class="btn-plain" onclick="closeModal('confirmMask')">取消</button>
-                <button class="btn-primary" id="confirmOk" onclick="confirmYes()">确定</button>
+                <button class="btn-plain" onclick="closeModal('confirmMask')" data-i18n="cashier.dining.cancel">取消</button>
+                <button class="btn-primary" id="confirmOk" onclick="confirmYes()" data-i18n="cashier.dining.confirm">确定</button>
             </div>
         </div>
     </div>
@@ -178,14 +178,14 @@
     <!-- 退菜授权：收银员输退菜密码（店长/管理员免密） -->
     <div id="pwdMask" class="mask" hidden>
         <div class="dialog">
-            <div class="dialog-title">退菜授权<span class="sub">需退菜密码</span></div>
+            <div class="dialog-title"><span data-i18n="cashier.dining.returnAuth">退菜授权</span><span class="sub" data-i18n="cashier.dining.returnPassword">需退菜密码</span></div>
             <div class="pwd-tip" id="pwdTip"></div>
             <input id="pwdInput" class="dialog-input pwd-input" type="password"
-                   inputmode="numeric" maxlength="8" autocomplete="off" placeholder="退菜密码" />
+                   inputmode="numeric" maxlength="8" autocomplete="off" placeholder="退菜密码" data-i18n-placeholder="cashier.dining.passwordPlaceholder" />
             <div class="pwd-err" id="pwdErr" hidden></div>
             <div class="dialog-btns">
-                <button class="btn-plain" onclick="closePwdModal()">取消</button>
-                <button class="btn-primary" onclick="submitReturnPwd()">确定</button>
+                <button class="btn-plain" onclick="closePwdModal()" data-i18n="cashier.dining.cancel">取消</button>
+                <button class="btn-primary" onclick="submitReturnPwd()" data-i18n="cashier.dining.confirm">确定</button>
             </div>
         </div>
     </div>
