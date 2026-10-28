@@ -141,6 +141,7 @@ namespace CashRegister
     public class TableOrderItemDto
     {
         public int Id { get; set; }
+        public int OrderId { get; set; }                       // 明细所属订单（并台时用于催菜分区校验）
         public int ProductId { get; set; }
         public string Name { get; set; } = string.Empty;
         public double Price { get; set; }

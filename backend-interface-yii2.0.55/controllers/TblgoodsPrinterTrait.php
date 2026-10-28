@@ -868,6 +868,10 @@ trait TblgoodsPrinterTrait
 		if ($requestId === '' || strlen($requestId) > 64) {
 			return $this->clientActionError(400, 'E_PARAM_INVALID', 'requestId 缺失或超长（上限 64）');
 		}
+		if (substr($requestId, -4) !== '#evt' || substr($requestId, -8) === '#kds#evt') {
+			return $this->clientActionError(400, 'E_REQUEST_ID_INVALID',
+				'无票 print-event 的 requestId 必须使用 <base>#evt 域');
+		}
 
 		$bizRef = (array)($data['bizRef'] ?? []);
 		$orderId = (int)($bizRef['orderId'] ?? 0);

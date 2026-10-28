@@ -73,6 +73,7 @@ namespace CashRegister
 
             Console.WriteLine("== WP-08 载荷/台账/打印代理真实行为测试 ==");
             TestReceiptJsonDeserialization();
+            TestTableOrderItemOrderIdRoundtrip();
             TestLocalPayloadRejectsBase64();
             TestNetPayloadBase64Roundtrip();
             TestPayloadGuard();
@@ -227,6 +228,32 @@ namespace CashRegister
                 && settle.Summary[0].Label == "合计" && settle.Summary[0].Value == "9.00");
             Check("V-1b footer/pickupNo 映射", settle != null && settle.Footer == "谢谢光临，欢迎再来！"
                 && settle.PickupNo == "021");
+        }
+
+        /// <summary>
+        /// C49-06：后端明细的 orderId 必须经 C# DTO 反序列化，再由 Form1 同口径 camelCase
+        /// 序列化回 WebView；任一环节丢字段，混合催菜都无法按真实订单分区。
+        /// </summary>
+        private static void TestTableOrderItemOrderIdRoundtrip()
+        {
+            const string json = "{\"success\":true,\"data\":{\"order\":{\"id\":900}," +
+                "\"items\":[{\"id\":77,\"orderId\":901,\"productId\":5,\"name\":\"测试菜\"," +
+                "\"qty\":1,\"ticketId\":0}]}}";
+            var dto = JsonSerializer.Deserialize<TableOrderDetailResponseDto>(
+                json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            Check("C49-06 C# DTO 反序列化保留明细 orderId",
+                dto?.Data?.Items.Count == 1 && dto.Data.Items[0].OrderId == 901,
+                "orderId=" + (dto?.Data?.Items.FirstOrDefault()?.OrderId ?? -1));
+
+            var webJson = JsonSerializer.Serialize(dto, new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            });
+            using var doc = JsonDocument.Parse(webJson);
+            var item = doc.RootElement.GetProperty("data").GetProperty("items")[0];
+            Check("C49-06 C# → WebView 序列化仍含 camelCase orderId",
+                item.TryGetProperty("orderId", out var oid) && oid.GetInt32() == 901,
+                item.ToString());
         }
 
         // ==================== ② local 载荷禁止 base64 ====================

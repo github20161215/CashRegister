@@ -2098,6 +2098,9 @@ try {
                 $badPrintBodies11 = [
                     ['name' => 'requestId 缺失', 'patch' => function ($b) { unset($b['requestId']); return $b; }],
                     ['name' => 'requestId 超长', 'patch' => function ($b) { $b['requestId'] = str_repeat('x', 65); return $b; }],
+                    ['name' => 'requestId 使用了 KDS 域', 'patch' => function ($b) {
+                        $b['requestId'] = 'pos_test_kds#kds#evt'; return $b;
+                    }],
                     ['name' => 'eventType 非 rush', 'patch' => function ($b) { $b['eventType'] = 'make'; return $b; }],
                     ['name' => '超过 200 行', 'patch' => function ($b) {
                         $b['lines'] = [];

@@ -6240,8 +6240,67 @@ PASS=238 FAIL=0
 ### 80.9 状态
 
 - **M5：修复后重新 PASS。**
+- §80 之后 Claude 第二轮复审发现 C49-06 的 C# DTO 断链；M5 再次打开，
+  最终状态以 §81 为准。
 - C49-01：关闭。
 - C49-02、C49-03、C49-04、C49-05、C49-06、C49-08、C49-09（除产品接口取舍）：
   已完成可执行修复或测试补强。
 - 物理设备联调仍未执行。
 - 本轮未 push、未发布。
+
+---
+
+## 81. 2026-10-28 Claude 第二轮复审 C49-06 与 M5 最终收口
+
+### 81.1 结论
+
+- Claude 对 C49-06 的判断**成立**：后端明细已下发 `orderId`，但
+  `CashRegister/Dtos.cs::TableOrderItemDto` 没有该属性，C# 反序列化时会静默丢弃。
+- 结果是页面 `it.orderId` 恒为 `undefined`，跨订单选择检查不生效，`orderId`
+  回落 `state.order.id`；并台组从店无票明细催菜会被服务端拒绝，而不是前端明确拦截。
+- §80 的 M5 “PASS”因此不能作为最终状态。
+
+### 81.2 修复
+
+| 项 | 修复 |
+|---|---|
+| C49-06 DTO 断链 | `TableOrderItemDto` 新增 `OrderId`，保留后端明细所属订单 |
+| C# → WebView 回传 | 新增真实 `System.Text.Json` 往返测试：后端 JSON → DTO → camelCase WebView JSON |
+| requestId 域伪造 | `print-event` 强制 `<base>#evt`，显式拒绝 `<base>#kds#evt` |
+| 文档旧口径 | 契约修订记录同步为 KDS `#kds#evt`、print-event `#evt`、base 上限 56 |
+
+### 81.3 验证结果
+
+| 测试 | 结果 |
+|---|---|
+| `tools/PrintPayloadTests` | **PASS=249 FAIL=0** |
+| C49-06 后端 JSON → C# DTO | PASS，`orderId=901` |
+| C49-06 C# → WebView camelCase JSON | PASS，仍含 `orderId=901` |
+| `scripts/smoke.php` | **PASS=239 FAIL=0** |
+| `scripts/test_m5_gates.php` | **PASS=5 FAIL=0** |
+| `tools/idempotency-core-tests.js` | **PASS=54 FAIL=0** |
+| `tools/spec-core-tests.js` | **PASS=68 FAIL=0** |
+| net6.0-windows / net8.0-windows | 0 错误 |
+
+新增 smoke 负向：
+
+- `requestId` 使用 KDS 域 → 400；
+- 已建票 lineId → 400；
+- 有效跨订单 lineId → 400；
+- 非进行中订单 / 全退行 → 400；
+- Bearer-only、无绑定机器码 → 401。
+
+### 81.4 仍保留的边界
+
+- 未进行物理 KDS、打印机、移动真机及 C# WebView 实机联调；
+- 机器码是请求头而非密钥，token 店与机器绑定店不一致的既有 L1 风险未在本轮扩大；
+- 换绑后未重新登录导致 KDS 店与机器绑定店不一致时，需要真机/双店联调；
+- KDS `flag()` 保留还是删除仍是产品接口决策，不影响当前无票催菜路径；
+- 强制绑定设备后，未绑定的存量收银机必须在升级前完成绑定，没有兼容开关。
+
+### 81.5 状态
+
+- C49-06：关闭。
+- C49-01、C49-02、C49-03、C49-04、C49-05、C49-08、C49-09：关闭或已完成对应工程修复。
+- **M5：代码与自动化验收通过；发布前仍需现场设备验收。**
+- 未 push、未发布。
