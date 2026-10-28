@@ -34,6 +34,12 @@
     function $(id) { return document.getElementById(id); }
     function money(n) { return '¥' + (Math.round((Number(n) || 0) * 100) / 100).toFixed(2); }
     function esc(s) { return App.escapeHtml(String(s == null ? '' : s)); }
+    function T(key, params, fallback) { return App.t(key, params, fallback); }
+    function ticketLabel(value) {
+        if (value === '制作单') return T('cashier.stall.ticketMake', null, '制作单');
+        if (value === '客单') return T('cashier.stall.ticketCustomer', null, '客单');
+        return value;
+    }
     function opData(extra) {
         var d = extra || {};
         d.operatorNo = App.operatorNo ? App.operatorNo() : '';
@@ -51,7 +57,9 @@
 
     function onList(d) {
         if (!d || !d.success) {
-            $('stallGrid').innerHTML = '<div class="empty-tip">加载失败：' + esc(d && d.message) + '</div>';
+            $('stallGrid').innerHTML = '<div class="empty-tip">' +
+                esc(T('cashier.stall.loadFailed', { message: (d && d.message) || '' },
+                    '加载失败：' + ((d && d.message) || ''))) + '</div>';
             return;
         }
         var r = d.data || {};
@@ -65,56 +73,71 @@
 
     function renderSummary() {
         var s = state.summary;
-        var html = '档口 <b>' + (s.total || 0) + '</b> 个';
-        if ((s.bound || 0) > 0) html += ' · 已绑定厨打机 <b>' + s.bound + '</b> 台';
-        if ((s.unmapped || 0) > 0) html += ' · <span class="warn-text">未分配的分类 ' + s.unmapped + ' 个</span>';
-        $('subInfo').innerHTML = html;
+        $('subInfo').innerHTML = T('cashier.stall.summary', {
+            total: '<b>' + (s.total || 0) + '</b>',
+            bound: (s.bound || 0) > 0
+                ? T('cashier.stall.boundSummary', { count: '<b>' + s.bound + '</b>' }, ' · 已绑定厨打机 ' + s.bound + ' 台')
+                : '',
+            unmapped: (s.unmapped || 0) > 0
+                ? ' · <span class="warn-text">' +
+                    T('cashier.stall.unmappedSummary', { count: s.unmapped }, '未分配的分类 ' + s.unmapped + ' 个') + '</span>'
+                : ''
+        }, '档口 ' + (s.total || 0) + ' 个');
     }
 
     function renderCards() {
         var grid = $('stallGrid');
         if (!state.list.length) {
-            grid.innerHTML = '<div class="empty-tip" style="grid-column:1/-1;padding:60px 0;">还没有档口，点右上角「新增档口」</div>';
+            grid.innerHTML = '<div class="empty-tip" style="grid-column:1/-1;padding:60px 0;">' +
+                T('cashier.stall.noStalls', null, '还没有档口，点右上角「新增档口」') + '</div>';
             return;
         }
         grid.innerHTML = state.list.map(function (s) {
             var open = s.status === '营业中';
             var cardCls = !open ? ' offline' : (s.printerStatus === '离线' ? ' warning' : '');
-            var tag = open ? '<span class="status-tag open">营业中</span>' : '<span class="status-tag closed">已停业</span>';
+            var tag = open
+                ? '<span class="status-tag open">' + T('cashier.stall.open', null, '营业中') + '</span>'
+                : '<span class="status-tag closed">' + T('cashier.stall.closed', null, '已停业') + '</span>';
 
             // 厨打机状态列
             var printerHtml;
             if (!s.printerId) printerHtml = '<span class="stat-value gray">—</span>';
-            else if (s.printerStatus === '在线') printerHtml = '<span class="stat-value green">在线</span>';
-            else if (s.printerStatus === '离线') printerHtml = '<span class="stat-value red">离线 ' + (s.offlineMinutes || 0) + ' 分钟</span>';
+            else if (s.printerStatus === '在线') printerHtml = '<span class="stat-value green">' + T('cashier.stall.online', null, '在线') + '</span>';
+            else if (s.printerStatus === '离线') printerHtml = '<span class="stat-value red">' +
+                T('cashier.stall.offlineMinutes', { count: s.offlineMinutes || 0 },
+                    '离线 ' + (s.offlineMinutes || 0) + ' 分钟') + '</span>';
             else printerHtml = '<span class="stat-value gray">' + esc(s.printerStatus) + '</span>';
 
             // 出单打印开关行
             var ruleBits = [];
-            ruleBits.push(String(s.ticketTypes || '制作单'));
-            ruleBits.push('× ' + (s.copies || 1) + ' 份');
-            ruleBits.push((s.areas && s.areas.length) ? s.areas.join('/') : '全区域');
-            if (s.tplHeader) ruleBits.push('票头自定义');
-            if (s.tplFooter) ruleBits.push('票尾自定义');
+            ruleBits.push(String(s.ticketTypes || '制作单').split(',').map(ticketLabel).join('/'));
+            ruleBits.push(T('cashier.stall.copies', { count: s.copies || 1 }, '× ' + (s.copies || 1) + ' 份'));
+            ruleBits.push((s.areas && s.areas.length) ? s.areas.join('/') : T('cashier.stall.allAreas', null, '全区域'));
+            if (s.tplHeader) ruleBits.push(T('cashier.stall.customHeader', null, '票头自定义'));
+            if (s.tplFooter) ruleBits.push(T('cashier.stall.customFooter', null, '票尾自定义'));
             var autoText = s.autoPrint
-                ? '已开启 · ' + ruleBits.join(' · ')
-                : '已关闭 · 该档口不打印厨房单';
-            var autoRight = s.autoPrint ? '<span class="auto-on">打印</span>' : '<span class="auto-off">不打印</span>';
+                ? T('cashier.stall.autoOn', { rules: ruleBits.join(' · ') }, '已开启 · ' + ruleBits.join(' · '))
+                : T('cashier.stall.autoOff', null, '已关闭 · 该档口不打印厨房单');
+            var autoRight = s.autoPrint
+                ? '<span class="auto-on">' + T('cashier.stall.printOn', null, '打印') + '</span>'
+                : '<span class="auto-off">' + T('cashier.stall.printOff', null, '不打印') + '</span>';
 
             // 操作按钮
             var actions;
             if (open) {
                 actions =
-                    '<button class="btn-action" onclick="printTest(' + s.id + ')">打印测试</button>' +
-                    '<button class="btn-action" onclick="openEdit(' + s.id + ')">设置</button>' +
-                    '<button class="btn-action danger" onclick="setStatus(' + s.id + ',\'已停业\')">停业</button>';
+                    '<button class="btn-action" onclick="printTest(' + s.id + ')">' + T('cashier.stall.printTest', null, '打印测试') + '</button>' +
+                    '<button class="btn-action" onclick="openEdit(' + s.id + ')">' + T('cashier.stall.settings', null, '设置') + '</button>' +
+                    '<button class="btn-action danger" onclick="setStatus(' + s.id + ',\'已停业\')">' + T('cashier.stall.disable', null, '停业') + '</button>';
             } else {
                 actions =
-                    '<button class="btn-action" onclick="openEdit(' + s.id + ')">' + (s.printerId ? '设置' : '绑定设备') + '</button>' +
-                    '<button class="btn-action primary" onclick="setStatus(' + s.id + ',\'营业中\')">恢复营业</button>';
+                    '<button class="btn-action" onclick="openEdit(' + s.id + ')">' +
+                        (s.printerId ? T('cashier.stall.settings', null, '设置') : T('cashier.stall.bindDevice', null, '绑定设备')) + '</button>' +
+                    '<button class="btn-action primary" onclick="setStatus(' + s.id + ',\'营业中\')">' + T('cashier.stall.restoreBusiness', null, '恢复营业') + '</button>';
             }
 
-            var sub = '档口 ' + esc(s.code || '-') + ' · ' + (s.printerId ? esc(s.printerName) : '未绑定设备');
+            var sub = T('cashier.stall.stallCode', { code: esc(s.code || '-') }, '档口 ' + esc(s.code || '-')) + ' · ' +
+                (s.printerId ? esc(s.printerName) : T('cashier.stall.unbound', null, '未绑定设备'));
 
             return '' +
                 '<div class="stall-card' + cardCls + '">' +
@@ -126,14 +149,14 @@
                         '</div>' + tag +
                     '</div>' +
                     '<div class="stall-stats">' +
-                        '<div class="stat-item"><div class="stat-label">今日营业额</div><div class="stat-value">' + money(s.todayRevenue) + '</div></div>' +
-                        '<div class="stat-item"><div class="stat-label">订单数</div><div class="stat-value">' + (s.todayOrders || 0) + '</div></div>' +
-                        '<div class="stat-item"><div class="stat-label">厨打机</div>' + printerHtml + '</div>' +
+                        '<div class="stat-item"><div class="stat-label">' + T('cashier.stall.todayRevenue', null, '今日营业额') + '</div><div class="stat-value">' + money(s.todayRevenue) + '</div></div>' +
+                        '<div class="stat-item"><div class="stat-label">' + T('cashier.stall.orders', null, '订单数') + '</div><div class="stat-value">' + (s.todayOrders || 0) + '</div></div>' +
+                        '<div class="stat-item"><div class="stat-label">' + T('cashier.stall.kitchenPrinter', null, '厨打机') + '</div>' + printerHtml + '</div>' +
                     '</div>' +
                     '<div class="auto-row">' +
                         '<label class="switch"><input type="checkbox"' + (s.autoPrint ? ' checked' : '') +
                             ' onchange="toggleAuto(' + s.id + ', this.checked)"><span class="slider"></span></label>' +
-                        '<span class="auto-text"><b>档口出单打印</b> ' + autoText + '</span>' +
+                        '<span class="auto-text"><b>' + T('cashier.stall.autoPrint', null, '档口出单打印') + '</b> ' + autoText + '</span>' +
                         '<span class="auto-right">' + autoRight + '</span>' +
                     '</div>' +
                     '<div class="card-actions">' + actions + '</div>' +
@@ -146,18 +169,20 @@
         App.post({ action: 'stallAuto', data: opData({ id: id, autoPrint: on ? 1 : 0 }) });
     };
     function onAuto(d) {
-        if (!d || !d.success) { App.toast((d && d.message) || '操作失败', 'error'); load(); return; }
-        App.toast(d.message || '已更新', 'success');
+        if (!d || !d.success) { App.toast((d && d.message) || T('cashier.stall.operationFailed', null, '操作失败'), 'error'); load(); return; }
+        App.toast(d.message || T('cashier.stall.updated', null, '已更新'), 'success');
         applyList(d);
     }
 
     window.setStatus = function (id, status) {
-        if (status === '已停业' && !App.confirm('确定停业「' + (find(id) || {}).name + '」吗？停业后该档口不再出单。')) return;
+        if (status === '已停业' && !App.confirm(T('cashier.stall.disableConfirm', {
+            name: (find(id) || {}).name || ''
+        }, '确定停业「' + (find(id) || {}).name + '」吗？停业后该档口不再出单。'))) return;
         App.post({ action: 'stallStatus', data: opData({ id: id, status: status }) });
     };
     function onStatus(d) {
-        if (!d || !d.success) { App.toast((d && d.message) || '操作失败', 'error'); load(); return; }
-        App.toast(d.message || '已更新', 'success');
+        if (!d || !d.success) { App.toast((d && d.message) || T('cashier.stall.operationFailed', null, '操作失败'), 'error'); load(); return; }
+        App.toast(d.message || T('cashier.stall.updated', null, '已更新'), 'success');
         applyList(d);
     }
 
@@ -174,14 +199,14 @@
     window.reconnectAll = function () {
         if (state.busy) return;
         state.busy = true;
-        App.toast('正在探测厨打机…');
+        App.toast(T('cashier.stall.probing', null, '正在探测厨打机…'));
         App.post({ action: 'stallReconnect' });
     };
     function onReconnect(d) {
         state.busy = false;
-        if (!d || !d.success) { App.toast((d && d.message) || '重连失败', 'error'); return; }
+        if (!d || !d.success) { App.toast((d && d.message) || T('cashier.stall.reconnectFailed', null, '重连失败'), 'error'); return; }
         var s = d.data && d.data.summary || {};
-        App.toast('重连完成：已绑定 ' + (s.bound || 0) + ' 台', 'success');
+        App.toast(T('cashier.stall.reconnected', { count: s.bound || 0 }, '重连完成：已绑定 ' + (s.bound || 0) + ' 台'), 'success');
         applyList(d);
     }
 
@@ -189,7 +214,7 @@
     window.printTest = function (id) {
         var s = find(id);
         if (!s) return;
-        if (!s.printerId) { App.toast('该档口未绑定厨打机，请先在「设置」里绑定', 'warn'); return; }
+        if (!s.printerId) { App.toast(T('cashier.stall.printerRequired', null, '该档口未绑定厨打机，请先在「设置」里绑定'), 'warn'); return; }
         var shop = App.getUser ? (App.getUser() || {}) : {};
         App.post({
             action: 'printTest',
@@ -204,7 +229,7 @@
                 operatorName: App.operatorName ? App.operatorName() : ''
             }
         });
-        App.toast('测试页已发送…');
+        App.toast(T('cashier.stall.testSent', null, '测试页已发送…'));
     };
 
     /** 打印规则：生效区域多选（全部不勾 = 不限区域） */
@@ -213,13 +238,15 @@
         if (!box) return;
         var on = checked || [];
         if (!state.areas.length) {
-            box.innerHTML = '<span class="rule-none">本店还没有桌台区域</span>';
+            box.innerHTML = '<span class="rule-none">' +
+                T('cashier.stall.noAreas', null, '本店还没有桌台区域') + '</span>';
             return;
         }
         box.innerHTML = state.areas.map(function (a) {
             var c = on.indexOf(a.name) >= 0 ? ' checked' : '';
             return '<label class="chk"><input type="checkbox" value="' + esc(a.name) + '"' + c + '>'
-                + esc(a.name) + '（' + a.tableCount + ' 桌）</label>';
+                + esc(T('cashier.stall.areaTables', { name: a.name, count: a.tableCount },
+                    a.name + '（' + a.tableCount + ' 桌）')) + '</label>';
         }).join('');
     }
 
@@ -247,12 +274,15 @@
     window.openEdit = function (id) {
         state.editId = id;
         var s = id > 0 ? find(id) : null;
-        $('editTitle').textContent = s ? '设置档口 · ' + s.name : '新增档口';
+        $('editTitle').textContent = s
+            ? T('cashier.stall.editNamed', { name: s.name }, '设置档口 · ' + s.name)
+            : T('cashier.stall.editTitle', null, '新增档口');
         $('fName').value = s ? s.name : '';
         $('fCode').value = s ? s.code : '';
         $('fAuto').checked = s ? !!s.autoPrint : true;
         var sel = $('fPrinter');
-        sel.innerHTML = '<option value="0">不绑定（仅登记档口）</option>' + state.printers.map(function (p) {
+        sel.innerHTML = '<option value="0">' +
+            T('cashier.stall.noBinding', null, '不绑定（仅登记档口）') + '</option>' + state.printers.map(function (p) {
             return '<option value="' + p.id + '">' + esc(p.name) + '（' + esc(p.connection) +
                 (p.address ? ' ' + esc(p.address) : '') + ' · ' + esc(p.status) + '）</option>';
         }).join('');
@@ -272,7 +302,7 @@
     window.closeEdit = function () { $('editMask').hidden = true; };
     window.saveStall = function () {
         var name = $('fName').value.trim();
-        if (!name) { App.toast('请填写档口名称', 'warn'); return; }
+        if (!name) { App.toast(T('cashier.stall.nameRequired', null, '请填写档口名称'), 'warn'); return; }
         App.post({
             action: 'stallSave',
             data: opData({
@@ -290,8 +320,8 @@
         });
     };
     function onSave(d) {
-        if (!d || !d.success) { App.toast((d && d.message) || '保存失败', 'error'); return; }
-        App.toast(d.message || '已保存', 'success');
+        if (!d || !d.success) { App.toast((d && d.message) || T('cashier.stall.saveFailed', null, '保存失败'), 'error'); return; }
+        App.toast(d.message || T('cashier.stall.saved', null, '已保存'), 'success');
         $('editMask').hidden = true;
         applyList(d);
         refreshMapKeep();
@@ -302,7 +332,7 @@
     function refreshMapKeep() { loadMap(); }   // 保存档口后刷新矩阵（列可能增减）
 
     function onMap(d, fromSave) {
-        if (!d || !d.success) { App.toast((d && d.message) || '加载失败', 'error'); return; }
+        if (!d || !d.success) { App.toast((d && d.message) || T('cashier.stall.loadFailed', null, '加载失败'), 'error'); return; }
         if (!fromSave) state.map = d.data || {};
         state.mapDirty = false;
         renderMap();
@@ -313,7 +343,8 @@
         if (!m) return;
         var stalls = m.stalls || [];
         var cats = m.categories || [];
-        var thead = '<thead><tr><th class="cat-col">菜品分类</th><th>菜品数</th>' +
+        var thead = '<thead><tr><th class="cat-col">' + T('cashier.stall.categoryHeader', null, '菜品分类') +
+            '</th><th>' + T('cashier.stall.productCount', null, '菜品数') + '</th>' +
             stalls.map(function (s) { return '<th>' + esc(s.name) + '</th>'; }).join('') + '</tr></thead>';
         var tbody = '<tbody>' + cats.map(function (c) {
             var set = {};
@@ -331,9 +362,12 @@
         var tip = $('mapTip');
         if (m.unmapped > 0) {
             var names = cats.filter(function (c) { return !(c.stallIds || []).length; }).map(function (c) { return esc(c.name); });
-            tip.innerHTML = '<span class="warn-text">' + names.join('、') + ' 未分配到任何档口</span>　未分配 = 下单后不会打印到厨房，需要人工传菜；调料碟、餐具包等通常刻意保持未分配。';
+            tip.innerHTML = '<span class="warn-text">' +
+                T('cashier.stall.unassigned', { names: names.join('、') }, names.join('、') + ' 未分配到任何档口') +
+                '</span>　' + T('cashier.stall.unassignedHint', null,
+                    '未分配 = 下单后不会打印到厨房，需要人工传菜；调料碟、餐具包等通常刻意保持未分配。');
         } else {
-            tip.innerHTML = '<span class="ok-text">全部分类已分配 ✓</span>';
+            tip.innerHTML = '<span class="ok-text">' + T('cashier.stall.allAssigned', null, '全部分类已分配 ✓') + '</span>';
         }
     }
 
@@ -354,8 +388,8 @@
         App.post({ action: 'stallMapSave', data: opData({ map: map }) });
     };
     function onMapSave(d) {
-        if (!d || !d.success) { App.toast((d && d.message) || '保存失败', 'error'); return; }
-        App.toast(d.message || '分配已保存，下单即生效', 'success');
+        if (!d || !d.success) { App.toast((d && d.message) || T('cashier.stall.saveFailed', null, '保存失败'), 'error'); return; }
+        App.toast(d.message || T('cashier.stall.mapSaved', null, '分配已保存，下单即生效'), 'success');
         state.map = d.data || state.map;
         state.mapDirty = false;
         renderMap();
@@ -368,7 +402,11 @@
     function loadItemMap() { App.post({ action: 'loadItemMap' }); }
 
     function onItemMap(d, fromSave) {
-        if (!d || !d.success) { $('itemTip').textContent = '加载失败：' + ((d && d.message) || ''); return; }
+        if (!d || !d.success) {
+            $('itemTip').textContent = T('cashier.stall.loadFailed', { message: (d && d.message) || '' },
+                '加载失败：' + ((d && d.message) || ''));
+            return;
+        }
         state.item = d.data || {};
         state.itemDirty = false;
         renderItemMap();
@@ -379,9 +417,10 @@
         if (!m) return;
         var stalls = m.stalls || [];
         var prods = m.products || [];
-        var thead = '<thead><tr><th class="cat-col">菜品</th><th>分类</th>' +
+        var thead = '<thead><tr><th class="cat-col">' + T('cashier.stall.productHeader', null, '菜品') +
+            '</th><th>' + T('cashier.stall.category', null, '分类') + '</th>' +
             stalls.map(function (s) { return '<th>' + esc(s.name) + '</th>'; }).join('') +
-            '<th>状态</th></tr></thead>';
+            '<th>' + T('cashier.stall.itemStatus', null, '状态') + '</th></tr></thead>';
 
         var tbody = '<tbody>' + prods.map(function (p) {
             var eff = {};
@@ -396,8 +435,8 @@
                     '" data-stall="' + s.id + '"' + (eff[s.id] ? ' checked' : '') + ' onchange="markItemDirty()"></td>';
             }).join('');
             var tag = ovN
-                ? '<span class="ov-tag">已改 ' + ovN + '</span>'
-                : '<span class="ov-none">跟随分类</span>';
+                ? '<span class="ov-tag">' + T('cashier.stall.overrideCount', { count: ovN }, '已改 ' + ovN) + '</span>'
+                : '<span class="ov-none">' + T('cashier.stall.followCategory', null, '跟随分类') + '</span>';
             return '<tr class="item-row" data-name="' + esc(p.name) + '" data-cat="' + esc(p.category) + '">' +
                 '<td class="cat-name">' + esc(p.name) + '</td>' +
                 '<td class="cat-count">' + esc(p.category) + '</td>' +
@@ -408,15 +447,17 @@
 
         if (!prods.length) {
             $('itemTable').innerHTML = '';
-            $('itemTip').innerHTML = '<span class="warn-text">本店还没有菜品</span>';
+            $('itemTip').innerHTML = '<span class="warn-text">' +
+                T('cashier.stall.noProducts', null, '本店还没有菜品') + '</span>';
             return;
         }
         $('itemTable').innerHTML = thead + tbody;
         filterItems(state.itemFilter);
         var o = (m.summary || {}).overrides || 0;
         $('itemTip').innerHTML = o
-            ? '已有 <b>' + o + '</b> 个菜品设了例外（绿色=本档口不打，橙色=额外加打）；保存后下单即生效。'
-            : '当前全部菜品都跟随分类分配，没有单品例外。';
+            ? T('cashier.stall.itemSummary', { count: '<b>' + o + '</b>' },
+                '已有 ' + o + ' 个菜品设了例外；保存后下单即生效。')
+            : T('cashier.stall.noOverrides', null, '当前全部菜品都跟随分类分配，没有单品例外。');
     }
 
     window.markItemDirty = function () { state.itemDirty = true; };
@@ -447,15 +488,15 @@
         App.post({ action: 'itemMapSave', data: opData({ rows: collectItemRows() }) });
     };
     function onItemMapSave(d) {
-        if (!d || !d.success) { App.toast((d && d.message) || '保存失败', 'error'); return; }
-        App.toast('单品例外已保存，下单即生效', 'success');
+        if (!d || !d.success) { App.toast((d && d.message) || T('cashier.stall.saveFailed', null, '保存失败'), 'error'); return; }
+        App.toast(T('cashier.stall.itemMapSaved', null, '单品例外已保存，下单即生效'), 'success');
         onItemMap(d, true);
         load();   // 档口卡片的菜品数可能变化
     }
 
     window.resetItemMap = function () {
         if (!state.item) return;
-        if (!App.confirm('清除全部单品例外？所有菜品将恢复为跟随分类分配。')) return;
+        if (!App.confirm(T('cashier.stall.resetConfirm', null, '清除全部单品例外？所有菜品将恢复为跟随分类分配。'))) return;
         var m = state.item;
         Array.prototype.forEach.call(document.querySelectorAll('#itemTable .item-check'), function (cb) {
             var pid = parseInt(cb.getAttribute('data-pid'), 10);
@@ -465,7 +506,7 @@
             cb.checked = !!(p && (p.defaultStallIds || []).indexOf(sid) >= 0);
         });
         state.itemDirty = true;
-        App.toast('已恢复为分类默认，记得点「保存单品例外」');
+        App.toast(T('cashier.stall.resetDone', null, '已恢复为分类默认，记得点「保存单品例外」'));
     };
 
     window.openTpl = function () { location.href = 'tpl.html'; };
