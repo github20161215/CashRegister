@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>更多</title>
+    <title data-i18n="cashier.main.more">更多</title>
     <link rel="stylesheet" href="more.css">
 </head>
 <body>
@@ -11,10 +11,10 @@
     <header class="topbar">
         <div class="topbar-left">
             <button class="btn-back" onclick="goBack()">←</button>
-            <span class="page-title">更多</span>
+            <span class="page-title" data-i18n="cashier.main.more">更多</span>
         </div>
         <div class="top-actions">
-            <span class="status-item"><i class="dot green"></i>网络正常</span>
+            <span class="status-item"><i class="dot green"></i><span data-i18n="cashier.more.networkOk">网络正常</span></span>
             <span class="status-item">🕐 16:13</span>
         </div>
     </header>
@@ -23,9 +23,9 @@
         <div class="card">
             <!-- 门店信息 -->
             <div class="store-header">
-                <div class="store-name">望京小腰 · 中关村店</div>
-                <div class="store-code"><span class="code-icon">🏪</span>门店编号：SH-1027</div>
-                <div class="store-count">共 16 项功能 · 点击进入</div>
+                <div class="store-name" id="moreShopName">立收富</div>
+                <div class="store-code"><span class="code-icon">🏪</span><span id="moreShopCode">门店编号：--</span></div>
+                <div class="store-count" id="moreCount">共 0 项功能 · 点击进入</div>
             </div>
 
             <!-- 功能网格 -->
@@ -34,7 +34,7 @@
             <!-- 底部提示 -->
             <div class="footer-tip">
                 <span class="tip-icon">⚙️</span>
-                灰色图标为当前门店未开通的模块，可在「云店后台」开通；
+                <span data-i18n="cashier.more.hint">灰色图标为当前门店未开通的模块，可在「云店后台」开通</span>
             </div>
         </div>
     </main>

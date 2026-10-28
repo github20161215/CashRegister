@@ -20,8 +20,36 @@
     'use strict';
 
     var PAGE_SIZE = 15;
-    var PAY_NAMES = { '扫码支付': '微信/支付宝', '现金': '现金', '银行卡': '银行卡', '会员余额': '会员余额', '团购券核销': '团购券', '退款': '退款' };
-    var FUND_NAMES = { origin: '原路返回', cash: '退现金', balance: '转储值' };
+    var T = function (key, params, fallback) { return App.t(key, params, fallback); };
+    var PAY_KEYS = {
+        '扫码支付': 'wechatAlipay', '现金': 'cash', '银行卡': 'bankCard',
+        '会员余额': 'memberBalance', '团购券核销': 'voucher', '退款': 'refund'
+    };
+    var STATUS_KEYS = {
+        '进行中': 'ongoing', '已结账': 'done', '待结账': 'pending',
+        '已退单': 'refunded', '待审批': 'approval'
+    };
+    var FUND_KEYS = { origin: 'originalRoute', cash: 'refundCash', balance: 'toBalance' };
+    var REFUND_REASON_KEYS = {
+        '顾客取消': 'clientCancelled', '上错菜': 'wrongItem',
+        '菜品问题': 'dishProblem', '其它': 'other'
+    };
+    function payName(method) {
+        var key = PAY_KEYS[method];
+        return key ? T('cashier.orders.' + key, null, method) : (method || '—');
+    }
+    function statusText(status) {
+        var key = STATUS_KEYS[status];
+        return key ? T('cashier.orders.' + key, null, status) : status;
+    }
+    function fundName(mode) {
+        var key = FUND_KEYS[mode];
+        return key ? T('cashier.orders.' + key, null, mode) : mode;
+    }
+    function refundReasonName(reason) {
+        var key = REFUND_REASON_KEYS[reason];
+        return key ? T('cashier.orders.' + key, null, reason) : (reason || '');
+    }
 
     var state = {
         tab: 'all',                 // all | 进行中 | 已结账 | 待结账 | 已退单 | 待审批
@@ -50,7 +78,7 @@
     /** 当前登录角色：店长/管理员/老板 有审批与直退权限 */
     function role() {
         var u = App.getUser() || {};
-        return String(u.role || '收银员');
+        return String(u.role || T('cashier.common.cashierRole', null, '收银员'));
     }
     function canApprove() {
         var r = role();
@@ -92,21 +120,28 @@
 
     function appliedText() {
         var f = state.filters;
-        var names = { today: '今天', yesterday: '昨天', week: '近 7 天', month: '本月', lastMonth: '上月', custom: '自定义' };
+        var names = {
+            today: T('cashier.orders.today', null, '今天'),
+            yesterday: T('cashier.orders.yesterday', null, '昨天'),
+            week: T('cashier.orders.last7', null, '近 7 天'),
+            month: T('cashier.orders.thisMonth', null, '本月'),
+            lastMonth: T('cashier.orders.lastMonth', null, '上月'),
+            custom: T('cashier.orders.custom', null, '自定义')
+        };
         var range = presetRange(f.datePreset);
         var parts = [(f.datePreset === 'custom' ? (range.from + '~' + range.to) : names[f.datePreset])];
-        parts.push(state.tab === 'all' ? '全部状态' : state.tab);
-        if (f.payMethod) parts.push(PAY_NAMES[f.payMethod] || f.payMethod);
+        parts.push(state.tab === 'all' ? T('cashier.orders.allStatuses', null, '全部状态') : statusText(state.tab));
+        if (f.payMethod) parts.push(payName(f.payMethod));
         if (f.cashier) parts.push(f.cashier);
         if (f.keyword) parts.push('“' + f.keyword + '”');
-        return '已选条件：' + parts.join(' · ');
+        return T('cashier.orders.applied', { value: parts.join(' · ') }, '已选条件：' + parts.join(' · '));
     }
 
     // ===================== 列表加载 =====================
     function loadList(page) {
         if (state.loading) return;
         state.loading = true;
-        if (page === 1) $('orderList').innerHTML = '<div class="empty-tip">加载中…</div>';
+        if (page === 1) $('orderList').innerHTML = '<div class="empty-tip">' + T('cashier.orders.loading', null, '加载中…') + '</div>';
         App.post({ action: 'ordersList', data: buildQuery(page || 1) });
         setTimeout(function () { state.loading = false; }, 5000);   // 回执丢失兜底
     }
@@ -123,7 +158,9 @@
         var pager = $('pager');
         if (state.pages <= 1 && state.total <= PAGE_SIZE) { pager.hidden = true; return; }
         pager.hidden = false;
-        $('pgInfo').textContent = state.page + ' / ' + state.pages + ' 页 · 共 ' + state.total + ' 单';
+        $('pgInfo').textContent = T('cashier.orders.pageInfo', {
+            page: state.page, pages: state.pages, total: state.total
+        }, state.page + ' / ' + state.pages + ' 页 · 共 ' + state.total + ' 单');
         $('pgPrev').disabled = state.page <= 1;
         $('pgNext').disabled = state.page >= state.pages;
     }
@@ -159,12 +196,20 @@
         $('todayCount').textContent = summary.count || 0;
         $('todayAmount').textContent = money(summary.amount || 0);
         var dateNames = {
-            today: '今日', yesterday: '昨日', week: '近 7 天',
-            month: '本月', lastMonth: '上月',
+            today: T('cashier.orders.today', null, '今天'),
+            yesterday: T('cashier.orders.yesterday', null, '昨天'),
+            week: T('cashier.orders.last7', null, '近 7 天'),
+            month: T('cashier.orders.thisMonth', null, '本月'),
+            lastMonth: T('cashier.orders.lastMonth', null, '上月'),
             custom: (state.filters.dateFrom + '~' + state.filters.dateTo)
         };
-        var filterLabel = dateNames[state.filters.datePreset] || '当前筛选';
-        $('summaryLabel').textContent = filterLabel + (state.tab === 'all' ? '订单' : state.tab);
+        var filterLabel = dateNames[state.filters.datePreset] || T('cashier.orders.currentFilter', null, '当前筛选');
+        $('summaryLabel').textContent = T('cashier.orders.summary', {
+            range: filterLabel,
+            status: state.tab === 'all'
+                ? T('cashier.orders.orderStatus', null, '订单')
+                : statusText(state.tab)
+        }, filterLabel + (state.tab === 'all' ? '订单' : state.tab));
 
         var c = data.counts || {};
         $('countAll').textContent = c.all || 0;
@@ -191,38 +236,50 @@
     }
 
     function statusTag(s) {
-        if (s === '进行中') return '<span class="tag ongoing">进行中</span>';
-        if (s === '已结账') return '<span class="tag done">已结账</span>';
-        if (s === '待结账') return '<span class="tag pending">待结账</span>';
-        if (s === '已退单') return '<span class="tag refunded">已退单</span>';
-        return '<span class="tag">' + esc(s) + '</span>';
+        var classes = { '进行中': 'ongoing', '已结账': 'done', '待结账': 'pending', '已退单': 'refunded', '待审批': 'approval' };
+        return '<span class="tag ' + (classes[s] || '') + '">' + esc(statusText(s)) + '</span>';
     }
 
     function renderList() {
         var box = $('orderList');
         if (!state.list.length) {
-            box.innerHTML = '<div class="empty-tip"><span style="font-size:28px">🗒</span><br><br>当前条件下暂无订单<br><small style="color:#b0b7c3">换个日期或清空筛选试试</small></div>';
+            box.innerHTML = '<div class="empty-tip"><span style="font-size:28px">🗒</span><br><br>' +
+                T('cashier.orders.emptyOrders', null, '当前条件下暂无订单') +
+                '<br><small style="color:#b0b7c3">' +
+                T('cashier.orders.emptyOrdersHint', null, '换个日期或清空筛选试试') + '</small></div>';
             return;
         }
         box.innerHTML = state.list.map(function (o) {
             var isRefund = o.status === '已退单';
-            var holdBadge = o.holdFlag ? '<span class="tag hold">挂单 ' + esc(o.holdNo || '') + '</span>' : '';
+            var holdBadge = o.holdFlag ? '<span class="tag hold">' +
+                esc(T('cashier.orders.hold', { number: o.holdNo || '' }, '挂单 ' + (o.holdNo || ''))) + '</span>' : '';
             var orderLabel = o.orderMode === 'quick'
-                ? (o.pickupNo ? ('取餐号 ' + o.pickupNo + ' · 收银点餐') : '收银点餐')
-                : (esc(o.tableNo || '—') + ' · 堂食 ' + (o.people || 0) + ' 人');
+                ? (o.pickupNo
+                    ? (T('cashier.orders.pickupNo', { number: o.pickupNo }, '取餐号 ' + o.pickupNo) + ' · ' +
+                        T('cashier.orders.quickMode', null, '收银点餐'))
+                    : T('cashier.orders.quickMode', null, '收银点餐'))
+                : (esc(o.tableNo || '—') + ' · ' + T('cashier.orders.dineIn', null, '堂食') + ' ' +
+                    T('cashier.orders.personCount', { count: o.people || 0 }, (o.people || 0) + ' 人'));
             var displayAmount = Number(o.settledAmount != null ? o.settledAmount : o.amount) || 0;
             var amountHtml = isRefund
-                ? '<div class="amt"><del>' + money(displayAmount) + '</del><small class="refunded-amt">已退 ' + money(o.refundAmount || displayAmount) + '</small></div>'
+                ? '<div class="amt"><del>' + money(displayAmount) + '</del><small class="refunded-amt">' +
+                    T('cashier.orders.refundedAmount', { amount: money(o.refundAmount || displayAmount) },
+                        '已退 ' + money(o.refundAmount || displayAmount)) + '</small></div>'
                 : '<div class="amt">' + money(displayAmount) + '</div>';
             return '<div class="order-item' + (o.id === state.detailId ? ' active' : '') + '" onclick="selectOrder(' + o.id + ')">' +
                 '<div class="oi-top"><span class="oi-table">' + orderLabel + '</span>' +
                 statusTag(o.status) + holdBadge + amountHtml + '</div>' +
                 '<div class="oi-bottom"><span class="oi-no">#' + esc(o.orderNo) + '</span>' +
                 '<span class="oi-meta">' + esc((o.time || '').length > 16 ? (o.time || '').substring(5, 16) : (o.time || '')) +
-                (o.payMethod ? ' · ' + esc(PAY_NAMES[o.payMethod] || o.payMethod) : '') +
+                (o.payMethod ? ' · ' + esc(payName(o.payMethod)) : '') +
                 ' · ' + esc(o.cashier || '—') + '</span>' +
-                '<span class="oi-count">' + (o.itemCount || 0) + ' 项 / ' + (o.qtyCount || 0) + ' 件</span></div>' +
-                (o.status === '待审批' ? '<div class="oi-approve">退单申请 · ' + esc(o.refundReason || '') + ' ' + money(o.amount) + ' · 申请人 ' + esc(o.requestedName || '—') + '</div>' : '') +
+                '<span class="oi-count">' +
+                T('cashier.orders.itemCount', { count: o.itemCount || 0 }, (o.itemCount || 0) + ' 项') + ' / ' +
+                T('cashier.orders.qtyCount', { count: o.qtyCount || 0 }, (o.qtyCount || 0) + ' 件') + '</span></div>' +
+                (o.status === '待审批' ? '<div class="oi-approve">' +
+                    T('cashier.orders.refundRequest', null, '退单申请') + ' · ' + esc(refundReasonName(o.refundReason)) + ' ' + money(o.amount) +
+                    ' · ' + T('cashier.orders.applicant', { name: o.requestedName || '—' }, '申请人 ' + (o.requestedName || '—')) +
+                    '</div>' : '') +
                 '</div>';
         }).join('');
     }
@@ -231,12 +288,12 @@
     window.selectOrder = function (id) {
         state.detailId = id;
         renderList();
-        $('detailPanel').innerHTML = '<div class="empty-tip">加载中…</div>';
+        $('detailPanel').innerHTML = '<div class="empty-tip">' + T('cashier.orders.loading', null, '加载中…') + '</div>';
         App.post({ action: 'ordersDetail', data: { id: id, operatorNo: App.operatorNo() } });
     };
 
     function renderDetailEmpty() {
-        $('detailPanel').innerHTML = '<div class="empty-tip">请从左侧选择订单</div>';
+        $('detailPanel').innerHTML = '<div class="empty-tip">' + T('cashier.orders.selectOrder', null, '请从左侧选择订单') + '</div>';
     }
 
     function dishRow(d) {
@@ -252,29 +309,41 @@
 
         // ---- 头部按钮 ----
         var headBtns = '';
-        if (!isApprovalRow) headBtns += '<button class="btn-mini" onclick="reprintReceipt()">🧾 补打小票</button>';
-        if (d.status === '已结账') headBtns += '<button class="btn-mini danger" onclick="openRefund()">⊘ 退单</button>';
+        if (!isApprovalRow) headBtns += '<button class="btn-mini" onclick="reprintReceipt()">🧾 ' +
+            T('cashier.orders.reprint', null, '补打小票') + '</button>';
+        if (d.status === '已结账') headBtns += '<button class="btn-mini danger" onclick="openRefund()">⊘ ' +
+            T('cashier.orders.refund', null, '退单') + '</button>';
         if (isRefunded && d.refund) {
-            headBtns = '<span class="refund-badge">已退 ' + money(d.refundAmount || d.refund.amount) + ' · ' +
-                esc(FUND_NAMES[d.refund.fundMode] || d.refund.fundMode) + '</span>' + headBtns;
+            headBtns = '<span class="refund-badge">' +
+                T('cashier.orders.refundedAmount', { amount: money(d.refundAmount || d.refund.amount) },
+                    '已退 ' + money(d.refundAmount || d.refund.amount)) + ' · ' +
+                esc(fundName(d.refund.fundMode)) + '</span>' + headBtns;
         }
 
         // ---- 基础信息 ----
         var payText = (d.payments && d.payments.length)
-            ? d.payments.map(function (p) { return PAY_NAMES[p.method] || p.method; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(' + ')
-            : (PAY_NAMES[d.payMethod] || d.payMethod || '—');
+            ? d.payments.map(function (p) { return payName(p.method); }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(' + ')
+            : payName(d.payMethod);
 
         var html =
             '<div class="dp-head"><span class="dp-no">#' + esc(d.orderNo) + '</span><span class="dp-btns">' + headBtns + '</span></div>' +
             '<div class="dp-info">' +
             (d.orderMode === 'quick'
-                ? row('订单模式', d.pickupNo ? ('取餐号 ' + esc(d.pickupNo) + ' · 收银点餐') : '收银点餐')
-                : row('桌台 / 人数', esc(d.tableNo || '—') + ' · 堂食 ' + (d.people || 0) + ' 人')) +
-            row('时间', esc(d.time || '—')) +
-            row('服务员 / 收银员', esc(d.waiter || '—') + ' / ' + esc(d.cashier || '—')) +
-            row('菜品', (d.itemCount || 0) + ' 项 / ' + (d.qtyCount || 0) + ' 件') +
-            (d.memberName ? row('会员', esc(d.memberName) + (d.memberLevel ? '（' + esc(d.memberLevel) + '）' : '')) : '') +
-            row('支付方式', esc(payText)) +
+                ? row(T('cashier.orders.orderMode', null, '订单模式'), d.pickupNo
+                    ? (T('cashier.orders.pickupNo', { number: d.pickupNo }, '取餐号 ' + d.pickupNo) + ' · ' +
+                        T('cashier.orders.quickMode', null, '收银点餐'))
+                    : T('cashier.orders.quickMode', null, '收银点餐'))
+                : row(T('cashier.orders.tablePeople', null, '桌台 / 人数'), esc(d.tableNo || '—') + ' · ' +
+                    T('cashier.orders.dineIn', null, '堂食') + ' ' +
+                    T('cashier.orders.personCount', { count: d.people || 0 }, (d.people || 0) + ' 人'))) +
+            row(T('cashier.orders.time', null, '时间'), esc(d.time || '—')) +
+            row(T('cashier.orders.serverCashier', null, '服务员 / 收银员'), esc(d.waiter || '—') + ' / ' + esc(d.cashier || '—')) +
+            row(T('cashier.orders.dishes', null, '菜品'), T('cashier.orders.itemCount', { count: d.itemCount || 0 },
+                (d.itemCount || 0) + ' 项') + ' / ' + T('cashier.orders.qtyCount', { count: d.qtyCount || 0 },
+                (d.qtyCount || 0) + ' 件')) +
+            (d.memberName ? row(T('cashier.orders.member', null, '会员'), esc(d.memberName) +
+                (d.memberLevel ? '（' + esc(d.memberLevel) + '）' : '')) : '') +
+            row(T('cashier.orders.payment', null, '支付方式'), esc(payText)) +
             '</div>';
 
         // ---- 金额 ----
@@ -286,25 +355,31 @@
             - (Number(d.promoAmount) || 0) - (Number(d.memberDiscount) || 0) - (Number(d.couponDiscount) || 0));
         if (Number(d.settledAmount) > 0.001) totalDue = round2(Number(d.settledAmount));
         html += '<div class="dp-amounts">';
-        html += arow('菜品小计', money(d.subtotal));
-        if (fee > 0.005) html += arow('服务费', '+' + money(fee));
-        if (d.promoAmount > 0.005) html += arow('优惠活动（' + esc(d.promoName || '') + '）', '-' + money(d.promoAmount), 'red');
-        if (d.memberDiscount > 0.005) html += arow('会员折扣' + (d.memberLevel ? '（' + esc(d.memberLevel) + '）' : ''), '-' + money(d.memberDiscount), 'red');
-        if (d.couponDiscount > 0.005) html += arow('优惠券（' + esc(d.couponName || '券') + '）', '-' + money(d.couponDiscount), 'red');
-        html += arow('应收合计', money(totalDue), 'big blue');
+        html += arow(T('cashier.orders.subtotal', null, '菜品小计'), money(d.subtotal));
+        if (fee > 0.005) html += arow(T('cashier.orders.serviceFee', null, '服务费'), '+' + money(fee));
+        if (d.promoAmount > 0.005) html += arow(T('cashier.orders.promotion', {
+            name: esc(d.promoName || '')
+        }, '优惠活动（' + (d.promoName || '') + '）'), '-' + money(d.promoAmount), 'red');
+        if (d.memberDiscount > 0.005) html += arow(T('cashier.orders.memberDiscount', null, '会员折扣') +
+            (d.memberLevel ? '（' + esc(d.memberLevel) + '）' : ''), '-' + money(d.memberDiscount), 'red');
+        if (d.couponDiscount > 0.005) html += arow(T('cashier.orders.coupon', {
+            name: esc(d.couponName || T('cashier.orders.couponFallback', null, '券'))
+        }, '优惠券（' + (d.couponName || '券') + '）'), '-' + money(d.couponDiscount), 'red');
+        html += arow(T('cashier.orders.totalDue', null, '应收合计'), money(totalDue), 'big blue');
         html += '</div>';
 
         // ---- 菜品明细 ----
-        html += '<div class="dp-card"><div class="dp-card-title">菜品明细</div>';
+        html += '<div class="dp-card"><div class="dp-card-title">' + T('cashier.orders.dishDetails', null, '菜品明细') + '</div>';
         if (d.dishes && d.dishes.length) html += d.dishes.map(dishRow).join('');
-        else html += '<div class="dp-muted">（无菜品记录）</div>';
+        else html += '<div class="dp-muted">' + T('cashier.orders.noDishes', null, '（无菜品记录）') + '</div>';
         html += '</div>';
 
         // ---- 收款记录 ----
         if (d.payments && d.payments.length) {
-            html += '<div class="dp-card"><div class="dp-card-title">收款记录（' + d.payments.length + ' 笔）</div>';
+            html += '<div class="dp-card"><div class="dp-card-title">' +
+                T('cashier.orders.paymentRecords', { count: d.payments.length }, '收款记录（' + d.payments.length + ' 笔）') + '</div>';
             d.payments.forEach(function (p) {
-                html += '<div class="dish-row"><span>' + esc(PAY_NAMES[p.method] || p.method) +
+                html += '<div class="dish-row"><span>' + esc(payName(p.method)) +
                     (p.payerName ? ' · ' + esc(p.payerName) : '') + ' <small>' + esc((p.paidAt || '').substring(5, 16)) + '</small></span><b>' + money(p.amount + p.balanceUsed) + '</b></div>';
             });
             html += '</div>';
@@ -312,36 +387,52 @@
 
         // ---- 挂单信息 ----
         if (d.holdFlag) {
-            html += '<div class="hold-strip">🕐 挂单 ' + esc(d.holdNo || '') + ' · ' + esc(d.holdReason || '') +
+            html += '<div class="hold-strip">🕐 ' +
+                esc(T('cashier.orders.hold', { number: d.holdNo || '' }, '挂单 ' + (d.holdNo || ''))) + ' · ' + esc(d.holdReason || '') +
                 (d.holdNote ? ' · ' + esc(d.holdNote) : '') + '</div>';
         }
 
         // ---- 退单信息 ----
         if (isRefunded && d.refund) {
-            html += '<div class="refund-strip">已退单：' + money(d.refund.amount) + ' · ' + esc(d.refund.reason) +
-                (d.refund.reasonText ? '（' + esc(d.refund.reasonText) + '）' : '') + ' · ' + esc(FUND_NAMES[d.refund.fundMode] || d.refund.fundMode) +
-                ' · 申请人 ' + esc(d.refund.requestedName || '—') + ' · 审批 ' + esc(d.refund.approvedName || '—') + '</div>';
+            var refundReason = d.refund.reasonText
+                ? refundReasonName(d.refund.reason) + '（' + d.refund.reasonText + '）'
+                : refundReasonName(d.refund.reason);
+            html += '<div class="refund-strip">' + T('cashier.orders.refundStrip', {
+                amount: money(d.refund.amount),
+                reason: esc(refundReason)
+            }, '已退单：' + money(d.refund.amount) + ' · ' + refundReason) + ' · ' + esc(fundName(d.refund.fundMode)) +
+                ' · ' + T('cashier.orders.applicant', { name: d.refund.requestedName || '—' },
+                    '申请人 ' + (d.refund.requestedName || '—')) +
+                ' · ' + T('cashier.orders.approvedBy', { name: d.refund.approvedName || '—' },
+                    '审批 ' + (d.refund.approvedName || '—')) + '</div>';
         }
-        if (d.remark && !isApprovalRow) html += '<div class="dp-remark">备注：' + esc(d.remark) + '</div>';
+        if (d.remark && !isApprovalRow) html += '<div class="dp-remark">' +
+            T('cashier.orders.remarkLine', { text: esc(d.remark) }, '备注：' + d.remark) + '</div>';
 
         // ---- 底部动作 ----
         if (isApprovalRow) {
             var rid = d.refundId;
             if (canApprove()) {
                 html += '<div class="dp-actions two">' +
-                    '<button class="btn-ghost-big" onclick="approveRefund(' + rid + ', false)">驳回申请</button>' +
-                    '<button class="btn-primary-big" onclick="approveRefund(' + rid + ', true)">✓ 批准退款 ' + money(d.amount) + '</button></div>';
+                    '<button class="btn-ghost-big" onclick="approveRefund(' + rid + ', false)">' +
+                    T('cashier.orders.reject', null, '驳回申请') + '</button>' +
+                    '<button class="btn-primary-big" onclick="approveRefund(' + rid + ', true)">✓ ' +
+                    T('cashier.orders.approveRefund', { amount: money(d.amount) }, '批准退款 ' + money(d.amount)) + '</button></div>';
             } else {
-                html += '<div class="hold-strip">⏳ 退单申请待店长审批（申请人 ' + esc(d.requestedName || '—') + '）</div>';
+                html += '<div class="hold-strip">⏳ ' +
+                    T('cashier.orders.waitingApproval', { name: d.requestedName || '—' },
+                        '退单申请待店长审批（' + (d.requestedName || '—') + '）') + '</div>';
             }
         } else if (isPending || d.status === '进行中') {
             // 挂单中的单必须先取回（取回后状态回到进行中），否则收款会被后端拒；
             // 进行中 / 非挂单的待结账单可直接进结账页（收款内核只接受「进行中」状态）
             if (d.holdFlag) {
-                html += '<div class="dp-actions"><button class="btn-hold-big" onclick="resumeHold(' + d.id + ')">🕐 取回挂单 · 继续点餐 / 收银</button></div>' +
-                    '<div class="hold-strip">挂单中的订单需先取回，取回后即可继续收银结账</div>';
+                html += '<div class="dp-actions"><button class="btn-hold-big" onclick="resumeHold(' + d.id + ')">🕐 ' +
+                    T('cashier.orders.resumeHold', null, '取回挂单 · 继续点餐 / 收银') + '</button></div>' +
+                    '<div class="hold-strip">' + T('cashier.orders.resumeHoldHint', null, '挂单中的订单需先取回，取回后即可继续收银结账') + '</div>';
             } else {
-                html += '<div class="dp-actions"><button class="btn-primary-big" onclick="continuePay(' + d.id + ')">继续收银 · 去结账</button></div>';
+                html += '<div class="dp-actions"><button class="btn-primary-big" onclick="continuePay(' + d.id + ')">' +
+                    T('cashier.orders.continuePay', null, '继续收银 · 去结账') + '</button></div>';
             }
         }
 
@@ -399,8 +490,8 @@
         var opName = App.operatorName ? App.operatorName() : '';
         var opNo = App.operatorNo ? App.operatorNo() : '';
         var receipt = {
-            shopName: shop.shopName || '立收富',
-            title: d.status === '已结账' ? '结账单（补打）' : '预结单（补打）',
+            shopName: shop.shopName || T('cashier.common.brandName', null, '立收富'),
+            title: d.status === '已结账' ? T('cashier.orders.reprintSettle', null, '结账单（补打）') : T('cashier.orders.reprintPre', null, '预结单（补打）'),
             address: shop.address || '',
             phone: shop.phone || '',
             orderNo: String(d.orderNo || ''),
@@ -431,7 +522,7 @@
             memberName: d.memberName || '',
             settled: d.status === '已结账'
         };
-        App.toast('正在发送补打…', 'info');
+        App.toast(T('cashier.orders.printSending', null, '正在发送补打…'), 'info');
         App.post({ action: 'printReceipt', data: receipt });
     };
 
@@ -439,13 +530,14 @@
     window.openRefund = function () {
         var d = state.detail;
         if (!d) return;
-        if (d.status !== '已结账') { App.toast('仅已结账订单可以退单', 'warn'); return; }
+        if (d.status !== '已结账') { App.toast(T('cashier.orders.onlySettled', null, '仅已结账订单可以退单'), 'warn'); return; }
         state.refundOrderId = d.id;
         state.refundAmount = (d.payments && d.payments.length)
             ? d.payments.reduce(function (s, p) { return s + p.amount + p.balanceUsed; }, 0)
             : d.amount;
         $('rfOrderNo').textContent = '#' + d.orderNo;
-        $('rfTable').textContent = (d.tableNo || '—') + ' · ' + (d.people || 0) + ' 人';
+        $('rfTable').textContent = (d.tableNo || '—') + ' · ' +
+            T('cashier.orders.personCount', { count: d.people || 0 }, (d.people || 0) + ' 人');
         $('rfAmount').textContent = money(state.refundAmount);
         $('rfRemark').value = '';
         state.fundMode = 'origin';
@@ -453,13 +545,15 @@
         // 权限提示：店长及以上直接退款，收银员走审批
         var tip = $('rfPermTip'), bottom = $('rfBottomTip');
         if (canApprove()) {
-            tip.textContent = '🔐 当前账号（' + role() + '）有退单权限，确定后立即执行退款';
+            tip.textContent = '🔐 ' + T('cashier.orders.hasPermission', { role: role() },
+                '当前账号（' + role() + '）有退单权限，确定后立即执行退款');
             tip.classList.remove('warn-tip'); tip.classList.add('ok-tip');
-            bottom.textContent = '有权限 · 确定后立即执行退款';
+            bottom.textContent = T('cashier.orders.hasPermissionTip', null, '有权限 · 确定后立即执行退款');
         } else {
-            tip.textContent = '🔐 退单需要店长及以上权限：当前账号为' + role() + '，提交后将进入「待审批」，店长批准后自动执行退款';
+            tip.textContent = '🔐 ' + T('cashier.orders.needsPermission', { role: role() },
+                '退单需要店长及以上权限：当前账号为' + role() + '，提交后进入待审批');
             tip.classList.add('warn-tip'); tip.classList.remove('ok-tip');
-            bottom.textContent = '退单需店长审批，提交后自动发起退款';
+            bottom.textContent = T('cashier.orders.refundApprovalTip', null, '退单需店长审批，提交后自动发起退款');
         }
         $('refundModal').hidden = false;
     };
@@ -474,9 +568,9 @@
         if (reason === '上错菜') reason = '上错菜';
         if (reason === '其它') {
             reasonText = ($('rfRemark').value || '').trim();
-            if (!reasonText) { App.toast('选择「其它」时请在备注中说明原因', 'warn'); return; }
+            if (!reasonText) { App.toast(T('cashier.orders.otherReasonRequired', null, '选择「其它」时请在备注中说明原因'), 'warn'); return; }
         }
-        if (!reason) { App.toast('请选择退单原因', 'warn'); return; }
+        if (!reason) { App.toast(T('cashier.orders.reasonRequired', null, '请选择退单原因'), 'warn'); return; }
         state.busy = true;
         App.post({
             action: 'ordersRefund',
@@ -494,8 +588,8 @@
 
     window.approveRefund = function (refundId, approve) {
         if (state.busy) return;
-        if (!approve && !confirm('确定驳回该退单申请？')) return;
-        if (approve && !confirm('确定批准退款？批准后立即执行退款，不可撤销。')) return;
+        if (!approve && !confirm(T('cashier.orders.rejectConfirm', null, '确定驳回该退单申请？'))) return;
+        if (approve && !confirm(T('cashier.orders.approveConfirm', null, '确定批准退款？批准后立即执行退款，不可撤销。'))) return;
         state.busy = true;
         App.post({ action: 'ordersRefundApprove', data: { id: refundId, approve: approve, operatorNo: App.operatorNo() } });
         setTimeout(function () { state.busy = false; }, 5000);
@@ -535,7 +629,10 @@
         if (state.filters.datePreset === 'custom') {
             state.filters.dateFrom = $('dateFrom').value;
             state.filters.dateTo = $('dateTo').value;
-            if (!state.filters.dateFrom || !state.filters.dateTo) { App.toast('请选择自定义日期区间', 'warn'); return; }
+            if (!state.filters.dateFrom || !state.filters.dateTo) {
+                App.toast(T('cashier.orders.customDateRequired', null, '请选择自定义日期区间'), 'warn');
+                return;
+            }
         }
         // 弹窗内状态与左侧 tab 联动
         var st = on('#statusChips', 'data-status');
@@ -595,17 +692,41 @@
     };
 
     function exportXlsx(rows) {
-        var header = ['订单号', '订单模式', '取餐号', '桌台', '人数', '状态', '时间', '金额', '已退金额', '支付方式', '会员', '收银员', '服务员', '菜品项数', '件数', '挂单号'];
+        var header = [
+            T('cashier.orders.orderNo', null, '订单号'),
+            T('cashier.orders.orderMode', null, '订单模式'),
+            T('cashier.orders.pickupNumber', null, '取餐号'),
+            T('cashier.orders.table', null, '桌台'),
+            T('cashier.orders.people', null, '人数'),
+            T('cashier.orders.status', null, '状态'),
+            T('cashier.orders.time', null, '时间'),
+            T('cashier.orders.amount', null, '金额'),
+            T('cashier.orders.refundedAmountHeader', null, '已退金额'),
+            T('cashier.orders.payment', null, '支付方式'),
+            T('cashier.orders.member', null, '会员'),
+            T('cashier.orders.cashier', null, '收银员'),
+            T('cashier.orders.server', null, '服务员'),
+            T('cashier.orders.dishLineCount', null, '菜品项数'),
+            T('cashier.orders.quantityCount', null, '件数'),
+            T('cashier.orders.holdNo', null, '挂单号')
+        ];
         var body = (rows || []).map(function (o) {
             return [
-                o.orderNo, o.orderMode === 'quick' ? '收银点餐' : '桌台点餐', o.pickupNo || '',
-                o.tableNo, Number(o.people) || 0, o.status, o.time,
+                o.orderNo,
+                o.orderMode === 'quick'
+                    ? T('cashier.orders.quickMode', null, '收银点餐')
+                    : T('cashier.main.tableOrdering', null, '桌台点餐'),
+                o.pickupNo || '',
+                o.tableNo, Number(o.people) || 0, statusText(o.status), o.time,
                 round2(o.settledAmount != null ? o.settledAmount : o.amount), round2(o.refundAmount),
-                (PAY_NAMES[o.payMethod] || o.payMethod || ''), o.memberName || '', o.cashier || '', o.waiter || '',
+                payName(o.payMethod), o.memberName || '', o.cashier || '', o.waiter || '',
                 Number(o.itemCount) || 0, Number(o.qtyCount) || 0, o.holdNo || ''
             ];
         });
-        App.post({ action: 'exportXlsx', data: { name: '订单导出', base64: bytesToBase64(buildXlsx(header, body, '订单导出')) } });
+        var sheetName = T('cashier.orders.exportSheet', null, '订单导出');
+        App.post({ action: 'exportXlsx', data: {
+            name: sheetName, base64: bytesToBase64(buildXlsx(header, body, sheetName))
+        } });
     }
 
     function round2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
@@ -763,72 +884,79 @@
             case 'ordersListResult':
                 state.loading = false;
                 if (ok) renderListResult(data);
-                else { $('orderList').innerHTML = '<div class="empty-tip">⚠ ' + esc(message || '加载失败') + '</div>'; }
+                else { $('orderList').innerHTML = '<div class="empty-tip">⚠ ' +
+                    esc(message || T('cashier.orders.loadFailed', null, '加载失败')) + '</div>'; }
                 break;
 
             case 'ordersDetailResult':
                 if (ok) renderDetail(data);
-                else { $('detailPanel').innerHTML = '<div class="empty-tip">⚠ ' + esc(message || '加载失败') + '</div>'; App.toast(message || '加载订单详情失败', 'error'); }
+                else {
+                    $('detailPanel').innerHTML = '<div class="empty-tip">⚠ ' +
+                        esc(message || T('cashier.orders.loadFailed', null, '加载失败')) + '</div>';
+                    App.toast(message || T('cashier.orders.detailLoadFailed', null, '加载订单详情失败'), 'error');
+                }
                 break;
 
             case 'ordersRefundResult':
                 state.busy = false;
                 closeRefund();
                 if (ok) {
-                    App.toast(message || '退单成功', 'success', 3000);
+                    App.toast(message || T('cashier.orders.refundSuccess', null, '退单成功'), 'success', 3000);
                     loadList(1);
                     if (state.detailId === (data && data.orderId)) state.detailId = null;
                     renderDetailEmpty();
                 } else {
-                    App.toast(message || '退单失败', 'error', 3000);
+                    App.toast(message || T('cashier.orders.refundFailed', null, '退单失败'), 'error', 3000);
                 }
                 break;
 
             case 'ordersRefundApproveResult':
                 state.busy = false;
                 if (ok) {
-                    App.toast(message || '已处理', 'success', 3000);
+                    App.toast(message || T('cashier.orders.processed', null, '已处理'), 'success', 3000);
                     state.detailId = null;
                     renderDetailEmpty();
                     loadList(1);
                 } else {
-                    App.toast(message || '审批失败', 'error', 3000);
+                    App.toast(message || T('cashier.orders.approvalFailed', null, '审批失败'), 'error', 3000);
                 }
                 break;
 
             case 'ordersHoldResult':
-                if (ok) App.toast(message || '已挂单', 'success', 3000);
+                if (ok) App.toast(message || T('cashier.orders.held', null, '已挂单'), 'success', 3000);
                 break;
 
             case 'ordersResumeResult':
                 if (ok) {
-                    App.toast(message || '已取回挂单', 'success', 3000);
+                    App.toast(message || T('cashier.orders.resumed', null, '已取回挂单'), 'success', 3000);
                     if (state.detailId) selectOrder(state.detailId);
                     loadList(state.page);
                 } else {
-                    App.toast(message || '取回失败', 'error', 3000);
+                    App.toast(message || T('cashier.orders.resumeFailed', null, '取回失败'), 'error', 3000);
                 }
                 break;
 
             case 'ordersExportResult':
                 state.busy = false;
                 if (ok && data && data.rows) {
-                    if (!data.rows.length) { App.toast('当前条件下没有可导出的订单', 'warn'); return; }
-                    App.toast('正在导出 ' + data.count + ' 条订单…', 'info');
+                    if (!data.rows.length) { App.toast(T('cashier.orders.noExport', null, '当前条件下没有可导出的订单'), 'warn'); return; }
+                    App.toast(T('cashier.orders.exporting', { count: data.count }, '正在导出 ' + data.count + ' 条订单…'), 'info');
                     exportXlsx(data.rows);
                 } else {
-                    App.toast(message || '导出失败', 'error');
+                    App.toast(message || T('cashier.orders.exportFailed', null, '导出失败'), 'error');
                 }
                 break;
 
             case 'exportXlsxResult':
-                if (ok) App.toast('已导出 Excel，文件位置见弹出的文件夹', 'success', 4000);
-                else App.toast(message || '导出失败', 'error', 3000);
+                if (ok) App.toast(T('cashier.orders.exportDone', null, '已导出 Excel，文件位置见弹出的文件夹'), 'success', 4000);
+                else App.toast(message || T('cashier.orders.exportFailed', null, '导出失败'), 'error', 3000);
                 break;
 
             case 'printReceiptResult':
-                if (ok) App.toast('小票已发送到打印机' + (data && data.printer ? '：' + data.printer : ''), 'success', 3000);
-                else App.toast(message || '打印失败', 'error', 3000);
+                if (ok) App.toast(T('cashier.orders.printSent', {
+                    printer: data && data.printer ? '：' + data.printer : ''
+                }, '小票已发送到打印机' + (data && data.printer ? '：' + data.printer : '')), 'success', 3000);
+                else App.toast(message || T('cashier.orders.printFailed', null, '打印失败'), 'error', 3000);
                 break;
         }
     });

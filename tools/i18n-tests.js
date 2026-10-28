@@ -129,7 +129,7 @@ const cashierRoot = path.join(root, 'CashRegister', 'wwwroot')
 for (const file of sourceFiles(cashierRoot)) {
   if (path.basename(file) === 'i18n.js') continue
   const text = fs.readFileSync(file, 'utf8')
-  for (const match of text.matchAll(/(?:I18n|App)\.t\(\s*['"]([A-Za-z0-9_.-]+)['"]/g)) {
+  for (const match of text.matchAll(/(?:(?:I18n|App)\.t|\bT)\(\s*['"]([A-Za-z0-9_.-]+)['"]/g)) {
     if (match[1].endsWith('.')) continue
     if (!(match[1] in baseline)) {
       fail(`${path.relative(root, file)} references missing cashier i18n key ${match[1]}`)
