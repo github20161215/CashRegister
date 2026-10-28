@@ -597,10 +597,10 @@
                 if (holdBtn) holdBtn.disabled = false;
                 if (hd.success) {
                     closeHold();
-                    App.toast(hd.message || T('cashier.pay.hold', null, '挂单'), 'success', 3000);
+                    App.toast(hd.message || T('cashier.pay.holdSuccess', null, '已挂单，可在订单查询·待结账取回'), 'success', 3000);
                     setTimeout(function () { App.navTo('main'); }, 900);
                 } else {
-                    App.toast(hd.message || T('cashier.pay.payFailed', null, '挂单失败'), 'error', 3000);
+                    App.toast(hd.message || T('cashier.pay.holdFailed', null, '挂单失败'), 'error', 3000);
                 }
             }
         });
@@ -2302,15 +2302,16 @@
 
     function openRecharge() {
         if (!state.member) {
-            App.toast('请先输入手机号选择会员，再进行储值', 'warn');
+            App.toast(T('cashier.pay.rechargeNeedMember', null, '请先输入手机号选择会员，再进行储值'), 'warn');
             var ph = $('memberPhone');
             if (ph && !ph.disabled) ph.focus();
             return;
         }
         rcPickPromoId = 0;
         rcPayMethod = '现金';
-        $('rpMember').textContent = state.member.name + ' · ' + (state.member.phone || '') +
-            ' · 当前余额 ' + money(state.member.balance);
+        $('rpMember').textContent = T('cashier.pay.rechargeCurrent', {
+            name: state.member.name, phone: state.member.phone || '', balance: money(state.member.balance)
+        }, state.member.name + ' · ' + (state.member.phone || '') + ' · 当前余额 ' + money(state.member.balance));
         $('rpAmount').value = '';
         $('rpGift').hidden = true;
         $('rpSubmit').disabled = false;
@@ -2318,7 +2319,7 @@
             b.classList.toggle('on', b.dataset.pm === '现金');
         });
         rcPlans = [];
-        $('rpPlans').innerHTML = '<div class="rp-loading">正在获取储值活动…</div>';
+        $('rpPlans').innerHTML = '<div class="rp-loading">' + T('cashier.pay.rechargeLoading', null, '正在获取储值活动…') + '</div>';
         $('rechargeMask').hidden = false;
         App.post({ action: 'memberRechargePlans' });
     }
@@ -2326,14 +2327,14 @@
     function renderRcPlans() {
         var box = $('rpPlans');
         if (!rcPlans.length) {
-            box.innerHTML = '<div class="rp-loading">本店暂无储值活动，可直接输入金额充值</div>';
+            box.innerHTML = '<div class="rp-loading">' + T('cashier.pay.rechargeNoPlans', null, '本店暂无储值活动，可直接输入金额充值') + '</div>';
             return;
         }
         box.innerHTML = rcPlans.map(function (p) {
             return '<button class="rp-plan' + (p.promoId === rcPickPromoId ? ' on' : '') + '" data-id="' + p.promoId + '">' +
                 '<span><div class="pp-name">' + esc(p.name) + '</div>' +
-                '<div class="pp-rule">充 ¥' + money(p.recharge) + ' 送 ¥' + money(p.giftAmount) + '</div></span>' +
-                '<span class="pp-badge">送 ¥' + money(p.giftAmount) + '</span></button>';
+                '<div class="pp-rule">¥' + money(p.recharge) + ' → ¥' + money(p.giftAmount) + '</div></span>' +
+                '<span class="pp-badge">+' + money(p.giftAmount) + '</span></button>';
         }).join('');
         box.querySelectorAll('.rp-plan').forEach(function (b) {
             b.onclick = function () {
@@ -2358,8 +2359,9 @@
             if (rcPlans[i].promoId === rcPickPromoId) { p = rcPlans[i]; break; }
         }
         if (p && amt >= p.recharge && p.giftAmount > 0) {
-            g.innerHTML = '按「' + esc(p.name) + '」赠送 <b>¥' + money(p.giftAmount) +
-                '</b>，到账 <b>¥' + money(amt + p.giftAmount) + '</b>';
+            g.innerHTML = T('cashier.pay.rechargeGift', {
+                name: esc(p.name), gift: money(p.giftAmount), total: money(amt + p.giftAmount)
+            }, '按「' + esc(p.name) + '」赠送 ' + money(p.giftAmount) + '，到账 ' + money(amt + p.giftAmount));
             g.hidden = false;
         } else {
             g.hidden = true;
@@ -2368,7 +2370,7 @@
 
     function confirmRecharge() {
         var amt = parseFloat($('rpAmount').value) || 0;
-        if (amt <= 0) { App.toast('请输入充值金额', 'warn'); return; }
+        if (amt <= 0) { App.toast(T('cashier.pay.rechargeAmountRequired', null, '请输入充值金额'), 'warn'); return; }
         $('rpSubmit').disabled = true;
         App.post({
             action: 'memberRecharge',
@@ -2384,13 +2386,14 @@
 
     function onRechargeResult(d) {
         $('rpSubmit').disabled = false;
-        if (!d.success) { App.toast(d.message || '充值失败', 'error'); return; }
+        if (!d.success) { App.toast(d.message || T('cashier.pay.rechargeFailed', null, '充值失败'), 'error'); return; }
         var dd = d.data || {};
         applyRechargedBalance(Number(dd.balance) || 0);
         closeRecharge();
         App.toast(dd.gift > 0
-            ? '充值成功！到账 ' + money(dd.amount + dd.gift) + '（赠 ' + money(dd.gift) + '）'
-            : '充值成功，到账 ' + money(dd.amount));
+            ? T('cashier.pay.rechargeSuccessGift', { amount: money(dd.amount + dd.gift), gift: money(dd.gift) },
+                '充值成功！到账 ' + money(dd.amount + dd.gift) + '（赠 ' + money(dd.gift) + '）')
+            : T('cashier.pay.rechargeSuccess', { amount: money(dd.amount) }, '充值成功，到账 ' + money(dd.amount)));
     }
 
     /** 充值成功后同步会员余额到结账页（余额显示 / 可用余额 / 抵扣开关） */
@@ -2398,7 +2401,7 @@
         if (!state.member) return;
         state.member.balance = newBalance;
         $('memberBalance').textContent = money(newBalance);
-        $('memberAvail').textContent = '可用 ' + money(newBalance);
+        $('memberAvail').textContent = T('cashier.pay.available', { amount: money(newBalance) }, '可用 ' + money(newBalance));
         var chk = $('useBalanceChk');
         var row = $('memberUseRow');
         if (membershipBalanceUsable()) {
@@ -2424,12 +2427,13 @@
     // ===================== 挂单（设计稿 68） =====================
     function openHold() {
         var d = state.data;
-        if (!d || !d.orderId) { App.toast('该订单不支持挂单（无订单记录）', 'warn'); return; }
-        if (state.done) { App.toast('本单已结清，无需挂单', 'warn'); return; }
-        $('holdTable').textContent = (d.tableNo || '—') + (d.area ? ' · ' + d.area : '') + ' · ' + (d.people || 0) + ' 人';
+        if (!d || !d.orderId) { App.toast(T('cashier.pay.holdUnsupported', null, '该订单不支持挂单（无订单记录）'), 'warn'); return; }
+        if (state.done) { App.toast(T('cashier.pay.holdAlreadySettled', null, '本单已结清，无需挂单'), 'warn'); return; }
+        $('holdTable').textContent = (d.tableNo || '—') + (d.area ? ' · ' + d.area : '') + ' · ' +
+            T('cashier.pay.people', { count: d.people || 0 }, (d.people || 0) + ' 人');
         $('holdDishes').textContent = d.dishCount || (d.items ? d.items.length : 0);
         $('holdAmount').textContent = money(state.total);
-        $('holdPreview').textContent = '挂单号待生成';
+        $('holdPreview').textContent = T('cashier.pay.holdPreview', null, '挂单号待生成');
         $('holdNote').value = '';
         document.querySelectorAll('#holdReasonChips .chip').forEach(function (b, i) { b.classList.toggle('on', i === 0); });
         document.querySelectorAll('#holdRemindChips .chip').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-min') === '10'); });
@@ -2444,10 +2448,10 @@
         var reason = reasonChip ? reasonChip.getAttribute('data-reason') : '';
         var minChip = document.querySelector('#holdRemindChips .chip.on');
         var remindMin = minChip ? Number(minChip.getAttribute('data-min')) : 0;
-        if (!reason) { App.toast('请选择挂单原因', 'warn'); return; }
+        if (!reason) { App.toast(T('cashier.pay.holdReasonRequired', null, '请选择挂单原因'), 'warn'); return; }
         state.holdBusy = true;
         var btn = $('holdSubmit');
-        if (btn) { btn.disabled = true; btn.textContent = '提交中…'; }
+        if (btn) { btn.disabled = true; btn.textContent = T('cashier.pay.holdSubmitting', null, '提交中…'); }
         App.post({
             action: 'ordersHold',
             data: {
@@ -2460,7 +2464,7 @@
         });
         setTimeout(function () {
             state.holdBusy = false;
-            if (btn) { btn.disabled = false; btn.textContent = '✓ 确定挂单'; }
+            if (btn) { btn.disabled = false; btn.textContent = '✓ ' + T('cashier.pay.holdSubmit', null, '确定挂单'); }
         }, 6000);
     }
 
