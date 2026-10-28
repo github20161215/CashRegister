@@ -1,0 +1,25 @@
+{
+  "common": {
+    "confirm": "Xác nhận",
+    "cancel": "Hủy",
+    "loading": "Đang tải",
+    "back": "Quay lại",
+    "language": "Ngôn ngữ",
+    "retry": "Thử lại"
+  },
+  "nav": {
+    "customer": "Khách gọi món",
+    "boss": "Chủ cửa hàng",
+    "waiter": "Phục vụ",
+    "kds": "Màn hình bếp"
+  },
+  "status": {
+    "active": "Đang hiệu lực",
+    "grace": "Thời gian gia hạn",
+    "expired": "Đã hết hạn"
+  },
+  "errors": {
+    "network": "Kết nối mạng thất bại",
+    "sessionExpired": "Phiên QR đã hết hạn. Vui lòng quét lại."
+  }
+}

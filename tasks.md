@@ -6681,3 +6681,33 @@ Session 门店。该作用域测试已并入 H5 真实链路集成。
 `LICENSE_ENFORCEMENT` 仍保持默认 `0`；新迁移尚未应用到生产数据库。供应商控制面
 本体的客户/合同/订单/试用外部台账仍需按其独立部署边界实施，客户业务后端已完成
 可信消费契约。
+
+### 85. 2026-10-28 第 7 批：23 语言基础与四端运行时
+
+已完成：
+
+- 建立 `shared/i18n/locales.json`、`schema.json` 和 23 个 BCP 47 语言文件。
+- `zh-CN`、`zh-TW`、`en-US` 标记 `released`；其余 20 个语言键集合完整但保持
+  `draft`，等待 Native reviewer 验收。
+- `ar-SA`、`ug-CN` 固定 RTL，其余 LTR。
+- `tools/sync-i18n.js` 同步四端 locale 副本、运行时和语言选择组件。
+- `tools/i18n-tests.js` 校验 23 语言、键集合、空值、占位符、RTL 状态和副本一致性。
+- 四个 `main.js` 接入 `vue-i18n`；老板设置、顾客 H5、KDS 登录、点餐宝登录均有
+  23 语言选择入口。
+- 语言选择写入 `lsf_locale`，兼容旧短码；H5 动态设置 `<html lang/dir>`。
+- 四端 `vue-i18n` 固定 `9.14.4`，解决老板端/点餐宝 9.14.5 依赖树构建失败。
+
+验证结果：
+
+| 项目 | 结果 |
+|---|---|
+| locale 数量 | **23/23 PASS** |
+| key 集合 / 空值 / 占位符 / RTL / 副本一致性 | PASS |
+| 当前翻译状态 | released 3、draft 20 |
+| 老板端 H5 构建 | PASS |
+| 顾客 H5 构建 | PASS |
+| 点餐宝 H5 构建 | PASS |
+| KDS H5 构建 | PASS |
+
+下一阶段仍需替换四端全部用户可见硬编码文案，接入 C# `.resx`、收银端 JS 和打印票面，
+并完成 23 语言 Native review；在此之前不能宣称 23 语言本地化已经正式上线。

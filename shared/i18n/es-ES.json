@@ -1,0 +1,25 @@
+{
+  "common": {
+    "confirm": "Confirmar",
+    "cancel": "Cancelar",
+    "loading": "Cargando",
+    "back": "Volver",
+    "language": "Idioma",
+    "retry": "Reintentar"
+  },
+  "nav": {
+    "customer": "Pedidos del cliente",
+    "boss": "Propietario",
+    "waiter": "Camarero",
+    "kds": "Pantalla de cocina"
+  },
+  "status": {
+    "active": "Activo",
+    "grace": "Periodo de gracia",
+    "expired": "Caducado"
+  },
+  "errors": {
+    "network": "Error de conexión",
+    "sessionExpired": "La sesión QR ha caducado. Vuelva a escanear."
+  }
+}

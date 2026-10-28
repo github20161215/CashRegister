@@ -1,0 +1,25 @@
+{
+  "common": {
+    "confirm": "确认",
+    "cancel": "取消",
+    "loading": "加载中",
+    "back": "返回",
+    "language": "语言",
+    "retry": "重试"
+  },
+  "nav": {
+    "customer": "顾客点餐",
+    "boss": "老板端",
+    "waiter": "点餐宝",
+    "kds": "后厨屏"
+  },
+  "status": {
+    "active": "有效",
+    "grace": "宽限期",
+    "expired": "已过期"
+  },
+  "errors": {
+    "network": "网络连接失败",
+    "sessionExpired": "扫码会话已失效，请重新扫码"
+  }
+}

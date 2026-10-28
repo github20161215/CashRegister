@@ -7,7 +7,7 @@
         <view class="shopline">
           <view class="shoplogo">店</view>
           <view class="grow">
-            <view class="shopname">{{ st.shopName || '立收富 · 扫码点餐' }}</view>
+            <view class="shopname">{{ st.shopName || '立收富 · ' + $t('nav.customer') }}</view>
             <view class="shopmeta">
               {{ st.hoursText }} · {{ st.isOpen ? '营业中' : '休息中' }}
             </view>
@@ -16,6 +16,7 @@
         <view class="pillrow">
           <view class="tablepill"><text class="pi">桌</text>桌号 <b>{{ st.tableNo || '—' }}</b></view>
           <view class="tablepill"><text class="pi">人</text>{{ st.tablePeople }} 人</view>
+          <locale-picker compact class="locale-chip" />
         </view>
       </view>
     </view>
@@ -84,8 +85,10 @@
 <script>
 import { useOrderStore } from '@/store/index.js'
 import { imgUrl } from '@/api/index.js'
+import LocalePicker from '@/components/locale-picker.vue'
 
 export default {
+  components: { LocalePicker },
   data() {
     return {
       starting: false,
@@ -190,6 +193,14 @@ export default {
 }
 .tablepill b { font-weight: 600; font-size: 15px; }
 .tablepill .pi { font-size: 11px; opacity: 0.75; }
+.locale-chip { margin-left: auto; }
+.locale-chip :deep(.lsf-locale-picker) {
+  color: #fff;
+  border-color: rgba(255,255,255,0.2);
+  background: rgba(255,255,255,0.13);
+}
+.locale-chip :deep(.lsf-locale-icon) { color: #fff; }
+.locale-chip :deep(.lsf-locale-arrow) { color: rgba(255,255,255,0.7); }
 
 .body { flex: 1; padding: 0 18px; }
 .pd { padding: 16px; }

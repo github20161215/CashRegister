@@ -1,0 +1,25 @@
+{
+  "common": {
+    "confirm": "Conferma",
+    "cancel": "Annulla",
+    "loading": "Caricamento",
+    "back": "Indietro",
+    "language": "Lingua",
+    "retry": "Riprova"
+  },
+  "nav": {
+    "customer": "Ordine cliente",
+    "boss": "Proprietario",
+    "waiter": "Cameriere",
+    "kds": "Schermo cucina"
+  },
+  "status": {
+    "active": "Attivo",
+    "grace": "Periodo di tolleranza",
+    "expired": "Scaduto"
+  },
+  "errors": {
+    "network": "Connessione di rete non riuscita",
+    "sessionExpired": "La sessione QR è scaduta. Scansiona di nuovo."
+  }
+}

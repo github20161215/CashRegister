@@ -1,0 +1,25 @@
+{
+  "common": {
+    "confirm": "Bestätigen",
+    "cancel": "Abbrechen",
+    "loading": "Wird geladen",
+    "back": "Zurück",
+    "language": "Sprache",
+    "retry": "Erneut versuchen"
+  },
+  "nav": {
+    "customer": "Kundenbestellung",
+    "boss": "Inhaber",
+    "waiter": "Servicekraft",
+    "kds": "Küchenanzeige"
+  },
+  "status": {
+    "active": "Aktiv",
+    "grace": "Kulanzzeit",
+    "expired": "Abgelaufen"
+  },
+  "errors": {
+    "network": "Netzwerkverbindung fehlgeschlagen",
+    "sessionExpired": "Die QR-Sitzung ist abgelaufen. Bitte erneut scannen."
+  }
+}

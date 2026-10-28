@@ -1,0 +1,25 @@
+{
+  "common": {
+    "confirm": "Confirmar",
+    "cancel": "Cancelar",
+    "loading": "Carregando",
+    "back": "Voltar",
+    "language": "Idioma",
+    "retry": "Tentar novamente"
+  },
+  "nav": {
+    "customer": "Pedido do cliente",
+    "boss": "Proprietário",
+    "waiter": "Garçom",
+    "kds": "Tela da cozinha"
+  },
+  "status": {
+    "active": "Ativo",
+    "grace": "Período de tolerância",
+    "expired": "Expirado"
+  },
+  "errors": {
+    "network": "Falha na conexão de rede",
+    "sessionExpired": "A sessão QR expirou. Escaneie novamente."
+  }
+}

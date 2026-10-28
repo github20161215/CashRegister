@@ -24,7 +24,10 @@
     <!-- 右侧表单区 -->
     <view class="form-side">
       <view class="form-box">
-        <view class="form-title">登录 KDS</view>
+        <view class="locale-row">
+          <locale-picker compact />
+        </view>
+        <view class="form-title">{{ $t('nav.kds') }}</view>
         <view class="form-sub">请使用立收富账号登录，账号为注册手机号</view>
 
         <view class="field-label">账号</view>
@@ -72,8 +75,10 @@
 <script>
 import api from '@/utils/api.js'
 import storage from '@/utils/storage.js'
+import LocalePicker from '@/components/locale-picker.vue'
 
 export default {
+  components: { LocalePicker },
   data() {
     return {
       phone: '',
@@ -153,6 +158,7 @@ export default {
 </script>
 
 <style scoped>
+.locale-row { display: flex; justify-content: flex-end; margin-bottom: 14px; }
 .login-page {
   display: flex; width: 100vw; height: 100vh; overflow: hidden;
 }

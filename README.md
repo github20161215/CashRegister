@@ -77,6 +77,13 @@ npm install
 npm run dev:h5   # 或使用 HBuilderX 运行到对应平台
 ```
 
+多语言源文件统一维护在 `shared/i18n/`。修改后执行：
+
+```bash
+node tools/sync-i18n.js
+node tools/i18n-tests.js
+```
+
 ## 说明
 
 - 仓库只包含源码与结构脚本，**不含任何密钥、证书、生产地址、业务数据备份**。

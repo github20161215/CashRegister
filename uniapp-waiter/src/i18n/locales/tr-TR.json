@@ -1,0 +1,25 @@
+{
+  "common": {
+    "confirm": "Onayla",
+    "cancel": "İptal",
+    "loading": "Yükleniyor",
+    "back": "Geri",
+    "language": "Dil",
+    "retry": "Tekrar dene"
+  },
+  "nav": {
+    "customer": "Müşteri siparişi",
+    "boss": "İşletme sahibi",
+    "waiter": "Garson",
+    "kds": "Mutfak ekranı"
+  },
+  "status": {
+    "active": "Etkin",
+    "grace": "Ek süre",
+    "expired": "Süresi doldu"
+  },
+  "errors": {
+    "network": "Ağ bağlantısı başarısız",
+    "sessionExpired": "QR oturumu sona erdi. Lütfen yeniden tarayın."
+  }
+}

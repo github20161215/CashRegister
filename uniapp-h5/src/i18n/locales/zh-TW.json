@@ -1,0 +1,25 @@
+{
+  "common": {
+    "confirm": "確認",
+    "cancel": "取消",
+    "loading": "載入中",
+    "back": "返回",
+    "language": "語言",
+    "retry": "重試"
+  },
+  "nav": {
+    "customer": "顧客點餐",
+    "boss": "老闆端",
+    "waiter": "點餐寶",
+    "kds": "後廚螢幕"
+  },
+  "status": {
+    "active": "有效",
+    "grace": "寬限期",
+    "expired": "已過期"
+  },
+  "errors": {
+    "network": "網路連線失敗",
+    "sessionExpired": "掃碼工作階段已失效，請重新掃碼"
+  }
+}

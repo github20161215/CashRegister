@@ -1,0 +1,25 @@
+{
+  "common": {
+    "confirm": "Konfirmasi",
+    "cancel": "Batal",
+    "loading": "Memuat",
+    "back": "Kembali",
+    "language": "Bahasa",
+    "retry": "Coba lagi"
+  },
+  "nav": {
+    "customer": "Pesanan pelanggan",
+    "boss": "Pemilik",
+    "waiter": "Pelayan",
+    "kds": "Layar dapur"
+  },
+  "status": {
+    "active": "Aktif",
+    "grace": "Masa tenggang",
+    "expired": "Kedaluwarsa"
+  },
+  "errors": {
+    "network": "Koneksi jaringan gagal",
+    "sessionExpired": "Sesi QR telah berakhir. Silakan pindai ulang."
+  }
+}

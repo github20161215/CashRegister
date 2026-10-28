@@ -1,0 +1,25 @@
+{
+  "common": {
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "loading": "Loading",
+    "back": "Back",
+    "language": "Language",
+    "retry": "Retry"
+  },
+  "nav": {
+    "customer": "Customer Ordering",
+    "boss": "Owner",
+    "waiter": "Waiter",
+    "kds": "Kitchen Display"
+  },
+  "status": {
+    "active": "Active",
+    "grace": "Grace period",
+    "expired": "Expired"
+  },
+  "errors": {
+    "network": "Network connection failed",
+    "sessionExpired": "The QR session has expired. Please scan again."
+  }
+}

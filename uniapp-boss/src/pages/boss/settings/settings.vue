@@ -11,6 +11,11 @@
       </view>
     </view>
 
+    <view class="group">
+      <text class="group-title">{{ $t('common.language') }}</text>
+      <locale-picker />
+    </view>
+
     <!-- ============ 管理入口 ============ -->
     <view class="group">
       <text class="group-title">店铺管理</text>
@@ -51,8 +56,10 @@
 <script>
 import { boss } from '@/api/boss.js'
 import storage from '@/utils/storage.js'
+import LocalePicker from '@/components/locale-picker.vue'
 
 export default {
+  components: { LocalePicker },
   data() {
     return {
       userName: '老板',

@@ -1,0 +1,25 @@
+{
+  "common": {
+    "confirm": "確認",
+    "cancel": "キャンセル",
+    "loading": "読み込み中",
+    "back": "戻る",
+    "language": "言語",
+    "retry": "再試行"
+  },
+  "nav": {
+    "customer": "お客様注文",
+    "boss": "オーナー",
+    "waiter": "ウェイター",
+    "kds": "キッチン画面"
+  },
+  "status": {
+    "active": "有効",
+    "grace": "猶予期間",
+    "expired": "期限切れ"
+  },
+  "errors": {
+    "network": "ネットワーク接続に失敗しました",
+    "sessionExpired": "QRセッションの有効期限が切れました。再度スキャンしてください。"
+  }
+}

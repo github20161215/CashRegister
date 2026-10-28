@@ -12,11 +12,11 @@
         </view>
         <view class="brand-title">
           <text class="brand-name">立收富</text>
-          <text class="brand-sub">LISHOUFU</text>
+          <text class="brand-sub">{{ $t('nav.waiter') }}</text>
         </view>
       </view>
       <view class="brand-body">
-        <text class="brand-big">点餐宝\n服务员点餐端</text>
+        <text class="brand-big">点餐宝\n{{ $t('nav.waiter') }}</text>
         <text class="brand-line">桌台状态与收银机实时同步</text>
         <text class="brand-line">点菜、加菜、退菜、结账一台搞定</text>
       </view>
@@ -33,6 +33,9 @@
     <!-- 右侧登录区 -->
     <view class="form-panel">
       <view class="form-inner">
+        <view class="locale-row">
+          <locale-picker compact />
+        </view>
         <text class="form-title">选择你的工号</text>
         <text class="form-sub">点一下工号，输密码即可开始接单</text>
 
@@ -100,8 +103,10 @@
 <script>
 import { auth, shop } from '@/api/index.js'
 import storage from '@/utils/storage.js'
+import LocalePicker from '@/components/locale-picker.vue'
 
 export default {
+  components: { LocalePicker },
   data() {
     return {
       staffList: [],
@@ -250,6 +255,7 @@ export default {
 </script>
 
 <style scoped>
+.locale-row { display: flex; justify-content: flex-end; margin-bottom: 14px; }
 .login-page {
   width: 100vw;
   height: 100vh;

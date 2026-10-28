@@ -1,0 +1,25 @@
+{
+  "common": {
+    "confirm": "Kumpirmahin",
+    "cancel": "Kanselahin",
+    "loading": "Naglo-load",
+    "back": "Bumalik",
+    "language": "Wika",
+    "retry": "Subukan muli"
+  },
+  "nav": {
+    "customer": "Order ng customer",
+    "boss": "May-ari",
+    "waiter": "Serbidor",
+    "kds": "Screen ng kusina"
+  },
+  "status": {
+    "active": "Aktibo",
+    "grace": "Panahon ng palugit",
+    "expired": "Nag-expire"
+  },
+  "errors": {
+    "network": "Nabigo ang koneksyon sa network",
+    "sessionExpired": "Nag-expire ang QR session. I-scan muli."
+  }
+}
