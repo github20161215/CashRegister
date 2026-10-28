@@ -3,24 +3,24 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>库存管理</title>
+    <title data-i18n="cashier.stock.title">库存管理</title>
     <link rel="stylesheet" href="stock.css">
 </head>
 <body>
     <!-- 顶栏 -->
     <header class="topbar">
         <div class="topbar-left">
-            <button class="btn-back" onclick="App.back()">←</button>
-            <span class="page-title">库存管理</span>
-            <span class="store-info" id="storeInfo">立收富 · 启用库存菜品 <b>0</b> 道 · 未启用 <b>0</b> 道不参与</span>
+            <button class="btn-back" onclick="App.back()" data-i18n-title="cashier.products.back">←</button>
+            <span class="page-title" data-i18n="cashier.stock.title">库存管理</span>
+            <span class="store-info" id="storeInfo" data-i18n="cashier.stock.enabledSummary" data-i18n-params='{"enabled":0,"disabled":0}'>启用库存菜品 0 道 · 未启用 0 道不参与</span>
         </div>
         <div class="top-actions">
-            <button class="btn-ghost" onclick="openFlowModal()">🕘 库存流水</button>
-            <button class="btn-ghost" onclick="exportStock()">⬆ 导出</button>
-            <button class="btn-ghost" onclick="goCount()">✓ 库存盘点</button>
-            <button class="btn-ghost" onclick="goSuppliers()">▦ 供应商</button>
-            <button class="btn-ghost" onclick="openReturnModal()">↺ 退货</button>
-            <button class="btn-primary" onclick="goPurchase()">＋ 进货</button>
+            <button class="btn-ghost" onclick="openFlowModal()">🕘 <span data-i18n="cashier.stock.flow">库存流水</span></button>
+            <button class="btn-ghost" onclick="exportStock()">⬆ <span data-i18n="cashier.stock.export">导出</span></button>
+            <button class="btn-ghost" onclick="goCount()">✓ <span data-i18n="cashier.stock.count">库存盘点</span></button>
+            <button class="btn-ghost" onclick="goSuppliers()">▦ <span data-i18n="cashier.stock.suppliers">供应商</span></button>
+            <button class="btn-ghost" onclick="openReturnModal()">↺ <span data-i18n="cashier.stock.return">退货</span></button>
+            <button class="btn-primary" onclick="goPurchase()">＋ <span data-i18n="cashier.stock.purchase">进货</span></button>
         </div>
     </header>
 
@@ -28,29 +28,29 @@
         <!-- 统计卡片 -->
         <div class="stats-row">
             <div class="stat-card">
-                <div class="stat-label">库存总金额（按加权进价）</div>
+                <div class="stat-label" data-i18n="cashier.stock.totalAmount">库存总金额（按加权进价）</div>
                 <div class="stat-value" id="kpiAmount">¥0.00</div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">启用库存菜品</div>
-                <div class="stat-value"><span id="kpiUse">0</span> 道 <small id="kpiNoUse">· 其余 0 道不管库存</small></div>
+                <div class="stat-label" data-i18n="cashier.stock.enabledDishes">启用库存菜品</div>
+                <div class="stat-value"><span id="kpiUse">0</span> <span data-i18n="cashier.stock.dishCountUnit">道</span> <small id="kpiNoUse">· 其余 0 道不管库存</small></div>
             </div>
             <div class="stat-card danger">
-                <div class="stat-label">库存不足（低于预警值）</div>
-                <div class="stat-value red"><span id="kpiLow">0</span> 项 <small>建议今日进货</small></div>
+                <div class="stat-label" data-i18n="cashier.stock.lowStock">库存不足（低于预警值）</div>
+                <div class="stat-value red"><span id="kpiLow">0</span> <span data-i18n="cashier.stock.itemCountUnit">项</span> <small data-i18n="cashier.stock.suggestPurchase">建议今日进货</small></div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">今日进货</div>
-                <div class="stat-value"><span id="kpiTodayCount">0</span> 单 <small id="kpiTodayAmt">¥0.00</small></div>
+                <div class="stat-label" data-i18n="cashier.stock.todayPurchase">今日进货</div>
+                <div class="stat-value"><span id="kpiTodayCount">0</span> <span data-i18n="cashier.stock.orderCountUnit">单</span> <small id="kpiTodayAmt">¥0.00</small></div>
             </div>
         </div>
 
         <!-- 提示条 -->
         <div class="notice-bar">
             <span class="notice-icon">📋</span>
-            <span class="notice-text">本表只显示已启用库存的菜品。未启用的菜（如现制酸梅汤）只管售卖，不出现在这里，也不能进货；<b>后期想管库存，随时去「商品管理 → 编辑菜品」打开「启用库存」开关，不影响历史销售数据。</b></span>
-            <label class="hard-switch" id="hardSwitch" title="开启后：点餐时下单数量超过剩余库存将直接被拒绝，收银员需先补货；关闭则允许超卖，仅做提示">
-                <span class="hard-text" id="hardLabel">库存不足禁止下单</span>
+            <span class="notice-text"><span data-i18n="cashier.stock.notice">本表只显示已启用库存的菜品。未启用的菜（如现制酸梅汤）只管售卖，不出现在这里，也不能进货；</span><b data-i18n="cashier.stock.noticeBold">后期想管库存，随时去「商品管理 → 编辑菜品」打开「启用库存」开关，不影响历史销售数据。</b></span>
+            <label class="hard-switch" id="hardSwitch" title="开启后：点餐时下单数量超过剩余库存将直接被拒绝，收银员需先补货；关闭则允许超卖，仅做提示" data-i18n-title="cashier.stock.hardBlockHint">
+                <span class="hard-text" id="hardLabel" data-i18n="cashier.stock.hardBlock">库存不足禁止下单</span>
                 <input type="checkbox" id="hardBlockChk" onchange="toggleHardBlock(this.checked)">
                 <span class="hard-track"><span class="hard-thumb"></span></span>
             </label>
@@ -59,14 +59,14 @@
         <!-- 筛选栏 -->
         <div class="filter-bar">
             <div class="filter-left">
-                <input type="text" id="searchInput" placeholder="菜品编号 / 名称" onkeydown="if(event.key==='Enter')onSearch()">
-                <button class="btn-primary" onclick="onSearch()">查询</button>
-                <button class="btn-ghost" onclick="openAdvFilter()">高级查询<span id="advDot" class="adv-dot" hidden></span></button>
+                <input type="text" id="searchInput" placeholder="菜品编号 / 名称" data-i18n-placeholder="cashier.stock.searchPlaceholder" onkeydown="if(event.key==='Enter')onSearch()">
+                <button class="btn-primary" onclick="onSearch()" data-i18n="cashier.stock.query">查询</button>
+                <button class="btn-ghost" onclick="openAdvFilter()"><span data-i18n="cashier.stock.advanced">高级查询</span><span id="advDot" class="adv-dot" hidden></span></button>
             </div>
             <div class="filter-right" id="filterTabs">
-                <button class="tab active" data-filter="all" onclick="switchFilter('all')">全部 <span id="countAll">0</span></button>
-                <button class="tab" data-filter="low" onclick="switchFilter('low')">库存不足 <span id="countLow">0</span></button>
-                <button class="tab" data-filter="normal" onclick="switchFilter('normal')">库存正常 <span id="countNormal">0</span></button>
+                <button class="tab active" data-filter="all" onclick="switchFilter('all')"><span data-i18n="cashier.stock.all">全部</span> <span id="countAll">0</span></button>
+                <button class="tab" data-filter="low" onclick="switchFilter('low')"><span data-i18n="cashier.stock.lowFilter">库存不足</span> <span id="countLow">0</span></button>
+                <button class="tab" data-filter="normal" onclick="switchFilter('normal')"><span data-i18n="cashier.stock.normal">库存正常</span> <span id="countNormal">0</span></button>
             </div>
         </div>
 
@@ -75,19 +75,19 @@
             <table class="stock-table">
                 <thead>
                     <tr>
-                        <th>菜品编号</th>
-                        <th>菜品名称</th>
-                        <th>规格</th>
-                        <th>菜品类型</th>
-                        <th>库存数量</th>
-                        <th>预警值</th>
-                        <th>平均加权进价</th>
-                        <th>库存总金额</th>
-                        <th>操作</th>
+                        <th data-i18n="cashier.stock.productCode">菜品编号</th>
+                        <th data-i18n="cashier.stock.productName">菜品名称</th>
+                        <th data-i18n="cashier.stock.spec">规格</th>
+                        <th data-i18n="cashier.stock.productType">菜品类型</th>
+                        <th data-i18n="cashier.stock.quantity">库存数量</th>
+                        <th data-i18n="cashier.stock.alertQty">预警值</th>
+                        <th data-i18n="cashier.stock.avgCost">平均加权进价</th>
+                        <th data-i18n="cashier.stock.stockAmount">库存总金额</th>
+                        <th data-i18n="cashier.stock.actions">操作</th>
                     </tr>
                 </thead>
                 <tbody id="stockTableBody">
-                    <tr><td colspan="9" class="empty-tip">加载中…</td></tr>
+                    <tr><td colspan="9" class="empty-tip" data-i18n="cashier.stock.loading">加载中…</td></tr>
                 </tbody>
             </table>
         </div>
@@ -104,32 +104,32 @@
     <div class="modal-mask" id="returnModal" hidden onclick="if(event.target===this)closeReturnModal()">
         <div class="modal">
             <div class="modal-head">
-                <span class="modal-title">↺ 库存退货</span>
+                <span class="modal-title">↺ <span data-i18n="cashier.stock.returnTitle">库存退货</span></span>
                 <button class="modal-close" onclick="closeReturnModal()">⊘</button>
             </div>
             <div class="form-grid">
                 <div class="form-group form-group-full">
-                    <label>退货菜品 *</label>
+                    <label><span data-i18n="cashier.stock.returnProduct">退货菜品</span> *</label>
                     <select id="retProduct"></select>
                 </div>
                 <div class="form-group">
-                    <label>退货数量 * <small id="retStockTip" style="color:#999;"></small></label>
+                    <label><span data-i18n="cashier.stock.returnQty">退货数量</span> * <small id="retStockTip" style="color:#999;"></small></label>
                     <input type="number" id="retQty" min="0" step="0.01" placeholder="0">
                 </div>
                 <div class="form-group">
-                    <label>退货原因</label>
+                    <label data-i18n="cashier.stock.returnReason">退货原因</label>
                     <select id="retReason">
-                        <option>破损变质</option>
-                        <option>临期处理</option>
-                        <option>供货商召回</option>
-                        <option>其他</option>
+                        <option value="破损变质" data-i18n="cashier.stock.reasonDamaged">破损变质</option>
+                        <option value="临期处理" data-i18n="cashier.stock.reasonNearExpiry">临期处理</option>
+                        <option value="供货商召回" data-i18n="cashier.stock.reasonRecall">供货商召回</option>
+                        <option value="其他" data-i18n="cashier.stock.reasonOther">其他</option>
                     </select>
                 </div>
-                <div class="fg-tip form-group-full">退货会立刻扣减库存并生成退货流水；进价按当前平均加权进价计。</div>
+                <div class="fg-tip form-group-full" data-i18n="cashier.stock.returnHint">退货会立刻扣减库存并生成退货流水；进价按当前平均加权进价计。</div>
             </div>
             <div class="modal-foot">
-                <button class="btn-ghost" onclick="closeReturnModal()">取消</button>
-                <button class="btn-primary" id="retOkBtn" onclick="confirmReturn()">确认退货</button>
+                <button class="btn-ghost" onclick="closeReturnModal()" data-i18n="cashier.stock.cancel">取消</button>
+                <button class="btn-primary" id="retOkBtn" onclick="confirmReturn()" data-i18n="cashier.stock.confirmReturn">确认退货</button>
             </div>
         </div>
     </div>
@@ -138,33 +138,33 @@
     <div class="modal-mask" id="flowModal" hidden onclick="if(event.target===this)closeFlowModal()">
         <div class="modal modal-wide">
             <div class="modal-head">
-                <span class="modal-title">🕘 库存流水</span>
+                <span class="modal-title">🕘 <span data-i18n="cashier.stock.flowTitle">库存流水</span></span>
                 <span class="flow-sum" id="flowSum"></span>
                 <button class="modal-close" onclick="closeFlowModal()">⊘</button>
             </div>
             <div class="flow-bar">
                 <div class="flow-tabs" id="flowTabs"></div>
                 <div class="flow-search">
-                    <input type="text" id="flowKeyword" placeholder="菜品名称" onkeydown="if(event.key==='Enter')searchFlow()">
-                    <button class="btn-ghost" onclick="searchFlow()">查询</button>
+                    <input type="text" id="flowKeyword" placeholder="菜品名称" data-i18n-placeholder="cashier.stock.flowSearchPlaceholder" onkeydown="if(event.key==='Enter')searchFlow()">
+                    <button class="btn-ghost" onclick="searchFlow()" data-i18n="cashier.stock.query">查询</button>
                 </div>
             </div>
             <div class="flow-table-wrap">
                 <table class="flow-table">
                     <thead>
                         <tr>
-                            <th>时间</th>
-                            <th>菜品</th>
-                            <th>类型</th>
-                            <th>变动数量</th>
-                            <th>变动前</th>
-                            <th>变动后</th>
-                            <th>关联单号 / 原因</th>
-                            <th>操作人</th>
+                            <th data-i18n="cashier.stock.time">时间</th>
+                            <th data-i18n="cashier.stock.product">菜品</th>
+                            <th data-i18n="cashier.stock.type">类型</th>
+                            <th data-i18n="cashier.stock.changeQty">变动数量</th>
+                            <th data-i18n="cashier.stock.beforeQty">变动前</th>
+                            <th data-i18n="cashier.stock.afterQty">变动后</th>
+                            <th data-i18n="cashier.stock.refReason">关联单号 / 原因</th>
+                            <th data-i18n="cashier.stock.operator">操作人</th>
                         </tr>
                     </thead>
                     <tbody id="flowBody">
-                        <tr><td colspan="8" class="empty-tip">加载中…</td></tr>
+                        <tr><td colspan="8" class="empty-tip" data-i18n="cashier.stock.loading">加载中…</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -174,7 +174,7 @@
                 <button class="pg-btn" id="flowNext" onclick="flowPage(1)">›</button>
             </div>
             <div class="modal-foot">
-                <button class="btn-ghost" onclick="closeFlowModal()">关闭</button>
+                <button class="btn-ghost" onclick="closeFlowModal()" data-i18n="cashier.stock.close">关闭</button>
             </div>
         </div>
     </div>
@@ -183,18 +183,18 @@
     <div class="modal-mask" id="advModal" hidden onclick="if(event.target===this)closeAdvFilter()">
         <div class="modal modal-sm">
             <div class="modal-head">
-                <span class="modal-title">🔍 高级查询</span>
+                <span class="modal-title">🔍 <span data-i18n="cashier.stock.advancedTitle">高级查询</span></span>
                 <button class="modal-close" onclick="closeAdvFilter()">⊘</button>
             </div>
             <div class="form-grid">
                 <div class="form-group form-group-full">
-                    <label>菜品分类</label>
-                    <select id="advCategory"><option value="">全部分类</option></select>
+                    <label data-i18n="cashier.stock.category">菜品分类</label>
+                    <select id="advCategory"><option value="" data-i18n="cashier.stock.allCategories">全部分类</option></select>
                 </div>
             </div>
             <div class="modal-foot">
-                <button class="btn-ghost" onclick="resetAdvFilter()">重置</button>
-                <button class="btn-primary" onclick="applyAdvFilter()">应用</button>
+                <button class="btn-ghost" onclick="resetAdvFilter()" data-i18n="cashier.stock.reset">重置</button>
+                <button class="btn-primary" onclick="applyAdvFilter()" data-i18n="cashier.stock.apply">应用</button>
             </div>
         </div>
     </div>
