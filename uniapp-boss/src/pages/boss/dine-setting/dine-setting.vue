@@ -6,10 +6,10 @@
         <lsf-icon name="back" :size="22" />
       </view>
       <view class="nb-title-wrap">
-        <text class="nb-title">扫码点餐设置</text>
+        <text class="nb-title">{{ $t('boss.dineSetting.title') }}</text>
       </view>
       <view class="nb-right" @click="save">
-        <text class="save-btn" :class="{ dim: saving }">保存</text>
+        <text class="save-btn" :class="{ dim: saving }">{{ $t('boss.dineSetting.save') }}</text>
       </view>
     </view>
 
@@ -23,14 +23,14 @@
       <!-- 加载失败 -->
       <view v-else-if="error && !loaded" class="empty">
         <view class="empty-ic"><lsf-icon name="warn" :size="26" /></view>
-        <view class="empty-title">设置加载失败</view>
+        <view class="empty-title">{{ $t('boss.dineSetting.loadFailed') }}</view>
         <view class="empty-sub">{{ error }}</view>
-        <view class="empty-btn" @click="load"><text>重新加载</text></view>
+        <view class="empty-btn" @click="load"><text>{{ $t('boss.dineSetting.reload') }}</text></view>
       </view>
 
       <template v-else>
         <!-- ============ 用餐方式 ============ -->
-        <view class="sec-title">支持的用餐方式</view>
+        <view class="sec-title">{{ $t('boss.dineSetting.modeTitle') }}</view>
         <view class="card pad0">
           <view
             v-for="(m, i) in modeMeta"
@@ -43,14 +43,14 @@
               <lsf-icon v-if="modes.indexOf(m.key) >= 0" name="check" :size="13" />
             </view>
             <view class="mode-txt">
-              <text class="mode-name">{{ m.name }}</text>
-              <text class="mode-sub">{{ m.sub }}</text>
+              <text class="mode-name">{{ $t('boss.dineSetting.' + m.nameKey) }}</text>
+              <text class="mode-sub">{{ $t('boss.dineSetting.' + m.subKey) }}</text>
             </view>
           </view>
         </view>
 
         <!-- ============ 支付时机 ============ -->
-        <view class="sec-title">支付时机</view>
+        <view class="sec-title">{{ $t('boss.dineSetting.payTitle') }}</view>
         <view class="card pad0">
           <view
             v-for="(p, i) in payMeta"
@@ -61,19 +61,19 @@
           >
             <view class="radio" :class="{ on: pay === p.key }"><view class="rdot"></view></view>
             <view class="mode-txt">
-              <text class="mode-name">{{ p.name }}</text>
-              <text class="mode-sub">{{ p.sub }}</text>
+              <text class="mode-name">{{ $t('boss.dineSetting.' + p.nameKey) }}</text>
+              <text class="mode-sub">{{ $t('boss.dineSetting.' + p.subKey) }}</text>
             </view>
           </view>
         </view>
 
         <!-- ============ 点餐规则 ============ -->
-        <view class="sec-title">点餐规则</view>
+        <view class="sec-title">{{ $t('boss.dineSetting.rulesTitle') }}</view>
         <view class="rules">
           <view v-for="r in ruleMeta" :key="r.key" class="rule">
             <view class="rule-txt">
-              <text class="rule-name">{{ r.name }}</text>
-              <text class="rule-sub">{{ r.sub }}</text>
+              <text class="rule-name">{{ $t('boss.dineSetting.' + r.nameKey) }}</text>
+              <text class="rule-sub">{{ $t('boss.dineSetting.' + r.subKey) }}</text>
             </view>
             <switch
               :checked="rules[r.key]"
@@ -85,23 +85,23 @@
         </view>
 
         <!-- ============ 点餐页面地址 ============ -->
-        <view class="sec-title">点餐页面地址</view>
+        <view class="sec-title">{{ $t('boss.dineSetting.addressTitle') }}</view>
         <view class="card">
           <input
             class="ipt"
             v-model="h5Url"
-            placeholder="如 http://192.168.1.10:8087，留空用接口服务器地址"
+            :placeholder="$t('boss.dineSetting.addressPlaceholder')"
             placeholder-class="ph"
           />
-          <text class="ipt-sub">桌台二维码将指向该地址，顾客手机需能访问</text>
+          <text class="ipt-sub">{{ $t('boss.dineSetting.addressHelp') }}</text>
         </view>
 
         <!-- ============ 桌台二维码入口 ============ -->
         <view class="card qr-entry" @click="navQr">
           <view class="qe-ic"><lsf-icon name="qr" :size="20" /></view>
           <view class="qe-txt">
-            <text class="qe-name">桌台二维码下载</text>
-            <text class="qe-sub">预览、保存、批量下载与打印桌台码</text>
+            <text class="qe-name">{{ $t('boss.dineSetting.qrTitle') }}</text>
+            <text class="qe-sub">{{ $t('boss.dineSetting.qrHelp') }}</text>
           </view>
           <lsf-icon name="chev" :size="14" class="qe-chev" />
         </view>
@@ -129,19 +129,19 @@ export default {
       rules: { confirmOrder: true, requireDiners: false, selfAdd: true, mergeOrders: false },
       h5Url: '',
       modeMeta: [
-        { key: '堂食',   name: '堂食',   sub: '扫码后绑定桌号，出菜直接送到桌' },
-        { key: '到店自取', name: '到店自取', sub: '顾客到店凭取号自取' },
-        { key: '外带',   name: '外带',   sub: '打包带走，可选加收餐盒费' }
+        { key: '堂食', nameKey: 'modeDine', subKey: 'modeDineHelp' },
+        { key: '到店自取', nameKey: 'modePickup', subKey: 'modePickupHelp' },
+        { key: '外带', nameKey: 'modeTakeaway', subKey: 'modeTakeawayHelp' }
       ],
       payMeta: [
-        { key: 'prepay',  name: '先付后吃', sub: '下单即支付，适合快餐、茶饮' },
-        { key: 'postpay', name: '先吃后付', sub: '下单直接出票，餐后到收银台结账' }
+        { key: 'prepay', nameKey: 'prepay', subKey: 'prepayHelp' },
+        { key: 'postpay', nameKey: 'postpay', subKey: 'postpayHelp' }
       ],
       ruleMeta: [
-        { key: 'confirmOrder',  name: '下单后需要店员确认', sub: '关闭后顾客下单直接进入后厨' },
-        { key: 'requireDiners', name: '必填就餐人数',      sub: '用于统计人均消费' },
-        { key: 'selfAdd',       name: '允许顾客自助加菜',   sub: '未结账订单可继续下单合并出票' },
-        { key: 'mergeOrders',   name: '允许多单合并',      sub: '同桌多笔订单合并到一张单' }
+        { key: 'confirmOrder', nameKey: 'confirmOrder', subKey: 'confirmOrderHelp' },
+        { key: 'requireDiners', nameKey: 'requireDiners', subKey: 'requireDinersHelp' },
+        { key: 'selfAdd', nameKey: 'selfAdd', subKey: 'selfAddHelp' },
+        { key: 'mergeOrders', nameKey: 'mergeOrders', subKey: 'mergeOrdersHelp' }
       ]
     }
   },
@@ -174,7 +174,7 @@ export default {
         this.loaded = true
       } catch (e) {
         if (e && e.code === 401) return
-        this.error = (e && (e.message || e.errMsg)) || '网络异常，请稍后重试'
+        this.error = (e && (e.message || e.errMsg)) || this.$t('boss.dineSetting.networkError')
       } finally {
         this.loading = false
       }
@@ -184,7 +184,7 @@ export default {
       const i = this.modes.indexOf(key)
       if (i >= 0) {
         if (this.modes.length === 1) {
-          uni.showToast({ title: '至少保留一种用餐方式', icon: 'none' })
+          uni.showToast({ title: this.$t('boss.dineSetting.keepOneMode'), icon: 'none' })
           return
         }
         this.modes.splice(i, 1)
@@ -200,7 +200,7 @@ export default {
     async save() {
       if (this.saving) return
       if (!this.modes.length) {
-        uni.showToast({ title: '至少选择一种用餐方式', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.dineSetting.selectOneMode'), icon: 'none' })
         return
       }
       this.saving = true
@@ -214,10 +214,10 @@ export default {
           mergeOrders: this.rules.mergeOrders,
           h5Url: this.h5Url.trim()
         })
-        uni.showToast({ title: '设置已保存', icon: 'success' })
+        uni.showToast({ title: this.$t('boss.dineSetting.saved'), icon: 'success' })
       } catch (e) {
         if (e && e.code === 401) return
-        uni.showToast({ title: (e && (e.message || e.errMsg)) || '保存失败', icon: 'none' })
+        uni.showToast({ title: (e && (e.message || e.errMsg)) || this.$t('boss.dineSetting.saveFailed'), icon: 'none' })
       } finally {
         this.saving = false
       }

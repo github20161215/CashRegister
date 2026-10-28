@@ -6,19 +6,19 @@
         <lsf-icon name="back" :size="22" />
       </view>
       <view class="nb-title-wrap">
-        <view class="nb-title">桌台管理</view>
+        <view class="nb-title">{{ $t('boss.tableManage.title') }}</view>
         <view class="nb-sub">
-          {{ activeArea }} · 共 {{ areaList.length }} 桌 · 使用中 {{ areaBusy }} · 空闲 {{ areaIdle }}
+          {{ $t('boss.tableManage.summary', { area: areaLabel(activeArea), total: areaList.length, busy: areaBusy, idle: areaIdle }) }}
         </view>
       </view>
       <view class="nb-right">
         <view class="ghost-btn" @click="backToMap">
           <lsf-icon name="table" :size="15" />
-          <text>返回桌台图</text>
+          <text>{{ $t('boss.tableManage.backMap') }}</text>
         </view>
         <view class="primary-btn" @click="startAdd">
           <lsf-icon name="plus" :size="14" />
-          <text>添加桌台</text>
+          <text>{{ $t('boss.tableManage.addTable') }}</text>
         </view>
       </view>
     </view>
@@ -28,8 +28,8 @@
       <!-- 左侧：区域 + 桌台网格 -->
       <view class="pane-left">
         <view class="pl-head">
-          <view class="pl-title">选择区域</view>
-          <view class="pl-hint">按区域管理桌台，状态与「桌台图」实时一致，前台可见</view>
+          <view class="pl-title">{{ $t('boss.tableManage.chooseArea') }}</view>
+          <view class="pl-hint">{{ $t('boss.tableManage.areaHelp') }}</view>
         </view>
         <view class="pl-tabs">
           <scroll-view scroll-x :show-scrollbar="false" class="pl-tabs-scroll">
@@ -41,12 +41,12 @@
                 :class="{ on: a === activeArea }"
                 @click="switchArea(a)"
               >
-                <text>{{ a }}</text>
+                <text>{{ areaLabel(a) }}</text>
               </view>
             </view>
           </scroll-view>
           <view class="pl-count">
-            本区 <text class="hl">{{ areaList.length }}</text> / 共 {{ list.length }} 桌
+            {{ $t('boss.tableManage.areaCount', { count: areaList.length, total: list.length }) }}
           </view>
         </view>
 
@@ -61,14 +61,14 @@
         <view v-else-if="error" class="empty">
           <view class="empty-ic"><lsf-icon name="warn" :size="26" /></view>
           <view class="empty-title">{{ error }}</view>
-          <view class="empty-btn" @click="loadTables">重新加载</view>
+          <view class="empty-btn" @click="loadTables">{{ $t('boss.tableManage.reload') }}</view>
         </view>
 
         <!-- 空区域 -->
         <view v-else-if="!areaList.length" class="empty">
           <view class="empty-ic blue"><lsf-icon name="table" :size="26" /></view>
-          <view class="empty-title">该区域暂无桌台</view>
-          <view class="empty-sub">点击右上角「添加桌台」创建第一张桌台</view>
+          <view class="empty-title">{{ $t('boss.tableManage.areaEmpty') }}</view>
+          <view class="empty-sub">{{ $t('boss.tableManage.areaEmptyHelp') }}</view>
         </view>
 
         <!-- 桌台网格 -->
@@ -91,16 +91,16 @@
       <!-- 右侧：桌台设置 -->
       <view class="pane-right">
         <view class="pr-head">
-          <view class="pr-title">{{ form.id ? '桌台设置 - ' + form.tableNo : '新增桌台' }}</view>
-          <view class="pr-hint">保存后立即同步桌台图，扫码点餐与预订选桌</view>
+          <view class="pr-title">{{ form.id ? $t('boss.tableManage.settingsTitle', { table: form.tableNo }) : $t('boss.tableManage.newTable') }}</view>
+          <view class="pr-hint">{{ $t('boss.tableManage.saveHint') }}</view>
         </view>
 
         <scroll-view class="pr-body" scroll-y>
           <!-- 所属区域 -->
           <view class="frow">
             <view class="flabel">
-              <text class="ft">所属区域</text>
-              <text class="fh">改后自动归区</text>
+              <text class="ft">{{ $t('boss.tableManage.area') }}</text>
+              <text class="fh">{{ $t('boss.tableManage.autoGroup') }}</text>
             </view>
             <view class="fctrl seg">
               <view
@@ -110,7 +110,7 @@
                 :class="{ on: form.area === a, dis: busyLock }"
                 @click="setArea(a)"
               >
-                <text>{{ a }}</text>
+                <text>{{ areaLabel(a) }}</text>
               </view>
               <view class="seg-item add" @click="addArea">
                 <lsf-icon name="plus" :size="12" />
@@ -121,15 +121,15 @@
           <!-- 桌号 -->
           <view class="frow">
             <view class="flabel">
-              <text class="ft">桌号 / 台号</text>
-              <text class="fh">同区域不可重复</text>
+              <text class="ft">{{ $t('boss.tableManage.tableNo') }}</text>
+              <text class="fh">{{ $t('boss.tableManage.unique') }}</text>
             </view>
             <view class="fctrl input-w">
               <input
                 v-model="form.tableNo"
                 class="finput"
                 :disabled="busyLock"
-                placeholder="如 A06"
+                :placeholder="$t('boss.tableManage.tableNoPlaceholder')"
                 placeholder-class="ph"
               />
             </view>
@@ -138,18 +138,18 @@
           <!-- 容纳人数 -->
           <view class="frow">
             <view class="flabel">
-              <text class="ft">容纳人数</text>
+              <text class="ft">{{ $t('boss.tableManage.capacity') }}</text>
             </view>
             <view class="fctrl input-w people">
               <input v-model="form.people" class="finput" type="number" placeholder="4" placeholder-class="ph" />
-              <text class="unit">人</text>
+              <text class="unit">{{ $t('boss.tableManage.peopleUnit') }}</text>
             </view>
           </view>
 
           <!-- 桌型 -->
           <view class="frow">
             <view class="flabel">
-              <text class="ft">桌型</text>
+              <text class="ft">{{ $t('boss.tableManage.tableType') }}</text>
             </view>
             <view class="fctrl seg">
               <view
@@ -159,7 +159,7 @@
                 :class="{ on: form.tableType === tp }"
                 @click="form.tableType = tp"
               >
-                <text>{{ tp }}</text>
+                <text>{{ tableTypeLabel(tp) }}</text>
               </view>
             </view>
           </view>
@@ -167,8 +167,8 @@
           <!-- 开台服务员 -->
           <view class="frow">
             <view class="flabel">
-              <text class="ft">开台服务员</text>
-              <text class="fh">保留 · 计入班组提成</text>
+              <text class="ft">{{ $t('boss.tableManage.waiter') }}</text>
+              <text class="fh">{{ $t('boss.tableManage.waiterHelp') }}</text>
             </view>
             <view class="fctrl">
               <picker
@@ -179,7 +179,7 @@
                 @change="onWaiterChange"
               >
                 <view class="picker-val">
-                  <text :class="{ phv: !waiterLabel }">{{ waiterLabel || '默认开台人' }}</text>
+                  <text :class="{ phv: !waiterLabel }">{{ waiterLabel || $t('boss.tableManage.defaultWaiter') }}</text>
                   <lsf-icon name="chev" :size="14" />
                 </view>
               </picker>
@@ -189,8 +189,8 @@
           <!-- 可被预订 -->
           <view class="frow">
             <view class="flabel">
-              <text class="ft">可被预订</text>
-              <text class="fh">关闭后不进行预订选桌</text>
+              <text class="ft">{{ $t('boss.tableManage.bookable') }}</text>
+              <text class="fh">{{ $t('boss.tableManage.bookableHelp') }}</text>
             </view>
             <view class="fctrl">
               <switch
@@ -205,8 +205,8 @@
           <!-- 启用状态 -->
           <view class="frow">
             <view class="flabel">
-              <text class="ft">启用状态</text>
-              <text class="fh">停用后全端隐藏</text>
+              <text class="ft">{{ $t('boss.tableManage.enabled') }}</text>
+              <text class="fh">{{ $t('boss.tableManage.enabledHelp') }}</text>
             </view>
             <view class="fctrl">
               <switch
@@ -222,7 +222,7 @@
           <view class="notice">
             <view class="nt-check"><lsf-icon name="check" :size="13" /></view>
             <view class="nt-text">
-              按需求已去掉「桌台押金」：设置桌台不需要押金，开台时也不再收——包间最低消费仍可在「添加桌台」弹窗选择。
+              {{ $t('boss.tableManage.depositNotice') }}
             </view>
           </view>
         </scroll-view>
@@ -234,11 +234,11 @@
             class="btn-danger"
             @click="disableTable"
           >
-            停用桌台
+            {{ $t('boss.tableManage.disable') }}
           </view>
           <view class="btn-save" @click="save">
             <lsf-icon name="check" :size="15" />
-            <text>保存设置</text>
+            <text>{{ $t('boss.tableManage.save') }}</text>
           </view>
         </view>
       </view>
@@ -296,7 +296,7 @@ export default {
         no: s.employeeNo,
         label: `${s.name} ${s.employeeNo}`
       }))
-      opts.unshift({ no: '', label: '默认开台人（开台时登录账号）' })
+      opts.unshift({ no: '', label: this.$t('boss.tableManage.defaultWaiter') })
       return opts
     },
     waiterLabel() {
@@ -328,6 +328,13 @@ export default {
     },
 
     goBack() { goBackOr('/pages/boss/settings/settings') },
+    areaLabel(area) {
+      return area === '全部' ? this.$t('boss.orders.all') : area
+    },
+    tableTypeLabel(type) {
+      const keys = { 方桌: 'tableSquare', 圆桌: 'tableRound', 卡座: 'tableBooth', 包间: 'tablePrivate' }
+      return keys[type] ? this.$t('boss.tableManage.' + keys[type]) : type
+    },
 
     backToMap() { this.goBack() },
 
@@ -344,7 +351,7 @@ export default {
         this.loaded = true
       } catch (e) {
         if (e && e.code === 401) return
-        this.error = (e && (e.message || e.errMsg)) || '网络异常，请稍后重试'
+        this.error = (e && (e.message || e.errMsg)) || this.$t('boss.tables.networkError')
       } finally {
         this.loading = false
       }
@@ -382,9 +389,9 @@ export default {
 
     addArea() {
       uni.showModal({
-        title: '新增区域',
+        title: this.$t('boss.tableManage.addAreaTitle'),
         editable: true,
-        placeholderText: '请输入区域名称，如：二楼大厅',
+        placeholderText: this.$t('boss.tableManage.addAreaPlaceholder'),
         success: res => {
           if (!res.confirm) return
           const name = (res.content || '').trim()
@@ -404,25 +411,25 @@ export default {
 
     /** 卡片第二行文案 */
     cardInfo(t) {
-      if (t.state === 'disabled') return `${t.people} 人桌 · ${t.tableType} · 已停用`
-      if (t.state === 'reserved') return `${t.people} 人桌 · 已预订 ${t.reservedTime || ''}`
+      if (t.state === 'disabled') return `${this.$t('boss.tables.tablePeople', { count: t.people })} · ${this.tableTypeLabel(t.tableType)} · ${this.$t('boss.tableManage.disabled')}`
+      if (t.state === 'reserved') return `${this.$t('boss.tables.tablePeople', { count: t.people })} · ${this.$t('boss.tableManage.reservedAt', { time: t.reservedTime || '' })}`
       if (t.state === 'dining') {
-        return `${t.people} 人桌${t.waiter ? ' · ' + t.waiter : ''} · 用餐中`
+        return `${this.$t('boss.tables.tablePeople', { count: t.people })}${t.waiter ? ' · ' + t.waiter : ''} · ${this.$t('boss.tableManage.diningState')}`
       }
-      if (t.state === 'cleaning') return `${t.people} 人桌 · 待清台`
+      if (t.state === 'cleaning') return `${this.$t('boss.tables.tablePeople', { count: t.people })} · ${this.$t('boss.tableManage.cleaningState')}`
       // 空闲
-      let s = `${t.people} 人桌 · ${t.tableType} · 空闲`
-      if (!t.bookable) s += ' · 不可预订'
+      let s = `${this.$t('boss.tables.tablePeople', { count: t.people })} · ${this.tableTypeLabel(t.tableType)} · ${this.$t('boss.tableManage.idleState')}`
+      if (!t.bookable) s += ' · ' + this.$t('boss.tableManage.notBookable')
       return s
     },
 
     /** 保存（新增 / 编辑） */
     async save() {
       const f = this.form
-      if (!f.area) return uni.showToast({ title: '请选择所属区域', icon: 'none' })
-      if (!f.tableNo.trim()) return uni.showToast({ title: '请填写桌号/台号', icon: 'none' })
+      if (!f.area) return uni.showToast({ title: this.$t('boss.tableManage.missingArea'), icon: 'none' })
+      if (!f.tableNo.trim()) return uni.showToast({ title: this.$t('boss.tableManage.missingTableNo'), icon: 'none' })
       const people = parseInt(f.people, 10)
-      if (!(people >= 1 && people <= 99)) return uni.showToast({ title: '容纳人数需为 1-99', icon: 'none' })
+      if (!(people >= 1 && people <= 99)) return uni.showToast({ title: this.$t('boss.tableManage.capacityInvalid'), icon: 'none' })
 
       const payload = {
         id: f.id,
@@ -436,14 +443,14 @@ export default {
       }
       try {
         const res = await boss.tableSave(payload)
-        uni.showToast({ title: res.message || '已保存', icon: 'none' })
+        uni.showToast({ title: res.message || this.$t('boss.tableManage.saved'), icon: 'none' })
         await this.loadTables()
         // 保存后选回该桌
         const found = this.list.find(t => t.area === payload.area && t.tableNo === payload.tableNo)
         if (found) this.pick(found)
       } catch (e) {
         if (e && e.code === 401) return
-        uni.showToast({ title: (e && (e.message || e.errMsg)) || '保存失败', icon: 'none' })
+        uni.showToast({ title: (e && (e.message || e.errMsg)) || this.$t('boss.tableManage.saveFailed'), icon: 'none' })
       }
     },
 
@@ -452,8 +459,8 @@ export default {
       const f = this.form
       if (!f.id) return
       uni.showModal({
-        title: '停用桌台',
-        content: `确定停用「${f.area} - ${f.tableNo}」吗？停用后全端隐藏，可随时重新启用。`,
+        title: this.$t('boss.tableManage.disableTitle'),
+        content: this.$t('boss.tableManage.disableConfirm', { area: f.area, table: f.tableNo }),
         confirmColor: '#DC2626',
         success: async res => {
           if (!res.confirm) return
@@ -470,13 +477,13 @@ export default {
               waiterNo: f.waiterNo,
               keepBusy: !!(st && !['idle', 'disabled'].includes(st.state))
             })
-            uni.showToast({ title: '已停用', icon: 'none' })
+            uni.showToast({ title: this.$t('boss.tableManage.disabledToast'), icon: 'none' })
             await this.loadTables()
             const found = this.list.find(t => t.id === f.id)
             if (found) this.pick(found)
           } catch (e) {
             if (e && e.code === 401) return
-            uni.showToast({ title: (e && (e.message || e.errMsg)) || '操作失败', icon: 'none' })
+            uni.showToast({ title: (e && (e.message || e.errMsg)) || this.$t('boss.tableManage.operationFailed'), icon: 'none' })
           }
         }
       })

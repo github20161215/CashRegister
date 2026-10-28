@@ -6,7 +6,7 @@
         <lsf-icon name="back" :size="22" />
       </view>
       <view class="nb-title-wrap">
-        <text class="nb-title">桌台二维码</text>
+        <text class="nb-title">{{ $t('boss.tableQr.title') }}</text>
       </view>
       <view class="nb-right"></view>
     </view>
@@ -21,16 +21,16 @@
       <!-- 加载失败 -->
       <view v-else-if="error && !loaded" class="empty">
         <view class="empty-ic"><lsf-icon name="warn" :size="26" /></view>
-        <view class="empty-title">桌台数据加载失败</view>
+        <view class="empty-title">{{ $t('boss.tableQr.loadFailed') }}</view>
         <view class="empty-sub">{{ error }}</view>
-        <view class="empty-btn" @click="load"><text>重新加载</text></view>
+        <view class="empty-btn" @click="load"><text>{{ $t('boss.tableQr.reload') }}</text></view>
       </view>
 
       <!-- 空态 -->
       <view v-else-if="!allTables.length" class="empty">
         <view class="empty-ic blue"><lsf-icon name="qr" :size="26" /></view>
-        <view class="empty-title">暂无启用中的桌台</view>
-        <view class="empty-sub">先在桌台管理里启用桌台再生成二维码</view>
+        <view class="empty-title">{{ $t('boss.tableQr.noTables') }}</view>
+        <view class="empty-sub">{{ $t('boss.tableQr.noTablesHelp') }}</view>
       </view>
 
       <template v-else>
@@ -50,10 +50,10 @@
             <view class="pv-qr">
               <image v-if="curDataUrl" :src="curDataUrl" mode="aspectFit" class="pv-img" />
               <view v-else class="pv-ph">
-                <text>二维码生成中…</text>
+                <text>{{ $t('boss.tableQr.generating') }}</text>
               </view>
             </view>
-            <text class="pv-name">{{ cur.tableNo }} 桌</text>
+            <text class="pv-name">{{ $t('boss.tableQr.tableName', { table: cur.tableNo }) }}</text>
             <text class="pv-shop">{{ shopName }} · {{ cur.area }} · {{ dineText }}</text>
             <text class="pv-tip">{{ tipText }}</text>
           </view>
@@ -61,21 +61,21 @@
           <view class="pv-btns">
             <view class="pbtn ghost" @click="saveCur">
               <lsf-icon name="print" :size="15" />
-              <text>保存图片</text>
+              <text>{{ $t('boss.tableQr.saveImage') }}</text>
             </view>
             <view class="pbtn main" :class="{ dim: printing }" @click="printCur">
               <lsf-icon name="print" :size="15" />
-              <text>{{ printing ? '发送中…' : '打印' }}</text>
+              <text>{{ printing ? $t('boss.tableQr.sending') : $t('boss.tableQr.print') }}</text>
             </view>
             <view class="pbtn ghost danger" :class="{ dim: rotating }" @click="rotateCur">
               <lsf-icon name="refresh" :size="15" />
-              <text>{{ rotating ? '换码中…' : '换码' }}</text>
+              <text>{{ rotating ? $t('boss.tableQr.rotating') : $t('boss.tableQr.rotate') }}</text>
             </view>
           </view>
         </view>
 
         <!-- ============ 按桌台批量下载 ============ -->
-        <view class="sec-title">按桌台批量下载</view>
+        <view class="sec-title">{{ $t('boss.tableQr.batchTitle') }}</view>
         <view class="card pad0">
           <view
             v-for="(a, i) in areas"
@@ -88,20 +88,20 @@
               <lsf-icon v-if="checked[a.area]" name="check" :size="13" />
             </view>
             <view class="ar-txt">
-              <text class="ar-name">{{ a.area }} {{ a.from }}–{{ a.to }}</text>
-              <text class="ar-sub">{{ a.count }} 张二维码</text>
+              <text class="ar-name">{{ $t('boss.tableQr.areaRange', { area: a.area, from: a.from, to: a.to }) }}</text>
+              <text class="ar-sub">{{ $t('boss.tableQr.qrCount', { count: a.count }) }}</text>
             </view>
-            <text class="ar-from">{{ a.from }} 起</text>
+            <text class="ar-from">{{ $t('boss.tableQr.startsAt', { from: a.from }) }}</text>
           </view>
         </view>
 
         <view class="dl-btn" :class="{ dim: downloading }" @click="downloadChecked">
-          <text>{{ downloading ? '生成中…' : '下载勾选区域的二维码' }}</text>
+          <text>{{ downloading ? $t('boss.tableQr.generatingDownload') : $t('boss.tableQr.downloadSelected') }}</text>
         </view>
 
         <view class="tip">
           <lsf-icon name="warn" :size="13" />
-          <text>新增桌台后二维码会自动生成；二维码长期有效，换桌台编号时才需要重新打印。</text>
+          <text>{{ $t('boss.tableQr.tip') }}</text>
         </view>
       </template>
     </scroll-view>
@@ -151,6 +151,10 @@ export default {
   },
   methods: {
     goBack() { goBackOr('/pages/boss/dine-setting/dine-setting') },
+    dineLabel(mode) {
+      const keys = { 堂食: 'modeDine', 到店自取: 'modePickup', 外带: 'modeTakeaway' }
+      return keys[mode] ? this.$t('boss.dineSetting.' + keys[mode]) : (mode || this.$t('boss.tableQr.defaultDine'))
+    },
 
     async load() {
       if (this.loading) return
@@ -159,8 +163,10 @@ export default {
       try {
         const d = await boss.tableQr()
         this.shopName = d.shopName || ''
-        this.dineText = d.dineText || '堂食'
-        this.tipText = d.tipText || '扫码即可点餐'
+        this.dineText = this.dineLabel(d.dineText || '堂食')
+        this.tipText = d.tipText && d.tipText !== '扫码即可点餐'
+          ? d.tipText
+          : this.$t('boss.tableQr.defaultTip')
         this.areas = d.areas || []
         const ck = {}
         // 默认全选
@@ -171,7 +177,7 @@ export default {
         if (first) this.pick(first)
       } catch (e) {
         if (e && e.code === 401) return
-        this.error = (e && (e.message || e.errMsg)) || '网络异常，请稍后重试'
+        this.error = (e && (e.message || e.errMsg)) || this.$t('boss.tableQr.networkError')
       } finally {
         this.loading = false
       }
@@ -187,7 +193,7 @@ export default {
           color: { dark: '#0F172A', light: '#FFFFFF' }
         })
       } catch (e) {
-        uni.showToast({ title: '二维码生成失败', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.tableQr.qrGenerateFailed'), icon: 'none' })
       }
     },
 
@@ -203,8 +209,8 @@ export default {
 
     saveCur() {
       if (!this.curDataUrl) return
-      this.downloadDataUrl(this.curDataUrl, `二维码-${this.cur.tableNo}.png`)
-      uni.showToast({ title: '已保存', icon: 'success' })
+      this.downloadDataUrl(this.curDataUrl, `QR-${this.cur.tableNo}.png`)
+      uni.showToast({ title: this.$t('boss.tableQr.saved'), icon: 'success' })
     },
 
     async printCur() {
@@ -212,10 +218,10 @@ export default {
       this.printing = true
       try {
         const res = await boss.tableQrPrint([this.cur.id])
-        uni.showToast({ title: res.message || '已发送打印', icon: 'none' })
+        uni.showToast({ title: res.message || this.$t('boss.tableQr.print'), icon: 'none' })
       } catch (e) {
         if (e && e.code === 401) return
-        uni.showToast({ title: (e && (e.message || e.errMsg)) || '打印失败', icon: 'none' })
+        uni.showToast({ title: (e && (e.message || e.errMsg)) || this.$t('boss.tableQr.printFailed'), icon: 'none' })
       } finally {
         this.printing = false
       }
@@ -224,17 +230,17 @@ export default {
     rotateCur() {
       if (this.rotating || !this.cur.id) return
       uni.showModal({
-        title: '重新生成二维码',
-        content: '旧桌贴会立即失效，必须重新打印后使用。确定换码？',
+        title: this.$t('boss.tableQr.rotateTitle'),
+        content: this.$t('boss.tableQr.rotateConfirm'),
         success: async ({ confirm }) => {
           if (!confirm) return
           this.rotating = true
           try {
             await boss.tableQrRotate(this.cur.id)
-            uni.showToast({ title: '新二维码已生成', icon: 'none' })
+            uni.showToast({ title: this.$t('boss.tableQr.rotated'), icon: 'none' })
             await this.load()
           } catch (e) {
-            uni.showToast({ title: (e && (e.message || e.errMsg)) || '换码失败', icon: 'none' })
+            uni.showToast({ title: (e && (e.message || e.errMsg)) || this.$t('boss.tableQr.rotateFailed'), icon: 'none' })
           } finally {
             this.rotating = false
           }
@@ -253,7 +259,7 @@ export default {
         if (this.checked[a.area]) a.tables.forEach(t => list.push(t))
       })
       if (!list.length) {
-        uni.showToast({ title: '请先勾选要下载的区域', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.tableQr.selectArea'), icon: 'none' })
         return
       }
       this.downloading = true
@@ -264,12 +270,12 @@ export default {
             margin: 1,
             color: { dark: '#0F172A', light: '#FFFFFF' }
           })
-          this.downloadDataUrl(url, `二维码-${t.tableNo}.png`)
+          this.downloadDataUrl(url, `QR-${t.tableNo}.png`)
           await new Promise(r => setTimeout(r, 250))
         }
-        uni.showToast({ title: `已下载 ${list.length} 张`, icon: 'success' })
+        uni.showToast({ title: this.$t('boss.tableQr.downloaded', { count: list.length }), icon: 'success' })
       } catch (e) {
-        uni.showToast({ title: '生成失败，请重试', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.tableQr.generateFailed'), icon: 'none' })
       } finally {
         this.downloading = false
       }

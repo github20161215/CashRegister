@@ -6,12 +6,12 @@
         <lsf-icon name="back" :size="22" />
       </view>
       <view class="nb-title-wrap">
-        <view class="nb-title">桌台点餐</view>
+        <view class="nb-title">{{ $t('boss.tables.title') }}</view>
         <view class="nb-chips">
-          <text class="chip">空闲 <text class="chip-n">{{ summary.idle || 0 }}</text></text>
-          <text class="chip c-blue">用餐 <text class="chip-n">{{ summary.dining || 0 }}</text></text>
-          <text class="chip c-orange">预订 <text class="chip-n">{{ summary.reserved || 0 }}</text></text>
-          <text class="chip c-red">待清 <text class="chip-n">{{ summary.cleaning || 0 }}</text></text>
+          <text class="chip">{{ $t('boss.tables.idle') }} <text class="chip-n">{{ summary.idle || 0 }}</text></text>
+          <text class="chip c-blue">{{ $t('boss.tables.dining') }} <text class="chip-n">{{ summary.dining || 0 }}</text></text>
+          <text class="chip c-orange">{{ $t('boss.tables.reserved') }} <text class="chip-n">{{ summary.reserved || 0 }}</text></text>
+          <text class="chip c-red">{{ $t('boss.tables.cleaning') }} <text class="chip-n">{{ summary.cleaning || 0 }}</text></text>
         </view>
       </view>
       <view class="nb-right">
@@ -28,24 +28,24 @@
     <view class="ops">
       <view class="op-btn" @click="startAdd">
         <lsf-icon name="plus" :size="14" />
-        <text>添加桌台</text>
+        <text>{{ $t('boss.tables.addTable') }}</text>
       </view>
       <view class="op-btn" :class="{ on: mode === 'merge-src' || mode === 'merge-dst' }" @click="startMerge">
         <lsf-icon name="merge" :size="14" />
-        <text>并台</text>
+        <text>{{ $t('boss.tables.merge') }}</text>
       </view>
       <view class="op-btn" :class="{ on: mode === 'move-src' || mode === 'move-dst' }" @click="startMove">
         <lsf-icon name="swap" :size="14" />
-        <text>换台</text>
+        <text>{{ $t('boss.tables.move') }}</text>
       </view>
       <view class="op-btn primary" :class="{ on: mode === 'reserve' }" @click="startReserve">
         <lsf-icon name="book" :size="14" />
-        <text>新增预订</text>
+        <text>{{ $t('boss.tables.newReservation') }}</text>
       </view>
     </view>
     <view v-if="modeTip" class="mode-tip" @click="cancelMode">
       {{ modeTip }}
-      <text class="mode-cancel">取消</text>
+      <text class="mode-cancel">{{ $t('boss.tables.cancel') }}</text>
     </view>
 
     <!-- ============ 内容 ============ -->
@@ -61,15 +61,15 @@
               :class="{ on: a === activeArea }"
               @click="activeArea = a"
             >
-              <text>{{ a }}</text>
+              <text>{{ areaLabel(a) }}</text>
             </view>
           </view>
         </scroll-view>
         <view class="legend">
-          <text class="lg"><text class="dot d-gray"></text>空闲</text>
-          <text class="lg"><text class="dot d-blue"></text>用餐中</text>
-          <text class="lg"><text class="dot d-orange"></text>已预订</text>
-          <text class="lg"><text class="dot d-red"></text>待清台</text>
+          <text class="lg"><text class="dot d-gray"></text>{{ $t('boss.tables.legendIdle') }}</text>
+          <text class="lg"><text class="dot d-blue"></text>{{ $t('boss.tables.legendDining') }}</text>
+          <text class="lg"><text class="dot d-orange"></text>{{ $t('boss.tables.legendReserved') }}</text>
+          <text class="lg"><text class="dot d-red"></text>{{ $t('boss.tables.legendCleaning') }}</text>
         </view>
       </view>
 
@@ -83,10 +83,10 @@
       <!-- 加载失败 -->
       <view v-else-if="error && !loaded" class="empty">
         <view class="empty-ic"><lsf-icon name="warn" :size="26" /></view>
-        <view class="empty-title">桌台数据加载失败</view>
+        <view class="empty-title">{{ $t('boss.tables.loadFailed') }}</view>
         <view class="empty-sub">{{ error }}</view>
         <view class="empty-btn" @click="loadTables">
-          <text>重新加载</text>
+          <text>{{ $t('boss.tables.reload') }}</text>
         </view>
       </view>
 
@@ -94,8 +94,8 @@
         <!-- 空态 -->
         <view v-if="!filteredList.length" class="empty">
           <view class="empty-ic blue"><lsf-icon name="table" :size="26" /></view>
-          <view class="empty-title">该区域暂无桌台</view>
-          <view class="empty-sub">点击顶部「添加桌台」创建第一张桌台</view>
+          <view class="empty-title">{{ $t('boss.tables.areaEmpty') }}</view>
+          <view class="empty-sub">{{ $t('boss.tables.areaEmptyHelp') }}</view>
         </view>
 
         <!-- 桌台卡片 -->
@@ -109,69 +109,69 @@
           >
             <view class="tc-top">
               <text class="tc-no">{{ t.tableNo }}</text>
-              <text v-if="t.state === 'dining' && t.duration" class="tc-dur">{{ t.duration }} 分钟</text>
-              <text v-else-if="t.state === 'cleaning'" class="tc-dur">刚结账</text>
+              <text v-if="t.state === 'dining' && t.duration" class="tc-dur">{{ $t('boss.tables.duration', { count: t.duration }) }}</text>
+              <text v-else-if="t.state === 'cleaning'" class="tc-dur">{{ $t('boss.tables.justClosed') }}</text>
               <text v-else-if="t.state === 'idle'" class="tc-dur">—</text>
             </view>
             <view class="tc-sub">
-              <text>{{ t.people }}人桌</text>
+              <text>{{ $t('boss.tables.tablePeople', { count: t.people }) }}</text>
               <text v-if="t.waiter"> · {{ t.waiter }}</text>
-              <text v-else-if="t.state === 'reserved'"> · 预订 {{ t.reservedTime }}</text>
-              <text v-else-if="t.state === 'cleaning'"> · 待清台</text>
+              <text v-else-if="t.state === 'reserved'">{{ $t('boss.tables.reservedAt', { time: t.reservedTime }) }}</text>
+              <text v-else-if="t.state === 'cleaning'">{{ $t('boss.tables.cleaningSuffix') }}</text>
             </view>
 
             <!-- 用餐中：进度条 + 上菜进度 -->
             <template v-if="t.state === 'dining'">
               <view class="tc-bar"><view class="tc-bar-in" :style="{ width: barWidth(t) }"></view></view>
-              <view class="tc-prog">已点 {{ t.orderedCount }} 道 · 已上 {{ t.servedCount }} 道</view>
+              <view class="tc-prog">{{ $t('boss.tables.orderedServed', { ordered: t.orderedCount, served: t.servedCount }) }}</view>
             </template>
             <!-- 已预订 -->
             <template v-else-if="t.state === 'reserved'">
               <view class="tc-dep" :class="{ unpaid: !t.depositPaid }">
-                预订金 ¥{{ t.deposit }} · {{ t.depositPaid ? '已付' : '未付' }}
+                {{ $t('boss.tables.deposit', { amount: t.deposit, status: t.depositPaid ? $t('boss.tables.paid') : $t('boss.tables.unpaid') }) }}
               </view>
             </template>
             <!-- 待清台 -->
             <template v-else-if="t.state === 'cleaning'">
-              <view class="tc-clean-tip">已通知服务员清台</view>
+              <view class="tc-clean-tip">{{ $t('boss.tables.cleanedNotice') }}</view>
             </template>
             <!-- 空闲 -->
             <template v-else>
-              <view class="tc-idle-tip">可开台 · 空闲中</view>
+              <view class="tc-idle-tip">{{ $t('boss.tables.availableNow') }}</view>
             </template>
 
             <view class="tc-foot">
               <text v-if="t.state === 'dining' || t.state === 'cleaning'" class="tc-amount">¥{{ t.amount }}</text>
               <text v-else-if="t.state === 'reserved'" class="tc-customer">{{ t.customerName }}</text>
-              <text v-else class="tc-idle-txt">空闲</text>
-              <text v-if="t.state === 'reserved'" class="tc-left">还有{{ t.remainingTime }}</text>
+              <text v-else class="tc-idle-txt">{{ $t('boss.tables.idle') }}</text>
+              <text v-if="t.state === 'reserved'" class="tc-left">{{ $t('boss.tables.remaining', { time: t.remainingTime }) }}</text>
             </view>
           </view>
         </view>
 
-        <view class="ver">数据实时同步收银台 · 操作自动写入日志</view>
+        <view class="ver">{{ $t('boss.tables.syncFooter') }}</view>
       </template>
     </scroll-view>
 
     <!-- ============ 添加/编辑桌台弹层 ============ -->
     <view v-if="showAdd" class="mask" @click="showAdd = false">
       <view class="sheet" @click.stop>
-        <view class="sh-title">{{ addForm.id ? '编辑桌台' : '添加桌台' }}</view>
+        <view class="sh-title">{{ addForm.id ? $t('boss.tables.editTable') : $t('boss.tables.addTableTitle') }}</view>
         <view class="fld">
-          <text class="fld-l">桌台编号</text>
-          <input class="fld-in" v-model="addForm.tableNo" placeholder="如 A11" />
+          <text class="fld-l">{{ $t('boss.tables.tableNo') }}</text>
+          <input class="fld-in" v-model="addForm.tableNo" :placeholder="$t('boss.tables.tableNoPlaceholder')" />
         </view>
         <view class="fld">
-          <text class="fld-l">所属区域</text>
-          <input class="fld-in" v-model="addForm.area" placeholder="如 大厅 / 包间 / 二楼" />
+          <text class="fld-l">{{ $t('boss.tables.area') }}</text>
+          <input class="fld-in" v-model="addForm.area" :placeholder="$t('boss.tables.areaPlaceholder')" />
         </view>
         <view class="fld">
-          <text class="fld-l">容纳人数</text>
+          <text class="fld-l">{{ $t('boss.tables.capacity') }}</text>
           <input class="fld-in" v-model="addForm.people" type="number" placeholder="4" />
         </view>
         <view class="sh-btns">
-          <view class="sh-btn ghost" @click="showAdd = false"><text>取消</text></view>
-          <view class="sh-btn main" @click="submitAdd"><text>保存</text></view>
+          <view class="sh-btn ghost" @click="showAdd = false"><text>{{ $t('boss.tables.cancel') }}</text></view>
+          <view class="sh-btn main" @click="submitAdd"><text>{{ $t('boss.tables.save') }}</text></view>
         </view>
       </view>
     </view>
@@ -179,15 +179,15 @@
     <!-- ============ 开台弹层 ============ -->
     <view v-if="showOpen" class="mask" @click="showOpen = false">
       <view class="sheet" @click.stop>
-        <view class="sh-title">开台 · {{ openForm.tableNo }}</view>
+        <view class="sh-title">{{ $t('boss.tables.openTitle', { table: openForm.tableNo }) }}</view>
         <view class="fld">
-          <text class="fld-l">用餐人数</text>
-          <input class="fld-in" v-model="openForm.people" type="number" placeholder="几位客人" />
+          <text class="fld-l">{{ $t('boss.tables.diners') }}</text>
+          <input class="fld-in" v-model="openForm.people" type="number" :placeholder="$t('boss.tables.dinersPlaceholder')" />
         </view>
-        <view class="sh-tip">将创建一张「进行中」订单，服务员默认为当前登录人</view>
+        <view class="sh-tip">{{ $t('boss.tables.openHint') }}</view>
         <view class="sh-btns">
-          <view class="sh-btn ghost" @click="showOpen = false"><text>取消</text></view>
-          <view class="sh-btn main" @click="submitOpen"><text>确认开台</text></view>
+          <view class="sh-btn ghost" @click="showOpen = false"><text>{{ $t('boss.tables.cancel') }}</text></view>
+          <view class="sh-btn main" @click="submitOpen"><text>{{ $t('boss.tables.confirmOpen') }}</text></view>
         </view>
       </view>
     </view>
@@ -195,28 +195,28 @@
     <!-- ============ 新增预订弹层 ============ -->
     <view v-if="showReserve" class="mask" @click="showReserve = false">
       <view class="sheet" @click.stop>
-        <view class="sh-title">新增预订 · {{ reserveForm.tableNo }}</view>
+        <view class="sh-title">{{ $t('boss.tables.reserveTitle', { table: reserveForm.tableNo }) }}</view>
         <view class="fld">
-          <text class="fld-l">预订人</text>
-          <input class="fld-in" v-model="reserveForm.customerName" placeholder="客人姓名" />
+          <text class="fld-l">{{ $t('boss.tables.customer') }}</text>
+          <input class="fld-in" v-model="reserveForm.customerName" :placeholder="$t('boss.tables.customerPlaceholder')" />
         </view>
         <view class="fld">
-          <text class="fld-l">到店时间</text>
+          <text class="fld-l">{{ $t('boss.tables.arrivalTime') }}</text>
           <input class="fld-in" v-model="reserveForm.reservedTime" placeholder="18:30" />
         </view>
         <view class="fld">
-          <text class="fld-l">预订金</text>
+          <text class="fld-l">{{ $t('boss.tables.depositAmount') }}</text>
           <input class="fld-in" v-model="reserveForm.deposit" type="digit" placeholder="0" />
         </view>
         <view class="fld">
-          <text class="fld-l">预订金已收</text>
+          <text class="fld-l">{{ $t('boss.tables.depositPaid') }}</text>
           <view class="switch" :class="{ on: reserveForm.depositPaid }" @click="reserveForm.depositPaid = !reserveForm.depositPaid">
             <view class="switch-dot"></view>
           </view>
         </view>
         <view class="sh-btns">
-          <view class="sh-btn ghost" @click="showReserve = false"><text>取消</text></view>
-          <view class="sh-btn main" @click="submitReserve"><text>确认预订</text></view>
+          <view class="sh-btn ghost" @click="showReserve = false"><text>{{ $t('boss.tables.cancel') }}</text></view>
+          <view class="sh-btn main" @click="submitReserve"><text>{{ $t('boss.tables.confirmReserve') }}</text></view>
         </view>
       </view>
     </view>
@@ -261,11 +261,11 @@ export default {
     },
     modeTip() {
       const map = {
-        'move-src': '换台：请点一张「用餐中」的桌作为源桌',
-        'move-dst': `换台：将「${this.pickNo}」换到哪张空桌？`,
-        'merge-src': '并台：请点一张「用餐中」的桌作为源桌',
-        'merge-dst': `并台：将「${this.pickNo}」并入哪张用餐中的桌？`,
-        'reserve': '预订：请点一张「空闲」的桌'
+        'move-src': this.$t('boss.tables.modeMoveSrc'),
+        'move-dst': this.$t('boss.tables.modeMoveDst', { table: this.pickNo }),
+        'merge-src': this.$t('boss.tables.modeMergeSrc'),
+        'merge-dst': this.$t('boss.tables.modeMergeDst', { table: this.pickNo }),
+        'reserve': this.$t('boss.tables.modeReserve')
       }
       return map[this.mode] || ''
     }
@@ -282,6 +282,9 @@ export default {
   },
   methods: {
     goBack() { goBackOr('/pages/boss/store/store') },
+    areaLabel(area) {
+      return area === '全部' ? this.$t('boss.orders.all') : area
+    },
 
     /** 进入桌台管理页（双栏编辑/新增桌台） */
     goManage() {
@@ -291,7 +294,7 @@ export default {
     async refresh() {
       if (this.loading) return
       await this.loadTables()
-      if (!this.error) uni.showToast({ title: '已刷新', icon: 'none' })
+      if (!this.error) uni.showToast({ title: this.$t('boss.tables.refreshed'), icon: 'none' })
     },
 
     async loadTables() {
@@ -309,7 +312,7 @@ export default {
         this.loaded = true
       } catch (e) {
         if (e && e.code === 401) return
-        this.error = (e && (e.message || e.errMsg)) || '网络异常，请稍后重试'
+        this.error = (e && (e.message || e.errMsg)) || this.$t('boss.tables.networkError')
       } finally {
         this.loading = false
       }
@@ -361,7 +364,7 @@ export default {
       // 常态点击
       if (t.state === 'idle') {
         uni.showActionSheet({
-          itemList: ['开台', '新增预订'],
+          itemList: [this.$t('boss.tables.actionOpen'), this.$t('boss.tables.actionReserve')],
           success: res => {
             if (res.tapIndex === 0) {
               this.openForm = { id: t.id, tableNo: t.tableNo, people: String(t.people || 4) }
@@ -377,39 +380,39 @@ export default {
         })
       } else if (t.state === 'cleaning') {
         uni.showModal({
-          title: '清台确认',
-          content: `确定将 ${t.tableNo} 清台恢复为空闲吗？`,
+          title: this.$t('boss.tables.cleanTitle'),
+          content: this.$t('boss.tables.cleanConfirm', { table: t.tableNo }),
           confirmColor: '#2563EB',
           success: async res => {
             if (!res.confirm) return
             try {
               await boss.tableClean(t.id)
-              uni.showToast({ title: '已清台', icon: 'success' })
+              uni.showToast({ title: this.$t('boss.tables.cleaned'), icon: 'success' })
               this.loadTables()
             } catch (e) {
-              uni.showToast({ title: e.message || '操作失败', icon: 'none' })
+              uni.showToast({ title: e.message || this.$t('boss.tables.operationFailed'), icon: 'none' })
             }
           }
         })
       } else if (t.state === 'reserved') {
         uni.showModal({
-          title: '取消预订',
-          content: `确定取消 ${t.tableNo} 的预订（${t.customerName}）吗？`,
+          title: this.$t('boss.tables.cancelReserveTitle'),
+          content: this.$t('boss.tables.cancelReserveConfirm', { table: t.tableNo, customer: t.customerName }),
           confirmColor: '#DC2626',
           success: async res => {
             if (!res.confirm) return
             try {
               await boss.tableClean(t.id)
-              uni.showToast({ title: '预订已取消', icon: 'success' })
+              uni.showToast({ title: this.$t('boss.tables.reservationCancelled'), icon: 'success' })
               this.loadTables()
             } catch (e) {
-              uni.showToast({ title: e.message || '操作失败', icon: 'none' })
+              uni.showToast({ title: e.message || this.$t('boss.tables.operationFailed'), icon: 'none' })
             }
           }
         })
       } else if (t.state === 'dining') {
         uni.showActionSheet({
-          itemList: ['换台（整单换到空桌）', '并台（并入其它用餐桌）'],
+          itemList: [this.$t('boss.tables.actionMove'), this.$t('boss.tables.actionMerge')],
           success: res => {
             this.pickId = t.id
             this.pickNo = t.tableNo
@@ -428,7 +431,7 @@ export default {
     async submitAdd() {
       const f = this.addForm
       if (!f.tableNo.trim() || !f.area.trim()) {
-        return uni.showToast({ title: '请填写编号和区域', icon: 'none' })
+        return uni.showToast({ title: this.$t('boss.tables.missingTableFields'), icon: 'none' })
       }
       try {
         await boss.tableSave({
@@ -438,10 +441,10 @@ export default {
           people: parseInt(f.people) || 4
         })
         this.showAdd = false
-        uni.showToast({ title: '桌台已添加', icon: 'success' })
+        uni.showToast({ title: this.$t('boss.tables.added'), icon: 'success' })
         this.loadTables()
       } catch (e) {
-        uni.showToast({ title: e.message || '保存失败', icon: 'none' })
+        uni.showToast({ title: e.message || this.$t('boss.tables.saveFailed'), icon: 'none' })
       }
     },
 
@@ -450,15 +453,15 @@ export default {
       const f = this.openForm
       const people = parseInt(f.people) || 0
       if (people < 1) {
-        return uni.showToast({ title: '请填写用餐人数', icon: 'none' })
+        return uni.showToast({ title: this.$t('boss.tables.enterDiners'), icon: 'none' })
       }
       try {
         await boss.tableOpen(f.id, people)
         this.showOpen = false
-        uni.showToast({ title: '已开台', icon: 'success' })
+        uni.showToast({ title: this.$t('boss.tables.opened'), icon: 'success' })
         this.loadTables()
       } catch (e) {
-        uni.showToast({ title: e.message || '开台失败', icon: 'none' })
+        uni.showToast({ title: e.message || this.$t('boss.tables.openFailed'), icon: 'none' })
       }
     },
 
@@ -470,19 +473,19 @@ export default {
       }
       const idle = this.list.filter(t => t.state === 'idle').length
       if (!idle) {
-        return uni.showToast({ title: '当前没有空闲桌台可预订', icon: 'none' })
+        return uni.showToast({ title: this.$t('boss.tables.noIdleReserve'), icon: 'none' })
       }
       this.mode = 'reserve'
-      uni.showToast({ title: '请点一张空闲桌', icon: 'none' })
+      uni.showToast({ title: this.$t('boss.tables.pickIdle'), icon: 'none' })
     },
 
     async submitReserve() {
       const f = this.reserveForm
       if (!f.customerName.trim()) {
-        return uni.showToast({ title: '请填写预订人', icon: 'none' })
+        return uni.showToast({ title: this.$t('boss.tables.customerRequired'), icon: 'none' })
       }
       if (!/^\d{1,2}:\d{2}$/.test(f.reservedTime.trim())) {
-        return uni.showToast({ title: '到店时间格式如 18:30', icon: 'none' })
+        return uni.showToast({ title: this.$t('boss.tables.arrivalInvalid'), icon: 'none' })
       }
       try {
         await boss.tableReserve({
@@ -494,10 +497,10 @@ export default {
         })
         this.showReserve = false
         this.cancelMode()
-        uni.showToast({ title: '预订成功', icon: 'success' })
+        uni.showToast({ title: this.$t('boss.tables.reservedSuccess'), icon: 'success' })
         this.loadTables()
       } catch (e) {
-        uni.showToast({ title: e.message || '预订失败', icon: 'none' })
+        uni.showToast({ title: e.message || this.$t('boss.tables.reserveFailed'), icon: 'none' })
       }
     },
 
@@ -527,18 +530,18 @@ export default {
     confirmMove(t) {
       const srcNo = this.pickNo
       uni.showModal({
-        title: '换台确认',
-        content: `确定将 ${srcNo} 整单换到 ${t.tableNo} 吗？`,
+        title: this.$t('boss.tables.moveTitle'),
+        content: this.$t('boss.tables.moveConfirm', { from: srcNo, to: t.tableNo }),
         confirmColor: '#2563EB',
         success: async res => {
           if (!res.confirm) return
           try {
             await boss.tableMove(this.pickId, t.id)
             this.cancelMode()
-            uni.showToast({ title: '换台成功', icon: 'success' })
+            uni.showToast({ title: this.$t('boss.tables.moveSuccess'), icon: 'success' })
             this.loadTables()
           } catch (e) {
-            uni.showToast({ title: e.message || '换台失败', icon: 'none' })
+            uni.showToast({ title: e.message || this.$t('boss.tables.moveFailed'), icon: 'none' })
           }
         }
       })
@@ -547,18 +550,18 @@ export default {
     confirmMerge(t) {
       const srcNo = this.pickNo
       uni.showModal({
-        title: '并台确认',
-        content: `确定将 ${srcNo} 的消费并入 ${t.tableNo} 吗？${srcNo} 将恢复空闲。`,
+        title: this.$t('boss.tables.mergeTitle'),
+        content: this.$t('boss.tables.mergeConfirm', { from: srcNo, to: t.tableNo }),
         confirmColor: '#2563EB',
         success: async res => {
           if (!res.confirm) return
           try {
             await boss.tableMerge(this.pickId, t.id)
             this.cancelMode()
-            uni.showToast({ title: '并台成功', icon: 'success' })
+            uni.showToast({ title: this.$t('boss.tables.mergeSuccess'), icon: 'success' })
             this.loadTables()
           } catch (e) {
-            uni.showToast({ title: e.message || '并台失败', icon: 'none' })
+            uni.showToast({ title: e.message || this.$t('boss.tables.mergeFailed'), icon: 'none' })
           }
         }
       })
