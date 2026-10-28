@@ -5,7 +5,7 @@
       <view class="nav-back" @click="goBack">
         <lsf-icon name="back" :size="18" />
       </view>
-      <text class="nav-title">加料设置</text>
+      <text class="nav-title">{{ $t('boss.addon.title') }}</text>
       <view class="nav-plus" @click="newGroup">
         <lsf-icon name="plus" :size="20" color="#1F2430" />
       </view>
@@ -17,66 +17,66 @@
           <view class="ah-l">
             <text class="addon-name">{{ g.name }}</text>
             <text class="addon-badge" :class="g.multi ? 'blue' : 'orange'">
-              {{ g.multi ? '多选' : '必选 1 项' }}
+              {{ g.multi ? $t('boss.addon.multi') : $t('boss.addon.requiredOne') }}
             </text>
           </view>
-          <text class="ah-relate">已关联 {{ g.relate }} 个菜品</text>
+          <text class="ah-relate">{{ $t('boss.addon.relation', { count: g.relate }) }}</text>
         </view>
 
         <view class="tag-row">
           <text class="a-tag" v-for="it in g.items" :key="it.id">
             {{ it.name }}{{ it.price > 0 ? ' +' + fmt(it.price) : '' }}
           </text>
-          <text class="a-tag add" @click.stop="addItem(g)">＋ 添加</text>
+          <text class="a-tag add" @click.stop="addItem(g)">＋ {{ $t('boss.addon.add') }}</text>
         </view>
       </view>
 
       <view class="empty" v-if="!loading && list.length === 0">
         <text class="empty-icon">🥣</text>
-        <text class="empty-text">暂无加料组，点右上角 + 新增</text>
+        <text class="empty-text">{{ $t('boss.addon.empty') }}</text>
       </view>
     </view>
 
     <!-- 底部提示 -->
     <view class="warn-bar" v-if="list.length">
-      <text class="warn-text">⚠ 加料的分组与价格会同步到收银机点餐页、点餐宝和 H5 扫码点餐，顾客端显示为「选规格」中的可选项。</text>
+      <text class="warn-text">{{ $t('boss.addon.warn') }}</text>
     </view>
 
     <!-- 编辑弹窗 -->
     <view class="mask" v-if="showEdit" @click="showEdit = false">
       <view class="modal" @click.stop>
-        <text class="modal-title">{{ editId ? '编辑加料组' : '新增加料组' }}</text>
+        <text class="modal-title">{{ editId ? $t('boss.addon.editTitle') : $t('boss.addon.addTitle') }}</text>
         <view class="m-row">
-          <text class="m-label">加料组名称</text>
-          <input class="m-ipt" v-model="editForm.name" placeholder="如：锅底加料 / 辣度" placeholder-class="ph" maxlength="10" />
+          <text class="m-label">{{ $t('boss.addon.groupName') }}</text>
+          <input class="m-ipt" v-model="editForm.name" :placeholder="$t('boss.addon.groupPlaceholder')" placeholder-class="ph" maxlength="10" />
         </view>
         <view class="m-row">
           <view class="m-label-col">
-            <text class="m-label">必选</text>
-            <text class="m-sub">点餐时必须选择</text>
+            <text class="m-label">{{ $t('boss.addon.required') }}</text>
+            <text class="m-sub">{{ $t('boss.addon.requiredHelp') }}</text>
           </view>
           <switch :checked="editForm.required" color="#2563EB" style="transform: scale(0.8)" @change="(e) => (editForm.required = e.detail.value)" />
         </view>
         <view class="m-row">
           <view class="m-label-col">
-            <text class="m-label">多选</text>
-            <text class="m-sub">如锅底加料：可同时加多项</text>
+            <text class="m-label">{{ $t('boss.addon.multi') }}</text>
+            <text class="m-sub">{{ $t('boss.addon.multiHelp') }}</text>
           </view>
           <switch :checked="editForm.multi" color="#2563EB" style="transform: scale(0.8)" @change="(e) => (editForm.multi = e.detail.value)" />
         </view>
 
-        <view class="m-label" style="margin: 10px 0 6px">加料项（名称 + 加价）</view>
+        <view class="m-label" style="margin: 10px 0 6px">{{ $t('boss.addon.itemsTitle') }}</view>
         <view class="m-item" v-for="(it, i) in editForm.items" :key="i">
-          <input class="m-item-name" v-model="it.name" placeholder="加料名称" placeholder-class="ph" maxlength="10" />
-          <input class="m-item-price" type="digit" v-model="it.price" placeholder="加价" placeholder-class="ph" />
+          <input class="m-item-name" v-model="it.name" :placeholder="$t('boss.addon.itemName')" placeholder-class="ph" maxlength="10" />
+          <input class="m-item-price" type="digit" v-model="it.price" :placeholder="$t('boss.addon.price')" placeholder-class="ph" />
           <text class="m-item-del" @click="editForm.items.splice(i, 1)">✕</text>
         </view>
-        <view class="m-add" @click="editForm.items.push({ name: '', price: '0' })">＋ 添加加料项</view>
+        <view class="m-add" @click="editForm.items.push({ name: '', price: '0' })">＋ {{ $t('boss.addon.addItem') }}</view>
 
-        <view class="m-del" v-if="editId" @click="delGroup">删除该加料组</view>
+        <view class="m-del" v-if="editId" @click="delGroup">{{ $t('boss.addon.deleteGroup') }}</view>
         <view class="modal-acts">
-          <view class="m-btn ghost" @click="showEdit = false">取消</view>
-          <view class="m-btn primary" @click="saveGroup">保存</view>
+          <view class="m-btn ghost" @click="showEdit = false">{{ $t('boss.addon.cancel') }}</view>
+          <view class="m-btn primary" @click="saveGroup">{{ $t('boss.addon.save') }}</view>
         </view>
       </view>
     </view>
@@ -123,7 +123,7 @@ export default {
       this.loading = true
       boss.addonList()
         .then((res) => { this.list = res.list || [] })
-        .catch(() => uni.showToast({ title: '加载失败', icon: 'none' }))
+        .catch(() => uni.showToast({ title: this.$t('boss.addon.loadFailed'), icon: 'none' }))
         .finally(() => { this.loading = false })
     },
     editGroup(g) {
@@ -142,9 +142,9 @@ export default {
     },
     saveGroup() {
       const name = String(this.editForm.name || '').trim()
-      if (!name) return uni.showToast({ title: '请填写加料组名称', icon: 'none' })
+      if (!name) return uni.showToast({ title: this.$t('boss.addon.groupNameRequired'), icon: 'none' })
       const items = (this.editForm.items || []).filter((it) => String(it.name || '').trim())
-      if (!items.length) return uni.showToast({ title: '请至少添加一个加料项', icon: 'none' })
+      if (!items.length) return uni.showToast({ title: this.$t('boss.addon.itemRequired'), icon: 'none' })
       boss.addonSave({
         id: this.editId,
         name,
@@ -154,25 +154,25 @@ export default {
       })
         .then(() => {
           this.showEdit = false
-          uni.showToast({ title: '已保存', icon: 'none' })
+          uni.showToast({ title: this.$t('boss.addon.saved'), icon: 'none' })
           this.load()
         })
-        .catch((e) => uni.showToast({ title: (e && e.message) || '保存失败', icon: 'none' }))
+        .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.addon.saveFailed'), icon: 'none' }))
     },
     delGroup() {
       uni.showModal({
-        title: '删除加料组',
-        content: `确定删除「${this.editForm.name}」吗？已关联菜品的顾客端将不再显示该组加料`,
+        title: this.$t('boss.addon.deleteTitle'),
+        content: this.$t('boss.addon.deleteConfirm', { name: this.editForm.name }),
         confirmColor: '#E5484D',
         success: (r) => {
           if (!r.confirm) return
           boss.addonSave({ action: 'delete', id: this.editId })
             .then(() => {
               this.showEdit = false
-              uni.showToast({ title: '已删除', icon: 'none' })
+              uni.showToast({ title: this.$t('boss.addon.deleted'), icon: 'none' })
               this.load()
             })
-            .catch(() => uni.showToast({ title: '删除失败', icon: 'none' }))
+            .catch(() => uni.showToast({ title: this.$t('boss.addon.deleteFailed'), icon: 'none' }))
         }
       })
     }

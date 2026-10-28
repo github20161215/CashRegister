@@ -5,7 +5,7 @@
       <view class="nav-back" @click="goBack">
         <lsf-icon name="back" :size="18" />
       </view>
-      <text class="nav-title">分类管理</text>
+      <text class="nav-title">{{ $t('boss.category.title') }}</text>
       <view class="nav-plus" @click="newCat">
         <lsf-icon name="plus" :size="20" color="#1F2430" />
       </view>
@@ -14,11 +14,11 @@
     <!-- 提示 -->
     <view class="tip-bar">
       <lsf-icon name="doc" :size="14" color="#2563EB" />
-      <text class="tip-text">点 ↑↓ 可调整分类顺序，顺序即顾客在扫码点餐看到的顺序。</text>
+      <text class="tip-text">{{ $t('boss.category.tip') }}</text>
     </view>
 
     <!-- 分类列表 -->
-    <view class="sec-label">点餐分类</view>
+    <view class="sec-label">{{ $t('boss.category.section') }}</view>
     <view class="cat-list">
       <view class="cat-card" v-for="(c, idx) in list" :key="c.id" :class="{ hidden: c.status === 0 }">
         <view class="drag-handle">
@@ -30,25 +30,25 @@
         </view>
         <view class="cat-info" @click="editCat(c)">
           <text class="cat-name">{{ c.name }}</text>
-          <text class="cat-n">{{ c.goods }} 个菜品</text>
+          <text class="cat-n">{{ $t('boss.category.goodsCount', { count: c.goods }) }}</text>
         </view>
         <text class="cat-status" :class="{ off: c.status === 0 }" @click="toggleHidden(c)">
-          {{ c.status === 1 ? '已上架' : '已隐藏' }}
+          {{ c.status === 1 ? $t('boss.category.listed') : $t('boss.category.hidden') }}
         </text>
         <view class="cat-edit" @click="editCat(c)">
           <lsf-icon name="doc" :size="16" color="#8A94A6" />
         </view>
       </view>
       <view class="empty" v-if="!loading && list.length === 0">
-        <text class="empty-text">暂无分类，点右上角 + 新增</text>
+        <text class="empty-text">{{ $t('boss.category.empty') }}</text>
       </view>
     </view>
 
     <!-- 回收站 -->
     <view class="trash-card" @click="openTrash">
       <view class="trash-l">
-        <text class="trash-name">回收站</text>
-        <text class="trash-sub">删除的分类可在 30 天内恢复</text>
+        <text class="trash-name">{{ $t('boss.category.trash') }}</text>
+        <text class="trash-sub">{{ $t('boss.category.trashHelp') }}</text>
       </view>
       <view class="trash-badge" v-if="trashCount > 0">{{ trashCount }}</view>
       <lsf-icon name="arrow-right" :size="14" color="#C7CFDE" />
@@ -57,12 +57,12 @@
     <!-- 编辑弹窗 -->
     <view class="mask" v-if="showEdit" @click="showEdit = false">
       <view class="modal" @click.stop>
-        <text class="modal-title">{{ editId ? '编辑分类' : '新增分类' }}</text>
-        <input class="modal-ipt" v-model="editName" placeholder="请输入分类名称" placeholder-class="ph" maxlength="10" />
+        <text class="modal-title">{{ editId ? $t('boss.category.editTitle') : $t('boss.category.addTitle') }}</text>
+        <input class="modal-ipt" v-model="editName" :placeholder="$t('boss.category.namePlaceholder')" placeholder-class="ph" maxlength="10" />
         <view class="modal-acts">
-          <view class="m-btn ghost" v-if="editId" @click="delCat">删除</view>
-          <view class="m-btn ghost" @click="showEdit = false">取消</view>
-          <view class="m-btn primary" @click="saveCat">保存</view>
+          <view class="m-btn ghost" v-if="editId" @click="delCat">{{ $t('boss.category.delete') }}</view>
+          <view class="m-btn ghost" @click="showEdit = false">{{ $t('boss.category.cancel') }}</view>
+          <view class="m-btn primary" @click="saveCat">{{ $t('boss.category.save') }}</view>
         </view>
       </view>
     </view>
@@ -70,22 +70,22 @@
     <!-- 回收站弹窗 -->
     <view class="mask" v-if="showTrash" @click="showTrash = false">
       <view class="modal" @click.stop>
-        <text class="modal-title">回收站</text>
+        <text class="modal-title">{{ $t('boss.category.trashTitle') }}</text>
         <view class="trash-list">
           <view class="trash-row" v-for="t in trashList" :key="t.id">
             <view class="trash-info">
               <text class="t-name">{{ t.name }}</text>
-              <text class="t-time">{{ t.deletedAt }} 删除</text>
+              <text class="t-time">{{ $t('boss.category.deletedAt', { date: t.deletedAt }) }}</text>
             </view>
-            <view class="t-act" @click="restoreCat(t.id)">恢复</view>
-            <view class="t-act danger" @click="purgeCat(t.id)">彻底删除</view>
+            <view class="t-act" @click="restoreCat(t.id)">{{ $t('boss.category.restore') }}</view>
+            <view class="t-act danger" @click="purgeCat(t.id)">{{ $t('boss.category.purge') }}</view>
           </view>
           <view class="empty" v-if="trashList.length === 0">
-            <text class="empty-text">回收站是空的</text>
+            <text class="empty-text">{{ $t('boss.category.trashEmpty') }}</text>
           </view>
         </view>
         <view class="modal-acts">
-          <view class="m-btn primary" @click="showTrash = false">关闭</view>
+          <view class="m-btn primary" @click="showTrash = false">{{ $t('boss.category.close') }}</view>
         </view>
       </view>
     </view>
@@ -135,7 +135,7 @@ export default {
           this.list = res.list || []
           this.trashCount = res.trashCount || 0
         })
-        .catch(() => uni.showToast({ title: '加载失败', icon: 'none' }))
+        .catch(() => uni.showToast({ title: this.$t('boss.category.loadFailed'), icon: 'none' }))
         .finally(() => { this.loading = false })
     },
     move(idx, dir) {
@@ -147,16 +147,16 @@ export default {
       arr[to] = tmp
       this.list = arr
       boss.categorySave({ action: 'order', ids: arr.map((c) => c.id) })
-        .then(() => uni.showToast({ title: '排序已保存', icon: 'none' }))
-        .catch(() => uni.showToast({ title: '保存失败', icon: 'none' }))
+        .then(() => uni.showToast({ title: this.$t('boss.category.orderSaved'), icon: 'none' }))
+        .catch(() => uni.showToast({ title: this.$t('boss.category.saveFailed'), icon: 'none' }))
     },
     toggleHidden(c) {
       boss.categoryToggle(c.id, c.status === 0)
         .then(() => {
           c.status = c.status === 0 ? 1 : 0
-          uni.showToast({ title: c.status === 1 ? '已上架' : '已隐藏', icon: 'none' })
+          uni.showToast({ title: c.status === 1 ? this.$t('boss.category.listed') : this.$t('boss.category.hidden'), icon: 'none' })
         })
-        .catch(() => uni.showToast({ title: '操作失败', icon: 'none' }))
+        .catch(() => uni.showToast({ title: this.$t('boss.category.operationFailed'), icon: 'none' }))
     },
     editCat(c) {
       this.editId = c.id
@@ -165,19 +165,19 @@ export default {
     },
     saveCat() {
       const name = String(this.editName || '').trim()
-      if (!name) return uni.showToast({ title: '请输入分类名称', icon: 'none' })
+      if (!name) return uni.showToast({ title: this.$t('boss.category.missingName'), icon: 'none' })
       boss.categorySave({ id: this.editId, name })
         .then(() => {
           this.showEdit = false
-          uni.showToast({ title: '已保存', icon: 'none' })
+          uni.showToast({ title: this.$t('boss.category.saved'), icon: 'none' })
           this.load()
         })
-        .catch((e) => uni.showToast({ title: (e && e.message) || '保存失败', icon: 'none' }))
+        .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.category.saveFailed'), icon: 'none' }))
     },
     delCat() {
       uni.showModal({
-        title: '删除分类',
-        content: `「${this.editName}」删除后可在回收站 30 天内恢复`,
+        title: this.$t('boss.category.deleteTitle'),
+        content: this.$t('boss.category.deleteConfirm', { name: this.editName }),
         confirmColor: '#E5484D',
         success: (r) => {
           if (!r.confirm) return
@@ -197,25 +197,25 @@ export default {
           this.trashList = res.list || []
           this.showTrash = true
         })
-        .catch(() => uni.showToast({ title: '加载失败', icon: 'none' }))
+        .catch(() => uni.showToast({ title: this.$t('boss.category.loadFailed'), icon: 'none' }))
     },
     restoreCat(id) {
       boss.categorySave({ action: 'restore', id })
         .then(() => {
-          uni.showToast({ title: '已恢复', icon: 'none' })
+          uni.showToast({ title: this.$t('boss.category.restored'), icon: 'none' })
           this.openTrash()
           this.load()
         })
-        .catch(() => uni.showToast({ title: '操作失败', icon: 'none' }))
+        .catch(() => uni.showToast({ title: this.$t('boss.category.operationFailed'), icon: 'none' }))
     },
     purgeCat(id) {
       boss.categorySave({ action: 'purge', id })
         .then(() => {
-          uni.showToast({ title: '已彻底删除', icon: 'none' })
+          uni.showToast({ title: this.$t('boss.category.purged'), icon: 'none' })
           this.openTrash()
           this.load()
         })
-        .catch(() => uni.showToast({ title: '操作失败', icon: 'none' }))
+        .catch(() => uni.showToast({ title: this.$t('boss.category.operationFailed'), icon: 'none' }))
     }
   }
 }

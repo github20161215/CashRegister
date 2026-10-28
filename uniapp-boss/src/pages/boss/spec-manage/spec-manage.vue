@@ -5,7 +5,7 @@
       <view class="nav-back" @click="goBack">
         <lsf-icon name="back" :size="18" />
       </view>
-      <text class="nav-title">规格管理</text>
+      <text class="nav-title">{{ $t('boss.spec.title') }}</text>
       <view class="nav-plus" @click="newGroup">
         <lsf-icon name="plus" :size="20" color="#1F2430" />
       </view>
@@ -17,9 +17,9 @@
           <view class="sh-l">
             <text class="spec-name">{{ g.name }}</text>
             <text class="spec-badge" :class="g.multi ? 'blue' : 'orange'">
-              {{ g.multi ? '多选' : '必选 1 项' }}
+              {{ g.multi ? $t('boss.spec.multi') : $t('boss.spec.requiredOne') }}
             </text>
-            <text class="spec-badge green" v-if="g.inSku">参与 SKU</text>
+            <text class="spec-badge green" v-if="g.inSku">{{ $t('boss.spec.inSku') }}</text>
           </view>
           <view class="spec-pen" @click="editGroup(g)">
             <lsf-icon name="doc" :size="16" color="#8A94A6" />
@@ -30,7 +30,7 @@
           <view class="opt-row" v-for="it in g.items" :key="it.id">
             <text class="opt-name">{{ it.name }}</text>
             <text class="opt-price" :class="{ up: it.priceDiff > 0, down: it.priceDiff < 0 }">
-              {{ it.priceDiff > 0 ? '+ ¥' + fmt(it.priceDiff) : (it.priceDiff < 0 ? '− ¥' + fmt(-it.priceDiff) : '不加价') }}
+              {{ priceText(it.priceDiff) }}
             </text>
           </view>
         </view>
@@ -39,74 +39,74 @@
           <text class="opt-tag" v-for="it in g.items" :key="it.id">{{ it.name }}</text>
         </view>
 
-        <text class="spec-foot">已关联 {{ g.relate }} 个菜品{{ g.multi ? '' : ' · 收银点餐时必选其一' }}{{ g.inSku ? ' · 菜品可按此规格分别定价' : '' }}{{ (g.minSel || g.maxSel) ? ' · 选 ' + (g.minSel || 0) + '~' + (g.maxSel || '不限') : '' }}</text>
+        <text class="spec-foot">{{ groupFoot(g) }}</text>
       </view>
 
       <view class="empty" v-if="!loading && list.length === 0">
         <text class="empty-icon">🧂</text>
-        <text class="empty-text">暂无规格组，点右上角 + 新增</text>
+        <text class="empty-text">{{ $t('boss.spec.empty') }}</text>
       </view>
     </view>
 
     <!-- 底部提示 -->
     <view class="warn-bar" v-if="list.length">
-      <text class="warn-text">⚠ 一旦规格组被多个菜品引用，修改加价将影响所有引用菜品</text>
+      <text class="warn-text">{{ $t('boss.spec.warn') }}</text>
     </view>
 
     <!-- 编辑弹窗 -->
     <view class="mask" v-if="showEdit" @click="showEdit = false">
       <view class="modal" @click.stop>
-        <text class="modal-title">{{ editId ? '编辑规格组' : '新增规格组' }}</text>
+        <text class="modal-title">{{ editId ? $t('boss.spec.editTitle') : $t('boss.spec.addTitle') }}</text>
         <view class="m-row">
-          <text class="m-label">规格组名称</text>
-          <input class="m-ipt" v-model="editForm.name" placeholder="如：辣度 / 份量" placeholder-class="ph" maxlength="10" />
+          <text class="m-label">{{ $t('boss.spec.groupName') }}</text>
+          <input class="m-ipt" v-model="editForm.name" :placeholder="$t('boss.spec.groupPlaceholder')" placeholder-class="ph" maxlength="10" />
         </view>
         <view class="m-row">
           <view class="m-label-col">
-            <text class="m-label">必选</text>
-            <text class="m-sub">点餐时必须选择</text>
+            <text class="m-label">{{ $t('boss.spec.required') }}</text>
+            <text class="m-sub">{{ $t('boss.spec.requiredHelp') }}</text>
           </view>
           <switch :checked="editForm.required" color="#2563EB" style="transform: scale(0.8)" @change="(e) => (editForm.required = e.detail.value)" />
         </view>
         <view class="m-row">
           <view class="m-label-col">
-            <text class="m-label">多选</text>
-            <text class="m-sub">如温度：常温/加冰可多选</text>
+            <text class="m-label">{{ $t('boss.spec.multi') }}</text>
+            <text class="m-sub">{{ $t('boss.spec.multiHelp') }}</text>
           </view>
           <switch :checked="editForm.multi" color="#2563EB" style="transform: scale(0.8)" @change="(e) => (editForm.multi = e.detail.value)" />
         </view>
         <view class="m-row" v-if="!editForm.multi">
           <view class="m-label-col">
-            <text class="m-label">参与 SKU 组合</text>
-            <text class="m-sub">菜品可勾此组，按规格分别定价/管库存</text>
+            <text class="m-label">{{ $t('boss.spec.inSku') }}</text>
+            <text class="m-sub">{{ $t('boss.spec.inSkuHelp') }}</text>
           </view>
           <switch :checked="editForm.inSku" color="#2563EB" style="transform: scale(0.8)" @change="(e) => (editForm.inSku = e.detail.value)" />
         </view>
         <view class="m-row">
-          <text class="m-label">最少选择数</text>
-          <input class="m-ipt" type="number" v-model="editForm.minSel" placeholder="0=不限" placeholder-class="ph" />
+          <text class="m-label">{{ $t('boss.spec.minSel') }}</text>
+          <input class="m-ipt" type="number" v-model="editForm.minSel" :placeholder="$t('boss.spec.unlimitedHint')" placeholder-class="ph" />
         </view>
         <view class="m-row">
-          <text class="m-label">最多选择数</text>
-          <input class="m-ipt" type="number" v-model="editForm.maxSel" placeholder="0=不限" placeholder-class="ph" />
+          <text class="m-label">{{ $t('boss.spec.maxSel') }}</text>
+          <input class="m-ipt" type="number" v-model="editForm.maxSel" :placeholder="$t('boss.spec.unlimitedHint')" placeholder-class="ph" />
         </view>
 
-        <view class="m-label" style="margin: 10px 0 6px">规格项（名称 + 加价 + 默认项）</view>
+        <view class="m-label" style="margin: 10px 0 6px">{{ $t('boss.spec.itemsTitle') }}</view>
         <view class="m-item" v-for="(it, i) in editForm.items" :key="i">
           <view class="m-item-pic" @click="pickItemImage(i)">
             <image v-if="it.image" :src="imgUrl(it.image)" class="m-pic" mode="aspectFill" />
             <text v-else class="m-pic-add">图</text>
           </view>
-          <input class="m-item-name" v-model="it.name" placeholder="项名称" placeholder-class="ph" maxlength="10" />
-          <input class="m-item-price" type="digit" v-model="it.priceDiff" placeholder="加价" placeholder-class="ph" />
-          <view class="m-item-def" :class="{ on: it.isDefault }" @click="setDefault(i)">默认</view>
+          <input class="m-item-name" v-model="it.name" :placeholder="$t('boss.spec.itemName')" placeholder-class="ph" maxlength="10" />
+          <input class="m-item-price" type="digit" v-model="it.priceDiff" :placeholder="$t('boss.spec.priceIncrease')" placeholder-class="ph" />
+          <view class="m-item-def" :class="{ on: it.isDefault }" @click="setDefault(i)">{{ $t('boss.spec.default') }}</view>
           <text class="m-item-del" @click="editForm.items.splice(i, 1)">✕</text>
         </view>
-        <view class="m-add" @click="editForm.items.push({ id: 0, name: '', priceDiff: '0', image: '', isDefault: false })">＋ 添加规格项</view>
+        <view class="m-add" @click="editForm.items.push({ id: 0, name: '', priceDiff: '0', image: '', isDefault: false })">＋ {{ $t('boss.spec.addItem') }}</view>
 
         <view class="modal-acts">
-          <view class="m-btn ghost" @click="showEdit = false">取消</view>
-          <view class="m-btn primary" @click="saveGroup">保存</view>
+          <view class="m-btn ghost" @click="showEdit = false">{{ $t('boss.spec.cancel') }}</view>
+          <view class="m-btn primary" @click="saveGroup">{{ $t('boss.spec.save') }}</view>
         </view>
       </view>
     </view>
@@ -155,6 +155,21 @@ export default {
       const n = Number(v || 0)
       return n % 1 === 0 ? String(n) : n.toFixed(2)
     },
+    priceText(value) {
+      const n = Number(value || 0)
+      if (n > 0) return this.$t('boss.spec.increase', { amount: this.fmt(n) })
+      if (n < 0) return this.$t('boss.spec.decrease', { amount: this.fmt(-n) })
+      return this.$t('boss.spec.noPrice')
+    },
+    groupFoot(g) {
+      let text = this.$t('boss.spec.relation', { count: g.relate })
+      if (!g.multi) text += this.$t('boss.spec.requiredSuffix')
+      if (g.inSku) text += this.$t('boss.spec.skuSuffix')
+      if (g.minSel || g.maxSel) {
+        text += this.$t('boss.spec.rangeSuffix', { min: g.minSel || 0, max: g.maxSel || this.$t('boss.spec.unlimitedHint') })
+      }
+      return text
+    },
     /** 规格项图片：复用菜品上传接口，服务端只存相对路径 */
     pickItemImage(i) {
       const it = this.editForm.items[i]
@@ -172,9 +187,9 @@ export default {
               const ext = String(path).toLowerCase().indexOf('.png') >= 0 ? 'png' : 'jpeg'
               boss.goodsUpload(`data:image/${ext};base64,${r.data}`)
                 .then((up) => { it.image = up.url || up.path || '' })
-                .catch(() => uni.showToast({ title: '图片上传失败', icon: 'none' }))
+                .catch(() => uni.showToast({ title: this.$t('boss.spec.imageUploadFailed'), icon: 'none' }))
             },
-            fail: () => uni.showToast({ title: '读取图片失败', icon: 'none' })
+            fail: () => uni.showToast({ title: this.$t('boss.spec.readImageFailed'), icon: 'none' })
           })
         }
       })
@@ -187,7 +202,7 @@ export default {
       this.loading = true
       boss.specList()
         .then((res) => { this.list = res.list || [] })
-        .catch(() => uni.showToast({ title: '加载失败', icon: 'none' }))
+        .catch(() => uni.showToast({ title: this.$t('boss.spec.loadFailed'), icon: 'none' }))
         .finally(() => { this.loading = false })
     },
     editGroup(g) {
@@ -212,13 +227,13 @@ export default {
     },
     saveGroup() {
       const name = String(this.editForm.name || '').trim()
-      if (!name) return uni.showToast({ title: '请填写规格组名称', icon: 'none' })
+      if (!name) return uni.showToast({ title: this.$t('boss.spec.groupNameRequired'), icon: 'none' })
       const items = (this.editForm.items || []).filter((it) => String(it.name || '').trim())
-      if (!items.length) return uni.showToast({ title: '请至少添加一个规格项', icon: 'none' })
+      if (!items.length) return uni.showToast({ title: this.$t('boss.spec.itemRequired'), icon: 'none' })
       const minSel = parseInt(this.editForm.minSel, 10) || 0
       const maxSel = parseInt(this.editForm.maxSel, 10) || 0
       if (maxSel > 0 && minSel > maxSel) {
-        return uni.showToast({ title: '最少选择数不能大于最多选择数', icon: 'none' })
+        return uni.showToast({ title: this.$t('boss.spec.minMaxInvalid'), icon: 'none' })
       }
       boss.specSave({
         id: this.editId,
@@ -238,10 +253,10 @@ export default {
       })
         .then(() => {
           this.showEdit = false
-          uni.showToast({ title: '已保存', icon: 'none' })
+          uni.showToast({ title: this.$t('boss.spec.saved'), icon: 'none' })
           this.load()
         })
-        .catch((e) => uni.showToast({ title: (e && e.message) || '保存失败', icon: 'none' }))
+        .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.spec.saveFailed'), icon: 'none' }))
     }
   }
 }
