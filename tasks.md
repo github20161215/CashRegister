@@ -6009,3 +6009,125 @@ $standalone === true && !pidAlive($slowPid)
 - C48-03 / C48-04 / C48-05 / C48-06：关闭。
 - M5：未开始。
 - 本轮未提交 Git、未 push、未操作生产库、未发布。
+
+---
+
+## 79. 2026-10-28 M5 / WP-09+WP-10 实施与验收（Codex）
+
+> 启动 M5 前已将 M1～M4 提交为本地基线
+> `8edaf4d feat(print): complete M1-M4 cloud print pipeline`。
+> 本节完成后提交 M5 本地基线；不 push、不操作生产库、不发布。
+
+### 79.1 WP-09 交付内容
+
+| 问题/能力 | 实现 |
+|---|---|
+| 无票行催菜接口缺失 | 新增受 L1 设备鉴权保护的 `tblgoods/print-event`；P0 仅开放 `eventType=rush` |
+| 服务端可信边界 | 客户端只提交 `orderId/lineId`；菜名、价格、数量、规格、加料、分类、订单号、桌号全部服务端回读 |
+| 已建票误走事件链 | `print-event` 对有 KDS 票的 lineId 返回 `E_LINE_HAS_TICKET`，禁止同一行进入双路径 |
+| 混合催菜 | 收银端按 `ticketId>0` 拆 kds / event 两分区；同一 lineId 严格互斥 |
+| 幂等域分离 | KDS 子请求使用基础 ID（服务端拼 `#kds`）；事件子请求使用 `<基础 ID>#evt` |
+| 分区重试 | 同一用户动作保留基础 ID，只重发仍 pending 的分区；成功/失败结果合并展示 |
+| 载荷变化换 ID | 收银端、H5、点餐宝保存载荷指纹；购物车、数量或备注变化时清旧 ID |
+| KDS 并发动作 | KDS `flag()` 按 `flag/on/ids` 指纹维护独立在途键，不同动作不复用同一 ID |
+
+主要文件：
+
+- `backend.../controllers/TblgoodsPrinterTrait.php`
+- `CashRegister/ApiClient.cs`
+- `CashRegister/Form1.cs`
+- `CashRegister/wwwroot/diancan.js`
+- `uniapp-h5/src/pages/h5/settlement/settlement.vue`
+- `uniapp-waiter/src/pages/waiter/order-confirm/order-confirm.vue`
+- `uniapp-kds/src/utils/api.js`
+- `shared/idempotency-core.js` 及四端同步副本
+
+### 79.2 WP-10 新增门禁
+
+| 门禁 | 结果 |
+|---|---|
+| ① 客户端幂等 | PASS；pos / waiter / qr 三类 ID 重试均只建 1 单、1 事件、1 幂等记录 |
+| ② 事件原子性 | PASS；事件写入失败时订单、事件、幂等记录同事务回滚 |
+| ③ 幂等冲突检测 | PASS；订单同 ID 异载荷 `E_ACTION_CONFLICT`；事件同 ID 异载荷 `E_IDEMPOTENCY_CONFLICT` |
+| ④ 客单不丢 | PASS；点餐宝、H5 各 1 张整单客单保持不变 |
+| ⑤ direct 单执行方 | PASS；T-30/T-32 路径仍保持 1 行任务 |
+| ⑥ payload 契约 | PASS；C# 247 条测试包含 V-1/V-2/V-3 真实反序列化与渲染 |
+| ⑦ 守恒口径 | PASS；状态枚举及 `各状态之和 = 总数` 通过 |
+| ⑧ 台账 done 落盘 | PASS；落盘失败 ack uncertain |
+| ⑨ 旧 stall_id 数据门禁 | PASS；隔离库无“旧 stall_id>0 且分类矩阵未命中”的在售菜品 |
+
+`scripts/test_m5_gates.php` 新增 5 条只读门禁：
+
+```text
+PASS 任务状态枚举
+PASS 状态守恒
+PASS event_id / split_bucket 完整
+PASS planned 台账数 = 任务数
+PASS 门禁⑨旧 stall_id 差异清单为空
+```
+
+### 79.3 WP-09 专项测试
+
+- `partitionRushSelection` 覆盖全有票、全无票、混合、重复 lineId：
+  **PASS=4**，任何 lineId 不会同时进入两分区。
+- 收银端接线的静态门禁：
+  - 载荷变化清 order 槽；
+  - 使用共用混合催菜分区；
+  - 事件 requestId = 基础 ID + `#evt`；
+  - `rush-kds` / `rush-event` 回执分流。
+- H5、点餐宝载荷指纹变化换 ID；KDS 不同动作独立在途键。
+- `idempotency-core-tests` 最终 **PASS=54 FAIL=0**；四端副本字节一致。
+
+### 79.4 `print-event` 真实 HTTP 证据
+
+完整 smoke 已覆盖：
+
+- 匿名调用 `print-event` → 401；
+- 无票行催菜成功，返回 `eventId + planStatus=pending`；
+- 事件 source 固定为认证设备来源，明细、订单号、桌号、分类均由服务端重建；
+- 同一 requestId 重试返回原 eventId、`duplicate=true`，事件仍 1 条；
+- 同 requestId 不同载荷 → 400 `E_IDEMPOTENCY_CONFLICT`；
+- 伪造/跨单 lineId → 400 `E_PARAM_INVALID`，不写事件；
+- 已有 KDS 票的 lineId → 400 `E_LINE_HAS_TICKET`；
+- `print-event` 经真实 Planner 生成催菜任务。
+
+### 79.5 完整回归
+
+| 测试 | 结果 |
+|---|---|
+| `scripts/smoke.php` | **PASS=226 FAIL=0** |
+| `scripts/test_m5_gates.php` | **PASS=5 FAIL=0** |
+| `tools/idempotency-core-tests.js` | **PASS=54 FAIL=0** |
+| `tools/spec-core-tests.js` | **PASS=68 FAIL=0** |
+| `tools/PrintPayloadTests` | **PASS=247 FAIL=0** |
+| `scripts/test_poll_fallback.php` | PASS=45 FAIL=0 |
+| `scripts/test_direct_dispatcher.php` | PASS=24 FAIL=0 |
+| worker 主 PDO / 优雅停机 | PASS / 三场景 PASS |
+| H5 `npm run build:h5` | PASS |
+| 点餐宝 `npm run build:h5` | PASS |
+| KDS `npm run build:h5` | PASS |
+| net6.0-windows / net8.0-windows | 0 错误 |
+
+### 79.6 未覆盖与边界
+
+- 本轮完成代码、真实 HTTP、数据库门禁和三类前端构建；
+- 未进行 Win10/Win7、物理 KDS、物理打印机和移动真机联调；
+- `print-event` 在 P0 仅开放 `rush`，其它前台票仍按阶段 B/P2 迁移；
+- 门禁⑨脚本只读输出差异，不自动改矩阵；发布时仍须确保差异清单为空或业务确认处理；
+- 当前 KDS/前后台发布顺序要求：先发兼容客户端，再启用后端强校验。
+
+### 79.7 测试现场
+
+- 隔离库：`cashregister_m2_20261027`；
+- events / plan_items / worker_heartbeat / agent_heartbeat 均为 0；
+- `tbl_print_tasks=78`（既有基线）；
+- 无 PHP 测试进程、无 `pfb_*` 临时文件、无 smoke 自起端口残留；
+- `config/db.php` 已恢复 `dbname=CashRegister`，SHA-256：
+  `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC`。
+
+### 79.8 状态
+
+- M1 / M2 / M3 / M4：PASS。
+- **M5 / WP-09+WP-10：PASS（逻辑、真实 HTTP、数据库门禁、前端构建）。**
+- 物理设备和现场联调：未执行。
+- 本轮未 push、未操作生产库、未发布。

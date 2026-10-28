@@ -842,6 +842,207 @@ trait TblgoodsPrinterTrait
 
 
 	/**
+	 * POST tblgoods/print-event（WP-09 R-9.1）
+	 *
+	 * 供“无 KDS 票”的催菜行走事件链。客户端只提交本店 orderId 与 lineId；
+	 * 商品名、价格、数量、规格、分类等全部由服务端按库内订单明细重建，禁止采信
+	 * 请求中的展示字段。requestId 即客户端稳定幂等键（R-9.2 的 <id>#evt 域）。
+	 *
+	 * P0 当前只开放 eventType=rush；其余前台票仍走旧通道，待 P2 统一迁移。
+	 */
+	public function actionPrintEvent()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$db = \Yii::$app->db;
+		$rawBody = (string)\Yii::$app->request->getRawBody();
+		$data = json_decode($rawBody, true);
+		if (!is_array($data)) {
+			return $this->clientActionError(400, 'E_PARAM_INVALID', '请求体必须是 JSON 对象');
+		}
+
+		$eventType = trim((string)($data['eventType'] ?? ''));
+		if ($eventType !== 'rush') {
+			return $this->clientActionError(400, 'E_BAD_TYPE', 'P0 print-event 仅接受 eventType=rush');
+		}
+		$requestId = trim((string)($data['requestId'] ?? ''));
+		if ($requestId === '' || strlen($requestId) > 64) {
+			return $this->clientActionError(400, 'E_PARAM_INVALID', 'requestId 缺失或超长（上限 64）');
+		}
+
+		$bizRef = (array)($data['bizRef'] ?? []);
+		$orderId = (int)($bizRef['orderId'] ?? 0);
+		if ($orderId <= 0 || (string)($bizRef['bizType'] ?? 'order') !== 'order') {
+			return $this->clientActionError(400, 'E_PARAM_INVALID', '催菜事件必须归属单笔订单');
+		}
+
+		$lineIds = [];
+		foreach ((array)($data['lines'] ?? []) as $line) {
+			$lid = (int)(is_array($line) ? ($line['lineId'] ?? 0) : 0);
+			if ($lid > 0) $lineIds[$lid] = $lid;
+		}
+		$lineIds = array_values($lineIds);
+		if (!$lineIds || count($lineIds) > 200) {
+			return $this->clientActionError(400, 'E_PARAM_INVALID', 'lines 必须包含 1~200 个有效 lineId');
+		}
+
+		$shop = $this->currentShopCode();
+		$payloadHash = hash('sha256', $rawBody);
+		$existing = $db->createCommand(
+			'SELECT event_id, payload_hash, plan_status FROM tbl_print_events
+			  WHERE shop_code = :c AND request_id = :r LIMIT 1',
+			[':c' => $shop, ':r' => $requestId]
+		)->queryOne();
+		if ($existing) {
+			if (!hash_equals((string)$existing['payload_hash'], $payloadHash)) {
+				return $this->clientActionError(400, 'E_IDEMPOTENCY_CONFLICT',
+					'同一 requestId 携带了不同载荷');
+			}
+			return [
+				'success' => true,
+				'message' => '重复请求，返回原事件',
+				'data' => [
+					'eventId' => (string)$existing['event_id'],
+					'planStatus' => (string)$existing['plan_status'],
+					'duplicate' => true,
+				],
+			];
+		}
+
+		$order = $db->createCommand(
+			'SELECT Id, OrderNo, TableNo, Status FROM tbl_orders
+			  WHERE Id = :o AND shop_code = :c LIMIT 1',
+			[':o' => $orderId, ':c' => $shop]
+		)->queryOne();
+		if (!$order) {
+			return $this->clientActionError(400, 'E_PARAM_INVALID', '订单不存在或不属于本店');
+		}
+		if ((string)$order['Status'] !== '进行中') {
+			return $this->clientActionError(400, 'E_PARAM_INVALID', '仅进行中订单可催菜');
+		}
+
+		$ph = [];
+		$binds = [':o' => $orderId, ':c' => $shop];
+		foreach ($lineIds as $i => $lid) {
+			$ph[] = ':l' . $i;
+			$binds[':l' . $i] = $lid;
+		}
+		$rows = $db->createCommand(
+			'SELECT id, product_id, product_name, price, qty, return_qty, spec,
+			        combo_id, sku_name, spec_item_ids, addon_item_ids
+			   FROM tbl_order_items
+			  WHERE shop_code = :c AND order_id = :o AND id IN (' . implode(',', $ph) . ')
+			  ORDER BY id ASC',
+			$binds
+		)->queryAll();
+		if (count($rows) !== count($lineIds)) {
+			return $this->clientActionError(400, 'E_PARAM_INVALID', '存在不属于该订单的明细行');
+		}
+
+		$ticketPh = [];
+		$ticketBinds = [':c' => $shop];
+		foreach ($lineIds as $i => $lid) {
+			$ticketPh[] = ':i' . $i;
+			$ticketBinds[':i' . $i] = $lid;
+		}
+		$hasTicket = $db->createCommand(
+			'SELECT id FROM tbl_kds_tickets
+			  WHERE shop_code = :c AND item_id IN (' . implode(',', $ticketPh) . ') LIMIT 1',
+			$ticketBinds
+		)->queryScalar();
+		if ($hasTicket) {
+			return $this->clientActionError(400, 'E_LINE_HAS_TICKET',
+				'所选明细已生成 KDS 票，请走 kds-flag 催菜分区');
+		}
+
+		$trace = $this->productTraceMap($db, $shop, array_column($rows, 'product_id'));
+		$specNameMap = $this->specItemNameMap($shop);
+		$addonNameMap = $this->addonItemNameMap($shop);
+		$eventLines = [];
+		foreach ($rows as $row) {
+			$qty = max(0, (int)$row['qty'] - (int)($row['return_qty'] ?? 0));
+			if ($qty <= 0) {
+				return $this->clientActionError(400, 'E_PARAM_INVALID',
+					'明细 ' . (int)$row['id'] . ' 已无可催数量');
+			}
+			$parts = $this->orderItemSpecParts((string)$row['spec'],
+				(string)($row['spec_item_ids'] ?? ''), (string)($row['addon_item_ids'] ?? ''),
+				(string)($row['sku_name'] ?? ''), $specNameMap, $addonNameMap);
+			$pid = (int)$row['product_id'];
+			$eventLines[] = [
+				'lineId' => (int)$row['id'],
+				'productId' => $pid,
+				'name' => (string)$row['product_name'],
+				'spec' => (string)$parts['spec'],
+				'addon' => (string)$parts['addon'],
+				'taste' => (string)$parts['taste'],
+				'skuName' => (string)($row['sku_name'] ?? ''),
+				'qty' => $qty,
+				'stallId' => 0,
+				'categoryId' => (int)($trace[$pid]['categoryId'] ?? 0),
+				'setParentLineId' => (int)($row['combo_id'] ?? 0),
+				'unitPrice' => round((float)$row['price'], 2),
+			];
+		}
+
+		$ctx = $this->posTableCtx($data);
+		$device = (string)($data['device'] ?? '');
+		$sourceCode = $this->machineCode() !== '' ? 'pos' : $this->sourceFromDevice($device);
+		$event = [
+			'requestId' => $requestId,
+			'shopCode' => $shop,
+			'eventType' => 'rush',
+			'sourceCode' => $sourceCode,
+			'device' => mb_substr($device, 0, 60),
+			'bizRef' => [
+				'bizType' => 'order',
+				'bizNo' => (string)$order['OrderNo'],
+				'orderId' => $orderId,
+				'tableNo' => (string)$order['TableNo'],
+			],
+			'lines' => $eventLines,
+			'operatorName' => (string)($ctx['opName'] ?? ''),
+			'occurredAt' => date('Y-m-d H:i:s'),
+		];
+
+		$tx = $db->beginTransaction();
+		try {
+			$eventId = $this->appendPrintEvent($db, $shop, $event, $payloadHash);
+			$tx->commit();
+			return [
+				'success' => true,
+				'message' => '催菜事件已提交',
+				'data' => ['eventId' => $eventId, 'planStatus' => 'pending', 'duplicate' => false],
+			];
+		} catch (\Throwable $e) {
+			if ($tx->isActive) $tx->rollBack();
+			// 并发同 requestId：唯一键冲突后读取已提交事件；同键异载荷严格冲突。
+			$race = $db->createCommand(
+				'SELECT event_id, payload_hash, plan_status FROM tbl_print_events
+				  WHERE shop_code = :c AND request_id = :r LIMIT 1',
+				[':c' => $shop, ':r' => $requestId]
+			)->queryOne();
+			if ($race) {
+				if (!hash_equals((string)$race['payload_hash'], $payloadHash)) {
+					return $this->clientActionError(400, 'E_IDEMPOTENCY_CONFLICT',
+						'同一 requestId 携带了不同载荷');
+				}
+				return [
+					'success' => true,
+					'message' => '重复请求，返回原事件',
+					'data' => [
+						'eventId' => (string)$race['event_id'],
+						'planStatus' => (string)$race['plan_status'],
+						'duplicate' => true,
+					],
+				];
+			}
+			\Yii::error('print-event 写入失败：' . $e->getMessage(), 'print');
+			return $this->clientActionError(500, 'E_EVENT_WRITE_FAILED', '打印事件写入失败');
+		}
+	}
+
+
+	/**
 	 * 手机/平板端判定（点餐宝 / H5 扫码 / 手机 / 平板）：这类端没有本地小票机，
 	 * 客单只能由服务端出（见 stallKitchenPrint 的 $autoGuest）。
 	 * 全工程唯一口径，禁止各处再抄一遍正则（C33-03）。

@@ -142,7 +142,8 @@ export default {
       promoList: [],
       gifts: [],
       submitting: false,
-      submitActionId: ''   // 本次下单动作的幂等键（C33-01）：失败重试原样重发，成功后换新
+      submitActionId: '',  // 本次下单动作的幂等键（C33-01）：失败重试原样重发，成功后换新
+      submitFingerprint: '' // 对应载荷指纹；购物车/备注变化时强制换新 ID
     }
   },
   computed: {
@@ -268,11 +269,17 @@ export default {
         for (const g of this.gifts) {
           items.push({ productId: g.productId, qty: g.giftQty, spec: '', isGift: true })
         }
-        const res = await orderApi.submit({
+        const payload = {
           orderId: this.st.orderId,
           items,
           remark: '',
-          // 幂等键：同一次下单动作（含失败重试）复用同一 ID，拿到明确成功后再换新
+        }
+        const fingerprint = JSON.stringify(payload)
+        if (this.submitFingerprint && this.submitFingerprint !== fingerprint) this.submitActionId = ''
+        this.submitFingerprint = fingerprint
+        const res = await orderApi.submit({
+          ...payload,
+          // 幂等键：同一次下单动作（含失败重试）复用同一 ID；同一 ID 只对应同一载荷
           clientActionId: this.submitActionId || (this.submitActionId = this.newActionId())
         })
         if (!(res && res.success)) {
@@ -281,11 +288,15 @@ export default {
           // 反复 400（E_ACTION_CONFLICT）把页面卡死。保留条件统一走四端共用纯函数
           // shouldKeepClientActionId（C41-04）：E_ACTION_IN_FLIGHT（409 并发在途）保留，
           // 退避重试必须原样复用同一 ID；网络异常走 catch，同样保留
-          if (!res || !IdempotencyCore.shouldKeepClientActionId(0, res.code, false)) this.submitActionId = ''
+          if (!res || !IdempotencyCore.shouldKeepClientActionId(0, res.code, false)) {
+            this.submitActionId = ''
+            this.submitFingerprint = ''
+          }
           uni.showToast({ title: (res && res.message) || '下单失败', icon: 'none' })
           return
         }
         this.submitActionId = ''   // 本次动作已终结，下次下单用新 ID
+        this.submitFingerprint = ''
         // 下单响应刷新支付凭据（后端按订单惰性签发，同一订单 key 不变）
         if (res.data && res.data.orderKey) this.st.orderKey = String(res.data.orderKey)
 
@@ -346,7 +357,10 @@ export default {
         // 仅「确定不可重试的 4xx」清键；HTTP 200 且 success:false 的业务失败在上方分支处理。
         const body = (e && e.data) || {}
         const st = e && e.statusCode ? Number(e.statusCode) : 0
-        if (!IdempotencyCore.shouldKeepClientActionId(st, body.code, st === 0)) this.submitActionId = ''
+        if (!IdempotencyCore.shouldKeepClientActionId(st, body.code, st === 0)) {
+          this.submitActionId = ''
+          this.submitFingerprint = ''
+        }
       }
     },
     goBack() {

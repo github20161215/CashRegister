@@ -417,7 +417,8 @@ function listHasOrder(array $body, int $orderId): bool
 
 /** @var array 清理登记：orderId / 桌台快照 / 商品快照 / 日志流水水位 */
 $CL = ['orderId' => 0, 'tableId' => 0, 'tableSnap' => null, 'prodSnaps' => [], 'oplogMax' => 0, 'flowMax' => 0,
-       'printEventMax' => 0, 'printEventReady' => false, 'done' => false];
+        'printEventMax' => 0, 'printEventReady' => false,
+        'planItemMax' => 0, 'planItemReady' => false, 'done' => false];
 
 function cleanup(): void
 {
@@ -463,6 +464,12 @@ function cleanup(): void
         $st->execute([$CL['oplogMax']]); $n += $st->rowCount();
         // M2：本轮所有测试订单产生的打印事件（Outbox）——各分组自造自清，这里兜底清掉
         // 水位之后的行（全部是本脚本产出），避免留下指向已删订单的孤儿事件
+        if ($CL['planItemReady']) {
+            try {
+                $st = $pdo->prepare('DELETE FROM tbl_print_plan_items WHERE id > ?');
+                $st->execute([$CL['planItemMax']]); $n += $st->rowCount();
+            } catch (Throwable $e) { /* 规划台账迁移未应用时忽略 */ }
+        }
         if ($CL['printEventReady']) {
             try {
                 $st = $pdo->prepare('DELETE FROM tbl_print_events WHERE id > ?');
@@ -515,6 +522,12 @@ try {
     } catch (Throwable $e) {
         $CL['printEventReady'] = false;
     }
+    try {
+        $CL['planItemMax'] = (int)db()->query('SELECT COALESCE(MAX(id),0) FROM tbl_print_plan_items')->fetchColumn();
+        $CL['planItemReady'] = true;
+    } catch (Throwable $e) {
+        $CL['planItemReady'] = false;
+    }
 
     /* ---------- G0 环境 ---------- */
     section('G0 环境');
@@ -563,6 +576,7 @@ try {
         ['tblgoods/pos-order-pay',        ['orderId' => 1, 'method' => '现金', 'amount' => 1],     'L1.5 匿名收款（无凭据）'],
         ['tblgoods/pos-order-pay',        ['orderId' => 1, 'orderKey' => str_repeat('0', 32), 'method' => '现金', 'amount' => 1], 'L1.5 伪造 orderKey'],
         ['tblgoods/pos-order-detail',     ['id' => 1],                                             'L1 匿名订单详情'],
+        ['tblgoods/print-event',          ['eventType' => 'rush'],                               'L1 匿名打印事件'],
     ];
     foreach ($denyCases as [$route, $body, $name]) {
         $r = req($route, $body);
@@ -1952,6 +1966,111 @@ try {
                     && (string)($rKc['body']['code'] ?? '') === 'E_CROSS_ORDER_RUSH'
                     && $cnt11('SELECT COUNT(*) FROM tbl_print_events WHERE shop_code = ?', [$shop11]) === $evCrossBefore11,
                     'status=' . $rKc['status'] . ' body=' . json_encode($rKc['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                /* --- ⑤-4 WP-09：无票行 print-event 分区 + 同 requestId 幂等/冲突 --- */
+                $prLineRow11 = $one11(
+                    'SELECT i.id, i.product_id
+                       FROM tbl_order_items i
+                       JOIN tbl_kds_tickets t ON t.item_id = i.id AND t.shop_code = i.shop_code
+                      WHERE i.shop_code = ? AND i.order_id = ?
+                      ORDER BY i.id ASC LIMIT 1',
+                    [$shop11, $oidB]
+                );
+                $prLineId11 = (int)($prLineRow11['id'] ?? 0);
+                if ($prLineId11 > 0) {
+                    db()->prepare('DELETE FROM tbl_kds_tickets WHERE shop_code = ? AND order_id = ? AND item_id = ?')
+                        ->execute([$shop11, $oidB, $prLineId11]);
+                }
+                $prReqId11 = 'pos_' . $uid . '_mixed#evt';
+                $prBody11 = [
+                    'eventType' => 'rush',
+                    'requestId' => $prReqId11,
+                    'bizRef' => ['bizType' => 'order', 'bizNo' => '', 'orderId' => $oidB, 'tableNo' => ''],
+                    // 只上送 lineId；菜名/价格/分类均由服务端从订单明细重建
+                    'lines' => [['lineId' => $prLineId11]],
+                    'operatorNo' => EMP,
+                    'device' => SMOKE,
+                ];
+                $rPr11 = req('tblgoods/print-event', $prBody11, $hMC11);
+                $evPr11 = $one11('SELECT * FROM tbl_print_events WHERE shop_code = ? AND request_id = ?',
+                    [$shop11, $prReqId11]);
+                $evPrJ11 = is_array($evPr11) ? (json_decode((string)$evPr11['payload'], true) ?: []) : [];
+                chk('G11 print-event 无票催菜成功且返回 eventId/pending',
+                    $prLineId11 > 0 && ($rPr11['body']['success'] ?? false) === true
+                    && (string)($rPr11['body']['data']['eventId'] ?? '') !== ''
+                    && (string)($rPr11['body']['data']['planStatus'] ?? '') === 'pending',
+                    json_encode($rPr11['body'] ?? [], JSON_UNESCAPED_UNICODE));
+                chk('G11 print-event 只信任服务端明细：source=pos、lineId/分类/订单均按库重建',
+                    is_array($evPr11) && (string)$evPr11['event_type'] === 'rush'
+                    && (string)$evPr11['source_code'] === 'pos'
+                    && (int)$evPr11['order_id'] === $oidB
+                    && count((array)($evPrJ11['lines'] ?? [])) === 1
+                    && (int)($evPrJ11['lines'][0]['lineId'] ?? 0) === $prLineId11
+                    && (int)($evPrJ11['lines'][0]['productId'] ?? 0) === (int)$prLineRow11['product_id']
+                    && (int)($evPrJ11['lines'][0]['categoryId'] ?? 0) === $catIdDb11,
+                    json_encode($evPrJ11, JSON_UNESCAPED_UNICODE));
+                require_once __DIR__ . '/../print/PrintPlanner.php';
+                require_once __DIR__ . '/../print/PrintPlanConsumer.php';
+                $eventIdPr11 = (string)($rPr11['body']['data']['eventId'] ?? '');
+                db()->prepare("UPDATE tbl_print_events SET plan_status='claimed',
+                                      plan_lease_until=DATE_ADD(NOW(), INTERVAL 30 SECOND)
+                                WHERE shop_code=? AND event_id=?")
+                    ->execute([$shop11, $eventIdPr11]);
+                $planRowPr11 = $one11('SELECT * FROM tbl_print_events WHERE shop_code=? AND event_id=?',
+                    [$shop11, $eventIdPr11]);
+                $planResPr11 = (new \app\print\PrintPlanConsumer())->processEvent(db(), $planRowPr11 ?: []);
+                $planTasksPr11 = $cnt11('SELECT COUNT(*) FROM tbl_print_tasks WHERE shop_code=? AND event_id=?',
+                    [$shop11, $eventIdPr11]);
+                chk('G11 print-event 经 Planner 真正生成催菜任务',
+                    $eventIdPr11 !== '' && $planResPr11 === 'planned' && $planTasksPr11 > 0,
+                    'plan=' . $planResPr11 . ' tasks=' . $planTasksPr11);
+                $rPrRetry11 = req('tblgoods/print-event', $prBody11, $hMC11);
+                chk('G11 print-event 同 requestId 重试返回原 eventId、duplicate=true、只一条事件',
+                    ($rPrRetry11['body']['success'] ?? false) === true
+                    && (string)($rPrRetry11['body']['data']['eventId'] ?? '-')
+                        === (string)($rPr11['body']['data']['eventId'] ?? 'x')
+                    && ($rPrRetry11['body']['data']['duplicate'] ?? false) === true
+                    && $cnt11('SELECT COUNT(*) FROM tbl_print_events WHERE shop_code = ? AND request_id = ?',
+                        [$shop11, $prReqId11]) === 1,
+                    json_encode($rPrRetry11['body'] ?? [], JSON_UNESCAPED_UNICODE));
+                $prConflict11 = $prBody11;
+                $prConflict11['lines'] = [['lineId' => $prLineId11]];
+                $prConflict11['bizRef']['tableNo'] = '改变载荷';
+                $rPrConflict11 = req('tblgoods/print-event', $prConflict11, $hMC11);
+                chk('G11 print-event 同 requestId 不同载荷 → 400 E_IDEMPOTENCY_CONFLICT',
+                    $rPrConflict11['status'] === 400
+                    && (string)($rPrConflict11['body']['code'] ?? '') === 'E_IDEMPOTENCY_CONFLICT',
+                    'status=' . $rPrConflict11['status'] . ' body='
+                    . json_encode($rPrConflict11['body'] ?? [], JSON_UNESCAPED_UNICODE));
+                $prForged11 = $prBody11;
+                $prForged11['requestId'] = 'pos_' . $uid . '_forged#evt';
+                $prForged11['lines'] = [['lineId' => 999999999]];
+                $rPrForged11 = req('tblgoods/print-event', $prForged11, $hMC11);
+                chk('G11 print-event 伪造/跨单 lineId → 400 E_PARAM_INVALID 且不写事件',
+                    $rPrForged11['status'] === 400
+                    && (string)($rPrForged11['body']['code'] ?? '') === 'E_PARAM_INVALID'
+                    && $cnt11('SELECT COUNT(*) FROM tbl_print_events WHERE shop_code = ? AND request_id = ?',
+                        [$shop11, (string)$prForged11['requestId']]) === 0,
+                    'status=' . $rPrForged11['status'] . ' body='
+                    . json_encode($rPrForged11['body'] ?? [], JSON_UNESCAPED_UNICODE));
+                $hasTicketLine11 = $one11(
+                    'SELECT i.id FROM tbl_order_items i
+                       JOIN tbl_kds_tickets t ON t.item_id = i.id AND t.shop_code = i.shop_code
+                      WHERE i.shop_code = ? AND i.order_id = ? ORDER BY i.id ASC LIMIT 1',
+                    [$shop11, $oidB]
+                );
+                $rPrHasTicket11 = req('tblgoods/print-event', [
+                    'eventType' => 'rush',
+                    'requestId' => 'pos_' . $uid . '_has_ticket#evt',
+                    'bizRef' => ['bizType' => 'order', 'orderId' => $oidB],
+                    'lines' => [['lineId' => (int)($hasTicketLine11['id'] ?? 0)]],
+                    'operatorNo' => EMP, 'device' => SMOKE,
+                ], $hMC11);
+                chk('G11 print-event 已建 KDS 票的行被拒绝（R-9.3，禁止双路径）',
+                    $rPrHasTicket11['status'] === 400
+                    && (string)($rPrHasTicket11['body']['code'] ?? '') === 'E_LINE_HAS_TICKET',
+                    'status=' . $rPrHasTicket11['status'] . ' body='
+                    . json_encode($rPrHasTicket11['body'] ?? [], JSON_UNESCAPED_UNICODE));
             }
 
             /* --- ⑤-3 C40-01：tbl_products.stall_id 旧字段层隔离 --- */
@@ -1989,9 +2108,16 @@ try {
 
             $bodyW = $base11;
             $bodyW['device'] = '点餐宝';
+            $bodyW['clientActionId'] = 'waiter_' . $uid . '_order';
             $rW = $mkOrder11($bodyW);
             $oidW = (int)($rW['body']['data']['orderId'] ?? 0);
             if ($oidW > 0) $g11['orders'][] = $oidW;
+            $rW2 = $mkOrder11($bodyW);
+            chk('G11 点餐宝同 clientActionId 重试不重复下单',
+                $oidW > 0 && (int)($rW2['body']['data']['orderId'] ?? 0) === $oidW
+                && $cnt11('SELECT COUNT(*) FROM tbl_client_actions WHERE shop_code = ? AND client_action_id = ?',
+                    [$shop11, $bodyW['clientActionId']]) === 1,
+                json_encode($rW2['body'] ?? [], JSON_UNESCAPED_UNICODE));
             $noW = (string)db()->query('SELECT OrderNo FROM tbl_orders WHERE Id = ' . (int)$oidW)->fetchColumn();
             $dtW = $tasksOf11($noW, $g11['ptMax']);
             chk('G11 点餐宝下单：整单客单照旧直发（guest 任务 1 条）',
@@ -2004,9 +2130,16 @@ try {
             // 这里不再清表掩盖，连续两个移动端用例各出 1 张客单（累计 2 张）即证明两条都能入队。
             $bodyQ = $base11;
             $bodyQ['device'] = 'H5扫码点餐';
+            $bodyQ['clientActionId'] = 'qr_' . $uid . '_order';
             $rQ = $mkOrder11($bodyQ);
             $oidQ = (int)($rQ['body']['data']['orderId'] ?? 0);
             if ($oidQ > 0) $g11['orders'][] = $oidQ;
+            $rQ2 = $mkOrder11($bodyQ);
+            chk('G11 H5 同 clientActionId 重试不重复下单',
+                $oidQ > 0 && (int)($rQ2['body']['data']['orderId'] ?? 0) === $oidQ
+                && $cnt11('SELECT COUNT(*) FROM tbl_client_actions WHERE shop_code = ? AND client_action_id = ?',
+                    [$shop11, $bodyQ['clientActionId']]) === 1,
+                json_encode($rQ2['body'] ?? [], JSON_UNESCAPED_UNICODE));
             $noQ = (string)db()->query('SELECT OrderNo FROM tbl_orders WHERE Id = ' . (int)$oidQ)->fetchColumn();
             $dtQ = $tasksOf11($noQ, $g11['ptMax']);
             chk('G11 H5 下单：整单客单照旧直发（guest 任务 1 条，与前一张并存不撞唯一键）',

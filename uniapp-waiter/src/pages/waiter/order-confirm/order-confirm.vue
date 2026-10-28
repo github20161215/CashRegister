@@ -112,7 +112,8 @@ export default {
       printFront: true,
       submitting: false,
       nowText: '',
-      submitActionId: ''   // 本次下单动作的幂等键（C33-01）：失败重试原样重发，成功后换新
+      submitActionId: '',  // 本次下单动作的幂等键（C33-01）：失败重试原样重发，成功后换新
+      submitFingerprint: '' // 对应载荷指纹；数量/备注变化时强制换新 ID
     }
   },
   computed: {
@@ -165,7 +166,7 @@ export default {
       if (!this.items.length || this.submitting) return
       this.submitting = true
       try {
-        const res = await table.orderSubmit({
+        const payload = {
           orderId: this.payload.orderId,
           // 只上送 ID（规格项 / 加料项 / SKU），金额一律由服务端重算，前端价不采信
           items: this.items.map(i => ({
@@ -174,13 +175,20 @@ export default {
             addonItemIds: i.addonItemIds || [],
             skuId: i.skuId || 0
           })),
-          remark: this.remark,
-          // 幂等键：同一次下单动作（含失败重试）复用同一 ID，拿到明确成功后再换新
+          remark: this.remark
+        }
+        const fingerprint = JSON.stringify(payload)
+        if (this.submitFingerprint && this.submitFingerprint !== fingerprint) this.submitActionId = ''
+        this.submitFingerprint = fingerprint
+        const res = await table.orderSubmit({
+          ...payload,
+          // 幂等键：同一次下单动作（含失败重试）复用同一 ID；同一 ID 只对应同一载荷
           clientActionId: this.submitActionId || (this.submitActionId = this.newActionId())
         })
         this.submitting = false
         if (res.success) {
           this.submitActionId = ''
+          this.submitFingerprint = ''
           uni.showToast({ title: '下单成功', icon: 'success' })
           // 清空点餐页购物车（payload 复位）
           uni.removeStorageSync('order_confirm_payload')
@@ -189,7 +197,10 @@ export default {
           // 明确响应（业务失败）＝动作终结：清掉幂等键，避免同一 ID 反复失败卡死；
           // 保留条件统一走四端共用纯函数 shouldKeepClientActionId（C41-04）：
           // E_ACTION_IN_FLIGHT（409 并发在途）保留原 ID 退避重试
-          if (!IdempotencyCore.shouldKeepClientActionId(0, res.code, false)) this.submitActionId = ''
+          if (!IdempotencyCore.shouldKeepClientActionId(0, res.code, false)) {
+            this.submitActionId = ''
+            this.submitFingerprint = ''
+          }
           uni.showToast({ title: res.message || '下单失败', icon: 'none' })
         }
       } catch (e) {
@@ -199,7 +210,10 @@ export default {
         // 409 E_ACTION_IN_FLIGHT 一律保留原 ID 重试；仅确定不可重试的 4xx 清键
         const body = (e && e.data) || {}
         const st = e && e.statusCode ? Number(e.statusCode) : 0
-        if (!IdempotencyCore.shouldKeepClientActionId(st, body.code, st === 0)) this.submitActionId = ''
+        if (!IdempotencyCore.shouldKeepClientActionId(st, body.code, st === 0)) {
+          this.submitActionId = ''
+          this.submitFingerprint = ''
+        }
       }
     }
   }

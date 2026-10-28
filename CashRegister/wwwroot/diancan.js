@@ -68,6 +68,8 @@
         pendingPay: false,      // 点「去结账」时购物车还有菜 → 先下单，成功后再进结账页
         payAfterReload: false,  // 明细刷新完成即跳结账页（配合 pendingPay）
         selected: {},           // 已下单区勾选的明细行 itemId → 1
+        rushBatch: null,        // 一次催菜动作的 kds / print-event 两个独立分区
+        orderFingerprint: '',   // 下单幂等键对应的载荷指纹；购物车变化时必须换新 ID
         tables: [],             // 桌台列表（转台/并台选目标用）
         pickMode: '',           // '' | move | merge
         lastAction: '',         // 最近一次桌台类写操作，用于回执后决定去留
@@ -171,6 +173,10 @@
                 renderPickList();
             } else if (msg.action === 'tableActionResult') {
                 var d = msg.data || {};
+                if (d.actionKind === 'rush-kds' || d.actionKind === 'rush-event') {
+                    handleRushPartitionResult(d, d.actionKind === 'rush-kds' ? 'kds' : 'evt');
+                    return;
+                }
                 // 幂等键保留条件（C40-03，四端统一）：清键仅当 明确成功，或确定不可重试的失败
                 //（HTTP 4xx 且 ≠409、非网络异常；含 HTTP 200 + success:false 的业务失败）。
                 // 保留键、重试原样复用同一 ID：
@@ -182,7 +188,10 @@
                 // C# 与本页同包发布（wwwroot 随 exe 升级），不存在 actionKind 缺失的版本差；
                 // 无 actionKind 的回执（转台/并台/退菜等不持幂等键的操作）不做任何清槽。
                 var kind = (d.actionKind === 'rush' || d.actionKind === 'order') ? d.actionKind : '';
-                if (kind) slots.resolve(kind, d);
+                if (kind) {
+                    slots.resolve(kind, d);
+                    if (kind === 'order' && slots.peek('order') === '') state.orderFingerprint = '';
+                }
                 // 首次下单由服务端建单（快捷单延迟建单）：把新 orderId 写回上下文，后续明细/结账/打印都要用
                 if (d.success && d.data && state.table) {
                     if (Number(d.data.orderId) > 0) state.table.orderId = Number(d.data.orderId);
@@ -482,21 +491,116 @@
         updateOrderedTools();
     }
 
-    /** 催菜：按勾选行的后厨票号标记（拿不到票号就跳过，说明后厨还没建票） */
+    /**
+     * 催菜分区（WP-09 R-9.1~R-9.5）：
+     * ticketId>0 → kds-flag；无票行 → print-event。两路共享同一基础动作 ID，
+     * 实际幂等域分别为基础 ID（服务端拼 #kds）和基础 ID + '#evt'。
+     */
     function rushSelected() {
         var list = selectedItems();
         if (!list.length) return;
-        var items = [];
-        list.forEach(function (it) { if (it.ticketId > 0) items.push({ id: Number(it.ticketId) }); });
-        if (!items.length) {
-            App.toast('这些菜还没进后厨（未生成票），暂时不能催菜', 'warn');
+
+        var batch = state.rushBatch;
+        if (!batch) {
+            var split = window.IdempotencyCore.partitionRushSelection(list);
+            batch = state.rushBatch = {
+                baseId: takeClientActionId('rush'),
+                kds: {
+                    ticketIds: split.withTicket.map(function (x) { return x.ticketId; }),
+                    pending: split.withTicket.length > 0,
+                    inflight: false,
+                    status: split.withTicket.length ? 'pending' : 'skipped'
+                },
+                evt: {
+                    lineIds: split.withoutTicket.map(function (x) { return x.lineId; }),
+                    pending: split.withoutTicket.length > 0,
+                    inflight: false,
+                    status: split.withoutTicket.length ? 'pending' : 'skipped'
+                }
+            };
+        }
+
+        var sent = false;
+        if (batch.kds.pending && !batch.kds.inflight) {
+            sent = true;
+            batch.kds.inflight = true;
+            App.post({
+                action: 'kdsFlag',
+                data: {
+                    flag: 'rush', on: 1,
+                    items: batch.kds.ticketIds.map(function (id) { return { id: Number(id) }; }),
+                    // 服务端在落库时拼 #kds；客户端仅发送基础动作 ID。
+                    clientActionId: batch.baseId
+                }
+            });
+        }
+        if (batch.evt.pending && !batch.evt.inflight) {
+            sent = true;
+            batch.evt.inflight = true;
+            App.post({
+                action: 'printEvent',
+                data: {
+                    eventType: 'rush',
+                    // 服务端直接使用 requestId；事件幂等域在客户端显式加 #evt。
+                    requestId: batch.baseId + '#evt',
+                    bizRef: {
+                        bizType: 'order', bizNo: '',
+                        orderId: state.order ? state.order.id : (state.table.orderId || 0),
+                        tableNo: state.table.tableNo || ''
+                    },
+                    lines: batch.evt.lineIds.map(function (id) { return { lineId: Number(id) }; }),
+                    operatorNo: App.operatorNo(),
+                    device: App.deviceName()
+                }
+            });
+        }
+        if (!sent && !batch.kds.pending && !batch.evt.pending) finishRushBatch();
+    }
+
+    /** 合并两个分区结果；重试只发送仍 pending 的分区，基础 ID 保持不变。 */
+    function handleRushPartitionResult(d, partition) {
+        var batch = state.rushBatch;
+        if (!batch || !batch[partition] || !batch[partition].inflight) return;
+        var p = batch[partition];
+        p.inflight = false;
+
+        if (d.success) {
+            p.pending = false;
+            p.status = 'success';
+        } else {
+            var retry = window.IdempotencyCore.shouldKeepClientActionId(
+                Number(d.httpStatus) || 0, d.code || '', !!d.networkError);
+            if (!retry) {
+                p.pending = false;
+                p.status = 'failed';
+            }
+        }
+
+        if (batch.kds.inflight || batch.evt.inflight) return;
+        if (batch.kds.pending || batch.evt.pending) {
+            App.toast((d.message || '催菜提交失败') + '，可重试失败分区', 'warn');
             return;
         }
-        state.lastAction = 'kdsFlag';
-        // C40-06：催菜走 rush 独立幂等槽（与下单 order 槽分离，互不复用 ID）
-        App.post({ action: 'kdsFlag', data: { flag: 'rush', on: 1, items: items, clientActionId: takeClientActionId('rush') } });
+        finishRushBatch();
+    }
+
+    function finishRushBatch() {
+        var batch = state.rushBatch;
+        if (!batch) return;
+        slots.clear('rush');
+        state.rushBatch = null;
         state.selected = {};
         renderOrderedList();
+        var ok = (batch.kds.status === 'success' ? 1 : 0) + (batch.evt.status === 'success' ? 1 : 0);
+        var total = (batch.kds.status !== 'skipped' ? 1 : 0) + (batch.evt.status !== 'skipped' ? 1 : 0);
+        if (ok === total && total > 0) {
+            App.toast('催菜成功', 'success');
+        } else if (ok > 0) {
+            App.toast('部分催菜成功，失败分区请重新操作', 'warn');
+        } else {
+            App.toast('催菜失败', 'error');
+        }
+        if (ok > 0) reloadOrderDetail();
     }
 
     /** 退菜：退掉该行尚未上桌的剩余份数（已在确认框写明数量）
@@ -1571,15 +1675,29 @@
     }
 
     function submitToServer(items, remark) {
+        var payload = {
+            orderId: state.order ? state.order.id : (state.table.orderId || 0),
+            orderMode: isQuickMode() ? 'quick' : 'table',
+            items: items,
+            remark: remark || '',
+            operatorNo: App.operatorNo(),
+            device: App.deviceName()
+        };
+        var fingerprint = JSON.stringify(payload);
+        if (state.orderFingerprint && state.orderFingerprint !== fingerprint) {
+            // 用户改动购物车/备注 = 新业务动作；旧 ID 只能重发旧载荷。
+            slots.clear('order');
+        }
+        state.orderFingerprint = fingerprint;
         App.post({
             action: 'submitTableOrder',
             data: {
-                orderId: state.order ? state.order.id : (state.table.orderId || 0),
-                orderMode: isQuickMode() ? 'quick' : 'table',
-                items: items,
-                remark: remark || '',
-                operatorNo: App.operatorNo(),
-                device: App.deviceName(),
+                orderId: payload.orderId,
+                orderMode: payload.orderMode,
+                items: payload.items,
+                remark: payload.remark,
+                operatorNo: payload.operatorNo,
+                device: payload.device,
                 // 业务幂等键（C33-01/C40-06）：同一次下单动作（含网络失败重试）原样复用，
                 // 收到回执才换新；走 order 独立槽，催菜在途时也不会复用催菜的 ID
                 clientActionId: takeClientActionId('order')

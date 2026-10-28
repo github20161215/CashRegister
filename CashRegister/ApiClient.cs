@@ -129,6 +129,12 @@ namespace CashRegister
             return PostRawWithStatusAsync("kds-flag", data);
         }
 
+        //打印事件（WP-09：无 KDS 票的催菜行）→ 服务端 Outbox，由 Planner 异步出票
+        public Task<(string Body, int Status)> PrintEventRawAsync(object data)
+        {
+            return PostRawWithStatusAsync("print-event", data);
+        }
+
         //点餐：按明细行退菜
         public async Task<SaveResultDto> OrderItemReturnAsync(object data)
         {

@@ -7,9 +7,10 @@ import IdempotencyCore from './idempotency.js'
 /**
  * 客户端动作幂等键（C33-01/R-2.6）：端前缀 kds_ + uuid。
  * 后端 kds-flag 强制 clientActionId，同一动作重试必须原样重发（只更新一次 rush、只写一个 rush 事件）。
- * ID 绑定「用户动作」：发起时生成并挂在 pendingFlagActionId 上，明确响应后清空；网络异常保留复用。
+ * ID 绑定「用户动作」：按 flag/on/ids 载荷指纹分槽，明确响应后清空；网络异常保留复用。
+ * 不同勾选/标记同时也各自持键，避免两个在途动作复用一个 ID 后互相触发载荷冲突。
  */
-let pendingFlagActionId = ''
+const pendingFlagActionIds = Object.create(null)
 
 function newActionId() {
   const rand = () => Math.random().toString(16).slice(2, 10)
@@ -47,12 +48,16 @@ export default {
 
   /** 标记 flag: call|cook|rush|none */
   flag(flag, on, ids) {
-    // 同一次催菜动作复用同一 ID（重试不会重复更新 rush/重复出票）；动作终结后换新
-    if (!pendingFlagActionId) pendingFlagActionId = newActionId()
+    const itemIds = Array.from(new Set((ids || []).map(Number).filter((id) => id > 0)))
+      .sort((a, b) => a - b)
+    const key = JSON.stringify([flag, on ? 1 : 0, itemIds])
+    // 同一载荷动作重试复用同一 ID；不同动作可使用独立键并行，不互相顶键。
+    if (!pendingFlagActionIds[key]) pendingFlagActionIds[key] = newActionId()
+    const actionId = pendingFlagActionIds[key]
     return api.request('tblgoods/kds-flag', {
-      flag, on, items: ids.map((id) => ({ id })), clientActionId: pendingFlagActionId
+      flag, on, items: itemIds.map((id) => ({ id })), clientActionId: actionId
     }).then((res) => {
-      pendingFlagActionId = ''   // 明确成功 → 本次动作终结
+      delete pendingFlagActionIds[key]   // 明确成功 → 本次动作终结
       return res
     }, (err) => {
       // 幂等键保留条件（C40-03/C41-04，四端统一纯函数 shouldKeepClientActionId）：
@@ -63,7 +68,7 @@ export default {
       //   避免同一 ID 反复 400 E_ACTION_CONFLICT 卡死。
       const e = (err && typeof err === 'object') ? err : {}
       if (!IdempotencyCore.shouldKeepClientActionId(e.statusCode, e.code, !!e.networkError)) {
-        pendingFlagActionId = ''
+        delete pendingFlagActionIds[key]
       }
       throw err
     })

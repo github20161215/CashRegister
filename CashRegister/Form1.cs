@@ -637,8 +637,8 @@ namespace CashRegister
         /// 桌台写操作统一回执：先把结果回传给页面（弹提示用），成功时再刷新一次桌台数据。
         /// 页面监听 action = "tableActionResult"（含 success / message / code / httpStatus /
         /// networkError / actionKind，C40-04 + C41-01）与 "renderTables"。
-        /// actionKind：携带幂等键的动作必须回传确定槽名（kdsFlag→"rush"、
-        /// submitTableOrder→"order"），页面按它精确清槽，不靠全局 lastAction 推断；
+        /// actionKind：携带幂等键的动作必须回传确定槽名（kdsFlag→"rush-kds"、
+        /// printEvent→"rush-event"、submitTableOrder→"order"），页面按它精确清槽；
         /// 不持幂等键的操作（开台/转台/并台等）留空，页面不做清槽动作。
         /// </summary>
         private async Task PostTableResult(SaveResultDto result, int httpStatus = 0, bool networkError = false, string actionKind = "")
@@ -1178,7 +1178,32 @@ namespace CashRegister
                         kdsFlagResult = new SaveResultDto { Message = "网络异常，请检查收银服务" };
                         kdsNetworkError = true;
                     }
-                    await PostTableResult(kdsFlagResult, kdsHttpStatus, kdsNetworkError, actionKind: "rush");
+                    await PostTableResult(kdsFlagResult, kdsHttpStatus, kdsNetworkError, actionKind: "rush-kds");
+                    break;
+                }
+
+                //打印事件：无 KDS 票的催菜行（WP-09 R-9.1 / R-9.2）
+                case "printEvent":
+                {
+                    SaveResultDto printEventResult;
+                    bool printEventNetworkError = false;
+                    int printEventHttpStatus = 0;
+                    try
+                    {
+                        var (eventRaw, eventStatus) = await api.PrintEventRawAsync(
+                            JsonSerializer.Deserialize<Dictionary<string, object>>(
+                                root.GetProperty("data").GetRawText())!);
+                        printEventResult = ParseSaveResult(eventRaw, eventStatus, out printEventNetworkError);
+                        printEventHttpStatus = eventStatus;
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("打印事件提交失败: " + ex.Message);
+                        printEventResult = new SaveResultDto { Message = "网络异常，请检查收银服务" };
+                        printEventNetworkError = true;
+                    }
+                    await PostTableResult(printEventResult, printEventHttpStatus, printEventNetworkError,
+                        actionKind: "rush-event");
                     break;
                 }
 

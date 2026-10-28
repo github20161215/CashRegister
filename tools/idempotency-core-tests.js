@@ -155,7 +155,41 @@ console.log('== KDS：催菜幂等键生命周期（request.js reject 透传 sta
   eq('400 E_ACTION_CONFLICT 清键（防卡死）', pending, '')
 }
 
-/* ---------------- 4) 四端副本与源文件字节一致 ---------------- */
+/* ---------------- 4) 混合催菜分区（M5 R-9.1/R-9.3） ---------------- */
+
+console.log('== 混合催菜：全有票 / 全无票 / 混合 ==')
+{
+  eq('全有票只进入 kds 分区', CORE.partitionRushSelection([
+    { id: 11, ticketId: 101 }, { lineId: 12, ticketId: 102 }
+  ]), {
+    withTicket: [{ lineId: 11, ticketId: 101 }, { lineId: 12, ticketId: 102 }],
+    withoutTicket: []
+  })
+
+  eq('全无票只进入 print-event 分区', CORE.partitionRushSelection([
+    { id: 21, ticketId: 0 }, { lineId: 22 }
+  ]), {
+    withTicket: [],
+    withoutTicket: [{ lineId: 21, ticketId: 0 }, { lineId: 22, ticketId: 0 }]
+  })
+
+  eq('混合选择按 ticketId 严格互斥分区', CORE.partitionRushSelection([
+    { id: 31, ticketId: 301 }, { id: 32 }, { id: 33, ticketId: 303 }, { id: 34, ticketId: 0 }
+  ]), {
+    withTicket: [{ lineId: 31, ticketId: 301 }, { lineId: 33, ticketId: 303 }],
+    withoutTicket: [{ lineId: 32, ticketId: 0 }, { lineId: 34, ticketId: 0 }]
+  })
+
+  const dedup = CORE.partitionRushSelection([
+    { id: 41, ticketId: 401 }, { id: 41, ticketId: 401 }, { id: 42 }, { id: 42 }
+  ])
+  eq('同一 lineId 不会重复或同时进入两分区', dedup, {
+    withTicket: [{ lineId: 41, ticketId: 401 }],
+    withoutTicket: [{ lineId: 42, ticketId: 0 }]
+  })
+}
+
+/* ---------------- 5) 四端副本与源文件字节一致 ---------------- */
 
 console.log('== 四端副本一致性 ==')
 {
@@ -188,6 +222,24 @@ console.log('== 收银端副本行为与源文件一致 ==')
       [CORE.shouldKeepClientActionId(...c), POS_CORE.shouldKeepClientActionId(...c)],
       [CORE.shouldKeepClientActionId(...c), CORE.shouldKeepClientActionId(...c)])
   })
+}
+
+/* ---------------- 6) M5 客户端接线静态门禁 ---------------- */
+
+console.log('== M5 客户端接线：载荷变化换 ID / 混合催菜分域 ==')
+{
+  const diancan = fs.readFileSync(path.join(ROOT, 'CashRegister', 'wwwroot', 'diancan.js'), 'utf8')
+  const h5 = fs.readFileSync(path.join(ROOT, 'uniapp-h5', 'src', 'pages', 'h5', 'settlement', 'settlement.vue'), 'utf8')
+  const waiter = fs.readFileSync(path.join(ROOT, 'uniapp-waiter', 'src', 'pages', 'waiter', 'order-confirm', 'order-confirm.vue'), 'utf8')
+  const kds = fs.readFileSync(path.join(ROOT, 'uniapp-kds', 'src', 'utils', 'api.js'), 'utf8')
+
+  eq('收银端购物车载荷变化清 order 槽', diancan.includes('orderFingerprint') && diancan.includes("slots.clear('order')"), true)
+  eq('收银端混合催菜使用共用分区函数', diancan.includes('partitionRushSelection(list)'), true)
+  eq('收银端 print-event 使用基础 ID + #evt', diancan.includes("requestId: batch.baseId + '#evt'"), true)
+  eq('收银端两分区动作回执分开处理', diancan.includes("'rush-kds'") && diancan.includes("'rush-event'"), true)
+  eq('H5 载荷变化会清 submitActionId', h5.includes('submitFingerprint') && h5.includes('JSON.stringify(payload)'), true)
+  eq('点餐宝载荷变化会清 submitActionId', waiter.includes('submitFingerprint') && waiter.includes('JSON.stringify(payload)'), true)
+  eq('KDS 不同动作使用独立在途键（不互相顶键）', kds.includes('pendingFlagActionIds') && kds.includes('JSON.stringify([flag'), true)
 }
 
 console.log('\n=== 幂等核心测试 PASS=' + PASS + ' FAIL=' + FAIL + ' ===')

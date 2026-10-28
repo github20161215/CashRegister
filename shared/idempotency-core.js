@@ -82,9 +82,35 @@ var IdempotencyCore = (function () {
         return { take: take, clear: clear, peek: peek, resolve: resolve };
     }
 
+    /**
+     * 混合催菜分区（WP-09 R-9.1/R-9.3）：
+     * ticketId>0 → KDS 票分区；ticketId=0 且 lineId>0 → print-event 分区。
+     * 同一 lineId 只出现一次，任何行不得同时进入两个分区。
+     *
+     * @param {Array<Object>} items 选中明细（支持 lineId 或 id，ticketId 可选）
+     * @returns {{withTicket:Array<{lineId:number,ticketId:number}>, withoutTicket:Array<{lineId:number,ticketId:number}>}}
+     */
+    function partitionRushSelection(items) {
+        var withTicket = [];
+        var withoutTicket = [];
+        var seen = {};
+        (items || []).forEach(function (item) {
+            var row = item || {};
+            var lineId = Number(row.lineId != null ? row.lineId : row.id) || 0;
+            if (lineId <= 0 || seen[lineId]) return;
+            seen[lineId] = true;
+            var ticketId = Number(row.ticketId) || 0;
+            var out = { lineId: lineId, ticketId: ticketId > 0 ? ticketId : 0 };
+            if (ticketId > 0) withTicket.push(out);
+            else withoutTicket.push(out);
+        });
+        return { withTicket: withTicket, withoutTicket: withoutTicket };
+    }
+
     return {
         shouldKeepClientActionId: shouldKeepClientActionId,
-        createPendingActionSlots: createPendingActionSlots
+        createPendingActionSlots: createPendingActionSlots,
+        partitionRushSelection: partitionRushSelection
     };
 })();
 
