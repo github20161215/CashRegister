@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>桌台预订 · 付定金</title>
+    <title data-i18n="cashier.reserve.title">桌台预订 · 付定金</title>
     <link rel="stylesheet" href="reserve.css">
 </head>
 <body>
@@ -11,39 +11,39 @@
     <header class="topbar">
         <div class="topbar-left">
             <button class="btn-back" onclick="goBack()">←</button>
-            <span class="page-title">桌台预订 · 付定金</span>
-            <span class="summary">今日预订 <b id="sumBooked">0</b> 桌 · 已收定金 <b id="sumDeposit">¥0.00</b></span>
+            <span class="page-title" data-i18n="cashier.reserve.title">桌台预订 · 付定金</span>
+            <span class="summary"><span data-i18n="cashier.reserve.today">今天</span> <b id="sumBooked">0</b> <span data-i18n="cashier.reserve.tableUnit">桌</span> · <span data-i18n="cashier.reserve.depositReceivedLabel">已收定金</span> <b id="sumDeposit">¥0.00</b></span>
         </div>
         <div class="top-actions">
-            <button class="btn-ghost" onclick="goDeposit()">🕐 预订记录</button>
+            <button class="btn-ghost" onclick="goDeposit()">🕐 <span data-i18n="cashier.reserve.records">预订记录</span></button>
         </div>
     </header>
 
     <main class="content">
         <!-- ① 选日期时段 -->
         <section class="col col-date">
-            <div class="col-title">① 选日期时段</div>
-            <div class="col-sub">同一张桌同一时段只允许订一次</div>
+            <div class="col-title" data-i18n="cashier.reserve.pickDate">① 选日期时段</div>
+            <div class="col-sub" data-i18n="cashier.reserve.dateHint">同一张桌同一时段只允许订一次</div>
 
             <div class="date-list" id="dateList"></div>
             <div class="more-date">
-                <button class="link-btn" onclick="pickDate()">🕐 更多日期…</button>
+                <button class="link-btn" onclick="pickDate()">🕐 <span data-i18n="cashier.reserve.moreDates">更多日期…</span></button>
                 <input type="date" id="datePicker" hidden onchange="onPickDate(this.value)">
             </div>
 
-            <div class="group-label">餐段</div>
+            <div class="group-label" data-i18n="cashier.reserve.meal">餐段</div>
             <div class="meal-tabs" id="mealTabs">
-                <button class="meal-tab" data-meal="午餐">午餐 11-14</button>
-                <button class="meal-tab active" data-meal="晚餐">晚餐 17-21</button>
+                <button class="meal-tab" data-meal="午餐" data-i18n="cashier.reserve.lunch">午餐 11-14</button>
+                <button class="meal-tab active" data-meal="晚餐" data-i18n="cashier.reserve.dinner">晚餐 17-21</button>
             </div>
 
-            <div class="group-label">到店时间</div>
+            <div class="group-label" data-i18n="cashier.reserve.arrivalTime">到店时间</div>
             <div class="time-grid" id="timeGrid"></div>
         </section>
 
         <!-- ② 选桌台 -->
         <section class="col col-tables">
-            <div class="col-title">② 选桌台</div>
+            <div class="col-title" data-i18n="cashier.reserve.pickTable">② 选桌台</div>
             <div class="col-sub" id="tableHint"></div>
 
             <div class="area-tabs" id="areaTabs"></div>
@@ -52,66 +52,66 @@
 
         <!-- ③ 预订信息 · 收定金 -->
         <section class="col col-form">
-            <div class="col-title">③ 预订信息 · 收定金</div>
-            <div class="col-sub">带 * 必填，其余可后补</div>
+            <div class="col-title" data-i18n="cashier.reserve.reserveInfo">③ 预订信息 · 收定金</div>
+            <div class="col-sub" data-i18n="cashier.reserve.requiredHint">带 * 必填，其余可后补</div>
 
             <div class="rform">
                 <div class="rf-row">
-                    <label>客户姓名 <i>*</i></label>
-                    <input type="text" id="rName" placeholder="预订人姓名">
+                    <label><span data-i18n="cashier.reserve.customerName">客户姓名</span> <i>*</i></label>
+                    <input type="text" id="rName" placeholder="预订人姓名" data-i18n-placeholder="cashier.reserve.customerName">
                 </div>
                 <div class="rf-row">
-                    <label>联系电话 <i>*</i></label>
-                    <input type="text" id="rPhone" maxlength="11" placeholder="用于到店前短信提醒">
+                    <label><span data-i18n="cashier.reserve.phone">联系电话</span> <i>*</i></label>
+                    <input type="text" id="rPhone" maxlength="11" placeholder="用于到店前短信提醒" data-i18n-placeholder="cashier.reserve.phonePlaceholder">
                 </div>
                 <div class="rf-row">
-                    <label>事由（选填）</label>
-                    <input type="text" id="rEvent" placeholder="婚宴 / 生日宴 / 同学会…">
+                    <label data-i18n="cashier.reserve.event">事由（选填）</label>
+                    <input type="text" id="rEvent" placeholder="婚宴 / 生日宴 / 同学会…" data-i18n-placeholder="cashier.reserve.eventPlaceholder">
                 </div>
                 <div class="rf-row">
-                    <label>到店时间</label>
-                    <div class="rf-static" id="rWhen">由 ① 自动带出</div>
+                    <label data-i18n="cashier.reserve.arrivalTime">到店时间</label>
+                    <div class="rf-static" id="rWhen" data-i18n="cashier.reserve.autoFromDate">由 ① 自动带出</div>
                 </div>
                 <div class="rf-row">
-                    <label>就餐人数</label>
-                    <input type="number" id="rGuests" min="1" placeholder="如 10">
+                    <label data-i18n="cashier.reserve.guests">就餐人数</label>
+                    <input type="number" id="rGuests" min="1" placeholder="如 10" data-i18n-placeholder="cashier.reserve.guestsPlaceholder">
                 </div>
                 <div class="rf-row">
-                    <label>超时保留</label>
+                    <label data-i18n="cashier.reserve.keep">超时保留</label>
                     <div class="chip-group" id="keepChips">
-                        <button class="chip" data-v="15分钟">15分钟</button>
-                        <button class="chip active" data-v="30分钟">30分钟</button>
-                        <button class="chip" data-v="到店为止">到店为止</button>
+                        <button class="chip" data-v="15分钟" data-i18n="cashier.reserve.keep15">15分钟</button>
+                        <button class="chip active" data-v="30分钟" data-i18n="cashier.reserve.keep30">30分钟</button>
+                        <button class="chip" data-v="到店为止" data-i18n="cashier.reserve.keepUntilArrival">到店为止</button>
                     </div>
-                    <div class="rf-note">超过保留时间后桌台自动释放</div>
+                    <div class="rf-note" data-i18n="cashier.reserve.keepHint">超过保留时间后桌台自动释放</div>
                 </div>
                 <div class="rf-row">
-                    <label>定金金额 <i>*</i></label>
+                    <label><span data-i18n="cashier.reserve.depositAmount">定金金额</span> <i>*</i></label>
                     <div class="chip-group" id="amtChips">
                         <button class="chip" data-v="50">¥50</button>
                         <button class="chip" data-v="100">¥100</button>
                         <button class="chip active" data-v="200">¥200</button>
-                        <button class="chip" data-v="0">仅登记</button>
+                        <button class="chip" data-v="0" data-i18n="cashier.reserve.registerOnly">仅登记</button>
                     </div>
-                    <input type="number" id="rAmtCustom" min="0" placeholder="自定义金额，0 = 仅登记不收款" style="margin-top:8px;">
+                    <input type="number" id="rAmtCustom" min="0" placeholder="自定义金额，0 = 仅登记不收款" data-i18n-placeholder="cashier.reserve.customDeposit" style="margin-top:8px;">
                 </div>
                 <div class="rf-row" id="payRow">
-                    <label>支付方式</label>
+                    <label data-i18n="cashier.reserve.payment">支付方式</label>
                     <div class="chip-group" id="payChips">
-                        <button class="chip active" data-v="扫码支付">扫码支付</button>
-                        <button class="chip" data-v="现金">现金</button>
-                        <button class="chip" data-v="会员余额">会员余额</button>
+                        <button class="chip active" data-v="扫码支付" data-i18n="cashier.pay.payScan">扫码支付</button>
+                        <button class="chip" data-v="现金" data-i18n="cashier.pay.payCash">现金</button>
+                        <button class="chip" data-v="会员余额" data-i18n="cashier.pay.payMember">会员余额</button>
                     </div>
-                    <div class="rf-note">定金入当日流水，日结可对</div>
+                    <div class="rf-note" data-i18n="cashier.reserve.depositHint">定金入当日流水，日结可对</div>
                 </div>
                 <div class="rf-row">
-                    <label>预订备注</label>
-                    <input type="text" id="rRemark" maxlength="60" placeholder="过生日，需要宝宝椅 ×2">
+                    <label data-i18n="cashier.reserve.remark">预订备注</label>
+                    <input type="text" id="rRemark" maxlength="60" placeholder="过生日，需要宝宝椅 ×2" data-i18n-placeholder="cashier.reserve.remarkPlaceholder">
                 </div>
             </div>
 
             <div class="submit-row">
-                <button class="btn-ghost" onclick="submitReserve(true)">仅登记</button>
+                <button class="btn-ghost" onclick="submitReserve(true)" data-i18n="cashier.reserve.register">仅登记</button>
                 <button class="btn-deposit" id="btnDeposit" onclick="submitReserve(false)">💳 收定金 ¥200 并锁台</button>
             </div>
         </section>

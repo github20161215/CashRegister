@@ -30,6 +30,7 @@
     };
 
     function $(id) { return document.getElementById(id); }
+    function T(key, params, fallback) { return App.t(key, params, fallback); }
     function esc(s) { return App.escapeHtml ? App.escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s); }
     function fmtMoney(n) { return '¥' + (Number(n) || 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
     function operatorNo() { return App.operatorNo ? App.operatorNo() : ''; }
@@ -78,7 +79,8 @@
         state.dates = [0, 1, 2].map(function (i) {
             var d = addDays(base, i);
             var dt = new Date(d + 'T00:00:00');
-            var label = i === 0 ? '今天' : i === 1 ? '明天' : '后天';
+            var label = T(i === 0 ? 'cashier.reserve.today' : i === 1 ? 'cashier.reserve.tomorrow' : 'cashier.reserve.dayAfter',
+                null, i === 0 ? '今天' : i === 1 ? '明天' : '后天');
             return { date: d, prefix: label, rest: d.slice(5).replace('-', '-') + ' ' + WEEK[dt.getDay()], count: -1 };
         });
     }
@@ -91,7 +93,7 @@
     function renderDateCards() {
         $('dateList').innerHTML = state.dates.map(function (d, i) {
             var active = d.date === state.date;
-            var badge = d.count < 0 ? '' : (d.count > 0 ? '已订 ' + d.count + ' 桌' : '已订 0 桌');
+            var badge = d.count < 0 ? '' : T('cashier.reserve.bookedCount', { count: d.count }, '已订 ' + d.count + ' 桌');
             return '<div class="date-card' + (active ? ' active' : '') + '" onclick="pickDay(' + i + ')">' +
                 '<span class="d-main">' + esc(d.prefix) + '<small>' + d.rest + '</small></span>' +
                 '<span class="d-badge' + (d.count > 0 ? ' has' : '') + '">' + badge + '</span></div>';
@@ -173,17 +175,30 @@
     }
 
     function syncWhen() {
-        $('rWhen').textContent = state.date + '（' + WEEK[new Date(state.date + 'T00:00:00').getDay()] + '）' + state.time + ' · ' + state.meal;
+        $('rWhen').textContent = T('cashier.reserve.when', {
+            date: state.date,
+            weekday: WEEK[new Date(state.date + 'T00:00:00').getDay()],
+            time: state.time,
+            meal: state.meal === '午餐' ? T('cashier.reserve.lunch', null, '午餐 11-14')
+                : T('cashier.reserve.dinner', null, '晚餐 17-21')
+        }, state.date + '（' + WEEK[new Date(state.date + 'T00:00:00').getDay()] + '）' + state.time + ' · ' + state.meal);
     }
 
     function syncDepositBtn() {
         var btn = $('btnDeposit');
-        btn.textContent = state.amount > 0 ? '💳 收定金 ' + fmtMoney(state.amount) + ' 并锁台' : '💳 登记并锁台（未收定金）';
+        btn.textContent = state.amount > 0
+            ? '💳 ' + T('cashier.reserve.collectDeposit', { amount: fmtMoney(state.amount) },
+                '收定金 ' + fmtMoney(state.amount) + ' 并锁台')
+            : '💳 ' + T('cashier.reserve.registerLock', null, '登记并锁台（未收定金）');
     }
 
     // ===================== ② 桌台 =====================
     function onTablesResult(d) {
-        if (!d || !d.success) { $('tableGrid').innerHTML = '<div class="col-sub">加载失败：' + esc(d && d.message) + '</div>'; return; }
+        if (!d || !d.success) {
+            $('tableGrid').innerHTML = '<div class="col-sub">' +
+                T('cashier.reserve.loadFailed', { message: esc(d && d.message) }, '加载失败：' + (d && d.message || '')) + '</div>';
+            return;
+        }
         var r = d.data || {};
         state.areas = r.areas || [];
         var dc = r.dateCounts || {};
@@ -225,27 +240,34 @@
     function renderTables() {
         var area = state.areas.filter(function (a) { return a.area === state.area; })[0];
         var tables = area ? area.tables : [];
-        $('tableHint').textContent = state.date + ' · ' + state.meal + ' · 黄 = 该时段已预订 · 蓝 = 用餐中 · 灰 = 可订';
+        $('tableHint').textContent = T('cashier.reserve.tableHint', {
+            date: state.date,
+            meal: state.meal === '午餐' ? T('cashier.reserve.lunch', null, '午餐')
+                : T('cashier.reserve.dinner', null, '晚餐')
+        }, state.date + ' · ' + state.meal + ' · 黄 = 已预订 · 蓝 = 用餐中 · 灰 = 可订');
         $('tableGrid').innerHTML = tables.map(function (t) {
             var cls = 'tcard';
             var stateTxt = '';
             var line = '';
             if (t.status === '已预订') {
                 cls += ' reserved disabled';
-                stateTxt = '<div class="t-state reserved">已预订 · 不可订</div>';
+                stateTxt = '<div class="t-state reserved">' + T('cashier.reserve.reservedLocked', null, '已预订 · 不可订') + '</div>';
                 line = '<div class="t-line">' + esc(t.customerName) + ' · ' + esc(t.bookTime) +
-                    (t.depositAmount > 0 ? ' · 定金 ' + fmtMoney(t.depositAmount) : '') + '</div>';
+                    (t.depositAmount > 0 ? ' · ' + T('cashier.reserve.depositAmount', null, '定金') + ' ' + fmtMoney(t.depositAmount) : '') + '</div>';
             } else if (t.status === '用餐中') {
                 cls += ' busy disabled';
-                stateTxt = '<div class="t-state busy">用餐中 · 不可订</div>';
-                line = '<div class="t-line">用餐中 · 结束后可订其它时段</div>';
+                stateTxt = '<div class="t-state busy">' + T('cashier.reserve.busyLocked', null, '用餐中 · 不可订') + '</div>';
+                line = '<div class="t-line">' + T('cashier.reserve.busyHint', null, '用餐中 · 结束后可订其它时段') + '</div>';
             } else {
                 var sel = state.selected && state.selected.id === t.id;
                 if (sel) cls += ' selected';
-                stateTxt = '<div class="t-state">' + (t.bookable ? (sel ? '已选中 · 该时段可订' : '该时段可订') : '该桌不开放预订') + '</div>';
+                stateTxt = '<div class="t-state">' + (t.bookable
+                    ? (sel ? T('cashier.reserve.selectedAvailable', null, '已选中 · 该时段可订')
+                        : T('cashier.reserve.available', null, '该时段可订'))
+                    : T('cashier.reserve.notBookable', null, '该桌不开放预订')) + '</div>';
                 line = sel ? '<div class="t-line">' + esc(state.selected.customerName || '—') + '</div>' : '<div class="t-line">—</div>';
             }
-            var cap = t.people + '人 ' + (t.tableType || '');
+            var cap = T('cashier.reserve.peopleType', { count: t.people, type: t.tableType || '' }, t.people + '人 ' + (t.tableType || ''));
             return '<div class="' + cls + '" onclick="pickTable(' + t.id + ')">' +
                 '<div class="t-no">' + esc(t.tableNo) + '</div>' +
                 '<div class="t-cap">' + esc(cap) + '</div>' +
@@ -259,10 +281,12 @@
         var t = all.filter(function (x) { return x.id === id; })[0];
         if (!t) return;
         if (t.status !== '可订') {
-            App.toast(t.status === '已预订' ? '该时段已被「' + t.customerName + '」预订' : '该桌正在用餐中', 'warn');
+            App.toast(t.status === '已预订'
+                ? T('cashier.reserve.alreadyReserved', { name: t.customerName }, '该时段已被「' + t.customerName + '」预订')
+                : T('cashier.reserve.diningNow', null, '该桌正在用餐中'), 'warn');
             return;
         }
-        if (!t.bookable) { App.toast('该桌不开放预订', 'warn'); return; }
+        if (!t.bookable) { App.toast(T('cashier.reserve.notBookable', null, '该桌不开放预订'), 'warn'); return; }
         state.selected = t;
         renderTables();
         setTimeout(function () { $('rName').focus(); }, 30);
@@ -271,11 +295,11 @@
     // ===================== ③ 提交 =====================
     window.submitReserve = function (onlyRegister) {
         var t = state.selected;
-        if (!t) { App.toast('请先在中间选择可订的桌台', 'warn'); return; }
+        if (!t) { App.toast(T('cashier.reserve.chooseTable', null, '请先在中间选择可订的桌台'), 'warn'); return; }
         var name = $('rName').value.trim();
         var phone = $('rPhone').value.trim();
-        if (!name) { App.toast('请填写客户姓名', 'warn'); return; }
-        if (!phone) { App.toast('请填写联系电话', 'warn'); return; }
+        if (!name) { App.toast(T('cashier.reserve.nameRequired', null, '请填写客户姓名'), 'warn'); return; }
+        if (!phone) { App.toast(T('cashier.reserve.phoneRequired', null, '请填写联系电话'), 'warn'); return; }
 
         var amount = onlyRegister ? 0 : Math.max(0, Number($('rAmtCustom').value) || state.amount || 0);
         if (onlyRegister) amount = 0;
@@ -307,10 +331,14 @@
     };
 
     function onSaveResult(d) {
-        if (!d || !d.success) { App.toast((d && d.message) || '预订失败', 'error'); return; }
+        if (!d || !d.success) { App.toast((d && d.message) || T('cashier.reserve.reserveFailed', null, '预订失败'), 'error'); return; }
         var r = d.data || {};
         var amt = Number(r.depositAmount) || 0;
-        App.toast((amt > 0 ? '已收定金 ' + fmtMoney(amt) + ' · ' : '已登记 · ') + r.tableNo + ' 锁台，单号 ' + r.depositNo, 'success');
+        App.toast(amt > 0
+            ? T('cashier.reserve.depositSuccess', { amount: fmtMoney(amt), table: r.tableNo, number: r.depositNo },
+                '已收定金 ' + fmtMoney(amt) + ' · ' + r.tableNo + ' 锁台，单号 ' + r.depositNo)
+            : T('cashier.reserve.registeredSuccess', { table: r.tableNo, number: r.depositNo },
+                '已登记 · ' + r.tableNo + ' 锁台，单号 ' + r.depositNo), 'success');
 
         if (state._depositing && amt > 0) printDepositReceipt(r);
         state._depositing = false;
@@ -331,20 +359,22 @@
         var when = (r.bookDate || '').slice(5).replace('-', '/') + ' ' + (r.bookTime || '');
         var receipt = {
             shopName: shop.shopName || shop.name || '',
-            title: '订金收据',
+            title: T('cashier.reserve.receiptTitle', null, '订金收据'),
             orderNo: r.depositNo || '',
             memberName: r.customerName || '',
             memberPhone: r.phone || '',
             operator: operatorName(),
             openTime: r.bookDate || '',
-            remark: '预订 ' + (r.tableNo || '') + ' · ' + when + ' · ' + (r.meal || '') +
-                ' · ' + (r.guestCount || 0) + ' 人 · 到店消费抵扣，未到店按预订规则处理',
-            items: [{ name: '预订定金（' + (r.tableNo || '') + ' · ' + when + '）', spec: '', price: Number(r.depositAmount) || 0, qty: 1 }],
+            remark: T('cashier.reserve.receiptRemark', {
+                table: r.tableNo || '', when: when, meal: r.meal || '', count: r.guestCount || 0
+            }, '预订 ' + (r.tableNo || '') + ' · ' + when + ' · ' + (r.meal || '') + ' · ' + (r.guestCount || 0) + ' 人'),
+            items: [{ name: T('cashier.reserve.receiptItem', { table: r.tableNo || '', when: when },
+                '预订定金（' + (r.tableNo || '') + ' · ' + when + '）'), spec: '', price: Number(r.depositAmount) || 0, qty: 1 }],
             totalAmount: Number(r.depositAmount) || 0,
             payMethod: r.payMethod || ''
         };
         App.post({ action: 'printReceipt', data: receipt });
-        App.toast('定金收据已发送到小票机', 'success');
+        App.toast(T('cashier.reserve.receiptSent', null, '定金收据已发送到小票机'), 'success');
     }
 
     window.goDeposit = function () { App.navTo ? App.navTo('deposit') : App.post({ action: 'navigate', page: 'deposit' }); };
