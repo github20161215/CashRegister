@@ -35,6 +35,15 @@ smoke-*.txt
 
 # 部署包
 deploy/
+!/deploy/
+deploy/*
+!/deploy/docker/
+deploy/docker/*
+!/deploy/docker/docker-compose.yml
+!/deploy/docker/php/
+deploy/docker/php/*
+!/deploy/docker/php/Dockerfile
+deploy/docker/.env*
 CashRegister/deploy/
 
 # 数据库备份
@@ -52,6 +61,7 @@ backend-interface-yii2.0.55/config/db.php
 .env
 .env.*
 !.env.example
+deploy/docker/.env.example
 # 密钥/证书
 *.pem
 *.key

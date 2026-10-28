@@ -1,0 +1,144 @@
+# 立收富餐饮系统 —— ECS 生产部署（后端整体上云）
+#
+#   Internet ──▶ nginx（80/443，唯一对外入口）
+#                  ├─ 四端 H5 静态（/  /boss/  /kds/  /waiter/）
+#                  ├─ /uploads/  菜品图片（PHP 写入、Nginx 直出）
+#                  └─ /index.php ──fastcgi──▶ php-fpm（Yii2）
+#                                                └─▶ mysql / redis
+#
+# 仓库源码零改动（三处适配全部在部署层完成）：
+#   1) 库配置：把 ./php/config/db.php 挂载到 /app/config/db.php，
+#      覆盖仓库里那份硬编码 127.0.0.1 的配置（config/web.php 是 require 它的，因此生效）。
+#   2) 生产开关：php 镜像里 auto_prepend_file 预先 define YII_DEBUG/YII_ENV，
+#      index.php 里的 `defined() or define(true)` 会因此跳过 → 自动进入生产模式。
+#   3) Redis：web.php 里硬编码 localhost:6379，这里让 redis 容器与 php
+#      共享网络命名空间（network_mode: service:php），127.0.0.1 直接命中 redis。
+#      若你愿意改 web.php 一行（'localhost' → 'redis'），可删掉该行改用统一网络。
+#
+# 用法：
+#   cd deploy/docker
+#   cp .env.example .env    # 改 REPO_DIR / DOMAIN / 密码
+#   docker compose up -d --build
+#   docker compose ps && docker compose logs -f php
+
+name: cashregister
+
+services:
+  nginx:
+    build:
+      context: ./nginx                    # 用 Dockerfile 本地构建
+    # image: cr-nginx:latest             # 构建后可打标签
+    container_name: cr-nginx
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./nginx/acme:/var/www/acme
+      # 四端前端产物（相对路径 + hash 路由，子路径直接可用）
+      - ${REPO_DIR:?请先在 .env 设置 REPO_DIR}/uniapp-h5/dist/build/h5:/var/www/sites:ro
+      - ${REPO_DIR}/uniapp-boss/dist/build/h5:/var/www/sites/boss:ro
+      - ${REPO_DIR}/uniapp-kds/dist/build/h5:/var/www/sites/kds:ro
+      - ${REPO_DIR}/uniapp-waiter/dist/build/h5:/var/www/sites/waiter:ro
+      # 菜品图片：与 php 容器写入的是同一份宿主目录
+      - ${REPO_DIR}/backend-interface-yii2.0.55/web/uploads:/var/www/uploads:ro
+      - ${CERT_DIR:-./certs}:/etc/nginx/certs:ro
+    depends_on:
+      php:
+        condition: service_started
+    networks:
+      - frontend
+
+  php:
+    build:
+      context: ./php
+    container_name: cr-php
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: ${DB_NAME:-CashRegister}
+      DB_USER: ${DB_USER:-cr}
+      DB_PASS: ${DB_PASS:?请先在 .env 设置 DB_PASS}
+    volumes:
+      # 后端代码（含 vendor：首次部署请在宿主机执行 composer install）
+      - ${REPO_DIR:?请先在 .env 设置 REPO_DIR}/backend-interface-yii2.0.55:/app
+      # 生产库配置覆盖（仓库里的 config/db.php 保持原样不动）
+      - ./php/config/db.php:/app/config/db.php:ro
+    healthcheck:
+      test: ["CMD-SHELL", "php /app/scripts/check_runtime_extensions.php --profile=cloud && php -r 'exit(is_writable(\"/app/runtime\") ? 0 : 1);'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - frontend
+      - backend
+
+  mysql:
+    image: mysql:8.0
+    container_name: cr-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+08:00
+      - --max-connections=200
+      - --innodb-buffer-pool-size=512M
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请先在 .env 设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME:-CashRegister}
+      MYSQL_USER: ${DB_USER:-cr}
+      MYSQL_PASSWORD: ${DB_PASS:?请先在 .env 设置 DB_PASS}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 首次启动（数据卷为空）时自动导入全部表结构；语句幂等
+      - ${REPO_DIR:?请先在 .env 设置 REPO_DIR}/db/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - backend
+
+  redis:
+    image: redis:7-alpine
+    container_name: cr-redis
+    restart: unless-stopped
+    # 与 php 共享网络栈：让 web.php 里硬编码的 127.0.0.1:6379 命中本容器
+    network_mode: "service:php"
+    command: ["redis-server", "--appendonly", "yes", "--save", "900 1"]
+    volumes:
+      - redis-data:/data
+    depends_on:
+      php:
+        condition: service_started
+
+  # 证书工具：申请用 init-ssl.sh，续期用 renew-ssl.sh（脚本在 deploy/docker 下）
+  # entrypoint 只固定 certbot，子命令 certonly/renew 由脚本传入，避免写死冲突
+  certbot:
+    image: certbot/certbot:latest
+    container_name: cr-certbot
+    profiles: ["certbot"]
+    volumes:
+      - ${CERT_DIR:-./certs}:/etc/letsencrypt
+      - ./nginx/acme:/var/www/acme
+    entrypoint: ["certbot"]
+
+volumes:
+  mysql-data:
+  redis-data:
+
+networks:
+  frontend:
+  backend:
+    internal: true

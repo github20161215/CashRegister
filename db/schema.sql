@@ -1698,4 +1698,184 @@ CREATE TABLE IF NOT EXISTS `tbl_warehouse` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- ---------------------------- license and device licensing ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_licenses` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `license_no` varchar(64) NOT NULL,
+  `deployment_mode` varchar(16) NOT NULL,
+  `tenant_type` varchar(16) NOT NULL DEFAULT 'shop',
+  `shop_code` varchar(32) NOT NULL DEFAULT '',
+  `installation_id` varchar(64) NOT NULL DEFAULT '',
+  `customer_name` varchar(200) NOT NULL DEFAULT '',
+  `status` varchar(16) NOT NULL DEFAULT 'active',
+  `perpetual` tinyint unsigned NOT NULL DEFAULT 0,
+  `software_upgrade_mode` varchar(16) NOT NULL DEFAULT 'lifetime',
+  `valid_from` datetime DEFAULT NULL,
+  `valid_until` datetime DEFAULT NULL,
+  `grace_days` smallint unsigned NOT NULL DEFAULT 0,
+  `sequence` bigint unsigned NOT NULL DEFAULT 1,
+  `key_id` varchar(40) NOT NULL DEFAULT '',
+  `catalog_version` int unsigned NOT NULL DEFAULT 1,
+  `payload_json` mediumtext NOT NULL,
+  `payload_hash` char(64) NOT NULL DEFAULT '',
+  `signature` varchar(512) NOT NULL DEFAULT '',
+  `imported_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_license_no` (`license_no`),
+  UNIQUE KEY `uk_license_scope_sequence`
+    (`deployment_mode`,`shop_code`,`installation_id`,`sequence`),
+  KEY `idx_license_shop_status` (`shop_code`,`status`),
+  KEY `idx_license_installation` (`installation_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='商业许可证';
+
+CREATE TABLE IF NOT EXISTS `tbl_license_entitlements` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `license_id` bigint unsigned NOT NULL,
+  `entitlement_code` varchar(32) NOT NULL,
+  `billing_mode` varchar(32) NOT NULL,
+  `quantity` int unsigned NOT NULL DEFAULT 1,
+  `valid_from` datetime DEFAULT NULL,
+  `valid_until` datetime DEFAULT NULL,
+  `status` varchar(16) NOT NULL DEFAULT 'active',
+  `source_sequence` bigint unsigned NOT NULL DEFAULT 1,
+  `config_json` json DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_license_entitlement_source`
+    (`license_id`,`entitlement_code`,`source_sequence`),
+  KEY `idx_license_entitlement` (`license_id`,`status`),
+  CONSTRAINT `fk_license_entitlement_license`
+    FOREIGN KEY (`license_id`) REFERENCES `tbl_licenses` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='许可证权益';
+
+CREATE TABLE IF NOT EXISTS `tbl_registered_devices` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(32) NOT NULL,
+  `device_type` varchar(16) NOT NULL,
+  `device_code` varchar(64) NOT NULL,
+  `device_fingerprint_vector` json DEFAULT NULL,
+  `device_fingerprint_hash` char(64) DEFAULT NULL,
+  `device_name` varchar(80) NOT NULL DEFAULT '',
+  `status` varchar(16) NOT NULL DEFAULT 'active',
+  `legacy_source_table` varchar(32) DEFAULT NULL,
+  `legacy_source_id` bigint unsigned DEFAULT NULL,
+  `first_seen_at` datetime NOT NULL,
+  `last_seen_at` datetime NOT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_registered_device_code` (`shop_code`,`device_type`,`device_code`),
+  UNIQUE KEY `uk_registered_device_fingerprint`
+    (`shop_code`,`device_type`,`device_fingerprint_hash`),
+  UNIQUE KEY `uk_registered_device_legacy`
+    (`legacy_source_table`,`legacy_source_id`),
+  KEY `idx_registered_device_status` (`shop_code`,`device_type`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='统一设备注册表';
+
+CREATE TABLE IF NOT EXISTS `tbl_license_device_assignments` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `license_id` bigint unsigned NOT NULL,
+  `entitlement_id` bigint unsigned NOT NULL,
+  `registered_device_id` bigint unsigned NOT NULL,
+  `status` varchar(16) NOT NULL DEFAULT 'active',
+  `activated_at` datetime NOT NULL,
+  `released_at` datetime DEFAULT NULL,
+  `replaced_by_assignment_id` bigint unsigned DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_license_device_assignment`
+    (`license_id`,`entitlement_id`,`registered_device_id`),
+  KEY `idx_assignment_active` (`entitlement_id`,`status`),
+  CONSTRAINT `fk_assignment_license`
+    FOREIGN KEY (`license_id`) REFERENCES `tbl_licenses` (`id`),
+  CONSTRAINT `fk_assignment_entitlement`
+    FOREIGN KEY (`entitlement_id`) REFERENCES `tbl_license_entitlements` (`id`),
+  CONSTRAINT `fk_assignment_device`
+    FOREIGN KEY (`registered_device_id`) REFERENCES `tbl_registered_devices` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='许可证设备点位分配';
+
+CREATE TABLE IF NOT EXISTS `tbl_license_audits` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `license_id` bigint unsigned DEFAULT NULL,
+  `event_type` varchar(40) NOT NULL,
+  `shop_code` varchar(32) NOT NULL DEFAULT '',
+  `machine_code` varchar(64) NOT NULL DEFAULT '',
+  `operator_no` varchar(64) NOT NULL DEFAULT '',
+  `before_json` json DEFAULT NULL,
+  `after_json` json DEFAULT NULL,
+  `error_code` varchar(64) NOT NULL DEFAULT '',
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_license_audit_license` (`license_id`,`event_type`,`created_at`),
+  KEY `idx_license_audit_shop` (`shop_code`,`event_type`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='许可证审计';
+
+CREATE TABLE IF NOT EXISTS `tbl_license_trial_observations` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `installation_id` varchar(64) NOT NULL,
+  `fingerprint_hash` char(64) NOT NULL,
+  `trial_license_no` varchar(64) NOT NULL,
+  `first_seen_at` datetime NOT NULL,
+  `last_seen_at` datetime NOT NULL,
+  `observed_sequence` bigint unsigned NOT NULL DEFAULT 1,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_trial_fingerprint_license` (`fingerprint_hash`,`trial_license_no`),
+  KEY `idx_trial_installation` (`installation_id`,`last_seen_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='客户侧试用观测，不用于防重置判定';
+
+CREATE TABLE IF NOT EXISTS `tbl_license_clock` (
+  `installation_id` varchar(64) NOT NULL,
+  `last_trusted_utc` datetime NOT NULL,
+  `max_seen_utc` datetime NOT NULL,
+  `anomaly_count` int unsigned NOT NULL DEFAULT 0,
+  `last_anomaly_at` datetime DEFAULT NULL,
+  `last_source` varchar(32) NOT NULL DEFAULT 'system',
+  `state_hash` char(64) NOT NULL DEFAULT '',
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`installation_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='离线授权单调时钟锚点';
+
+CREATE TABLE IF NOT EXISTS `tbl_table_qr_tokens` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(32) NOT NULL,
+  `table_id` bigint unsigned NOT NULL,
+  `status` varchar(16) NOT NULL DEFAULT 'active',
+  `active_table_id` bigint GENERATED ALWAYS AS
+    (IF(`status`='active', `table_id`, NULL)) STORED,
+  `token_hash` char(64) NOT NULL,
+  `token_ciphertext` json NOT NULL,
+  `rotated_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_qr_token_hash` (`token_hash`),
+  UNIQUE KEY `uk_active_table_token` (`shop_code`,`active_table_id`),
+  KEY `idx_qr_table` (`shop_code`,`table_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='桌台二维码不可枚举凭据';
+
+CREATE TABLE IF NOT EXISTS `tbl_h5_sessions` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `session_hash` char(64) NOT NULL,
+  `qr_token_id` bigint unsigned NOT NULL,
+  `shop_code` varchar(32) NOT NULL,
+  `table_id` bigint unsigned NOT NULL,
+  `order_id` int unsigned NOT NULL DEFAULT 0,
+  `order_key_hash` char(64) NOT NULL DEFAULT '',
+  `nonce` varchar(64) NOT NULL,
+  `status` varchar(16) NOT NULL DEFAULT 'active',
+  `issued_at` datetime NOT NULL,
+  `expires_at` datetime NOT NULL,
+  `last_seen_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_h5_session_hash` (`session_hash`),
+  KEY `idx_h5_session_order` (`shop_code`,`order_id`),
+  KEY `idx_h5_session_cleanup` (`status`,`expires_at`),
+  CONSTRAINT `fk_h5_session_qr`
+    FOREIGN KEY (`qr_token_id`) REFERENCES `tbl_table_qr_tokens` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='顾客 H5 会话';
+
 SET FOREIGN_KEY_CHECKS = 1;

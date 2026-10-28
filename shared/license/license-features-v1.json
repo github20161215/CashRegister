@@ -1,0 +1,83 @@
+{
+  "catalogVersion": 1,
+  "virtualEntitlements": {
+    "base.active": {
+      "anyOf": [
+        "base.trial",
+        "base.lifetime"
+      ],
+      "validStates": [
+        "active",
+        "grace"
+      ]
+    }
+  },
+  "features": {
+    "cashier.basic": {
+      "requiresAll": [
+        "base.active"
+      ]
+    },
+    "cashier.table_order": {
+      "requiresAll": [
+        "base.active"
+      ]
+    },
+    "cashier.quick_order": {
+      "requiresAll": [
+        "base.active"
+      ]
+    },
+    "scan_order.shop": {
+      "requiresAll": [
+        "base.active",
+        "scan_order"
+      ]
+    },
+    "tablet.basic": {
+      "requiresAll": [
+        "base.active",
+        "tablet_seat"
+      ]
+    },
+    "kds.basic": {
+      "requiresAll": [
+        "base.active",
+        "kds_seat"
+      ]
+    },
+    "print.cloud": {
+      "requiresAll": [
+        "base.active"
+      ]
+    },
+    "print.local": {
+      "requiresAll": [
+        "base.active"
+      ]
+    },
+    "print.station": {
+      "requiresAll": [
+        "base.active"
+      ]
+    },
+    "member.basic": {
+      "requiresAll": [
+        "base.active"
+      ]
+    },
+    "inventory.basic": {
+      "requiresAll": [
+        "base.active"
+      ]
+    },
+    "multi.store": {
+      "requiresAll": [
+        "base.active"
+      ]
+    },
+    "i18n.all": {
+      "alwaysEnabled": true
+    }
+  }
+}

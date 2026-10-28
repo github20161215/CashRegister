@@ -6454,3 +6454,45 @@ PASS=238 FAIL=0
 3. 本次新增 `print-event` 强制校验已绑定机器码。升级前必须确认门店收银机已完成设备绑定；
    仅登录 token、未绑定机器码的存量设备会收到 401。
 4. 打印机、KDS、移动端和 C# WebView 真机联调仍需业务按现场型号验收；自动化与发布链路已通过。
+
+---
+
+## 84. 2026-10-28 多语言与授权开发启动
+
+### 84.1 本轮完成
+
+| 工作包 | 状态 | 内容 |
+|---|---|---|
+| WP-RUNTIME-01 | 源码完成，待重建镜像 | Docker 增加 `intl/ICU`；健康检查接入统一扩展自检 |
+| WP-LIC-00 | 核心签名能力完成 | Ed25519 签发/验签、JCS 规范输入、密钥编号纳入签名范围 |
+| WP-LIC-01 | 核心逻辑和迁移完成 | 功能目录、权益投影、指纹阈值、payload 校验、许可证/设备/审计/时钟/H5 会话表 |
+
+新增授权核心：
+
+- `backend-interface-yii2.0.55/services/license/`
+- `shared/license/license-features-v1.json`
+- `backend-interface-yii2.0.55/config/runtime-extensions.php`
+- `backend-interface-yii2.0.55/scripts/check_runtime_extensions.php`
+- `db/migrations/20261028_20_license_core.sql` 至 `20261028_27_table_qr_h5_sessions.sql`
+- `tools/license-core-tests.php`
+
+### 84.2 验证结果
+
+| 项目 | 结果 |
+|---|---|
+| PHP 授权核心测试（生产 cr-php，含 sodium） | **PASS=21 FAIL=0 SKIP=0** |
+| PHP 授权核心测试（本地 PHP） | **PASS=18 FAIL=0 SKIP=1**；仅因本地缺 sodium 跳过 Ed25519 |
+| 新增 PHP 文件语法 | 全部通过 |
+| 空库 schema 导入 | PASS |
+| 新迁移连续执行两轮 | PASS |
+| 存量设备迁移样本 | cashier 1、KDS active 1、KDS disabled 1，数量一致 |
+| 临时数据库 | 已删除，无生产数据操作 |
+
+当前线上 `cr-php` 仍需重建镜像后确认 `intl` 实际加载；本地不能构建 Docker 镜像。
+
+### 84.3 尚未完成
+
+- 许可证导入仓储、`DatabaseLicenseProvider`、设备席位服务和 `LicenseGate` 尚未接线。
+- H5 QR Session 数据表已建契约，但生成、验证和清理服务尚未实现。
+- 供应商控制面网络服务、试用外部台账和许可证状态 UI 尚未实现。
+- 未启用 `LICENSE_ENFORCEMENT`，现有生产业务行为没有改变。

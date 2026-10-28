@@ -1,0 +1,31 @@
+-- License core. Idempotent.
+CREATE TABLE IF NOT EXISTS `tbl_licenses` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `license_no` varchar(64) NOT NULL,
+  `deployment_mode` varchar(16) NOT NULL,
+  `tenant_type` varchar(16) NOT NULL DEFAULT 'shop',
+  `shop_code` varchar(32) NOT NULL DEFAULT '',
+  `installation_id` varchar(64) NOT NULL DEFAULT '',
+  `customer_name` varchar(200) NOT NULL DEFAULT '',
+  `status` varchar(16) NOT NULL DEFAULT 'active',
+  `perpetual` tinyint unsigned NOT NULL DEFAULT 0,
+  `software_upgrade_mode` varchar(16) NOT NULL DEFAULT 'lifetime',
+  `valid_from` datetime DEFAULT NULL,
+  `valid_until` datetime DEFAULT NULL,
+  `grace_days` smallint unsigned NOT NULL DEFAULT 0,
+  `sequence` bigint unsigned NOT NULL DEFAULT 1,
+  `key_id` varchar(40) NOT NULL DEFAULT '',
+  `catalog_version` int unsigned NOT NULL DEFAULT 1,
+  `payload_json` mediumtext NOT NULL,
+  `payload_hash` char(64) NOT NULL DEFAULT '',
+  `signature` varchar(512) NOT NULL DEFAULT '',
+  `imported_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_license_no` (`license_no`),
+  UNIQUE KEY `uk_license_scope_sequence`
+    (`deployment_mode`,`shop_code`,`installation_id`,`sequence`),
+  KEY `idx_license_shop_status` (`shop_code`,`status`),
+  KEY `idx_license_installation` (`installation_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='商业许可证';
