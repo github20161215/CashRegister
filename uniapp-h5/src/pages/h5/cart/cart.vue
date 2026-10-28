@@ -3,8 +3,8 @@
     <view class="statusbar"></view>
     <view class="navbar">
       <text class="back" @click="goBack">‹</text>
-      <h1>已选清单</h1>
-      <text v-if="st.cart.length" class="rt" @click="clearAll">清空</text>
+      <h1>{{ $t('customer.cartTitle') }}</h1>
+      <text v-if="st.cart.length" class="rt" @click="clearAll">{{ $t('customer.clear') }}</text>
     </view>
 
     <scroll-view scroll-y class="body">
@@ -13,7 +13,7 @@
           <view class="grow">
             <view class="cnm">{{ it.name }}</view>
             <view class="cdesc" v-if="it.spec || it.remark">{{ [it.spec, it.remark].filter(Boolean).join(' · ') }}</view>
-            <view class="cdesc" v-else>常规</view>
+            <view class="cdesc" v-else>{{ $t('customer.regular') }}</view>
             <view class="crowfoot">
               <view class="cprice"><text class="cy">¥</text><text class="cv">{{ it.price.toFixed(2) }}</text></view>
               <view class="stepper">
@@ -27,35 +27,35 @@
       </view>
       <view v-else class="empty">
         <text style="font-size: 40px;">🛒</text>
-        <view class="dim" style="margin-top: 12px;">还没有选菜品，去菜单看看</view>
-        <view class="btn-orange" style="width: 160px; margin: 18px auto 0; height: 44px;" @click="goMenu">去点餐</view>
+        <view class="dim" style="margin-top: 12px;">{{ $t('customer.cartEmpty') }}</view>
+        <view class="btn-orange" style="width: 160px; margin: 18px auto 0; height: 44px;" @click="goMenu">{{ $t('customer.goOrder') }}</view>
       </view>
 
       <view class="card mt" v-if="st.cart.length">
-        <view class="kv"><text class="k">菜品小计</text><text class="v">¥{{ st.subtotal.toFixed(2) }}</text></view>
+        <view class="kv"><text class="k">{{ $t('customer.subtotal') }}</text><text class="v">¥{{ st.subtotal.toFixed(2) }}</text></view>
         <view class="kv" v-if="promo.discount > 0">
           <text class="k">{{ promo.name }}</text>
           <text class="v" style="color: #EA580C;">− ¥{{ promo.discount.toFixed(2) }}</text>
         </view>
         <view class="kv" style="border-bottom: 0; padding-bottom: 0;">
-          <text class="k">合计</text>
+          <text class="k">{{ $t('customer.total') }}</text>
           <text class="v total">¥{{ payableText }}</text>
         </view>
       </view>
 
       <view class="hint mt" style="margin: 12px 0 20px;" v-if="st.cart.length">
         <text class="ico">ⓘ</text>
-        <view>已选菜品会实时同步到收银台，服务员也能看到；下单前都可以随时增减。</view>
+        <view>{{ $t('customer.syncHint') }}</view>
       </view>
     </scroll-view>
 
     <view class="foot" v-if="st.cart.length">
       <view class="amt">
-        <view class="k">合计（{{ st.cartCount }} 件）</view>
+        <view class="k">{{ $t('customer.totalItems', { count: st.cartCount }) }}</view>
         <view class="v">¥{{ payableText }}</view>
       </view>
       <view class="cartgo" @click="goSettle">
-        {{ st.isOpen ? '去结算' : '休息中' }}
+        {{ st.isOpen ? $t('customer.checkout') : $t('customer.resting') }}
       </view>
     </view>
   </view>
@@ -84,8 +84,8 @@ export default {
     },
     clearAll() {
       uni.showModal({
-        title: '清空已选清单',
-        content: '确定要清空所有已选菜品吗？',
+        title: this.$t('customer.clearCartTitle'),
+        content: this.$t('customer.clearCartConfirm'),
         confirmColor: '#EA580C',
         success: (r) => { if (r.confirm) this.st.clearCart() }
       })

@@ -6,13 +6,13 @@
       <view class="shoprow">
         <view class="shoplogo sm">店</view>
         <view class="grow">
-          <view class="shopname">{{ st.shopName || '扫码点餐' }}</view>
-          <view class="shopmeta">堂食 · {{ st.tableNo }} 桌 · {{ st.tablePeople }} 人</view>
+          <view class="shopname">{{ st.shopName || $t('customer.scanOrder') }}</view>
+          <view class="shopmeta">{{ $t('customer.dineIn') }} · {{ st.tableNo }} {{ $t('customer.table') }} · {{ st.tablePeople }} {{ $t('customer.people') }}</view>
         </view>
         <view class="coupon-btn" @click="openCoupons">
           <text class="cb-t">券</text>
         </view>
-        <text class="tag tag-orange">就餐中</text>
+        <text class="tag tag-orange">{{ $t('customer.dineIn') }}</text>
       </view>
     </view>
 
@@ -32,7 +32,7 @@
       <scroll-view scroll-y class="dishlist">
         <view class="dishhead">
           {{ st.categories[activeCat] && st.categories[activeCat].name }}
-          <text class="dhsub">共 {{ st.categories[activeCat] ? st.categories[activeCat].list.length : 0 }} 道</text>
+          <text class="dhsub">{{ $t('customer.categoryCount', { count: st.categories[activeCat] ? st.categories[activeCat].list.length : 0 }) }}</text>
         </view>
         <view
           v-for="g in st.categories[activeCat].list"
@@ -43,19 +43,19 @@
         >
           <view class="dimg" :style="g.image ? 'background-image:url(' + g.image + ')' : ''">
             <text v-if="!g.image">🍽</text>
-            <view v-if="g.soldout" class="soldmark">已估清</view>
+            <view v-if="g.soldout" class="soldmark">{{ $t('customer.soldout') }}</view>
           </view>
           <view class="grow">
             <view class="dnm">
               {{ g.name }}
-              <text v-if="g.lowStock" class="tag tag-amber" style="margin-left: 4px; font-size: 10px; padding: 1px 6px;">仅剩{{ g.stockQty }}</text>
+              <text v-if="g.lowStock" class="tag tag-amber" style="margin-left: 4px; font-size: 10px; padding: 1px 6px;">{{ $t('customer.lowStock', { qty: g.stockQty }) }}</text>
             </view>
-            <view class="dsold">月售 {{ g.sales }} 份</view>
+            <view class="dsold">{{ $t('customer.monthlySales', { qty: g.sales }) }}</view>
             <view class="price-row">
               <view class="dprice">
                 <text class="y">¥</text><text class="v">{{ g.price }}</text>
                 <text v-if="g.origPrice != null && g.origPrice > g.price" class="orig">¥{{ g.origPrice }}</text>
-                <text v-if="st.member && g.memberPrice != null" class="tag tag-orange" style="margin-left: 6px;">会员价 ¥{{ g.memberPrice }}</text>
+                <text v-if="st.member && g.memberPrice != null" class="tag tag-orange" style="margin-left: 6px;">{{ $t('customer.memberPrice', { price: g.memberPrice }) }}</text>
               </view>
               <view class="dadd" :class="{ plain: inCart(g.id) }" @click.stop="quickAdd(g)">
                 <text class="plus">+</text>
@@ -67,7 +67,7 @@
         <view style="height: 20px;"></view>
       </scroll-view>
     </view>
-    <view v-else class="loading">菜单加载中…</view>
+    <view v-else class="loading">{{ $t('customer.menuLoading') }}</view>
 
     <!-- 购物车条 -->
     <view class="cartbar">
@@ -80,7 +80,7 @@
         <view class="csumk">{{ promoHint }}</view>
       </view>
       <view class="cartgo" :class="{ off: !st.cartCount }" @click="goSettle">
-        {{ st.isOpen ? '去结算' : '休息中' }}
+        {{ st.isOpen ? $t('customer.checkout') : $t('customer.resting') }}
       </view>
     </view>
 
@@ -88,27 +88,27 @@
     <view v-if="showCoupons" class="cp-mask" @click="showCoupons = false">
       <view class="cp-panel" @click.stop>
         <view class="cp-head">
-          <text class="cp-title">领券中心</text>
+          <text class="cp-title">{{ $t('customer.couponCenter') }}</text>
           <text class="cp-close" @click="showCoupons = false">×</text>
         </view>
         <scroll-view scroll-y class="cp-body">
-          <view v-if="!coupons.length" class="cp-empty">暂时没有可领取的优惠券</view>
+          <view v-if="!coupons.length" class="cp-empty">{{ $t('customer.noCoupons') }}</view>
           <view v-for="c in coupons" :key="c.promoId" class="cp-item">
             <view class="cpi-left">
               <view class="cpi-amt"><text class="y">¥</text><text class="v">{{ c.amount }}</text></view>
-              <text class="cpi-gate">{{ c.minConsume > 0 ? '满 ' + c.minConsume + ' 可用' : '无门槛' }}</text>
+              <text class="cpi-gate">{{ c.minConsume > 0 ? $t('customer.minSpend', { amount: c.minConsume }) : $t('customer.noThreshold') }}</text>
             </view>
             <view class="cpi-mid">
               <text class="cpi-name">{{ c.name }}</text>
-              <text class="cpi-sub">{{ c.expireText }} · 每人限领 {{ c.perLimit }} 张</text>
+              <text class="cpi-sub">{{ c.expireText }}</text>
             </view>
             <view
               class="cpi-btn"
               :class="{ done: c.claimed != null && c.claimed >= c.perLimit }"
               @click="claim(c)"
-            >{{ c.claimed != null && c.claimed >= c.perLimit ? '已领取' : '领取' }}</view>
+            >{{ c.claimed != null && c.claimed >= c.perLimit ? $t('customer.claimed') : $t('customer.claim') }}</view>
           </view>
-          <view v-if="!st.member && coupons.length" class="cp-login-tip">登录会员后即可领取，结算时可抵扣</view>
+          <view v-if="!st.member && coupons.length" class="cp-login-tip">{{ $t('customer.loginToClaim') }}</view>
         </scroll-view>
       </view>
     </view>
@@ -123,7 +123,7 @@ export default {
   data() {
     return {
       activeCat: 0,
-      promoHint: '选好菜品开始点餐',
+      promoHint: '',
       promoDiscount: 0,
       promoTimer: null,
       showCoupons: false,
@@ -138,6 +138,7 @@ export default {
   },
   onLoad() {
     this.st.restoreMember()
+    this.promoHint = this.$t('customer.cartEmptyPrompt')
     this.boot()
   },
   onShow() {
@@ -166,10 +167,10 @@ export default {
       try {
         const res = await goodsApi.claimCoupon({ phone: this.st.member.phone, promoId: c.promoId })
         if (res && res.success) {
-          uni.showToast({ title: '领取成功，结账时可抵扣', icon: 'none' })
+          uni.showToast({ title: this.$t('customer.claimSuccess'), icon: 'none' })
           c.claimed = (c.claimed || 0) + 1
         } else {
-          uni.showToast({ title: (res && res.message) || '领取失败', icon: 'none' })
+          uni.showToast({ title: (res && res.message) || this.$t('customer.claimFailed'), icon: 'none' })
         }
       } catch (e) { /* ignore */ }
     },
@@ -185,7 +186,7 @@ export default {
     },
     quickAdd(g) {
       if (g.soldout) {
-        uni.showToast({ title: '「' + g.name + '」已估清', icon: 'none' })
+        uni.showToast({ title: '「' + g.name + '」' + this.$t('customer.soldout'), icon: 'none' })
         return
       }
       // 带规格 / 加料的菜品必须先进详情页选，否则会被服务端必选校验拦回
@@ -194,7 +195,7 @@ export default {
         return
       }
       this.st.addCart({ id: g.id, name: g.name, category: g.category, price: g.price, memberPrice: g.memberPrice, memberDiscount: g.memberDiscount })
-      uni.showToast({ title: '已加入 ' + g.name, icon: 'none', duration: 800 })
+      uni.showToast({ title: this.$t('customer.addedToCart', { name: g.name }), icon: 'none', duration: 800 })
       this.refreshPromo()
     },
     openDish(g) {
@@ -210,7 +211,7 @@ export default {
         return
       }
       if (!this.st.cartCount) {
-        uni.showToast({ title: '请先选择菜品', icon: 'none' })
+        uni.showToast({ title: this.$t('customer.chooseDishes'), icon: 'none' })
         return
       }
       uni.navigateTo({ url: '/pages/h5/settlement/settlement' })
@@ -220,7 +221,7 @@ export default {
       if (this.promoTimer) clearTimeout(this.promoTimer)
       this.promoTimer = setTimeout(async () => {
         if (!this.st.cart.length) {
-          this.promoHint = '选好菜品开始点餐'
+          this.promoHint = this.$t('customer.cartEmptyPrompt')
           this.promoDiscount = 0
           return
         }
@@ -241,7 +242,7 @@ export default {
             } else if (d.hints && d.hints.length) {
               this.promoHint = d.hints[0].tip || d.hints[0].ruleText || ''
             } else {
-              this.promoHint = '已选 ' + this.st.cartCount + ' 件'
+              this.promoHint = this.$t('customer.selectedCount', { count: this.st.cartCount })
             }
           }
         } catch (e) { /* 优惠接口失败不阻塞点餐 */ }

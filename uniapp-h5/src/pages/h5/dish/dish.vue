@@ -10,13 +10,13 @@
     <scroll-view scroll-y class="body">
       <view class="info">
         <view class="dtitle">{{ g.name }}</view>
-        <view class="dsub">月售 {{ g.sales }} 份{{ g.useStock ? ' · 库存 ' + g.stockQty : '' }}</view>
+        <view class="dsub">{{ $t('customer.monthlySales', { qty: g.sales }) }}{{ g.useStock ? ' · ' + $t('customer.stock') + ' ' + g.stockQty : '' }}</view>
         <view class="dpricerow">
           <text class="y">¥</text>
           <text class="bigv">{{ priceNow }}</text>
           <text v-if="g.origPrice != null && g.origPrice > g.price" class="orig">¥{{ g.origPrice }}</text>
-          <text v-if="memberPrice != null" class="tag tag-orange" style="margin-left: 8px;">会员价 ¥{{ memberPrice }}</text>
-          <text v-if="g.soldout" class="tag tag-gray" style="margin-left: 8px;">已估清</text>
+          <text v-if="memberPrice != null" class="tag tag-orange" style="margin-left: 8px;">{{ $t('customer.memberPrice', { price: memberPrice }) }}</text>
+          <text v-if="g.soldout" class="tag tag-gray" style="margin-left: 8px;">{{ $t('customer.soldout') }}</text>
         </view>
       </view>
 
@@ -47,13 +47,13 @@
       <view v-if="g.skuMode" class="optgrp skuinfo">
         <template v-if="sku">
           <text class="skuname">{{ sku.name }}</text>
-          <text v-if="sku.useStock" class="gtsub">库存 {{ sku.stockQty }}</text>
+          <text v-if="sku.useStock" class="gtsub">{{ $t('customer.stock') }} {{ sku.stockQty }}</text>
         </template>
-        <text v-else class="skuname warn">请选择规格组合</text>
+        <text v-else class="skuname warn">{{ $t('customer.specSelectionRequired') }}</text>
       </view>
 
       <view class="optgrp">
-        <view class="gt">购买数量 <text v-if="g.useStock" class="gtsub">库存 {{ g.stockQty }}</text></view>
+        <view class="gt">{{ $t('customer.quantity') }} <text v-if="g.useStock" class="gtsub">{{ $t('customer.stock') }} {{ g.stockQty }}</text></view>
         <view class="stepper" style="margin-top: 12px;">
           <text class="sp" @click="changeQty(-1)">−</text>
           <text class="num">{{ qty }}</text>
@@ -62,11 +62,11 @@
       </view>
 
       <view class="optgrp">
-        <view class="gt">备注</view>
+        <view class="gt">{{ $t('customer.remark') }}</view>
         <textarea
           class="remark"
           v-model="remark"
-          placeholder="口味偏好、忌口等（不要香菜、少油…）"
+          :placeholder="$t('customer.remarkPlaceholder')"
           :maxlength="60"
         />
       </view>
@@ -77,11 +77,11 @@
     <!-- 底部 -->
     <view class="foot">
       <view class="amt">
-        <view class="k">合计</view>
+        <view class="k">{{ $t('customer.total') }}</view>
         <view class="v">¥{{ totalText }}</view>
       </view>
       <view class="cartgo" :class="{ off: g.soldout }" @click="addToCart">
-        {{ g.soldout ? '已估清' : '加入购物车' }}
+        {{ g.soldout ? $t('customer.soldout') : $t('customer.addToCart') }}
       </view>
     </view>
   </view>
@@ -159,9 +159,14 @@ export default {
       return n > 0 ? ' +¥' + n : ' -¥' + Math.abs(n)
     },
     groupTag(grp) {
-      let t = grp.multi ? '可多选' : (grp.required ? '必选 1 项' : '可选')
-      if (grp.minSel || grp.maxSel) t += '（' + (grp.minSel || 0) + '~' + (grp.maxSel || '不限') + '）'
-      if (grp.inSku) t += ' · 决定价格'
+      let t = grp.multi ? this.$t('customer.multiSelect') : (grp.required ? this.$t('customer.requiredOne') : this.$t('customer.optional'))
+      if (grp.minSel || grp.maxSel) {
+        t += this.$t('customer.range', {
+          min: grp.minSel || 0,
+          max: grp.maxSel || this.$t('customer.unlimited')
+        })
+      }
+      if (grp.inSku) t += ' · ' + this.$t('customer.affectsPrice')
       return t
     },
     isSpecOn(grp, id) {
@@ -223,7 +228,7 @@ export default {
     addToCart() {
       if (!this.g) return
       if (this.g.soldout) {
-        uni.showToast({ title: '「' + this.g.name + '」已估清', icon: 'none' })
+        uni.showToast({ title: '「' + this.g.name + '」' + this.$t('customer.soldout'), icon: 'none' })
         return
       }
       const err = this.validate()
@@ -243,7 +248,7 @@ export default {
         skuName: this.sku ? this.sku.name : '',
         memberPrice: this.g.memberPrice, memberDiscount: this.g.memberDiscount
       }, this.qty)
-      uni.showToast({ title: '已加入购物车', icon: 'success', duration: 700 })
+      uni.showToast({ title: this.$t('customer.addToCart'), icon: 'success', duration: 700 })
       setTimeout(() => this.goBack(), 650)
     },
     goBack() {

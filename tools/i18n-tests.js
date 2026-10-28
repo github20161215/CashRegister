@@ -74,6 +74,29 @@ for (const code of expectedCodes) {
   }
 }
 
+function sourceFiles(directory) {
+  const out = []
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'unpackage') continue
+    const full = path.join(directory, entry.name)
+    if (entry.isDirectory()) out.push(...sourceFiles(full))
+    else if (/\.(vue|js)$/.test(entry.name)) out.push(full)
+  }
+  return out
+}
+
+for (const app of ['uniapp-boss', 'uniapp-waiter', 'uniapp-kds', 'uniapp-h5']) {
+  for (const file of sourceFiles(path.join(root, app, 'src'))) {
+    if (file.includes(`${path.sep}i18n${path.sep}`)) continue
+    const text = fs.readFileSync(file, 'utf8')
+    for (const match of text.matchAll(/(?:this\.)?\$t\(\s*['"]([A-Za-z0-9_.-]+)['"]/g)) {
+      if (!(match[1] in baseline)) {
+        fail(`${path.relative(root, file)} references missing i18n key ${match[1]}`)
+      }
+    }
+  }
+}
+
 try {
   execFileSync(process.execPath, [path.join(__dirname, 'sync-i18n.js'), '--check'], {
     cwd: root,

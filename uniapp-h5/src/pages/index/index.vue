@@ -9,13 +9,13 @@
           <view class="grow">
             <view class="shopname">{{ st.shopName || '立收富 · ' + $t('nav.customer') }}</view>
             <view class="shopmeta">
-              {{ st.hoursText }} · {{ st.isOpen ? '营业中' : '休息中' }}
+              {{ st.hoursText }} · {{ st.isOpen ? $t('customer.openNow') : $t('customer.resting') }}
             </view>
           </view>
         </view>
         <view class="pillrow">
-          <view class="tablepill"><text class="pi">桌</text>桌号 <b>{{ st.tableNo || '—' }}</b></view>
-          <view class="tablepill"><text class="pi">人</text>{{ st.tablePeople }} 人</view>
+          <view class="tablepill"><text class="pi">{{ $t('customer.table') }}</text><b>{{ st.tableNo || '—' }}</b></view>
+          <view class="tablepill"><text class="pi">{{ $t('customer.people') }}</text>{{ st.tablePeople }}</view>
           <locale-picker compact class="locale-chip" />
         </view>
       </view>
@@ -26,25 +26,25 @@
       <view class="card pd">
         <view class="between">
           <view>
-            <view class="lbl">当前桌台</view>
+            <view class="lbl">{{ $t('customer.currentTable') }}</view>
             <view class="bigtable">
-              {{ st.tableNo ? st.tableNo + ' 桌' : '未识别桌台' }}
+              {{ st.tableNo ? st.tableNo + ' ' + $t('customer.table') : '—' }}
               <text v-if="st.tableArea" class="tag tag-orange ml9">{{ st.tableArea }}</text>
             </view>
           </view>
-          <text class="change">二维码绑定</text>
+          <text class="change">{{ $t('customer.qrBound') }}</text>
         </view>
         <view class="warnline">
           <text class="wi">⚠</text>
-          桌号由二维码安全识别，如坐错桌请联系服务员
+          {{ $t('customer.tableHint') }}
         </view>
       </view>
 
       <view class="card mt pd">
         <view class="between">
           <view>
-            <view class="ftitle">就餐人数</view>
-            <view class="dim" style="margin-top: 4px;">方便安排餐具与上菜节奏</view>
+            <view class="ftitle">{{ $t('customer.diners') }}</view>
+            <view class="dim" style="margin-top: 4px;">{{ $t('customer.dinersHint') }}</view>
           </view>
           <view class="stepper">
             <text class="sp" @click="changePeople(-1)">−</text>
@@ -54,7 +54,7 @@
         </view>
       </view>
 
-      <view class="grp-t">今日招牌</view>
+      <view class="grp-t">{{ $t('customer.featured') }}</view>
       <view v-if="featured.length" class="featrow">
         <view v-for="g in featured" :key="g.id" class="featcard">
           <view class="featimg" :style="g.image ? 'background-image:url(' + g.image + ')' : ''">
@@ -66,16 +66,16 @@
           </view>
         </view>
       </view>
-      <view v-else class="card pd dim">菜单加载中…</view>
+      <view v-else class="card pd dim">{{ $t('customer.menuLoading') }}</view>
     </view>
 
     <!-- 底部按钮 -->
     <view class="footbtn">
       <view v-if="st.isOpen" class="btn-orange" :class="{ off: starting }" @click="startOrder">
-        {{ starting ? '正在安排…' : '开始点餐' }}
+        {{ starting ? $t('customer.arranging') : $t('customer.startOrder') }}
       </view>
       <view v-else class="btn-orange btn-plain" @click="goClosed">
-        ⏰ 当前休息中 · 查看详情
+        ⏰ {{ $t('customer.closedDetails') }}
       </view>
     </view>
 
@@ -111,7 +111,7 @@ export default {
       if (!session.ok) {
         uni.showModal({
           title: '无法进入点餐',
-          content: session.message || '请重新扫描桌台二维码',
+          content: session.message || this.$t('customer.rescan'),
           showCancel: false
         })
         return
@@ -143,7 +143,7 @@ export default {
     async startOrder() {
       if (this.starting) return
       if (!this.st.tableId) {
-        uni.showToast({ title: '桌台会话无效，请重新扫码', icon: 'none' })
+        uni.showToast({ title: this.$t('customer.sessionInvalid'), icon: 'none' })
         return
       }
       this.starting = true
@@ -151,7 +151,7 @@ export default {
         const r = await this.st.ensureOrder()
         this.starting = false
         if (!r.ok) {
-          uni.showToast({ title: r.message || '开台失败', icon: 'none' })
+          uni.showToast({ title: r.message || this.$t('customer.openFailed'), icon: 'none' })
           return
         }
         uni.navigateTo({ url: '/pages/h5/menu/menu' })

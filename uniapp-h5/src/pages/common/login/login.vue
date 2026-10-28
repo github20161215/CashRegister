@@ -4,15 +4,15 @@
     <view class="masthead">
       <view class="in">
         <view class="statusbar"></view>
-        <view class="backrow" @click="goBack">‹ 返回</view>
+        <view class="backrow" @click="goBack">‹ {{ $t('common.back') }}</view>
         <view class="mlogo">👤</view>
-        <view class="mtitle">登录立收富会员</view>
-        <view class="msub">余额可直接抵扣这一单&#10;还能累计积分、享会员价</view>
+        <view class="mtitle">{{ $t('customer.memberLoginTitle') }}</view>
+        <view class="msub">{{ $t('customer.memberLoginSubtitle') }}</view>
       </view>
     </view>
 
     <view class="body">
-      <view class="fl">手机号</view>
+      <view class="fl">{{ $t('customer.phone') }}</view>
       <view class="inp" :class="{ focus: focusing === 'phone' }">
         <text class="ii">📱</text>
         <input
@@ -20,13 +20,13 @@
           type="number"
           v-model="phone"
           maxlength="11"
-          placeholder="请输入手机号"
+          :placeholder="$t('customer.phonePlaceholder')"
           @focus="focusing = 'phone'"
           @blur="focusing = ''"
         />
       </view>
 
-      <view class="fl mt16">验证码</view>
+      <view class="fl mt16">{{ $t('customer.smsCode') }}</view>
       <view class="inp" :class="{ focus: focusing === 'code' }">
         <text class="ii">🛡</text>
         <input
@@ -34,47 +34,47 @@
           type="number"
           v-model="code"
           maxlength="6"
-          placeholder="6 位短信验证码"
+          :placeholder="$t('customer.codePlaceholder')"
           @focus="focusing = 'code'"
           @blur="focusing = ''"
         />
         <text class="act" :class="{ off: counting > 0 || phone.length !== 11 }" @click="sendCode">
-          {{ counting > 0 ? counting + ' 秒后再发' : '获取验证码' }}
+          {{ counting > 0 ? $t('customer.resendIn', { seconds: counting }) : $t('customer.getCode') }}
         </text>
       </view>
-      <view v-if="devCode" class="devtip">演示环境未接短信网关，验证码已自动回填：{{ devCode }}</view>
+      <view v-if="devCode" class="devtip">{{ $t('customer.devAutoFill', { code: devCode }) }}</view>
 
       <view class="btn-orange" :class="{ off: loading }" style="margin-top: 22px; height: 50px; border-radius: 14px;" @click="doLogin">
-        {{ loading ? '登录中…' : '登录并继续' }}
+        {{ loading ? $t('customer.loggingIn') : $t('customer.loginAndContinue') }}
       </view>
-      <view class="skip" @click="skip">暂不登录，直接点餐</view>
+      <view class="skip" @click="skip">{{ $t('customer.skipLogin') }}</view>
 
       <view class="card mt" style="margin-top: 20px;">
-        <view class="btitle">会员权益</view>
+        <view class="btitle">{{ $t('customer.memberBenefits') }}</view>
         <view class="li">
           <view class="lic">💰</view>
           <view class="grow">
-            <view class="lt">余额抵扣</view>
-            <view class="ls">储值余额可直接付这一单</view>
+            <view class="lt">{{ $t('customer.balanceDeduction') }}</view>
+            <view class="ls">{{ $t('customer.balanceDesc') }}</view>
           </view>
         </view>
         <view class="li">
           <view class="lic">⭐</view>
           <view class="grow">
-            <view class="lt">积分累计</view>
-            <view class="ls">每消费 1 元得 1 积分，可兑菜品</view>
+            <view class="lt">{{ $t('customer.pointsAccumulation') }}</view>
+            <view class="ls">{{ $t('customer.pointsDesc') }}</view>
           </view>
         </view>
         <view class="li" style="border-bottom: 0;">
           <view class="lic">🏷</view>
           <view class="grow">
-            <view class="lt">会员专享价</view>
-            <view class="ls">部分菜品会员价更便宜</view>
+            <view class="lt">{{ $t('customer.memberPricing') }}</view>
+            <view class="ls">{{ $t('customer.memberPricingDesc') }}</view>
           </view>
         </view>
       </view>
 
-      <view class="agr">登录即表示同意《会员服务协议》</view>
+      <view class="agr">{{ $t('customer.memberAgreement') }}</view>
     </view>
   </view>
 </template>
@@ -113,7 +113,7 @@ export default {
     async sendCode() {
       if (this.counting > 0) return
       if (!/^1[3-9]\d{9}$/.test(this.phone)) {
-        uni.showToast({ title: '请输入正确的手机号', icon: 'none' })
+        uni.showToast({ title: this.$t('customer.invalidPhone'), icon: 'none' })
         return
       }
       try {
@@ -125,7 +125,7 @@ export default {
             this.devCode = d.devCode
             this.code = d.devCode
           } else {
-            uni.showToast({ title: '验证码已发送', icon: 'success' })
+            uni.showToast({ title: this.$t('customer.codeSent'), icon: 'success' })
           }
           this.counting = 60
           this.countTimer = setInterval(() => {
@@ -133,18 +133,18 @@ export default {
             if (this.counting <= 0) clearInterval(this.countTimer)
           }, 1000)
         } else {
-          uni.showToast({ title: (res && res.message) || '发送失败', icon: 'none' })
+          uni.showToast({ title: (res && res.message) || this.$t('customer.sendFailed'), icon: 'none' })
         }
       } catch (e) { /* request 层已 toast */ }
     },
     async doLogin() {
       if (this.loading) return
       if (!/^1[3-9]\d{9}$/.test(this.phone)) {
-        uni.showToast({ title: '请输入正确的手机号', icon: 'none' })
+        uni.showToast({ title: this.$t('customer.invalidPhone'), icon: 'none' })
         return
       }
       if (this.code.length !== 6) {
-        uni.showToast({ title: '请输入 6 位验证码', icon: 'none' })
+        uni.showToast({ title: this.$t('customer.codeSix'), icon: 'none' })
         return
       }
       this.loading = true
@@ -153,10 +153,10 @@ export default {
         this.loading = false
         if (res && res.success && res.data) {
           this.st.setMember(res.data)
-          uni.showToast({ title: '欢迎回来，' + res.data.name, icon: 'success' })
+          uni.showToast({ title: this.$t('customer.welcomeBack', { name: res.data.name }), icon: 'success' })
           setTimeout(() => this.goBack(), 700)
         } else {
-          uni.showToast({ title: (res && res.message) || '登录失败', icon: 'none' })
+          uni.showToast({ title: (res && res.message) || this.$t('customer.loginFailed'), icon: 'none' })
         }
       } catch (e) {
         this.loading = false

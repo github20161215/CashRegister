@@ -3,7 +3,7 @@
     <view class="statusbar"></view>
     <view class="navbar">
       <text class="back" @click="goBack">‹</text>
-      <h1>确认订单</h1>
+      <h1>{{ $t('customer.confirmOrder') }}</h1>
       <text class="rt"></text>
     </view>
 
@@ -13,8 +13,8 @@
         <view class="row" style="gap: 11px;">
           <view class="avat">🪑</view>
           <view class="grow">
-            <view class="tt">堂食 · {{ st.tableNo }} 桌</view>
-            <view class="dim" style="margin-top: 3px;">{{ st.tablePeople }} 人 · 下单后直接送桌</view>
+            <view class="tt">{{ $t('customer.dineIn') }} · {{ st.tableNo }} {{ $t('customer.table') }}</view>
+            <view class="dim" style="margin-top: 3px;">{{ st.tablePeople }} {{ $t('customer.people') }} · {{ $t('customer.directServe') }}</view>
           </view>
         </view>
       </view>
@@ -22,15 +22,15 @@
       <!-- 菜品明细 -->
       <view class="card mt" style="padding: 14px 16px;" @click="goCart">
         <view class="between">
-          <text style="font-size: 14px; font-weight: 500; color: #0F172A;">菜品明细</text>
-          <text class="dim">共 {{ st.cartCount }} 件 · ¥{{ st.subtotal.toFixed(2) }} ›</text>
+          <text style="font-size: 14px; font-weight: 500; color: #0F172A;">{{ $t('customer.itemsDetail') }}</text>
+          <text class="dim">{{ $t('customer.selectedSummary', { count: st.cartCount, amount: st.subtotal.toFixed(2) }) }} ›</text>
         </view>
       </view>
 
       <!-- 优惠 -->
       <view class="card mt">
         <view class="kv">
-          <text class="k">菜品小计</text><text class="v">¥{{ st.subtotal.toFixed(2) }}</text>
+          <text class="k">{{ $t('customer.subtotal') }}</text><text class="v">¥{{ st.subtotal.toFixed(2) }}</text>
         </view>
         <view class="kv" v-if="bestPromo">
           <text class="k">{{ bestPromo.name }}</text>
@@ -41,11 +41,11 @@
           <text class="v" style="color: #EA580C;">− ¥{{ memberDiscount.toFixed(2) }}</text>
         </view>
         <view class="kv" v-if="!bestPromo && memberDiscount <= 0" style="border-bottom: 0;">
-          <text class="k">优惠活动</text>
-          <text class="v dim">暂无可用优惠</text>
+          <text class="k">{{ $t('customer.activityDiscount') }}</text>
+          <text class="v dim">{{ $t('customer.noDiscount') }}</text>
         </view>
         <view class="kv" style="border-bottom: 0; padding-bottom: 0;" v-if="bestPromo || memberDiscount > 0">
-          <text class="k">小计折让后</text>
+          <text class="k">{{ $t('customer.afterDiscount') }}</text>
           <text class="v total" style="font-weight: 700;">¥{{ payable.toFixed(2) }}</text>
         </view>
       </view>
@@ -55,8 +55,8 @@
         <view class="row" style="gap: 11px;">
           <view class="avat">👤</view>
           <view class="grow">
-            <view style="font-size: 14.5px; font-weight: 500; color: #0F172A;">登录立收富会员</view>
-            <view class="dim" style="margin-top: 3px;">余额抵扣 · 积分累计 · 会员价</view>
+            <view style="font-size: 14.5px; font-weight: 500; color: #0F172A;">{{ $t('customer.loginMember') }}</view>
+            <view class="dim" style="margin-top: 3px;">{{ $t('customer.loginMemberHint') }}</view>
           </view>
           <text class="chev">›</text>
         </view>
@@ -67,7 +67,7 @@
             <view class="avat">👤</view>
             <view>
               <view style="font-size: 14.5px; font-weight: 500; color: #0F172A;">{{ st.member.name }} · {{ st.member.level }}</view>
-              <view class="dim" style="margin-top: 3px;">余额 ¥{{ st.member.balance.toFixed(2) }} · 积分 {{ st.member.points }}</view>
+              <view class="dim" style="margin-top: 3px;">{{ $t('customer.balancePoints', { balance: st.member.balance.toFixed(2), points: st.member.points }) }}</view>
             </view>
           </view>
           <view class="switch" :class="{ on: st.useBalance }" @click="toggleBalance">
@@ -77,14 +77,14 @@
       </view>
 
       <!-- 支付方式 -->
-      <view class="grp-t">支付方式</view>
+      <view class="grp-t">{{ $t('customer.paymentMethod') }}</view>
       <view class="card" style="padding: 2px 16px;">
         <view class="li" :class="{ dis: !balanceOk }" @click="pickPay('会员余额')">
           <view class="lic">💳</view>
           <view class="grow">
-            <view class="lt">会员余额</view>
-            <view class="ls" v-if="st.member">余额 ¥{{ st.member.balance.toFixed(2) }}</view>
-            <view class="ls" v-else>登录会员后可用</view>
+            <view class="lt">{{ $t('customer.memberBalance') }}</view>
+            <view class="ls" v-if="st.member">{{ $t('customer.balancePoints', { balance: st.member.balance.toFixed(2), points: st.member.points }) }}</view>
+            <view class="ls" v-else>{{ $t('customer.availableAfterLogin') }}</view>
           </view>
           <view class="radio" :class="{ on: payMethod === '会员余额' && balanceOk }">
             <text v-if="payMethod === '会员余额' && balanceOk" class="rdot">✓</text>
@@ -93,8 +93,8 @@
         <view class="li" @click="pickPay('微信支付')">
           <view class="lic green">💬</view>
           <view class="grow">
-            <view class="lt">微信支付</view>
-            <view class="ls">在线支付通道暂未开通 · 先下单后补付</view>
+            <view class="lt">{{ $t('customer.wechatPay') }}</view>
+            <view class="ls">{{ $t('customer.onlinePaymentUnavailable') }}</view>
           </view>
           <view class="radio" :class="{ on: payMethod === '微信支付' }">
             <text v-if="payMethod === '微信支付'" class="rdot">✓</text>
@@ -103,8 +103,8 @@
         <view class="li" style="border-bottom: 0;" @click="pickPay('支付宝')">
           <view class="lic green">🅰</view>
           <view class="grow">
-            <view class="lt">支付宝</view>
-            <view class="ls">在线支付通道暂未开通 · 先下单后补付</view>
+            <view class="lt">{{ $t('customer.alipay') }}</view>
+            <view class="ls">{{ $t('customer.onlinePaymentUnavailable') }}</view>
           </view>
           <view class="radio" :class="{ on: payMethod === '支付宝' }">
             <text v-if="payMethod === '支付宝'" class="rdot">✓</text>
@@ -114,7 +114,7 @@
 
       <view class="hint blue" style="margin: 12px 0 20px;">
         <text class="ico">ⓘ</text>
-        <view>会员余额支付由系统实时扣款并自动结账；微信/支付宝下单后可到收银台补付，不影响后厨出餐。</view>
+        <view>{{ $t('customer.paymentHint') }}</view>
       </view>
     </scroll-view>
 
@@ -124,7 +124,7 @@
         <view class="v orange">¥{{ payableText }}</view>
       </view>
       <view class="cartgo" :class="{ off: submitting }" style="width: 142px;" @click="submitOrder">
-        {{ submitting ? '提交中…' : '提交订单' }}
+        {{ submitting ? $t('customer.submitting') : $t('customer.submitOrder') }}
       </view>
     </view>
   </view>
@@ -178,8 +178,8 @@ export default {
     },
     payableText() { return this.payable.toFixed(2) },
     payableK() {
-      if (this.st.member && this.st.useBalance && this.payMethod === '会员余额') return '应付（余额抵扣）'
-      return '应付'
+      if (this.st.member && this.st.useBalance && this.payMethod === '会员余额') return this.$t('customer.amountDueWithBalance')
+      return this.$t('customer.amountDue')
     },
     balanceOk() {
       if (!this.st.member) return false
@@ -224,7 +224,7 @@ export default {
           return
         }
         if (!this.balanceOk) {
-          uni.showToast({ title: '余额不足应付金额，请选到店补付', icon: 'none' })
+          uni.showToast({ title: this.$t('customer.balanceInsufficientOffline'), icon: 'none' })
           return
         }
         if (!this.st.useBalance) this.st.useBalance = true
@@ -248,12 +248,12 @@ export default {
       if (!this.st.orderId) {
         const r = await this.st.ensureOrder()
         if (!r.ok) {
-          uni.showToast({ title: r.message || '开台失败', icon: 'none' })
+          uni.showToast({ title: r.message || this.$t('customer.openFailed'), icon: 'none' })
           return
         }
       }
       if (this.payMethod === '会员余额' && this.st.member && !this.balanceOk) {
-        uni.showToast({ title: '会员余额不足，请选微信/支付宝到店补付', icon: 'none' })
+        uni.showToast({ title: this.$t('customer.balanceInsufficient'), icon: 'none' })
         return
       }
       this.submitting = true
@@ -292,7 +292,7 @@ export default {
             this.submitActionId = ''
             this.submitFingerprint = ''
           }
-          uni.showToast({ title: (res && res.message) || '下单失败', icon: 'none' })
+          uni.showToast({ title: (res && res.message) || this.$t('customer.orderFailed'), icon: 'none' })
           return
         }
         this.submitActionId = ''   // 本次动作已终结，下次下单用新 ID
