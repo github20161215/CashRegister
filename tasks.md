@@ -6304,3 +6304,56 @@ PASS=238 FAIL=0
 - C49-01、C49-02、C49-03、C49-04、C49-05、C49-08、C49-09：关闭或已完成对应工程修复。
 - **M5：代码与自动化验收通过；发布前仍需现场设备验收。**
 - 未 push、未发布。
+
+---
+
+## 82. 2026-10-28 Claude 第三轮只读复审：requestId 边界收紧
+
+### 82.1 Claude 指出的问题
+
+1. `#KDS#evt` 大小写变体可绕过大小写敏感的字符串判断，但数据库 collation
+   大小写不敏感，仍可能与 KDS 事件键冲突；
+2. 空 base 的 `#evt` 可通过；
+3. P0 编码清单 C33-08 汇总行仍保留旧 `#kds/#evt` 描述。
+
+三项均确认存在，属低风险边界/文档一致性问题。
+
+### 82.2 修复
+
+- `print-event` requestId 改为严格格式：
+
+  ```text
+  ^[a-z0-9][a-z0-9_-]{0,55}#evt$
+  ```
+
+- 混合大小写 `#KDS#evt`、空 base、base 再含 `#` 一律 400
+  `E_REQUEST_ID_INVALID`；
+- smoke 参数负向断言同时校验 HTTP 状态和具体错误码，不再只断言 400；
+- C33-08 汇总行更新为 KDS `<base>#kds#evt` / print-event `<base>#evt`。
+
+### 82.3 最终回归
+
+| 测试 | 结果 |
+|---|---|
+| `scripts/smoke.php` | **PASS=241 FAIL=0** |
+| `tools/PrintPayloadTests` | **PASS=249 FAIL=0** |
+| `scripts/test_m5_gates.php` | **PASS=5 FAIL=0** |
+| `tools/idempotency-core-tests.js` | **PASS=54 FAIL=0** |
+| `tools/spec-core-tests.js` | **PASS=68 FAIL=0** |
+| net6.0-windows / net8.0-windows | 0 错误 |
+
+新增通过：
+
+- `#KDS#evt` → 400 `E_REQUEST_ID_INVALID`；
+- `#evt`（空 base）→ 400 `E_REQUEST_ID_INVALID`；
+- `pos_x#y#evt`（base 含 #）→ 400 `E_REQUEST_ID_INVALID`；
+- eventType / 行数等其它负向继续返回各自正确错误码。
+
+### 82.4 状态
+
+- C49-06：关闭。
+- C49-01 事件键冲突：关闭。
+- requestId 域/大小写/空 base 边界：关闭。
+- 文档旧口径：修正。
+- M5：代码与自动化验收 PASS；物理设备与 WebView 真机联调仍未执行。
+- 未 push、未发布。

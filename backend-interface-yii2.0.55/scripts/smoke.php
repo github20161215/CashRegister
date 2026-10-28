@@ -2098,8 +2098,14 @@ try {
                 $badPrintBodies11 = [
                     ['name' => 'requestId 缺失', 'patch' => function ($b) { unset($b['requestId']); return $b; }],
                     ['name' => 'requestId 超长', 'patch' => function ($b) { $b['requestId'] = str_repeat('x', 65); return $b; }],
-                    ['name' => 'requestId 使用了 KDS 域', 'patch' => function ($b) {
-                        $b['requestId'] = 'pos_test_kds#kds#evt'; return $b;
+                    ['name' => 'requestId 大小写变体 KDS 域', 'patch' => function ($b) {
+                        $b['requestId'] = 'pos_test#KDS#evt'; return $b;
+                    }],
+                    ['name' => 'requestId 空 base', 'patch' => function ($b) {
+                        $b['requestId'] = '#evt'; return $b;
+                    }],
+                    ['name' => 'requestId base 再含 #', 'patch' => function ($b) {
+                        $b['requestId'] = 'pos_test#x#evt'; return $b;
                     }],
                     ['name' => 'eventType 非 rush', 'patch' => function ($b) { $b['eventType'] = 'make'; return $b; }],
                     ['name' => '超过 200 行', 'patch' => function ($b) {
@@ -2111,8 +2117,15 @@ try {
                 foreach ($badPrintBodies11 as $bad11) {
                     $bb11 = ($bad11['patch'])($prBody11);
                     $rr11 = req('tblgoods/print-event', $bb11, $hMC11);
-                    chk('G11 print-event 参数负向：' . $bad11['name'] . ' → 400',
-                        $rr11['status'] === 400,
+                    $expectCode11 = $bad11['name'] === 'eventType 非 rush'
+                        ? 'E_BAD_TYPE'
+                        : (strpos($bad11['name'], 'requestId ') === 0
+                            && $bad11['name'] !== 'requestId 缺失'
+                            && $bad11['name'] !== 'requestId 超长'
+                            ? 'E_REQUEST_ID_INVALID' : 'E_PARAM_INVALID');
+                    chk('G11 print-event 参数负向：' . $bad11['name'] . ' → 400 ' . $expectCode11,
+                        $rr11['status'] === 400
+                        && (string)($rr11['body']['code'] ?? '') === $expectCode11,
                         'status=' . $rr11['status'] . ' body='
                         . json_encode($rr11['body'] ?? [], JSON_UNESCAPED_UNICODE));
                 }

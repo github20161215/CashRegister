@@ -868,7 +868,9 @@ trait TblgoodsPrinterTrait
 		if ($requestId === '' || strlen($requestId) > 64) {
 			return $this->clientActionError(400, 'E_PARAM_INVALID', 'requestId 缺失或超长（上限 64）');
 		}
-		if (substr($requestId, -4) !== '#evt' || substr($requestId, -8) === '#kds#evt') {
+		// request_id 使用大小写不敏感 collation，因此这里必须规范化并禁止大小写变体：
+		// base 仅允许小写字母/数字/下划线/连字符，且不得为空或再含域分隔符。
+		if (!preg_match('/^[a-z0-9][a-z0-9_-]{0,55}#evt$/D', $requestId)) {
 			return $this->clientActionError(400, 'E_REQUEST_ID_INVALID',
 				'无票 print-event 的 requestId 必须使用 <base>#evt 域');
 		}
