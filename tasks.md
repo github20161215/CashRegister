@@ -6421,6 +6421,8 @@ PASS=238 FAIL=0
 - 18 个后端 PHP 文件 `php -l` 全部通过；后端已复制并重启。
 - 四端 H5 已覆盖部署。
 - 28 个增量包、2 个完整基线和 `update.json` 已上传下载目录。
+- GitHub `github/main` 已推送；远端旧的压缩提交已保留为祖先，最终代码树以本次
+  已验收、已发布的 `main` 为准。
 - 新增常驻容器 `cr-print-worker`：
   - 命令：`php /app/yii print-worker/run --batch=20 --interval=2`
   - 重启策略：`unless-stopped`
