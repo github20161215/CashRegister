@@ -6,12 +6,12 @@
     <view class="topbar">
       <view class="back" @click="goBack">‹</view>
       <view class="col">
-        <text class="title">{{ tableNo }} 桌 · 已下单菜品</text>
-        <text class="sub">{{ order.openTime }} 下单 · 共 {{ order.qtyCount || 0 }} 件 ¥{{ money(orderAmount) }}</text>
+        <text class="title">{{ $t('waiter.orderDetail.title', { table: tableNo }) }}</text>
+        <text class="sub">{{ $t('waiter.orderDetail.summary', { time: order.openTime, qty: order.qtyCount || 0, amount: money(orderAmount) }) }}</text>
       </view>
       <view class="row right">
-        <view class="tag tag-orange big">后厨制作中</view>
-        <view class="add-link" @click="goAddMore">加菜</view>
+        <view class="tag tag-orange big">{{ $t('waiter.orderDetail.kitchenPreparing') }}</view>
+        <view class="add-link" @click="goAddMore">{{ $t('waiter.orderDetail.addDishes') }}</view>
       </view>
     </view>
 
@@ -24,37 +24,37 @@
         <view class="it-info">
           <text class="it-name" :class="{ lineThrough: it.effQty <= 0 }">{{ it.name }}</text>
           <text class="it-state" v-if="it.effQty <= 0">
-            {{ timeText }} 已退 × {{ it.returnQty }} · 操作人 {{ user.name }} · 原因：{{ returnReason }}
+            {{ $t('waiter.orderDetail.returnedState', { time: timeText, qty: it.returnQty, user: user.name, reason: returnReason }) }}
           </text>
-          <text class="it-state" v-else-if="it.servedQty > 0">已上桌 · 19:41</text>
-          <text class="it-state" v-else>制作中 · {{ order.openTime }} 下单</text>
+          <text class="it-state" v-else-if="it.servedQty > 0">{{ $t('waiter.orderDetail.servedState', { time: it.servedTime || timeText }) }}</text>
+          <text class="it-state" v-else>{{ $t('waiter.orderDetail.makingState', { time: order.openTime }) }}</text>
         </view>
         <text class="it-qty">× {{ it.effQty }}</text>
         <view class="it-actions" v-if="it.effQty > 0">
-          <view class="mini-btn blue" @click="addOne(it)">加一份</view>
+          <view class="mini-btn blue" @click="addOne(it)">{{ $t('waiter.orderDetail.addOne') }}</view>
           <view class="mini-btn" :class="canReturn(it) ? 'red' : 'gray'" @click="doReturn(it)">
-            {{ canReturn(it) ? '退菜' : '已上菜不可退' }}
+            {{ canReturn(it) ? $t('waiter.orderDetail.returnDish') : $t('waiter.orderDetail.cannotReturn') }}
           </view>
         </view>
         <view v-else class="it-actions">
-          <view class="tag tag-red">已退菜</view>
+          <view class="tag tag-red">{{ $t('waiter.orderDetail.returnedTag') }}</view>
         </view>
       </view>
 
       <view class="notice">
         <text class="notice-ico">⚠️</text>
-        <text class="notice-text">已上桌的菜品默认不可退；需要退菜请让店长账号操作，所有退菜都会写入操作日志并同步到收银机。</text>
+        <text class="notice-text">{{ $t('waiter.orderDetail.notice') }}</text>
       </view>
     </scroll-view>
 
     <view class="footer">
       <view class="col">
-        <text class="f-label">本桌应收<text v-if="returnedTotal > 0">（已退 1 件 ¥{{ money(returnedTotal) }}）</text></text>
+        <text class="f-label">{{ $t('waiter.orderDetail.receivable') }}<text v-if="returnedTotal > 0">{{ $t('waiter.orderDetail.returnedSummary', { count: returnedItemCount, amount: money(returnedTotal) }) }}</text></text>
         <text class="f-amount">¥{{ money(orderAmount) }}</text>
       </view>
       <view class="row" style="gap: 14px;">
-        <view class="btn-ghost f-btn" @click="printAddMenu"><text>打印加菜单</text></view>
-        <view class="btn-primary f-btn" @click="goCheckout"><text>去结账</text></view>
+        <view class="btn-ghost f-btn" @click="printAddMenu"><text>{{ $t('waiter.orderDetail.printAddMenu') }}</text></view>
+        <view class="btn-primary f-btn" @click="goCheckout"><text>{{ $t('waiter.orderDetail.checkout') }}</text></view>
       </view>
     </view>
   </view>
@@ -71,7 +71,7 @@ export default {
       tableId: 0, tableNo: '', orderId: 0,
       order: {},
       items: [],
-      returnReason: '顾客改单',
+      returnReason: '',
       timeText: ''
     }
   },
@@ -82,12 +82,16 @@ export default {
     },
     returnedTotal() {
       return this.items.reduce((s, i) => s + i.price * i.returnQty, 0)
+    },
+    returnedItemCount() {
+      return this.items.filter(i => i.returnQty > 0).length
     }
   },
   onLoad(options) {
     this.tableId = parseInt(options.tableId) || 0
     this.tableNo = options.tableNo || ''
     this.orderId = parseInt(options.orderId) || 0
+    this.returnReason = this.$t('waiter.orderDetail.defaultReturnReason')
     this.load()
   },
   onShow() { if (this.orderId) this.load() },
@@ -108,7 +112,7 @@ export default {
           this.items = d.items || []
           this.timeText = this.order.openTime || ''
         } else {
-          uni.showToast({ title: (res && res.message) || '加载失败', icon: 'none' })
+          uni.showToast({ title: (res && res.message) || this.$t('waiter.orderDetail.loadFailed'), icon: 'none' })
         }
       } catch (e) { console.error(e) }
     },
@@ -118,7 +122,7 @@ export default {
     },
     addOne(it) {
       // 直接 +1 下单（同步走下单接口）
-      uni.showLoading({ title: '加菜中…' })
+      uni.showLoading({ title: this.$t('waiter.orderDetail.adding') })
       table.orderSubmit({
         orderId: this.orderId,
         items: [{ productId: it.productId, qty: 1, spec: it.spec || '' }],
@@ -126,49 +130,49 @@ export default {
       }).then(res => {
         uni.hideLoading()
         if (res.success) {
-          uni.showToast({ title: '已加一份', icon: 'success' })
+          uni.showToast({ title: this.$t('waiter.orderDetail.addedOne'), icon: 'success' })
           this.load()
         } else {
-          uni.showToast({ title: res.message || '加菜失败', icon: 'none' })
+          uni.showToast({ title: res.message || this.$t('waiter.orderDetail.addFailed'), icon: 'none' })
         }
       }).catch(() => uni.hideLoading())
     },
     doReturn(it) {
       if (!this.canReturn(it)) {
-        uni.showToast({ title: '已上桌的菜品不可退', icon: 'none' })
+        uni.showToast({ title: this.$t('waiter.orderDetail.cannotReturnToast'), icon: 'none' })
         return
       }
       const maxQty = it.effQty - it.servedQty
       uni.showModal({
-        title: '退菜',
+        title: this.$t('waiter.orderDetail.returnTitle'),
         editable: true,
         content: '1',
-        placeholderText: `最多可退 ${maxQty} 份，请输入数量`,
+        placeholderText: this.$t('waiter.orderDetail.returnPlaceholder', { count: maxQty }),
         success: (res) => {
           if (!res.confirm) return
           const qty = parseInt(res.content) || 0
           if (qty <= 0 || qty > maxQty) {
-            uni.showToast({ title: `请输入 1 ~ ${maxQty}`, icon: 'none' })
+            uni.showToast({ title: this.$t('waiter.orderDetail.invalidQty', { count: maxQty }), icon: 'none' })
             return
           }
-          uni.showLoading({ title: '退菜中…' })
+          uni.showLoading({ title: this.$t('waiter.orderDetail.returning') })
           table.itemReturn({
             orderId: this.orderId, itemId: it.id, qty,
             reason: this.returnReason
           }).then(r => {
             uni.hideLoading()
             if (r.success) {
-              uni.showToast({ title: r.message || '已退菜', icon: 'success' })
+              uni.showToast({ title: r.message || this.$t('waiter.orderDetail.returned'), icon: 'success' })
               this.load()
             } else {
-              uni.showToast({ title: r.message || '退菜失败', icon: 'none' })
+              uni.showToast({ title: r.message || this.$t('waiter.orderDetail.returnFailed'), icon: 'none' })
             }
           }).catch(() => uni.hideLoading())
         }
       })
     },
     printAddMenu() {
-      uni.showToast({ title: '加菜单已发送到后厨打印机', icon: 'success' })
+      uni.showToast({ title: this.$t('waiter.orderDetail.addMenuSent'), icon: 'success' })
     },
     goAddMore() {
       // 回到点餐页继续加菜

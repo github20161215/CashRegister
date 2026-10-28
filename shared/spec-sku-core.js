@@ -186,10 +186,16 @@ var SpecSkuCore = (function () {
      * 前端这一层只是让用户早点看到提示，**服务端必须独立再校验一遍**。
      * @param {Array}  groups     normalizeGroups() 的结果
      * @param {object} selection  选择映射
-     * @param {object} [opt]      { skuMode:boolean, sku:object|null }
+     * @param {object} [opt]      { skuMode:boolean, sku:object|null, messages:object }
      * @return {{ok:boolean, message:string}} ok=false 时 message 可直接提示给用户
      */
     function validateSelections(groups, selection, opt) {
+        opt = opt || {};
+        var messages = opt.messages || {};
+        var messageOf = function (key, params, fallback) {
+            var formatter = messages[key];
+            return typeof formatter === 'function' ? formatter(params || {}) : fallback;
+        };
         for (var i = 0; i < (groups || []).length; i++) {
             var g = groups[i];
             var ids = idsOf(selectionValue(selection, g));
@@ -198,24 +204,48 @@ var SpecSkuCore = (function () {
             var set = itemIdSet(g);
             for (var k = 0; k < ids.length; k++) {
                 if (!set[ids[k]]) {
-                    return { ok: false, message: '「' + g.name + '」包含无效的选项，请重新选择' };
+                    return {
+                        ok: false,
+                        message: messageOf('invalidOption', { name: g.name },
+                            '「' + g.name + '」包含无效的选项，请重新选择')
+                    };
                 }
             }
             var n = ids.length;
-            if (g.required && n === 0) return { ok: false, message: '请选择「' + g.name + '」' };
+            if (g.required && n === 0) {
+                return {
+                    ok: false,
+                    message: messageOf('required', { name: g.name }, '请选择「' + g.name + '」')
+                };
+            }
             if (n === 0) continue;
-            if (!g.multi && n > 1) return { ok: false, message: '「' + g.name + '」只能选一项' };
+            if (!g.multi && n > 1) {
+                return {
+                    ok: false,
+                    message: messageOf('single', { name: g.name }, '「' + g.name + '」只能选一项')
+                };
+            }
             if (g.maxSel > 0 && n > g.maxSel) {
-                return { ok: false, message: '「' + g.name + '」最多选 ' + g.maxSel + ' 项' };
+                return {
+                    ok: false,
+                    message: messageOf('max', { name: g.name, max: g.maxSel },
+                        '「' + g.name + '」最多选 ' + g.maxSel + ' 项')
+                };
             }
             if (g.minSel > 0 && n < g.minSel) {
-                return { ok: false, message: '「' + g.name + '」最少选 ' + g.minSel + ' 项' };
+                return {
+                    ok: false,
+                    message: messageOf('min', { name: g.name, min: g.minSel },
+                        '「' + g.name + '」最少选 ' + g.minSel + ' 项')
+                };
             }
         }
 
-        opt = opt || {};
         if (opt.skuMode && opt.sku === null) {
-            return { ok: false, message: '该规格组合暂不可点，请换个规格' };
+            return {
+                ok: false,
+                message: messageOf('unavailable', {}, '该规格组合暂不可点，请换个规格')
+            };
         }
         return { ok: true, message: '' };
     }

@@ -5,10 +5,10 @@
     <!-- #endif -->
     <view class="topbar">
       <view class="back" @click="goBack">‹</view>
-      <text class="title">确认下单</text>
+      <text class="title">{{ $t('waiter.confirm.title') }}</text>
       <view class="row right">
-        <view class="tag tag-green big">就餐中</view>
-        <text class="table-chip">{{ payload.tableNo }} 桌 · {{ payload.people }} 人</text>
+        <view class="tag tag-green big">{{ $t('waiter.confirm.dining') }}</view>
+        <text class="table-chip">{{ $t('waiter.confirm.tableMeta', { table: payload.tableNo, people: payload.people }) }}</text>
       </view>
     </view>
 
@@ -16,8 +16,8 @@
       <!-- 左：本次新增菜品 -->
       <view class="left-col">
         <view class="row lh-head">
-          <text class="lh-title">本次新增菜品</text>
-          <text class="lh-sub">{{ items.length }} 件 · {{ distinctCount }} 项</text>
+          <text class="lh-title">{{ $t('waiter.confirm.newItems') }}</text>
+          <text class="lh-sub">{{ $t('waiter.confirm.itemsSummary', { qty: totalQty, count: distinctCount }) }}</text>
         </view>
         <scroll-view scroll-y class="lh-list">
           <view v-for="(it, i) in items" :key="i" class="li-row">
@@ -38,7 +38,7 @@
         </scroll-view>
 
         <view class="stall-box">
-          <text class="stall-title">下单后自动分发档口</text>
+          <text class="stall-title">{{ $t('waiter.confirm.autoDispatch') }}</text>
           <view class="stall-row">
             <view class="stall-card" v-for="(st, i) in stallPreview" :key="i">
               <text class="stall-name">{{ st.name }}</text>
@@ -51,31 +51,31 @@
       <!-- 右：下单信息 -->
       <view class="right-col">
         <view class="panel">
-          <text class="p-title">下单信息</text>
-          <view class="p-row"><text class="p-label">桌台</text><text class="p-val">{{ payload.tableNo }} 桌{{ payload.area ? ' · ' + payload.area : '' }}</text></view>
-          <view class="p-row"><text class="p-label">就餐人数</text><text class="p-val">{{ payload.people }} 人</text></view>
-          <view class="p-row"><text class="p-label">服务员</text><text class="p-val">{{ user.name }} {{ user.employeeNo }}</text></view>
-          <view class="p-row"><text class="p-label">下单时间</text><text class="p-val">{{ nowText }}</text></view>
+          <text class="p-title">{{ $t('waiter.confirm.orderInfo') }}</text>
+          <view class="p-row"><text class="p-label">{{ $t('waiter.confirm.table') }}</text><text class="p-val">{{ $t('waiter.confirm.tableValue', { table: payload.tableNo, area: payload.area ? $t('waiter.confirm.areaSuffix', { area: payload.area }) : '' }) }}</text></view>
+          <view class="p-row"><text class="p-label">{{ $t('waiter.confirm.people') }}</text><text class="p-val">{{ $t('waiter.confirm.peopleValue', { count: payload.people }) }}</text></view>
+          <view class="p-row"><text class="p-label">{{ $t('waiter.confirm.waiter') }}</text><text class="p-val">{{ user.name }} {{ user.employeeNo }}</text></view>
+          <view class="p-row"><text class="p-label">{{ $t('waiter.confirm.orderTime') }}</text><text class="p-val">{{ nowText }}</text></view>
         </view>
 
         <view class="panel">
-          <text class="p-title">整单备注</text>
-          <textarea class="remark-input" v-model="remark" placeholder="先上凉菜，热菜一起上…" :maxlength="200" />
+          <text class="p-title">{{ $t('waiter.confirm.orderNote') }}</text>
+          <textarea class="remark-input" v-model="remark" :placeholder="$t('waiter.confirm.orderNotePlaceholder')" :maxlength="200" />
         </view>
 
         <view class="panel">
-          <text class="p-title">打印设置</text>
+          <text class="p-title">{{ $t('waiter.confirm.printSettings') }}</text>
           <view class="switch-row">
             <view class="col">
-              <text class="sw-name">打印后厨小票</text>
-              <text class="sw-sub">锅底档口 + 荤菜档口</text>
+              <text class="sw-name">{{ $t('waiter.confirm.kitchenTicket') }}</text>
+              <text class="sw-sub">{{ $t('waiter.confirm.kitchenTicketHelp') }}</text>
             </view>
             <switch :checked="printKitchen" @change="e => printKitchen = e.detail.value" color="#2563EB" />
           </view>
           <view class="switch-row">
             <view class="col">
-              <text class="sw-name">打印前台小票</text>
-              <text class="sw-sub">同步到主收银的前台打印机</text>
+              <text class="sw-name">{{ $t('waiter.confirm.frontTicket') }}</text>
+              <text class="sw-sub">{{ $t('waiter.confirm.frontTicketHelp') }}</text>
             </view>
             <switch :checked="printFront" @change="e => printFront = e.detail.value" color="#2563EB" />
           </view>
@@ -86,12 +86,12 @@
     <!-- 底部 -->
     <view class="footer">
       <view class="col">
-        <text class="f-label">本次新增（{{ totalQty }} 件）</text>
+        <text class="f-label">{{ $t('waiter.confirm.addedSummary', { count: totalQty }) }}</text>
         <text class="f-amount">¥{{ money(totalAmount) }}</text>
       </view>
       <view class="row" style="gap: 14px;">
-        <view class="btn-ghost f-btn" @click="goBack"><text>继续点菜</text></view>
-        <view class="btn-primary f-btn" :class="{ disabled: submitting }" @click="submit"><text>{{ submitting ? '下单中…' : '确认下单' }}</text></view>
+        <view class="btn-ghost f-btn" @click="goBack"><text>{{ $t('waiter.confirm.continueOrder') }}</text></view>
+        <view class="btn-primary f-btn" :class="{ disabled: submitting }" @click="submit"><text>{{ submitting ? $t('waiter.confirm.submitting') : $t('waiter.confirm.submit') }}</text></view>
       </view>
     </view>
   </view>
@@ -124,18 +124,18 @@ export default {
     totalAmount() { return this.items.reduce((s, i) => s + i.price * i.qty, 0) },
     // 档口预览：按分类关键词粗分（锅底/荤菜/水吧/其它）
     stallPreview() {
-      const groups = { '锅底档口': [], '荤菜档口': [], '水吧档口': [], '素菜/主食': [] }
+      const groups = { stationSoup: [], stationMeat: [], stationDrinks: [], stationOther: [] }
       this.items.forEach(it => {
         const n = it.name || ''
         const cat = it.category || ''
-        if (/锅/.test(n) || /锅底/.test(cat)) groups['锅底档口'].push(it)
-        else if (/肉|鱼|虾|牛|羊|排/.test(n)) groups['荤菜档口'].push(it)
-        else if (/饮|茶|汁|奶|水|可乐|雪碧|酒/.test(n)) groups['水吧档口'].push(it)
-        else groups['素菜/主食'].push(it)
+        if (/锅/.test(n) || /锅底/.test(cat)) groups.stationSoup.push(it)
+        else if (/肉|鱼|虾|牛|羊|排/.test(n)) groups.stationMeat.push(it)
+        else if (/饮|茶|汁|奶|水|可乐|雪碧|酒/.test(n)) groups.stationDrinks.push(it)
+        else groups.stationOther.push(it)
       })
       return Object.keys(groups)
         .filter(k => groups[k].length)
-        .map(k => ({ name: k, text: groups[k].map(i => `${i.name} ×${i.qty}`).join('\n') }))
+        .map(k => ({ name: this.$t('waiter.confirm.' + k), text: groups[k].map(i => `${i.name} ×${i.qty}`).join('\n') }))
     }
   },
   onLoad() {
@@ -189,7 +189,7 @@ export default {
         if (res.success) {
           this.submitActionId = ''
           this.submitFingerprint = ''
-          uni.showToast({ title: '下单成功', icon: 'success' })
+          uni.showToast({ title: this.$t('waiter.confirm.success'), icon: 'success' })
           // 清空点餐页购物车（payload 复位）
           uni.removeStorageSync('order_confirm_payload')
           setTimeout(() => uni.navigateBack({ delta: 2 }), 900)
@@ -201,7 +201,7 @@ export default {
             this.submitActionId = ''
             this.submitFingerprint = ''
           }
-          uni.showToast({ title: res.message || '下单失败', icon: 'none' })
+          uni.showToast({ title: res.message || this.$t('waiter.confirm.failed'), icon: 'none' })
         }
       } catch (e) {
         this.submitting = false

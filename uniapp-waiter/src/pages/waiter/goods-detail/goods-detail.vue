@@ -10,7 +10,7 @@
         <view class="dish-ball-core" :style="{ background: ballColor }"></view>
       </view>
       <view class="badges">
-        <view class="tag tag-gray">月售 {{ goods.sales || 0 }} 份</view>
+        <view class="tag tag-gray">{{ $t('waiter.goods.monthlySold', { count: goods.sales || 0 }) }}</view>
       </view>
     </view>
 
@@ -19,12 +19,12 @@
       <text class="g-name">{{ goods.name }}</text>
       <view class="price-row">
         <text class="g-price">¥ {{ money(unitPrice) }}</text>
-        <text v-if="goods.memberPrice" class="g-member">会员价 ¥{{ money(goods.memberPrice) }}</text>
+        <text v-if="goods.memberPrice" class="g-member">{{ $t('waiter.goods.memberPrice', { price: money(goods.memberPrice) }) }}</text>
       </view>
       <text v-if="sku" class="g-sku">
-        {{ sku.name }}<text v-if="sku.useStock"> · 库存 {{ sku.stockQty }}</text>
+        {{ sku.name }}<text v-if="sku.useStock"> · {{ $t('waiter.goods.stock', { count: sku.stockQty }) }}</text>
       </text>
-      <text v-else-if="goods.skuMode" class="g-sku warn">请选择规格组合</text>
+      <text v-else-if="goods.skuMode" class="g-sku warn">{{ $t('waiter.goods.chooseSku') }}</text>
 
       <!-- 规格组：来自「商品 → 规格管理」，必选/多选/上下限/加价都以后端配置为准 -->
       <view v-for="g in specGroups" :key="g.id" class="spec-group">
@@ -59,8 +59,8 @@
       <!-- 口味做法（固定常用组，按需选择） -->
       <view class="spec-group">
         <view class="sg-head">
-          <text class="sg-title">口味</text>
-          <text class="sg-req">可多选</text>
+          <text class="sg-title">{{ $t('waiter.goods.taste') }}</text>
+          <text class="sg-req">{{ $t('waiter.goods.multiSelect') }}</text>
         </view>
         <view class="opt-row">
           <view v-for="(o, i) in tasteOptions" :key="i"
@@ -74,12 +74,12 @@
       <!-- 备注 -->
       <view class="spec-group">
         <view class="sg-head">
-          <text class="sg-title">备注</text>
+          <text class="sg-title">{{ $t('waiter.goods.remark') }}</text>
         </view>
         <textarea
           class="remark-input"
           v-model="remark"
-          placeholder="不要香菜，少油…"
+          :placeholder="$t('waiter.goods.remarkPlaceholder')"
           :maxlength="60"
           auto-height
         />
@@ -93,10 +93,10 @@
           <view class="qty-btn plus" @click="qtyPlus">＋</view>
         </view>
         <view class="total col">
-          <text class="total-label">合计</text>
+          <text class="total-label">{{ $t('waiter.goods.total') }}</text>
           <text class="total-num">¥{{ money(unitPrice * qty) }}</text>
         </view>
-        <view class="add-btn" @click="addToCart"><text>加入已点</text></view>
+        <view class="add-btn" @click="addToCart"><text>{{ $t('waiter.goods.addToCart') }}</text></view>
       </view>
     </view>
   </view>
@@ -107,7 +107,10 @@ import { formatMoney } from '@/utils/money.js'
 // 规格 / SKU 核心算法：与收银端、顾客 H5 共用同一份（由 tools/sync-spec-core.js 同步）
 import SpecSkuCore from '@/common/spec-sku-core.js'
 
-const TASTES = ['不要香菜', '少油', '少辣', '加辣', '微辣', '中辣', '特辣', '免葱', '免蒜']
+const TASTE_KEYS = [
+  'tasteNoCilantro', 'tasteLessOil', 'tasteLessSpicy', 'tasteExtraSpicy', 'tasteMild',
+  'tasteMedium', 'tasteHot', 'tasteNoOnion', 'tasteNoGarlic'
+]
 
 export default {
   data() {
@@ -118,7 +121,7 @@ export default {
       addonGroups: [],
       sel: {},          // 规格组 id → 规格项 id（单选）/ [规格项 id]（多选）
       addonSel: {},
-      tasteOptions: TASTES,
+      tasteOptions: [],
       chosenTastes: [],
       remark: '',
       qty: 1
@@ -158,6 +161,7 @@ export default {
     }
   },
   onLoad(options) {
+    this.tasteOptions = TASTE_KEYS.map(key => this.$t('waiter.goods.' + key))
     // 优先从点餐页缓存按 id 取（整对象塞 URL 会超限）；老链路仍兼容 goods 参数
     let g = null
     if (options.id) {
@@ -189,7 +193,7 @@ export default {
         .map(s => s.trim()).filter(Boolean)
       if (arr.length) {
         this.specGroups = [{
-          id: 0, name: '规格', multi: false, required: true, inSku: false,
+          id: 0, name: this.$t('waiter.goods.specFallback'), multi: false, required: true, inSku: false,
           minSel: 0, maxSel: 0, legacy: true,
           items: arr.map((n, i) => ({ id: -(i + 1), name: n, priceDiff: 0, isDefault: i === 0 }))
         }]
@@ -224,9 +228,16 @@ export default {
       return n > 0 ? ' +¥' + n : ' -¥' + Math.abs(n)
     },
     groupTag(g) {
-      let t = g.multi ? '可多选' : (g.required ? '必选 1 项' : '可选')
-      if (g.minSel || g.maxSel) t += '（' + (g.minSel || 0) + '~' + (g.maxSel || '不限') + '）'
-      if (g.inSku) t += ' · 决定价格'
+      let t = g.multi
+        ? this.$t('waiter.goods.multiSelect')
+        : (g.required ? this.$t('waiter.goods.requiredOne') : this.$t('waiter.goods.optional'))
+      if (g.minSel || g.maxSel) {
+        t += this.$t('waiter.goods.range', {
+          min: g.minSel || 0,
+          max: g.maxSel || this.$t('waiter.goods.unlimited')
+        })
+      }
+      if (g.inSku) t += ' · ' + this.$t('waiter.goods.affectsPrice')
       return t
     },
     isSpecOn(g, id) {
@@ -277,7 +288,15 @@ export default {
       const ctx = this.coreContext
       const v = SpecSkuCore.validateSelections(ctx.groups, ctx.selection, {
         skuMode: SpecSkuCore.isSkuMode(this.coreProduct),
-        sku: this.sku
+        sku: this.sku,
+        messages: {
+          invalidOption: ({ name }) => this.$t('waiter.validation.invalidOption', { name }),
+          required: ({ name }) => this.$t('waiter.validation.required', { name }),
+          single: ({ name }) => this.$t('waiter.validation.single', { name }),
+          max: ({ name, max }) => this.$t('waiter.validation.max', { name, max }),
+          min: ({ name, min }) => this.$t('waiter.validation.min', { name, min }),
+          unavailable: () => this.$t('waiter.validation.unavailable')
+        }
       })
       return v.ok ? '' : v.message
     },

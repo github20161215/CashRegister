@@ -387,5 +387,25 @@ console.log('== 场景 17：规格组与加料组同号 ==')
   eq('同号组计价只累加加料', price.extra, 2)
 }
 
+console.log('== 场景 18：可选的本地化校验消息 ==')
+{
+  // 核心算法仍提供中文默认文案（收银端旧页面不变）；
+  // H5/点餐宝可传入 messages 回调，让同一校验结果使用当前 locale。
+  const p = makeProduct()
+  const messages = {
+    required: ({ name }) => `Choose ${name}`,
+    unavailable: () => 'Combination unavailable'
+  }
+  const missing = CORE.validateSelections(CORE.normalizeGroups(p), {}, {
+    skuMode: false, sku: null, messages
+  })
+  eq('本地化回调：必选提示使用调用方文案', missing.message, 'Choose 份量')
+  const ctx = CORE.buildContext(p, { 1: 101 }, { 11: 501 })
+  const unavailable = CORE.validateSelections(ctx.groups, ctx.selection, {
+    skuMode: true, sku: null, messages
+  })
+  eq('本地化回调：售罄组合使用调用方文案', unavailable.message, 'Combination unavailable')
+}
+
 console.log('\n=== 核心算法测试 PASS=' + PASS + ' FAIL=' + FAIL + ' ===')
 process.exit(FAIL > 0 ? 1 : 0)
