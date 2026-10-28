@@ -6420,6 +6420,9 @@ PASS=238 FAIL=0
 - 打印域表与 `tbl_print_tasks` 幂等列已创建；`rows_without_event_id=0`。
 - 18 个后端 PHP 文件 `php -l` 全部通过；后端已复制并重启。
 - 四端 H5 已覆盖部署。
+- 上线复核发现 `cr-nginx` 的子路径仍读取旧 KDS 文件；已补齐只读父挂载下的
+  `boss/kds/waiter` 固定挂载点并重建 Nginx。重建后容器文件与宿主机、本地构建的
+  SHA-256 一致，公网 `/kds/` 的主包和设置页分包哈希均与 `2026.10.28.1` 构建一致。
 - 28 个增量包、2 个完整基线和 `update.json` 已上传下载目录。
 - GitHub `github/main` 已推送；远端旧的压缩提交已保留为祖先，最终代码树以本次
   已验收、已发布的 `main` 为准。
@@ -6438,6 +6441,8 @@ PASS=238 FAIL=0
 | 全部增量包公网 size/MD5 | 28/28 PASS |
 | 两个完整基线公网 HTTP/大小 | PASS |
 | `/`、`/boss/`、`/waiter/`、`/kds/` | 全部 HTTP 200 |
+| 公网 KDS 主包/设置页分包哈希 | 与本地 `2026.10.28.1` 构建一致 |
+| KDS 设置页包含「档口管理」「打印机管理」 | PASS |
 | `index.php?r=tblgoods/ping` | HTTP 200，`pong` |
 | `tblgoods/print-event` 未授权请求 | 路由存在，返回 401 业务错误 |
 | `tblgoods/kds-flag` 未授权请求 | 路由存在，返回 401 业务错误 |
