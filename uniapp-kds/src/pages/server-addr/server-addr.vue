@@ -2,45 +2,45 @@
   <view class="sa-page">
     <view class="sa-nav">
       <text class="sa-back" @click="goBack">‹</text>
-      <text class="sa-title">收银服务地址</text>
-      <text class="sa-status" :class="online ? 'ok' : 'no'">{{ online ? '已连接' : '未连接' }}</text>
+      <text class="sa-title">{{ $t('kds.serverTitle') }}</text>
+      <text class="sa-status" :class="online ? 'ok' : 'no'">{{ online ? $t('kds.connected') : $t('kds.disconnected') }}</text>
     </view>
 
     <scroll-view class="sa-body" scroll-y>
       <view class="sa-cur">
-        <view class="sa-cur-line">当前地址：<text class="sa-strong">{{ base || '未设置' }}</text></view>
-        <view class="sa-cur-sub">{{ lastShop.name ? ('上次连接门店：' + lastShop.name) : '尚未记录成功连接的门店' }}</view>
+        <view class="sa-cur-line">{{ $t('kds.currentAddress') }}<text class="sa-strong">{{ base || $t('kds.notSet') }}</text></view>
+        <view class="sa-cur-sub">{{ lastShop.name ? $t('kds.lastShop', { shop: lastShop.name }) : $t('kds.noLastShop') }}</view>
       </view>
 
-      <view class="sa-sec">① 历史可用地址</view>
-      <view class="sa-empty" v-if="!cands.length">暂无历史记录（成功连接一次后会自动记住）</view>
+      <view class="sa-sec">① {{ $t('kds.history') }}</view>
+      <view class="sa-empty" v-if="!cands.length">{{ $t('kds.noHistory') }}</view>
       <view class="sa-item" v-for="it in cands" :key="it.url" :class="{ now: isNow(it.url) }">
         <view class="sa-item-m">
           <view class="sa-url">{{ it.url }}</view>
-          <view class="sa-shop">{{ it.shop || '' }}{{ isNow(it.url) ? ' · 当前使用中' : '' }}</view>
+          <view class="sa-shop">{{ it.shop || '' }}{{ isNow(it.url) ? ' · ' + $t('kds.inUse') : '' }}</view>
         </view>
-        <button class="sa-btn sm" v-if="!isNow(it.url)" @click="pick(it.url, it.shop)">切换</button>
+        <button class="sa-btn sm" v-if="!isNow(it.url)" @click="pick(it.url, it.shop)">{{ $t('kds.switch') }}</button>
       </view>
 
-      <view class="sa-sec">② 手动填写（完整地址，可含端口）</view>
-      <input class="sa-in" v-model="input" placeholder="例如 https://cashregister.zs-sy.com" placeholder-class="sa-ph" />
+      <view class="sa-sec">② {{ $t('kds.manualFull') }}</view>
+      <input class="sa-in" v-model="input" :placeholder="$t('kds.exampleUrl')" placeholder-class="sa-ph" />
       <view class="sa-row">
-        <button class="sa-btn" :disabled="testing" @click="doTest">{{ testing ? '测试中…' : '测试连接' }}</button>
+        <button class="sa-btn" :disabled="testing" @click="doTest">{{ testing ? $t('kds.testing') : $t('kds.testConnection') }}</button>
         <text class="sa-tip" :class="testOk === true ? 'ok' : (testOk === false ? 'err' : '')">{{ testTip }}</text>
       </view>
 
-      <view class="sa-sec">店长校验（修改地址需要）</view>
-      <input class="sa-in" v-model="emp" placeholder="店长工号" placeholder-class="sa-ph" />
-      <input class="sa-in" v-model="pwd" password placeholder="密码" placeholder-class="sa-ph" />
+      <view class="sa-sec">{{ $t('kds.managerVerify') }}</view>
+      <input class="sa-in" v-model="emp" :placeholder="$t('kds.employeeNo')" placeholder-class="sa-ph" />
+      <input class="sa-in" v-model="pwd" password :placeholder="$t('kds.password')" placeholder-class="sa-ph" />
 
       <view class="sa-actions">
-        <button class="sa-btn primary" :disabled="busy" @click="pick(input, '')">{{ busy ? '处理中…' : '应用并连接' }}</button>
-        <button class="sa-btn" :disabled="busy" @click="doRestore">恢复默认</button>
+        <button class="sa-btn primary" :disabled="busy" @click="pick(input, '')">{{ busy ? $t('kds.applying') : $t('kds.applyConnect') }}</button>
+        <button class="sa-btn" :disabled="busy" @click="doRestore">{{ $t('kds.restoreDefault') }}</button>
       </view>
       <view class="sa-tip" :class="msgCls">{{ message }}</view>
 
       <view class="sa-foot">
-        提示：地址填错会导致本机连不上收银服务。修改成功后需要重新登录。
+        {{ $t('kds.serverNotice') }}
       </view>
     </scroll-view>
   </view>
@@ -70,7 +70,7 @@ export default {
     }
   },
   computed: {
-    msgCls() { return /失败|错误|无法|请/.test(this.message) ? 'err' : (/已|成功/.test(this.message) ? 'ok' : '') }
+    msgCls() { return /失败|错误|无法|请|fail|error|unable|required/i.test(this.message) ? 'err' : (/已|成功|success|connected/i.test(this.message) ? 'ok' : '') }
   },
   onLoad() {
     this.refresh()
@@ -99,24 +99,26 @@ export default {
 
     async doTest() {
       const url = nr.normalizeBase(this.input)
-      if (!url) { this.testOk = false; this.testTip = '请先填写地址'; return }
+      if (!url) { this.testOk = false; this.testTip = this.$t('kds.fillAddress'); return }
       this.testing = true
       this.testOk = null
-      this.testTip = '测试中…'
+      this.testTip = this.$t('kds.testing')
       const r = await nr.probe(url)
       this.testing = false
       this.testOk = !!r.ok
-      this.testTip = r.ok ? ('连接成功 · ' + (r.shop || '门店') + '（' + r.ms + 'ms）') : ('失败：' + (r.message || '无法连接'))
+      this.testTip = r.ok
+        ? this.$t('kds.connectedWith', { shop: r.shop || this.$t('kds.shop'), ms: r.ms })
+        : this.$t('kds.failedWith', { message: r.message || this.$t('kds.connectionFailed') })
     },
 
     pick(url, shop) {
       const b = nr.normalizeBase(url)
-      if (!b) { this.message = '请先填写或选择一个地址'; return }
-      const tip = shop ? ('目标门店：' + shop + '\n' + b) : b
+      if (!b) { this.message = this.$t('kds.fillAddress'); return }
+      const tip = shop ? (this.$t('kds.targetShop', { shop }) + '\n' + b) : b
       uni.showModal({
-        title: '确认切换服务器地址',
-        content: tip + '\n\n切换后本机将连接该地址，需要重新登录。',
-        confirmText: '确定切换',
+        title: this.$t('kds.confirmSwitchTitle'),
+        content: tip + '\n\n' + this.$t('kds.confirmSwitchHelp'),
+        confirmText: this.$t('kds.confirmSwitch'),
         success: res => { if (res.confirm) this.applyBase(b) }
       })
     },
@@ -128,16 +130,16 @@ export default {
       this.message = ''
       try {
         const r = await nr.probe(url, 2500)
-        if (!r.ok) { this.message = '失败：无法连接该地址（' + (r.message || '') + '）'; return }
+        if (!r.ok) { this.message = this.$t('kds.failedWith', { message: r.message || this.$t('kds.connectionFailed') }); return }
 
         const chk = await nr.managerCheck(url, this.emp, this.pwd)
-        if (!chk.ok) { this.message = '校验未通过：' + chk.message; return }
+        if (!chk.ok) { this.message = this.$t('kds.failedWith', { message: chk.message }); return }
 
         const b = nr.applyBase(url)
         nr.addCandidate(b, r.shop, r.shopCode)
         this.base = b
-        this.message = '已切换到 ' + b + '（' + (r.shop || '门店') + '），请重新登录'
-        uni.showToast({ title: '服务器地址已更新', icon: 'none' })
+        this.message = this.$t('kds.switched', { url: b, shop: r.shop || this.$t('kds.shop') })
+        uni.showToast({ title: this.$t('kds.addressUpdated'), icon: 'none' })
         setTimeout(() => {
           uni.reLaunch({ url: END === 'kds' ? '/pages/login/login' : '/pages/common/login/login' })
         }, 1200)
@@ -149,13 +151,13 @@ export default {
     async doRestore() {
       if (this.busy) return
       this.busy = true
-      this.message = '正在查找可用地址…'
+      this.message = this.$t('kds.searchingAddress')
       try {
         const r = await nr.restoreDefault()
-        if (!r) { this.message = '候选地址均不可达，请手动填写'; return }
+        if (!r) { this.message = this.$t('kds.noCandidate'); return }
         this.input = r.url
-        this.message = '找到可用地址 ' + r.url + '（' + (r.shop || '') + '），请输入店长账号后点「应用并连接」'
-        uni.showToast({ title: '已找到 ' + r.url, icon: 'none' })
+        this.message = this.$t('kds.foundAddress', { url: r.url, shop: r.shop || '' })
+        uni.showToast({ title: this.$t('kds.foundAddress', { url: r.url, shop: r.shop || '' }), icon: 'none' })
       } finally {
         this.busy = false
       }

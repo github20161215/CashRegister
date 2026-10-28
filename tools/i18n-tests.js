@@ -90,6 +90,7 @@ for (const app of ['uniapp-boss', 'uniapp-waiter', 'uniapp-kds', 'uniapp-h5']) {
     if (file.includes(`${path.sep}i18n${path.sep}`)) continue
     const text = fs.readFileSync(file, 'utf8')
     for (const match of text.matchAll(/(?:this\.)?\$t\(\s*['"]([A-Za-z0-9_.-]+)['"]/g)) {
+      if (match[1].endsWith('.')) continue // dynamic prefix such as $t('kds.' + key)
       if (!(match[1] in baseline)) {
         fail(`${path.relative(root, file)} references missing i18n key ${match[1]}`)
       }

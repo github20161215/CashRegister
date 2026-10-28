@@ -1,8 +1,8 @@
 <template>
   <view class="mode-page">
     <view class="head">
-      <view class="head-title">选择本机工作模式</view>
-      <view class="head-sub">模式支持单选也可以多选，不同工作模式适合不同的商家，可根据实际需要勾选</view>
+      <view class="head-title">{{ $t('kds.modeTitle') }}</view>
+      <view class="head-sub">{{ $t('kds.modeHelp') }}</view>
     </view>
 
     <view class="mode-cards">
@@ -10,48 +10,48 @@
         :class="{ on: selected.indexOf(m.key) >= 0 }" @click="toggle(m.key)">
         <view class="mc-ico">{{ m.icon }}</view>
         <view class="mc-main">
-          <view class="mc-name">{{ m.name }}</view>
-          <view class="mc-desc">{{ m.desc }}</view>
-          <view class="mc-sub">{{ m.sub }}</view>
+          <view class="mc-name">{{ $t('kds.' + m.nameKey) }}</view>
+          <view class="mc-desc">{{ $t('kds.' + m.descKey) }}</view>
+          <view class="mc-sub">{{ $t('kds.' + m.subKey) }}</view>
         </view>
         <view class="mc-check" :class="{ on: selected.indexOf(m.key) >= 0 }">✓</view>
       </view>
     </view>
 
     <view class="combos">
-      <view class="combos-head">☰ 不同业态的推荐组合</view>
+      <view class="combos-head">☰ {{ $t('kds.modeCombos') }}</view>
       <view class="combo-row">
         <view class="cb-main">
-          <view class="cb-name">例 1 · 正餐商家</view>
-          <view class="cb-sub">有完整的配菜 → 制作 → 传菜需求 → 全部勾选</view>
+          <view class="cb-name">{{ $t('kds.exampleDining') }}</view>
+          <view class="cb-sub">{{ $t('kds.exampleDiningHelp') }}</view>
         </view>
-        <view class="cb-tags"><text class="cb-tag">配菜</text><text class="cb-tag">制作</text><text class="cb-tag">传菜</text></view>
+        <view class="cb-tags"><text class="cb-tag">{{ $t('kds.modePrep') }}</text><text class="cb-tag">{{ $t('kds.modeCook') }}</text><text class="cb-tag">{{ $t('kds.modeServe') }}</text></view>
       </view>
       <view class="combo-row">
         <view class="cb-main">
-          <view class="cb-name">例 2 · 烧烤商家</view>
-          <view class="cb-sub">只经营烤串，不需要配菜 → 勾选「制作 + 传菜」</view>
+          <view class="cb-name">{{ $t('kds.exampleBbq') }}</view>
+          <view class="cb-sub">{{ $t('kds.exampleBbqHelp') }}</view>
         </view>
-        <view class="cb-tags"><text class="cb-tag">制作</text><text class="cb-tag">传菜</text></view>
+        <view class="cb-tags"><text class="cb-tag">{{ $t('kds.modeCook') }}</text><text class="cb-tag">{{ $t('kds.modeServe') }}</text></view>
       </view>
       <view class="combo-row">
         <view class="cb-main">
-          <view class="cb-name">例 3 · 快餐商家</view>
-          <view class="cb-sub">菜品全部由客人自选，无需帮和制作 → 只勾选传菜</view>
+          <view class="cb-name">{{ $t('kds.exampleFast') }}</view>
+          <view class="cb-sub">{{ $t('kds.exampleFastHelp') }}</view>
         </view>
-        <view class="cb-tags"><text class="cb-tag">传菜</text></view>
+        <view class="cb-tags"><text class="cb-tag">{{ $t('kds.modeServe') }}</text></view>
       </view>
     </view>
 
     <view class="effect-tip">
       <text class="et-ico">⚠️</text>
-      <text>启用后效果：启用了哪些模式，KDS 工作页面左上角就显示并切换对应环节。勾选「配菜+制作+传菜」后，可切换「待配菜 / 待制作 / 待传菜 / 已完成」四个页签。</text>
+      <text>{{ $t('kds.modeEffect') }}</text>
     </view>
 
     <view class="foot">
-      <button class="kds-btn kds-btn-ghost prev-btn" @click="goPrev">上一步</button>
+      <button class="kds-btn kds-btn-ghost prev-btn" @click="goPrev">{{ $t('kds.previous') }}</button>
       <button class="kds-btn kds-btn-primary next-btn" :disabled="!selected.length" @click="confirm">
-        ✓ 确定，进入 KDS
+        ✓ {{ $t('kds.confirmEnter') }}
       </button>
     </view>
   </view>
@@ -66,9 +66,9 @@ export default {
     return {
       selected: ['prep', 'cook', 'serve'],
       modes: [
-        { key: 'prep', icon: '🍳', name: '配菜', desc: '切菜、清洗、备料环节', sub: '适用于需要粗加工的菜品' },
-        { key: 'cook', icon: '🔥', name: '制作', desc: '煎、炒、烹、炸环节', sub: '厨师按屏出餐' },
-        { key: 'serve', icon: '🍱', name: '传菜', desc: '装盘、打包、送餐到桌', sub: '含外卖与自取订单' }
+        { key: 'prep', icon: '🍳', nameKey: 'modePrep', descKey: 'modePrepDesc', subKey: 'modePrepSub' },
+        { key: 'cook', icon: '🔥', nameKey: 'modeCook', descKey: 'modeCookDesc', subKey: 'modeCookSub' },
+        { key: 'serve', icon: '🍱', nameKey: 'modeServe', descKey: 'modeServeDesc', subKey: 'modeServeSub' }
       ]
     }
   },

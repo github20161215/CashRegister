@@ -2,26 +2,26 @@
   <view class="connect-page">
     <view class="nav">
       <text class="nav-back" @click="goBack">‹</text>
-      <text class="nav-title">连接主收银</text>
-      <text class="nav-status" :class="state === 'ok' ? 'st-ok' : 'st-no'">{{ state === 'ok' ? '已连接' : '未连接' }}</text>
+      <text class="nav-title">{{ $t('kds.connectTitle') }}</text>
+      <text class="nav-status" :class="state === 'ok' ? 'st-ok' : 'st-no'">{{ state === 'ok' ? $t('kds.connected') : $t('kds.disconnected') }}</text>
     </view>
 
     <scroll-view class="body" scroll-y>
       <!-- 手动输入 -->
       <view class="hero">
         <view class="hero-ico">🔗</view>
-        <view class="hero-title">手动输入主收银 IP 地址</view>
-        <view class="hero-sub">未能自动连接主收银时，请填写主收银机的 IP 地址并手动连接。连接成功后，KDS 才能接收订单与菜品。</view>
+        <view class="hero-title">{{ $t('kds.manualIpTitle') }}</view>
+        <view class="hero-sub">{{ $t('kds.manualIpHelp') }}</view>
       </view>
 
       <view class="ip-row">
-        <view class="ip-label">主收银 IP 地址</view>
+        <view class="ip-label">{{ $t('kds.ipAddress') }}</view>
         <view class="ip-input-wrap" :class="{ focus: focusIp }">
-          <input class="ip-input" v-model="ip" placeholder="例如 192.168.1.108"
+          <input class="ip-input" v-model="ip" :placeholder="$t('kds.ipPlaceholder')"
             placeholder-class="ph" @focus="focusIp = true" @blur="focusIp = false" />
         </view>
         <button class="kds-btn kds-btn-primary conn-btn" :loading="connecting" @click="doConnect">
-          ⟳ 连接
+          ⟳ {{ $t('kds.connect') }}
         </button>
       </view>
 
@@ -29,42 +29,42 @@
       <view class="ok-card" v-if="state === 'ok'">
         <text class="ok-ico">✓</text>
         <view class="ok-main">
-          <view class="ok-title">连接成功 · {{ shopName }}</view>
-          <view class="ok-sub">KDS 已与主收银建立连接，订单与菜品实时同步中</view>
+          <view class="ok-title">{{ $t('kds.connectionSuccess', { shop: shopName }) }}</view>
+          <view class="ok-sub">{{ $t('kds.connectionHelp') }}</view>
         </view>
-        <button class="kds-btn kds-btn-primary ok-btn" @click="goNext">进入 KDS →</button>
+        <button class="kds-btn kds-btn-primary ok-btn" @click="goNext">{{ $t('kds.enterKds') }}</button>
       </view>
 
       <!-- 三步指引 -->
       <view class="steps">
         <view class="step-card">
           <view class="step-no">1</view>
-          <view class="step-title">打开立收富收银</view>
-          <view class="step-sub">点击右上头像，进入「个人中心」</view>
+          <view class="step-title">{{ $t('kds.step1Title') }}</view>
+          <view class="step-sub">{{ $t('kds.step1Help') }}</view>
         </view>
         <view class="step-card">
           <view class="step-no">2</view>
-          <view class="step-title">查看 IP 地址</view>
-          <view class="step-sub">在个人中心页面查看收银机的 IP 地址</view>
+          <view class="step-title">{{ $t('kds.step2Title') }}</view>
+          <view class="step-sub">{{ $t('kds.step2Help') }}</view>
         </view>
         <view class="step-card">
           <view class="step-no">3</view>
-          <view class="step-title">填入并连接</view>
-          <view class="step-sub">将 IP 填入上方输入框，点「连接」</view>
+          <view class="step-title">{{ $t('kds.step3Title') }}</view>
+          <view class="step-sub">{{ $t('kds.step3Help') }}</view>
         </view>
       </view>
 
       <view class="warn-tip">
         <text class="warn-ico">⚠️</text>
-        <text>立收富收银需 <text class="strong">2.7.15.400 及以上版本</text> 才支持在「个人中心」查看 IP 地址。版本过低请到下载中心更新：shop.xgd.com/11</text>
+        <text>{{ $t('kds.versionWarning') }}</text>
       </view>
       <view class="danger-tip">
         <text class="warn-ico">⚠️</text>
-        <text>若 KDS 始终无法连接主收银，请关闭主收银机的<text class="strong">局域网防火墙</text>，再回到本页输入 IP 重新尝试连接。</text>
+        <text>{{ $t('kds.firewallWarning') }}</text>
       </view>
 
       <view class="adv-link" @click="goAdvanced">
-        <text>找不到主收银？前往「服务器地址」手动填写 →</text>
+        <text>{{ $t('kds.advancedAddress') }}</text>
       </view>
     </scroll-view>
   </view>
@@ -104,7 +104,7 @@ export default {
       if (this.connecting) return
       const ip = String(this.ip).trim()
       if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip) && !/^[a-zA-Z][\w.-]*$/.test(ip)) {
-        uni.showToast({ title: '请输入正确的 IP 地址', icon: 'none' })
+        uni.showToast({ title: this.$t('kds.invalidIp'), icon: 'none' })
         return
       }
       this.connecting = true
@@ -113,14 +113,14 @@ export default {
         const base = 'http://' + ip + ':8081'
         const res = await api.ping(base)
         storage.setManualBase(base)
-        this.shopName = res.shop || '门店'
+        this.shopName = res.shop || this.$t('kds.shop')
         this.state = 'ok'
-        uni.showToast({ title: '连接成功', icon: 'none' })
+        uni.showToast({ title: this.$t('kds.connected'), icon: 'none' })
       } catch (e) {
         this.state = 'fail'
         uni.showModal({
-          title: '无法连接主收银',
-          content: '请确认：1) 与主收银机在同一局域网；2) IP 地址输入正确；3) 主收银机防火墙已允许 8081 端口。若始终无法连接，请关闭主收银机的局域网防火墙后重试。',
+          title: this.$t('kds.connectionFailed'),
+          content: this.$t('kds.connectionFailedHelp'),
           showCancel: false
         })
       } finally {

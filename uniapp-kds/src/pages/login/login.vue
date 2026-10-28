@@ -9,16 +9,16 @@
         </view>
       </view>
       <view class="brand-main">
-        <view class="brand-title">后厨显示系统<text class="brand-line2">让出餐快人一步</text></view>
-        <view class="brand-sub">配菜 · 制作 · 传菜 三段流转，一屏掌握全部菜品状态</view>
+        <view class="brand-title">{{ $t('kds.brandTitle') }}<text class="brand-line2">{{ $t('kds.brandSlogan') }}</text></view>
+        <view class="brand-sub">{{ $t('kds.brandSubtitle') }}</view>
         <view class="brand-points">
-          <view class="bp-item"><text class="bp-ico">🍳</text><text>菜品卡片按档口自动分发，超时变黄 / 变红预警</text></view>
-          <view class="bp-item"><text class="bp-ico">🔊</text><text>新订单、加菜实时语音播报提醒</text></view>
-          <view class="bp-item"><text class="bp-ico">🔀</text><text>支持分批划菜，误划一键撤销恢复</text></view>
-          <view class="bp-item"><text class="bp-ico">🖨</text><text>划菜自动出传菜单，份数可按档口配置</text></view>
+          <view class="bp-item"><text class="bp-ico">🍳</text><text>{{ $t('kds.featureDispatch') }}</text></view>
+          <view class="bp-item"><text class="bp-ico">🔊</text><text>{{ $t('kds.featureVoice') }}</text></view>
+          <view class="bp-item"><text class="bp-ico">🔀</text><text>{{ $t('kds.featureBatch') }}</text></view>
+          <view class="bp-item"><text class="bp-ico">🖨</text><text>{{ $t('kds.featurePrint') }}</text></view>
         </view>
       </view>
-      <view class="brand-foot">客户端下载：shop.xgd.com/11 · 当前版本 1.0.0</view>
+      <view class="brand-foot">{{ $t('kds.downloadVersion') }}</view>
     </view>
 
     <!-- 右侧表单区 -->
@@ -27,21 +27,21 @@
         <view class="locale-row">
           <locale-picker compact />
         </view>
-        <view class="form-title">{{ $t('nav.kds') }}</view>
-        <view class="form-sub">请使用立收富账号登录，账号为注册手机号</view>
+        <view class="form-title">{{ $t('kds.loginTitle') }}</view>
+        <view class="form-sub">{{ $t('kds.loginSubtitle') }}</view>
 
-        <view class="field-label">账号</view>
+        <view class="field-label">{{ $t('kds.account') }}</view>
         <view class="input-wrap" :class="{ focus: focusIdx === 0 }">
           <text class="in-ico">👤</text>
-          <input class="in-input" type="number" v-model="phone" placeholder="请输入手机号"
+          <input class="in-input" type="number" v-model="phone" :placeholder="$t('kds.phonePlaceholder')"
             placeholder-class="ph" @focus="onPhoneFocus" @blur="focusIdx = -1" />
-          <text class="switch-link" v-if="remember && phone">切换账号</text>
+          <text class="switch-link" v-if="remember && phone">{{ $t('kds.switchAccount') }}</text>
         </view>
 
-        <view class="field-label">密码</view>
+        <view class="field-label">{{ $t('kds.password') }}</view>
         <view class="input-wrap" :class="{ focus: focusIdx === 1 }">
           <text class="in-ico">🔒</text>
-          <input class="in-input" :password="!showPwd" v-model="password" placeholder="请输入密码"
+          <input class="in-input" :password="!showPwd" v-model="password" :placeholder="$t('kds.passwordPlaceholder')"
             placeholder-class="ph" @focus="focusIdx = 1" @blur="focusIdx = -1" />
           <text class="eye" @click="showPwd = !showPwd">{{ showPwd ? '🙈' : '👁' }}</text>
         </view>
@@ -49,23 +49,23 @@
         <view class="row-between">
           <view class="remember" @click="remember = !remember">
             <view class="switch" :class="{ on: remember }"><view class="dot"></view></view>
-            <text>记住账号</text>
+            <text>{{ $t('kds.rememberAccount') }}</text>
           </view>
-          <text class="forgot" @click="onForgot">忘记密码?</text>
+          <text class="forgot" @click="onForgot">{{ $t('kds.forgotPassword') }}</text>
         </view>
 
         <button class="kds-btn kds-btn-primary login-btn" :loading="loading" @click="doLogin">
-          ✓ 登 录
+          ✓ {{ $t('kds.login') }}
         </button>
 
         <view class="wifi-tip">
           <text class="wt-ico">📶</text>
-          <text>登录前请确保 KDS 与主收银机处于同一 WiFi / 局域网。登录后将自动连接主收银，若未能连接成功，可点击下方手动输入 IP。</text>
+          <text>{{ $t('kds.networkTip') }}</text>
         </view>
 
         <view class="manual-btn" @click="goManual">
           <text class="mb-ico">🔗</text>
-          <text>手动输入 IP 连接主收银</text>
+          <text>{{ $t('kds.manualConnect') }}</text>
         </view>
       </view>
     </view>
@@ -113,8 +113,8 @@ export default {
     },
     onForgot() {
       uni.showModal({
-        title: '忘记密码',
-        content: '请联系门店管理员在「老板助手 → 员工管理」中重置密码',
+        title: this.$t('kds.forgotTitle'),
+        content: this.$t('kds.forgotHelp'),
         showCancel: false
       })
     },
@@ -125,11 +125,11 @@ export default {
       if (this.loading) return
       const phone = String(this.phone).replace(/\D/g, '')
       if (!/^1[3-9]\d{9}$/.test(phone)) {
-        uni.showToast({ title: '请输入正确的手机号', icon: 'none' })
+        uni.showToast({ title: this.$t('kds.invalidPhone'), icon: 'none' })
         return
       }
       if (!this.password) {
-        uni.showToast({ title: '请输入密码', icon: 'none' })
+        uni.showToast({ title: this.$t('kds.passwordRequired'), icon: 'none' })
         return
       }
       this.loading = true
