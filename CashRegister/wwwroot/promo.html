@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>优惠活动</title>
+    <title data-i18n="cashier.promo.title">优惠活动</title>
     <link rel="stylesheet" href="promo.css">
 </head>
 <body>
@@ -11,13 +11,13 @@
     <header class="topbar">
         <div class="topbar-left">
             <button class="btn-back" onclick="goBack()">←</button>
-            <span class="page-title">优惠活动</span>
+            <span class="page-title" data-i18n="cashier.promo.title">优惠活动</span>
             <span class="shop-chip" id="shopChip">—</span>
-            <span class="top-sub" id="topSummary">加载中…</span>
+            <span class="top-sub" id="topSummary" data-i18n="cashier.promo.loading">加载中…</span>
         </div>
         <div class="top-actions">
-            <button class="btn-ghost" onclick="openStats()">📈 效果统计</button>
-            <button class="btn-primary" onclick="openEditor(0)">＋ 新建活动</button>
+            <button class="btn-ghost" onclick="openStats()">📈 <span data-i18n="cashier.promo.stats">效果统计</span></button>
+            <button class="btn-primary" onclick="openEditor(0)">＋ <span data-i18n="cashier.promo.newPromo">新建活动</span></button>
         </div>
     </header>
 
@@ -28,11 +28,11 @@
     <main class="promo-main">
         <div class="list-card">
             <div class="list-head">
-                <span class="list-title">活动列表</span>
-                <span class="list-sub" id="listSub">已按「进行中 → 待开始 → 已结束」排序</span>
+                <span class="list-title" data-i18n="cashier.promo.listTitle">活动列表</span>
+                <span class="list-sub" id="listSub" data-i18n="cashier.promo.sortHint">已按「进行中 → 待开始 → 已结束」排序</span>
             </div>
             <div class="promo-list" id="promoList">
-                <div class="promo-empty">加载中…</div>
+                <div class="promo-empty" data-i18n="cashier.promo.loading">加载中…</div>
             </div>
         </div>
     </main>
@@ -41,78 +41,78 @@
     <div class="drawer-overlay" id="drawerOverlay" hidden onclick="closeEditor()"></div>
     <aside class="drawer" id="editorDrawer" hidden>
         <div class="drawer-head">
-            <h3 id="drawerTitle">新建活动</h3>
+            <h3 id="drawerTitle" data-i18n="cashier.promo.newTitle">新建活动</h3>
             <button class="drawer-close" onclick="closeEditor()">✕</button>
         </div>
         <div class="drawer-body">
             <div class="form-item">
-                <label>活动名称 <i>*</i></label>
-                <input type="text" id="fName" maxlength="50" placeholder="如：满 200 减 20">
+                <label><span data-i18n="cashier.promo.name">活动名称</span> <i>*</i></label>
+                <input type="text" id="fName" maxlength="50" placeholder="如：满 200 减 20" data-i18n-placeholder="cashier.promo.namePlaceholder">
             </div>
             <div class="form-item">
-                <label>活动类型</label>
+                <label data-i18n="cashier.promo.type">活动类型</label>
                 <div class="seg" id="fTypeSeg"></div>
             </div>
             <div class="form-item" id="ruleBox"></div>
             <div class="form-row2">
                 <div class="form-item">
-                    <label>开始日期</label>
+                    <label data-i18n="cashier.promo.startDate">开始日期</label>
                     <input type="date" id="fDateStart">
                 </div>
                 <div class="form-item">
-                    <label>结束日期</label>
+                    <label data-i18n="cashier.promo.endDate">结束日期</label>
                     <input type="date" id="fDateEnd">
                 </div>
             </div>
             <div class="form-row2">
                 <div class="form-item">
-                    <label>每日开始时间</label>
+                    <label data-i18n="cashier.promo.startTime">每日开始时间</label>
                     <input type="time" id="fTimeStart">
                 </div>
                 <div class="form-item">
-                    <label>每日结束时间</label>
+                    <label data-i18n="cashier.promo.endTime">每日结束时间</label>
                     <input type="time" id="fTimeEnd">
                 </div>
             </div>
             <div class="form-item" id="weekBox" hidden>
-                <label>每周生效日</label>
+                <label data-i18n="cashier.promo.weekdays">每周生效日</label>
                 <div class="week-chips" id="fWeekChips"></div>
             </div>
             <div class="form-item">
-                <label>适用范围 <i>*</i></label>
+                <label><span data-i18n="cashier.promo.scope">适用范围</span> <i>*</i></label>
                 <div class="seg" id="fScopeSeg">
-                    <button data-t="全店">全店通用</button>
-                    <button data-t="分类">按分类</button>
-                    <button data-t="菜品">按指定菜品</button>
+                    <button data-t="全店" data-i18n="cashier.promo.scopeAll">全店通用</button>
+                    <button data-t="分类" data-i18n="cashier.promo.scopeCategory">按分类</button>
+                    <button data-t="菜品" data-i18n="cashier.promo.scopeProduct">按指定菜品</button>
                 </div>
                 <div class="scope-panel" id="fScopeCatPanel" hidden>
                     <div class="scope-chips" id="fScopeCats"></div>
                 </div>
                 <div class="scope-panel" id="fScopeProdPanel" hidden>
-                    <input type="text" class="scope-search" id="fScopeSearch" placeholder="搜索菜品名 / 分类">
+                    <input type="text" class="scope-search" id="fScopeSearch" placeholder="搜索菜品名 / 分类" data-i18n-placeholder="cashier.promo.scopeSearch">
                     <div class="scope-chips scope-chips-scroll" id="fScopeProds"></div>
                 </div>
-                <div class="form-desc" id="fScopeTip">全店所有菜品都参与本活动</div>
+                <div class="form-desc" id="fScopeTip" data-i18n="cashier.promo.scopeAllTip">全店所有菜品都参与本活动</div>
             </div>
             <div class="form-checks">
-                <label class="ck"><input type="checkbox" id="fMemberOnly"> 仅会员可参与</label>
-                <label class="ck"><input type="checkbox" id="fNoStack"> 与会员等级折扣不叠加</label>
+                <label class="ck"><input type="checkbox" id="fMemberOnly"> <span data-i18n="cashier.promo.memberOnly">仅会员可参与</span></label>
+                <label class="ck"><input type="checkbox" id="fNoStack"> <span data-i18n="cashier.promo.noStack">与会员等级折扣不叠加</span></label>
             </div>
-            <div class="form-tip">留空日期 = 长期有效；时段与周期可组合使用，全部留空 = 全天候生效。结账时按适用范围自动匹配菜品计算让利。</div>
+            <div class="form-tip" data-i18n="cashier.promo.formHint">留空日期 = 长期有效；时段与周期可组合使用，全部留空 = 全天候生效。结账时按适用范围自动匹配菜品计算让利。</div>
         </div>
         <div class="drawer-foot">
-            <button class="btn-ghost" onclick="closeEditor()">取消</button>
-            <button class="btn-primary" id="promoSaveBtn" onclick="savePromo()">保存</button>
+            <button class="btn-ghost" onclick="closeEditor()" data-i18n="cashier.promo.cancel">取消</button>
+            <button class="btn-primary" id="promoSaveBtn" onclick="savePromo()" data-i18n="cashier.promo.save">保存</button>
         </div>
     </aside>
 
     <!-- 效果统计弹窗 -->
     <div class="modal-overlay" id="statsOverlay" hidden>
         <div class="modal stats-modal">
-            <h3>效果统计</h3>
+            <h3 data-i18n="cashier.promo.statsTitle">效果统计</h3>
             <div class="stats-body" id="statsBody"></div>
             <div class="modal-actions">
-                <button class="btn-primary" onclick="closeStats()">关闭</button>
+                <button class="btn-primary" onclick="closeStats()" data-i18n="cashier.promo.close">关闭</button>
             </div>
         </div>
     </div>
