@@ -885,7 +885,19 @@ trait TblgoodsPrinterTrait
 			return $this->clientActionError(400, 'E_PARAM_INVALID', 'lines 必须包含 1~200 个有效 lineId');
 		}
 
-		$shop = $this->currentShopCode();
+		// 新写接口不沿用 currentShopCode 的 SH-1027 默认回落：
+		// 必须使用已绑定设备确定租户，防止 token-only 客户端把事件写入默认店。
+		$mc = $this->machineCode();
+		$bind = $mc === '' ? null : $db->createCommand(
+			'SELECT shop_code FROM tbl_device_binds
+			  WHERE machine_code = :m AND status = :s ORDER BY id DESC LIMIT 1',
+			[':m' => $mc, ':s' => '正常']
+		)->queryOne();
+		if (!$bind) {
+			return $this->clientActionError(401, 'E_DEVICE_REQUIRED',
+				'print-event 必须由已绑定收银设备调用');
+		}
+		$shop = (string)$bind['shop_code'];
 		$payloadHash = hash('sha256', $rawBody);
 		$existing = $db->createCommand(
 			'SELECT event_id, payload_hash, plan_status FROM tbl_print_events
@@ -1008,6 +1020,13 @@ trait TblgoodsPrinterTrait
 		try {
 			$eventId = $this->appendPrintEvent($db, $shop, $event, $payloadHash);
 			$tx->commit();
+			$this->writeOpLog(
+				(string)($ctx['opNo'] ?? ''),
+				'提交打印事件',
+				'订单 ' . (string)$order['OrderNo'],
+				'eventType=rush · lines=' . count($eventLines) . ' · eventId=' . $eventId,
+				'', $device, (string)($ctx['opName'] ?? '')
+			);
 			return [
 				'success' => true,
 				'message' => '催菜事件已提交',
@@ -1169,9 +1188,9 @@ trait TblgoodsPrinterTrait
 	 *   命中且 payload_hash 一致 → 返回首次响应快照（HTTP 200 原样返回，不重复执行业务）；
 	 *   命中但 payload_hash 不一致 → HTTP 400 E_ACTION_CONFLICT，禁止静默返回旧响应。
 	 *
-	 * 长度口径（C33-08）：$clientActionId 是**实际落库的幂等键**。tbl_client_actions
-	 * .client_action_id 列宽 64；KDS 端两处键要再拼幂等域后缀（`<id>#kds` / `<id>#evt`，
-	 * 各 +4 字符），故客户端原始 ID 的有效上限是 60——kds-flag 在拼后缀之前单独卡 60。
+	 * 长度口径（C33-08/C49-01）：$clientActionId 是**实际落库的幂等键**。
+	 * tbl_client_actions.client_action_id 列宽 64；KDS rush 事件键还要拼 `#kds#evt`
+	 * （8 字符），故 kds-flag 的原始 ID 上限单独收紧为 56。
 	 *
 	 * @return null|array null=可继续业务；array=命中幂等，action 直接原样返回
 	 */
@@ -1180,7 +1199,7 @@ trait TblgoodsPrinterTrait
 		$clientActionId = trim((string)$clientActionId);
 		if ($clientActionId === '' || strlen($clientActionId) > 64) {
 			return $this->clientActionError(400, 'E_ACTION_ID_INVALID',
-				'clientActionId 缺失或超长（落库键列宽 64 字符；KDS 端需拼 #kds/#evt 域后缀，原始 ID 上限 60）');
+				'clientActionId 缺失或超长（落库键列宽 64；KDS 事件需拼 #kds#evt，原始 ID 上限 56）');
 		}
 		$row = \Yii::$app->db->createCommand(
 			'SELECT payload_hash, response_snapshot FROM tbl_client_actions

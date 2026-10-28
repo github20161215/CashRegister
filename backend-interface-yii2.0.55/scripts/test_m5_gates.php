@@ -58,15 +58,17 @@ $missingIds = (int)$pdo->query(
 gate('历史任务 event_id / split_bucket 均非空', $missingIds === 0, 'missing=' . $missingIds);
 
 $planDiff = $pdo->query(
-    "SELECT e.event_id, MAX(e.plan_summary) plan_summary,
-            SUM(i.decision='planned') items_planned,
+    "SELECT e.event_id, e.plan_status, e.plan_summary,
+            COALESCE(SUM(i.decision='planned'),0) items_planned,
             (SELECT COUNT(*) FROM tbl_print_tasks t WHERE t.event_id=e.event_id) tasks
        FROM tbl_print_events e
-       JOIN tbl_print_plan_items i ON i.event_id=e.event_id
-      GROUP BY e.event_id
-     HAVING items_planned <> tasks"
+       LEFT JOIN tbl_print_plan_items i ON i.event_id=e.event_id
+      WHERE e.plan_status IN ('planned','skipped')
+      GROUP BY e.event_id, e.plan_status, e.plan_summary
+     HAVING items_planned <> tasks
+         OR (e.plan_status='planned' AND items_planned=0)"
 )->fetchAll(PDO::FETCH_ASSOC);
-gate('规划台账 planned 行数 = 对应打印任务数', $planDiff === [],
+gate('规划台账：planned 事件必须有 planned 行且行数 = 任务数', $planDiff === [],
     json_encode($planDiff, JSON_UNESCAPED_UNICODE));
 
 // 分类名与分类 ID 两表 collation 不同，按服务端口径在 PHP 内映射，

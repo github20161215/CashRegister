@@ -657,15 +657,15 @@ trait TblgoodsKdsTrait
 		if ($clientActionId === '') {
 			return $this->clientActionError(400, 'E_MISSING_ACTION_ID', '缺少 clientActionId，请升级客户端后重试');
 		}
-		// 长度口径（C33-08）：kds 端两处落库键 = <id>#kds / <id>#evt（各 +4），
-		// 列宽 64 → 原始 clientActionId 有效上限 60（在拼后缀之前卡，避免截断后撞键）
-		if (strlen($clientActionId) > 60) {
+		// 长度口径（C33-08/C49-01）：业务键 <id>#kds；事件键 <id>#kds#evt。
+		// 事件键需拼 #kds#evt（8 字符），request_id 列宽 64 → 原始 ID 上限 56。
+		if (strlen($clientActionId) > 56) {
 			return $this->clientActionError(400, 'E_ACTION_ID_INVALID',
-				'clientActionId 超长（KDS 端上限 60 字符：落库键需拼 #kds/#evt 幂等域后缀）');
+				'clientActionId 超长（KDS 端上限 56 字符：事件键需拼 #kds#evt 幂等域后缀）');
 		}
 
 		// 业务幂等三态判定（C33-01/R-2.8）：幂等域分离（C33-08）——kds-flag 业务键 =
-		// <clientActionId>#kds（tbl_client_actions），rush 事件键 = <clientActionId>#evt（uk_request），
+		// <clientActionId>#kds（tbl_client_actions），rush 事件键 = <clientActionId>#kds#evt（uk_request），
 		// 禁止共用，否则混合催菜的另一个子请求会被本记录吞掉。
 		$payloadHash = hash('sha256', (string)$rawBody);
 		$guard = $this->clientActionGuard($shop, $clientActionId . '#kds', 'kds-flag', $rawBody);
@@ -763,7 +763,8 @@ trait TblgoodsKdsTrait
 						];
 					}
 					$printEvent = [
-						'requestId' => $clientActionId . '#evt',
+						// 与无票 print-event（<base>#evt）分离；否则混合催菜会撞 uk_request。
+						'requestId' => $clientActionId . '#kds#evt',
 						'shopCode' => $shop,
 						'eventType' => 'rush',
 						// 契约 §4.2：sourceCode 由已认证通道决定；KDS 屏 = kds，

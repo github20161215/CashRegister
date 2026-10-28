@@ -1672,6 +1672,7 @@ trait TblgoodsCommonTrait
 			}
 			$items[] = [
 				'id'        => (int)$r['id'],
+				'orderId'   => (int)$r['order_id'],
 				'productId' => (int)$r['product_id'],
 				'name'      => (string)$r['product_name'],
 				'price'     => round((float)$r['price'], 2),

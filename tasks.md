@@ -6128,6 +6128,120 @@ PASS 门禁⑨旧 stall_id 差异清单为空
 ### 79.8 状态
 
 - M1 / M2 / M3 / M4：PASS。
-- **M5 / WP-09+WP-10：PASS（逻辑、真实 HTTP、数据库门禁、前端构建）。**
+- M5 曾于本节判 PASS；Claude 独立复审发现 C49-01 后在本节之后重新打开，
+  最终状态以 §80 为准。
 - 物理设备和现场联调：未执行。
 - 本轮未 push、未操作生产库、未发布。
+
+---
+
+## 80. 2026-10-28 Claude 独立复审 C49-01～C49-09 与 M5 修复复验
+
+> Claude 以只读方式复审 `2fa33c9`，先给出一轮问题，再按证据口径拆分为
+> “已实证 / 高概率 / 推测”。Codex 逐条核对后重新打开 M5，并完成修复与真实 HTTP 复验。
+
+### 80.1 复审结论
+
+- **C49-01：成立且为高严重度。** KDS 子请求和无票 print-event 都生成
+  `<base>#evt`，混合催菜会命中同一 `uk_request`。
+- 原 M5 自测使用了不同 base，所以此前未发现；Claude 的内存机制复现方向正确。
+- M5 从本提交前状态重新打开，不能仅凭 §79 的 PASS 发布。
+
+### 80.2 修复前真实 HTTP 证据
+
+新增“同一 base 同时发送 kds-flag 与 print-event”的 smoke 用例后，修复前结果：
+
+```text
+PASS=226 FAIL=2
+FAIL 混合催菜同一 base：两条事件 request_id 不同
+FAIL 混合催菜两分区 lineId 互斥且各出现一次
+```
+
+数据库实际只有 `pos_..._mix#evt` 一条事件；KDS 与 print-event 的第二个载荷被同一事件键吞掉。
+
+### 80.3 修复内容
+
+| 编号 | 修复 |
+|---|---|
+| C49-01 | KDS 事件键改为 `<base>#kds#evt`；无票 print-event 保持 `<base>#evt`，两事件稳定分离 |
+| C49-01 边界 | KDS 原始 clientActionId 上限由 60 收紧为 56，确保 `#kds#evt` 后仍不超过 64 列 |
+| C49-02 | 新增同一 base 的真实混合 HTTP 用例：两条事件、两个 request_id、lineId 各出现一次 |
+| C49-03 | 催菜批次存在时冻结勾选和退菜操作；不允许用户改变旧批次后再重试 |
+| C49-04 | `print-event` 强制使用已绑定机器码确定门店，禁止 Bearer-only 调用回落 `SH-1027` |
+| C49-05 | 创建批次时冻结 print-event payload，重试原样发送；发送异常恢复 inflight |
+| C49-06 | 明细返回 `orderId`；混合选择跨订单时前端明确拒绝；服务端仍校验 lineId 归属 |
+| C49-08 | 门禁查询改为 `tbl_print_events LEFT JOIN tbl_print_plan_items`，覆盖“planned 但无台账行” |
+| C49-09 | print-event 成功后写操作日志；补充参数、跨订单、非进行中、全退行等负向用例 |
+
+同时更新契约：
+
+- KDS 业务幂等键：`<base>#kds`；
+- KDS rush 事件键：`<base>#kds#evt`；
+- 无票 print-event 事件键：`<base>#evt`；
+- KDS 原始动作 ID 上限：56。
+
+### 80.4 修复后真实 HTTP 结果
+
+`scripts/smoke.php`：
+
+```text
+PASS=238 FAIL=0
+```
+
+新增并通过的关键断言：
+
+- 同一 base 的 kds-flag 与 print-event 各自成功，生成两条不同 request_id；
+- 两分区 lineId 严格互斥，各出现一次；
+- KDS 事件键为 `<base>#kds#evt`；
+- print-event 仅 Bearer、无绑定机器码 → 401 `E_DEVICE_REQUIRED`；
+- 有效但属于另一订单的 lineId → 400；
+- 非进行中订单 → 400；
+- 全退行无有效数量 → 400；
+- requestId 缺失/超长、eventType 非法、超过 200 行 → 400；
+- print-event 成功后写入操作审计日志；
+- print-event 经真实 Planner 生成催菜任务。
+
+### 80.5 完整回归
+
+| 测试 | 结果 |
+|---|---|
+| `scripts/smoke.php` | **PASS=238 FAIL=0** |
+| `scripts/test_m5_gates.php` | **PASS=5 FAIL=0** |
+| `tools/idempotency-core-tests.js` | **PASS=54 FAIL=0** |
+| `tools/spec-core-tests.js` | **PASS=68 FAIL=0** |
+| `tools/PrintPayloadTests` | **PASS=247 FAIL=0** |
+| net6.0-windows / net8.0-windows | 0 错误 |
+
+### 80.6 Claude 问题分级处理
+
+- **已实证 C49-01：关闭。**
+- C49-02（测试缺口）：补真实混合 HTTP 与负向覆盖后关闭。
+- C49-03、C49-05、C49-06：虽无浏览器端到端失败，但属于确定的防护缺口，已修。
+- C49-04：已按认证主体/绑定设备加强新写入接口，并补真实 HTTP 断言。
+- C49-08：门禁盲区已修。
+- C49-09：成功路径审计和错误覆盖已补；KDS `flag()` 是否保留仍属产品接口决策，
+  不影响本消费路径。
+
+### 80.7 过程异常记录
+
+在切换隔离库复查时曾有一次性 smoke 误连到 `CashRegister`。该轮在 G1/G9 因
+生产快照缺列而停止，G4 下单链路被 SKIP，**没有创建订单或打印任务**；之后已切回
+`cashregister_m2_20261027` 重跑全部有效测试。该误连不作为任何验收证据，后续必须在
+启动 smoke 前再次读取并断言 `config/db.php` 的 dbname。
+
+### 80.8 测试现场
+
+- 隔离库 events / plan_items / worker_heartbeat / agent_heartbeat 均为 0；
+- `tbl_print_tasks=78`（既有基线）；
+- 无 PHP 测试进程、无 `pfb_*` 文件；
+- `config/db.php` 已恢复 `dbname=CashRegister`，SHA-256：
+  `47B46885C25C2811D7831D808B680055F6715699E365E07E706AFAEA0AFDDDFC`。
+
+### 80.9 状态
+
+- **M5：修复后重新 PASS。**
+- C49-01：关闭。
+- C49-02、C49-03、C49-04、C49-05、C49-06、C49-08、C49-09（除产品接口取舍）：
+  已完成可执行修复或测试补强。
+- 物理设备联调仍未执行。
+- 本轮未 push、未发布。

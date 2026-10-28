@@ -235,7 +235,7 @@ console.log('== M5 客户端接线：载荷变化换 ID / 混合催菜分域 =='
 
   eq('收银端购物车载荷变化清 order 槽', diancan.includes('orderFingerprint') && diancan.includes("slots.clear('order')"), true)
   eq('收银端混合催菜使用共用分区函数', diancan.includes('partitionRushSelection(list)'), true)
-  eq('收银端 print-event 使用基础 ID + #evt', diancan.includes("requestId: batch.baseId + '#evt'"), true)
+  eq('收银端 print-event 使用基础 ID + #evt', diancan.includes("requestId: baseId + '#evt'"), true)
   eq('收银端两分区动作回执分开处理', diancan.includes("'rush-kds'") && diancan.includes("'rush-event'"), true)
   eq('H5 载荷变化会清 submitActionId', h5.includes('submitFingerprint') && h5.includes('JSON.stringify(payload)'), true)
   eq('点餐宝载荷变化会清 submitActionId', waiter.includes('submitFingerprint') && waiter.includes('JSON.stringify(payload)'), true)

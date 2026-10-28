@@ -1867,12 +1867,17 @@ try {
                     $rNoId['status'] === 400 && (string)($rNoId['body']['code'] ?? '') === 'E_MISSING_ACTION_ID',
                     'status=' . $rNoId['status'] . ' body=' . json_encode($rNoId['body'] ?? [], JSON_UNESCAPED_UNICODE));
 
-                // 长度口径（C33-08）：kds 落库键 = <id>#kds / <id>#evt（各 +4），原始 ID 上限 60
+                // 长度口径（C33-08/C49-01）：业务键 <id>#kds；事件键 <id>#kds#evt，原始 ID 上限 56
                 $rLong = req('tblgoods/kds-flag', ['flag' => 'rush', 'on' => 1,
                     'items' => [['id' => $ticket11]], 'clientActionId' => 'kds_' . str_repeat('x', 57)], $hKds11);
-                chk('G11 kds-flag clientActionId 超长（61 > 60）→ HTTP 400 E_ACTION_ID_INVALID',
+                chk('G11 kds-flag clientActionId 超长（61 > 56）→ HTTP 400 E_ACTION_ID_INVALID',
                     $rLong['status'] === 400 && (string)($rLong['body']['code'] ?? '') === 'E_ACTION_ID_INVALID',
                     'status=' . $rLong['status'] . ' body=' . json_encode($rLong['body'] ?? [], JSON_UNESCAPED_UNICODE));
+                $rLong57 = req('tblgoods/kds-flag', ['flag' => 'rush', 'on' => 1,
+                    'items' => [['id' => $ticket11]], 'clientActionId' => 'kds_' . str_repeat('x', 53)], $hKds11);
+                chk('G11 kds-flag clientActionId 长度 57 > 56 → 400（为 #kds#evt 留足 64 列宽）',
+                    $rLong57['status'] === 400 && (string)($rLong57['body']['code'] ?? '') === 'E_ACTION_ID_INVALID',
+                    'status=' . $rLong57['status'] . ' body=' . json_encode($rLong57['body'] ?? [], JSON_UNESCAPED_UNICODE));
 
                 $idK = 'kds_' . $uid . '_rush';
                 $bodyK = ['flag' => 'rush', 'on' => 1, 'items' => [['id' => $ticket11]], 'clientActionId' => $idK];
@@ -1885,8 +1890,8 @@ try {
                 chk('G11 催菜标记落库（rush_flag=1、rush_at 非空）',
                     (int)($tkRow1['rush_flag'] ?? 0) === 1 && !empty($tkRow1['rush_at']),
                     json_encode($tkRow1, JSON_UNESCAPED_UNICODE));
-                $evK = $one11('SELECT * FROM tbl_print_events WHERE shop_code = ? AND request_id = ?', [$shop11, $idK . '#evt']);
-                chk('G11 rush 事件写入（request_id=<id>#evt、event_type=rush）#evt 独立幂等域',
+                $evK = $one11('SELECT * FROM tbl_print_events WHERE shop_code = ? AND request_id = ?', [$shop11, $idK . '#kds#evt']);
+                chk('G11 rush 事件写入（request_id=<id>#kds#evt、event_type=rush）',
                     is_array($evK) && (string)$evK['event_type'] === 'rush'
                     && (int)$evK['order_id'] === $oidB
                     && hash_equals((string)$evK['payload_hash'], $hashK),
@@ -1904,7 +1909,7 @@ try {
                     'before=' . ($tkRow1['rush_at'] ?? '-') . ' after=' . ($tkRow2['rush_at'] ?? '-'));
                 chk('G11 同 ID 重试只写一个 rush 事件',
                     $cnt11('SELECT COUNT(*) FROM tbl_print_events WHERE shop_code = ? AND event_type = ? AND request_id = ?',
-                        [$shop11, 'rush', $idK . '#evt']) === 1, '');
+                        [$shop11, 'rush', $idK . '#kds#evt']) === 1, '');
 
                 $bodyK3 = $bodyK;
                 $bodyK3['clientActionId'] = 'kds_' . $uid . '_rush2';
@@ -1936,7 +1941,7 @@ try {
                 $rKm = req('tblgoods/kds-flag',
                     ['flag' => 'rush', 'on' => 1, 'items' => $tkItems11, 'clientActionId' => $idKm], $hKds11);
                 $evKm = $one11('SELECT payload FROM tbl_print_events WHERE shop_code = ? AND request_id = ?',
-                    [$shop11, $idKm . '#evt']);
+                    [$shop11, $idKm . '#kds#evt']);
                 $evKmJ = is_array($evKm) ? (json_decode((string)$evKm['payload'], true) ?: []) : [];
                 $tnDb11 = (string)db()->query('SELECT table_no FROM tbl_kds_tickets
                                                 WHERE order_id = ' . (int)$oidB . ' LIMIT 1')->fetchColumn();
@@ -2009,6 +2014,13 @@ try {
                     && (int)($evPrJ11['lines'][0]['productId'] ?? 0) === (int)$prLineRow11['product_id']
                     && (int)($evPrJ11['lines'][0]['categoryId'] ?? 0) === $catIdDb11,
                     json_encode($evPrJ11, JSON_UNESCAPED_UNICODE));
+                $evPrId11 = (string)($rPr11['body']['data']['eventId'] ?? '');
+                $opPr11 = $one11('SELECT id FROM tbl_op_logs
+                                    WHERE detail LIKE ?
+                                    ORDER BY id DESC LIMIT 1',
+                    ['%eventId=' . $evPrId11 . '%']);
+                chk('G11 print-event 成功后写操作审计日志', is_array($opPr11),
+                    'eventId=' . $evPrId11);
                 require_once __DIR__ . '/../print/PrintPlanner.php';
                 require_once __DIR__ . '/../print/PrintPlanConsumer.php';
                 $eventIdPr11 = (string)($rPr11['body']['data']['eventId'] ?? '');
@@ -2053,8 +2065,19 @@ try {
                         [$shop11, (string)$prForged11['requestId']]) === 0,
                     'status=' . $rPrForged11['status'] . ' body='
                     . json_encode($rPrForged11['body'] ?? [], JSON_UNESCAPED_UNICODE));
+                $tokenOnlyBody11 = $prBody11;
+                $tokenOnlyBody11['requestId'] = 'pos_' . $uid . '_token_only#evt';
+                $rTokenOnly11 = req('tblgoods/print-event', $tokenOnlyBody11,
+                    ['Authorization' => 'Bearer ' . $token]);
+                chk('G11 print-event 仅 Bearer、无绑定机器码 → 401 E_DEVICE_REQUIRED（不回落默认店）',
+                    $rTokenOnly11['status'] === 401
+                    && (string)($rTokenOnly11['body']['code'] ?? '') === 'E_DEVICE_REQUIRED'
+                    && $cnt11('SELECT COUNT(*) FROM tbl_print_events WHERE request_id = ?',
+                        [(string)$tokenOnlyBody11['requestId']]) === 0,
+                    'status=' . $rTokenOnly11['status'] . ' body='
+                    . json_encode($rTokenOnly11['body'] ?? [], JSON_UNESCAPED_UNICODE));
                 $hasTicketLine11 = $one11(
-                    'SELECT i.id FROM tbl_order_items i
+                    'SELECT i.id AS line_id, t.id AS ticket_id FROM tbl_order_items i
                        JOIN tbl_kds_tickets t ON t.item_id = i.id AND t.shop_code = i.shop_code
                       WHERE i.shop_code = ? AND i.order_id = ? ORDER BY i.id ASC LIMIT 1',
                     [$shop11, $oidB]
@@ -2063,7 +2086,7 @@ try {
                     'eventType' => 'rush',
                     'requestId' => 'pos_' . $uid . '_has_ticket#evt',
                     'bizRef' => ['bizType' => 'order', 'orderId' => $oidB],
-                    'lines' => [['lineId' => (int)($hasTicketLine11['id'] ?? 0)]],
+                    'lines' => [['lineId' => (int)($hasTicketLine11['line_id'] ?? 0)]],
                     'operatorNo' => EMP, 'device' => SMOKE,
                 ], $hMC11);
                 chk('G11 print-event 已建 KDS 票的行被拒绝（R-9.3，禁止双路径）',
@@ -2071,6 +2094,104 @@ try {
                     && (string)($rPrHasTicket11['body']['code'] ?? '') === 'E_LINE_HAS_TICKET',
                     'status=' . $rPrHasTicket11['status'] . ' body='
                     . json_encode($rPrHasTicket11['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                $badPrintBodies11 = [
+                    ['name' => 'requestId 缺失', 'patch' => function ($b) { unset($b['requestId']); return $b; }],
+                    ['name' => 'requestId 超长', 'patch' => function ($b) { $b['requestId'] = str_repeat('x', 65); return $b; }],
+                    ['name' => 'eventType 非 rush', 'patch' => function ($b) { $b['eventType'] = 'make'; return $b; }],
+                    ['name' => '超过 200 行', 'patch' => function ($b) {
+                        $b['lines'] = [];
+                        for ($bi = 1; $bi <= 201; $bi++) $b['lines'][] = ['lineId' => $bi];
+                        return $b;
+                    }],
+                ];
+                foreach ($badPrintBodies11 as $bad11) {
+                    $bb11 = ($bad11['patch'])($prBody11);
+                    $rr11 = req('tblgoods/print-event', $bb11, $hMC11);
+                    chk('G11 print-event 参数负向：' . $bad11['name'] . ' → 400',
+                        $rr11['status'] === 400,
+                        'status=' . $rr11['status'] . ' body='
+                        . json_encode($rr11['body'] ?? [], JSON_UNESCAPED_UNICODE));
+                }
+
+                $otherLine11 = (int)db()->query('SELECT id FROM tbl_order_items WHERE shop_code = '
+                    . db()->quote($shop11) . ' AND order_id = ' . (int)$oidX . ' ORDER BY id ASC LIMIT 1')
+                    ->fetchColumn();
+                $crossOrderBody11 = $prBody11;
+                $crossOrderBody11['requestId'] = 'pos_' . $uid . '_cross_order#evt';
+                $crossOrderBody11['lines'] = [['lineId' => $otherLine11]];
+                $rCrossOrder11 = req('tblgoods/print-event', $crossOrderBody11, $hMC11);
+                chk('G11 print-event 有效 lineId 属于另一订单 → 400 E_PARAM_INVALID',
+                    $otherLine11 > 0 && $rCrossOrder11['status'] === 400
+                    && (string)($rCrossOrder11['body']['code'] ?? '') === 'E_PARAM_INVALID',
+                    'line=' . $otherLine11 . ' status=' . $rCrossOrder11['status']
+                    . ' body=' . json_encode($rCrossOrder11['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                $orderStatusSnap11 = (string)db()->query('SELECT Status FROM tbl_orders WHERE Id = ' . (int)$oidB)->fetchColumn();
+                db()->prepare('UPDATE tbl_orders SET Status = ? WHERE Id = ?')->execute(['已结账', $oidB]);
+                $closedBody11 = $prBody11;
+                $closedBody11['requestId'] = 'pos_' . $uid . '_closed#evt';
+                $rClosed11 = req('tblgoods/print-event', $closedBody11, $hMC11);
+                db()->prepare('UPDATE tbl_orders SET Status = ? WHERE Id = ?')->execute([$orderStatusSnap11, $oidB]);
+                chk('G11 print-event 非进行中订单 → 400 E_PARAM_INVALID',
+                    $rClosed11['status'] === 400
+                    && (string)($rClosed11['body']['code'] ?? '') === 'E_PARAM_INVALID',
+                    'status=' . $rClosed11['status'] . ' body='
+                    . json_encode($rClosed11['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                $returnSnap11 = $one11('SELECT qty, return_qty FROM tbl_order_items WHERE id = ?', [$prLineId11]);
+                db()->prepare('UPDATE tbl_order_items SET return_qty = qty WHERE id = ?')->execute([$prLineId11]);
+                $returnedBody11 = $prBody11;
+                $returnedBody11['requestId'] = 'pos_' . $uid . '_returned#evt';
+                $rReturned11 = req('tblgoods/print-event', $returnedBody11, $hMC11);
+                db()->prepare('UPDATE tbl_order_items SET return_qty = ? WHERE id = ?')
+                    ->execute([(int)($returnSnap11['return_qty'] ?? 0), $prLineId11]);
+                chk('G11 print-event 已全退行 → 400（无有效可催数量）',
+                    $rReturned11['status'] === 400
+                    && (string)($rReturned11['body']['code'] ?? '') === 'E_PARAM_INVALID',
+                    'status=' . $rReturned11['status'] . ' body='
+                    . json_encode($rReturned11['body'] ?? [], JSON_UNESCAPED_UNICODE));
+
+                /* --- ⑤-5 同一 base 的混合催菜：kds-flag + print-event 必须各自成功 --- */
+                $mixBase11 = 'pos_' . $uid . '_mix';
+                $rMixK11 = req('tblgoods/kds-flag', [
+                    'flag' => 'rush', 'on' => 1,
+                    'items' => [['id' => (int)($hasTicketLine11['ticket_id'] ?? 0)]],
+                    'clientActionId' => $mixBase11,
+                ], $hKds11);
+                $rMixE11 = req('tblgoods/print-event', [
+                    'eventType' => 'rush',
+                    'requestId' => $mixBase11 . '#evt',
+                    'bizRef' => ['bizType' => 'order', 'orderId' => $oidB],
+                    'lines' => [['lineId' => $prLineId11]],
+                    'operatorNo' => EMP, 'device' => SMOKE,
+                ], $hMC11);
+                $mixRows11 = db()->prepare('SELECT request_id, payload FROM tbl_print_events
+                                             WHERE shop_code = ? AND request_id IN (?, ?)
+                                             ORDER BY request_id');
+                $mixRows11->execute([$shop11, $mixBase11 . '#evt', $mixBase11 . '#kds#evt']);
+                $mixEv11 = $mixRows11->fetchAll(PDO::FETCH_ASSOC);
+                $mixLineIds11 = [];
+                foreach ($mixEv11 as $me11) {
+                    $mj11 = json_decode((string)$me11['payload'], true) ?: [];
+                    foreach ((array)($mj11['lines'] ?? []) as $ml11) {
+                        $mixLineIds11[] = (int)($ml11['lineId'] ?? 0);
+                    }
+                }
+                sort($mixLineIds11);
+                $mixExpectedIds11 = [(int)($hasTicketLine11['line_id'] ?? 0), $prLineId11];
+                sort($mixExpectedIds11);
+                chk('G11 混合催菜同一 base：kds 与 print-event 各自成功且两条事件 request_id 不同',
+                    (int)($rMixK11['body']['code'] ?? 0) === 200
+                    && ($rMixE11['body']['success'] ?? false) === true
+                    && count($mixEv11) === 2
+                    && $mixEv11[0]['request_id'] !== $mixEv11[1]['request_id'],
+                    'kds=' . json_encode($rMixK11['body'] ?? [], JSON_UNESCAPED_UNICODE)
+                    . ' event=' . json_encode($rMixE11['body'] ?? [], JSON_UNESCAPED_UNICODE)
+                    . ' rows=' . json_encode(array_column($mixEv11, 'request_id')));
+                chk('G11 混合催菜两分区 lineId 互斥且各出现一次',
+                    $mixLineIds11 === $mixExpectedIds11,
+                    json_encode(['actual' => $mixLineIds11, 'expected' => $mixExpectedIds11]));
             }
 
             /* --- ⑤-3 C40-01：tbl_products.stall_id 旧字段层隔离 --- */

@@ -485,6 +485,10 @@
     function toggleSelect(el) {
         var id = Number(el.getAttribute('data-item'));
         if (!id || el.classList.contains('is-off')) return;
+        if (state.rushBatch) {
+            App.toast('催菜正在处理，请等待当前批次完成后再改勾选', 'warn');
+            return;
+        }
         if (state.selected[id]) delete state.selected[id];
         else state.selected[id] = 1;
         el.classList.toggle('checked');
@@ -502,9 +506,25 @@
 
         var batch = state.rushBatch;
         if (!batch) {
+            var orderIds = {};
+            list.forEach(function (it) {
+                if (Number(it.orderId) > 0) orderIds[Number(it.orderId)] = 1;
+            });
+            if (Object.keys(orderIds).length > 1) {
+                App.toast('一次催菜只能选择同一订单的菜品，请分开操作', 'warn');
+                return;
+            }
+            var orderId = Number(Object.keys(orderIds)[0] || 0)
+                || (state.order ? Number(state.order.id) : Number(state.table.orderId || 0));
+            if (orderId <= 0) {
+                App.toast('订单信息未加载完成，请稍后重试', 'warn');
+                return;
+            }
             var split = window.IdempotencyCore.partitionRushSelection(list);
+            var baseId = takeClientActionId('rush');
             batch = state.rushBatch = {
-                baseId: takeClientActionId('rush'),
+                baseId: baseId,
+                orderId: orderId,
                 kds: {
                     ticketIds: split.withTicket.map(function (x) { return x.ticketId; }),
                     pending: split.withTicket.length > 0,
@@ -515,7 +535,22 @@
                     lineIds: split.withoutTicket.map(function (x) { return x.lineId; }),
                     pending: split.withoutTicket.length > 0,
                     inflight: false,
-                    status: split.withoutTicket.length ? 'pending' : 'skipped'
+                    status: split.withoutTicket.length ? 'pending' : 'skipped',
+                    // 创建批次即冻结载荷；重试原样发送，不受页面上下文变化影响。
+                    payload: {
+                        eventType: 'rush',
+                        requestId: baseId + '#evt',
+                        bizRef: {
+                            bizType: 'order', bizNo: '',
+                            orderId: orderId,
+                            tableNo: state.table ? (state.table.tableNo || '') : ''
+                        },
+                        lines: split.withoutTicket.map(function (x) {
+                            return { lineId: Number(x.lineId) };
+                        }),
+                        operatorNo: App.operatorNo(),
+                        device: App.deviceName()
+                    }
                 }
             };
         }
@@ -524,35 +559,28 @@
         if (batch.kds.pending && !batch.kds.inflight) {
             sent = true;
             batch.kds.inflight = true;
-            App.post({
-                action: 'kdsFlag',
-                data: {
-                    flag: 'rush', on: 1,
-                    items: batch.kds.ticketIds.map(function (id) { return { id: Number(id) }; }),
-                    // 服务端在落库时拼 #kds；客户端仅发送基础动作 ID。
-                    clientActionId: batch.baseId
-                }
-            });
+            try {
+                App.post({
+                    action: 'kdsFlag',
+                    data: {
+                        flag: 'rush', on: 1,
+                        items: batch.kds.ticketIds.map(function (id) { return { id: Number(id) }; }),
+                        // 服务端在落库时拼 #kds；客户端仅发送基础动作 ID。
+                        clientActionId: batch.baseId
+                    }
+                });
+            } catch (e) {
+                batch.kds.inflight = false;
+            }
         }
         if (batch.evt.pending && !batch.evt.inflight) {
             sent = true;
             batch.evt.inflight = true;
-            App.post({
-                action: 'printEvent',
-                data: {
-                    eventType: 'rush',
-                    // 服务端直接使用 requestId；事件幂等域在客户端显式加 #evt。
-                    requestId: batch.baseId + '#evt',
-                    bizRef: {
-                        bizType: 'order', bizNo: '',
-                        orderId: state.order ? state.order.id : (state.table.orderId || 0),
-                        tableNo: state.table.tableNo || ''
-                    },
-                    lines: batch.evt.lineIds.map(function (id) { return { lineId: Number(id) }; }),
-                    operatorNo: App.operatorNo(),
-                    device: App.deviceName()
-                }
-            });
+            try {
+                App.post({ action: 'printEvent', data: batch.evt.payload });
+            } catch (e) {
+                batch.evt.inflight = false;
+            }
         }
         if (!sent && !batch.kds.pending && !batch.evt.pending) finishRushBatch();
     }
@@ -608,6 +636,10 @@
     function returnSelected() {
         var list = selectedItems();
         if (!list.length) return;
+        if (state.rushBatch) {
+            App.toast('催菜正在处理，请等待当前批次完成后再退菜', 'warn');
+            return;
+        }
         var total = 0;
         list.forEach(function (it) { total += returnableQty(it); });
         if (total <= 0) { App.toast('选中的菜品已全部退完或已上桌，不能退菜', 'warn'); return; }
