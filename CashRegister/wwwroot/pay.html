@@ -164,14 +164,14 @@
                 <div class="aa-head-l">
                     <span class="aa-logo">⚖</span>
                     <div>
-                        <div class="aa-title">AA 分账收款</div>
+                        <div class="aa-title" data-i18n="cashier.pay.aaTitle">AA 分账收款</div>
                         <div class="aa-sub" id="aaSub">—</div>
                     </div>
                 </div>
                 <div class="aa-head-r">
-                    <div class="aa-stat"><i>应收</i><b id="aaTotal">¥0.00</b></div>
-                    <div class="aa-stat"><i>已收</i><b class="g" id="aaReceived">¥0.00</b></div>
-                    <div class="aa-stat"><i>剩余</i><b class="o" id="aaRemain">¥0.00</b></div>
+                    <div class="aa-stat"><i data-i18n="cashier.pay.aaDue">应收</i><b id="aaTotal">¥0.00</b></div>
+                    <div class="aa-stat"><i data-i18n="cashier.pay.aaReceived">已收</i><b class="g" id="aaReceived">¥0.00</b></div>
+                    <div class="aa-stat"><i data-i18n="cashier.pay.aaRemaining">剩余</i><b class="o" id="aaRemain">¥0.00</b></div>
                     <button class="aa-close" onclick="closeAa()">✕</button>
                 </div>
             </header>
@@ -182,12 +182,12 @@
                 <section class="aa-col-main">
                     <div class="aa-card">
                         <div class="aa-card-h">
-                            <b>分摊设置</b>
-                            <span class="aa-hint">各位收自己那份：现金有多少记多少，差额可用扫码 / 刷卡给该位补收</span>
+                            <b data-i18n="cashier.pay.aaSplitSettings">分摊设置</b>
+                            <span class="aa-hint" data-i18n="cashier.pay.aaSplitHint">各位收自己那份：现金有多少记多少，差额可用扫码 / 刷卡补收</span>
                         </div>
                         <div class="aa-setup">
                             <div class="aa-field">
-                                <label>就餐人数</label>
+                                <label data-i18n="cashier.pay.aaPeople">就餐人数</label>
                                 <div class="aa-step">
                                     <button onclick="aaPeople(-1)">−</button>
                                     <span id="aaPeopleNum">2</span>
@@ -195,35 +195,35 @@
                                 </div>
                             </div>
                             <div class="aa-field">
-                                <label>分摊方式</label>
+                                <label data-i18n="cashier.pay.aaMode">分摊方式</label>
                                 <div class="aa-seg" id="aaSeg">
-                                    <button data-m="平均" class="on">人均均摊</button>
-                                    <button data-m="自定义">自定义金额</button>
+                                    <button data-m="平均" class="on" data-i18n="cashier.pay.aaAverage">人均均摊</button>
+                                    <button data-m="自定义" data-i18n="cashier.pay.aaCustom">自定义金额</button>
                                 </div>
                             </div>
-                            <button class="aa-gen" onclick="genAaShares(true)">生成待收列表</button>
+                            <button class="aa-gen" onclick="genAaShares(true)" data-i18n="cashier.pay.aaGenerate">生成待收列表</button>
                         </div>
                     </div>
 
                     <div class="aa-card grow">
-                        <div class="aa-card-h"><b>待收列表</b><span class="aa-hint" id="aaListHint"></span></div>
+                        <div class="aa-card-h"><b data-i18n="cashier.pay.aaPendingList">待收列表</b><span class="aa-hint" id="aaListHint"></span></div>
                         <div class="aa-list" id="aaList"></div>
                     </div>
                 </section>
 
                 <aside class="aa-col-side">
                     <div class="aa-card">
-                        <div class="aa-card-h"><b>尾差结算</b></div>
-                        <p class="aa-p" id="aaTailHint">各位都收清后，才可用扫码 / 银行卡一次结掉分摊尾差。</p>
+                        <div class="aa-card-h"><b data-i18n="cashier.pay.aaTail">尾差结算</b></div>
+                        <p class="aa-p" id="aaTailHint" data-i18n="cashier.pay.aaTailHintDefault">各位都收清后，才可用扫码 / 银行卡一次结掉分摊尾差。</p>
                         <div class="aa-tail-amt" id="aaTailAmt">¥0.00</div>
                         <div class="aa-seg full" id="aaTailSeg">
-                            <button data-m="扫码支付" class="on">扫码支付</button>
-                            <button data-m="银行卡">银行卡</button>
+                            <button data-m="扫码支付" class="on" data-i18n="cashier.pay.payScan">扫码支付</button>
+                            <button data-m="银行卡" data-i18n="cashier.pay.payCard">银行卡</button>
                         </div>
-                        <button class="aa-tail-btn" id="aaTailBtn" onclick="aaTailPay()" disabled>无尾差可收</button>
+                        <button class="aa-tail-btn" id="aaTailBtn" onclick="aaTailPay()" disabled data-i18n="cashier.pay.aaTailNoTail">无尾差可收</button>
                     </div>
                     <div class="aa-card grow">
-                        <div class="aa-card-h"><b>收款记录</b><span class="aa-hint" id="aaPayCount"></span></div>
+                        <div class="aa-card-h"><b data-i18n="cashier.pay.aaPayRecords">收款记录</b><span class="aa-hint" id="aaPayCount"></span></div>
                         <div class="aa-pays" id="aaPays"></div>
                     </div>
                 </aside>
@@ -244,15 +244,15 @@
 
             <div class="sh-member" id="shMember" hidden>
                 <div class="sh-member-row">
-                    <input id="shPhone" type="tel" maxlength="13" placeholder="会员手机号 / 后 4 位"
+                    <input id="shPhone" type="tel" maxlength="13" placeholder="会员手机号 / 后 4 位" data-i18n-placeholder="cashier.pay.memberPlaceholder"
                            onkeydown="if(event.key==='Enter'){event.preventDefault();shLookupMember();}">
-                    <button onclick="shLookupMember()">查询</button>
+                    <button onclick="shLookupMember()" data-i18n="cashier.pay.searching">查询</button>
                 </div>
                 <div class="sh-member-info" id="shMemberInfo" hidden></div>
             </div>
 
             <div class="sh-amt">
-                <label id="shAmtLabel">本次收款金额</label>
+                <label id="shAmtLabel" data-i18n="cashier.pay.aaPayAmount">本次收款金额</label>
                 <div class="sh-amt-val">¥<span id="shAmount">0.00</span></div>
                 <div class="sh-quick" id="shQuick"></div>
             </div>
@@ -271,9 +271,9 @@
                 <button class="sh-key" data-k="0">0</button>
                 <button class="sh-key gray" data-k="back">⌫</button>
             </div>
-            <button class="sh-clear" onclick="shClear()">清空重输</button>
+            <button class="sh-clear" onclick="shClear()" data-i18n="cashier.pay.clearAmount">清空重输</button>
 
-            <button class="sh-ok" id="shOk" onclick="shConfirm()">确认收款</button>
+            <button class="sh-ok" id="shOk" onclick="shConfirm()" data-i18n="cashier.pay.confirmPay">确认收款</button>
         </div>
     </div>
 

@@ -1386,23 +1386,24 @@
         renderQuick();
         renderCalc();
 
-        var msg = '收款 ' + money(Number(d.thisPay) || 0);
-        if (Number(d.balanceUsed) > 0) msg += '（余额抵扣 ' + money(Number(d.balanceUsed)) + '）';
+        var msg = T('cashier.pay.aaPersonPaid', { amount: money(Number(d.thisPay) || 0) }, '收款 ' + money(Number(d.thisPay) || 0));
+        if (Number(d.balanceUsed) > 0) msg += ' (' + T('cashier.pay.balanceDeduction', null, '余额抵扣') + ' ' + money(Number(d.balanceUsed)) + ')';
         if (Number(d.pointsGiven) > 0) msg += ' · 积分 +' + d.pointsGiven;
 
         if (d.settled) {
             // 收齐 → 整单统一结账完成（AA 全员收清才会走到这里）
-            msg = (state.aa.fromAa ? 'AA 全员收清 · ' : '') + '本单已结账完成（' + msg + '）';
+            msg = (state.aa.fromAa ? T('cashier.pay.aaAllDone', null, 'AA 全员收清 · 本单已结账完成') : msg);
             printReceipt({ silent: true, docType: 'settle' });   // 结账完成自动出一张结账单（失败才提示）
             setTimeout(function () {
                 if (state.aa.open) { state.aa.open = false; $('aaMask').hidden = true; }
-                var tail = (state.data && state.data.orderMode === 'quick') ? '' : '｜桌台已置为待清台';
+                var tail = (state.data && state.data.orderMode === 'quick') ? '' : '｜' + T('cashier.pay.tablePendingClear', null, '桌台已置为待清台').replace(/^，/, '');
                 onPaySuccess(msg + tail);
             }, 800);
         } else {
             state.aa.fromAa = false;
             refreshPayInfo();                  // 拉取最新进度 → syncAaShares 合并各笔收款
-            App.toast(msg + '，还剩 ' + money(Number(d.remain) || 0) + ' 待收');
+            App.toast(msg + '，' + T('cashier.pay.aaRemainToast', { amount: money(Number(d.remain) || 0) },
+                '还剩 ' + money(Number(d.remain) || 0) + ' 待收'));
         }
     }
 
@@ -1432,7 +1433,7 @@
 
     function openAa() {
         if (!state.data || !state.data.orderId || state.data.orderMode === 'quick') {
-            App.toast('仅桌台订单支持 AA 分账', 'warn');
+            App.toast(T('cashier.pay.aaOnlyTable', null, '仅桌台订单支持 AA 分账'), 'warn');
             return;
         }
         state.aa.open = true;
@@ -1492,7 +1493,7 @@
             var o = old[i];
             rows.push({
                 seq: i,
-                name: (o && o.name) || st.nameBy[i] || (i + '号'),
+                name: (o && o.name) || st.nameBy[i] || (i + ''),
                 amount: o ? round2(o.amount) : (st.shareBy[i] !== undefined ? st.shareBy[i] : 0),
                 paid: st.paidBy[i] !== undefined ? st.paidBy[i] : (o ? round2(o.paid) : 0)
             });
@@ -1604,7 +1605,7 @@
         if (want < st.maxSeq) {
             a.people = st.maxSeq;
             syncAaShares(true);
-            App.toast('前 ' + st.maxSeq + ' 位已有收款记录，不能再减少人数', 'warn');
+            App.toast(T('cashier.pay.aaTooManyPaid', { count: st.maxSeq }, '前 ' + st.maxSeq + ' 位已有收款记录，不能再减少人数'), 'warn');
             return;
         }
         a.people = want;
@@ -1620,8 +1621,11 @@
         if (!manual) return;
         var left = round2(Math.max(0, a.total - a.received - a.receivedBalance));
         App.toast(a.mode === '自定义'
-            ? '已按剩余 ' + money(left) + ' 补全 ' + a.shares.length + ' 位待收'
-            : '已生成 ' + a.shares.length + ' 位待收，人均 ' + money(a.shares.length ? a.shares[0].amount : 0));
+            ? T('cashier.pay.aaGeneratedCustom', { amount: money(left), count: a.shares.length },
+                '已按剩余 ' + money(left) + ' 补全 ' + a.shares.length + ' 位待收')
+            : T('cashier.pay.aaGeneratedAverage', {
+                count: a.shares.length, amount: money(a.shares.length ? a.shares[0].amount : 0)
+            }, '已生成 ' + a.shares.length + ' 位待收，人均 ' + money(a.shares.length ? a.shares[0].amount : 0)));
     }
 
     /** 该位是否已收清 */
@@ -1658,13 +1662,17 @@
         var tailBtn = $('aaTailBtn');
         tailBtn.disabled = leftN > 0 || tail <= 0.001 || a.settled || !!a.paying;
         tailBtn.textContent = leftN > 0
-            ? ('还有 ' + leftN + ' 位待收 ' + money(totalLeftShares()))
-            : (tail > 0.001 ? ('收尾差 ' + money(tail) + ' 并结清') : '无尾差可收');
+            ? T('cashier.pay.aaLeftHint', { count: leftN, amount: money(totalLeftShares()) },
+                '还有 ' + leftN + ' 位待收 ' + money(totalLeftShares()))
+            : (tail > 0.001
+                ? T('cashier.pay.aaTail', null, '尾差') + ' ' + money(tail)
+                : T('cashier.pay.aaTailNoTail', null, '无尾差可收'));
 
         $('aaListHint').textContent = allN
-            ? ('已收清 ' + doneN + '/' + allN + ' 位 · ' + (a.mode === '自定义'
-                ? '可逐行改份额，合计 ' + money(shareTotal())
-                : '人均均摊 · 余数补给前几位'))
+            ? T('cashier.pay.aaCollected', { done: doneN, total: allN }, '已收清 ' + doneN + '/' + allN + ' 位') + ' · ' +
+                (a.mode === '自定义'
+                    ? T('cashier.pay.aaCustomHint', { amount: money(shareTotal()) }, '可逐行改份额')
+                    : T('cashier.pay.aaAverageHint', null, '人均均摊'))
             : '';
 
         // 全员状态横幅：只有 AA 各位都收清，整单才算结账完成
@@ -1672,17 +1680,17 @@
         if (allN && allDone && a.remain <= 0.01) {
             bn.hidden = false;
             bn.className = 'aa-banner ok';
-            bn.innerHTML = '✓ AA 各位已全部收清，本单结账完成。';
+            bn.innerHTML = '✓ ' + T('cashier.pay.aaAllClear', null, 'AA 各位已全部收清，本单结账完成。');
         } else if (allN && allDone && a.remain > 0.01) {
             bn.hidden = false;
             bn.className = 'aa-banner warn';
-            bn.innerHTML = 'AA 各位都已收清，仅剩分摊尾差 <b>' + money(tail) +
-                '</b>，点右侧「收尾差并结清」即可结账';
+            bn.innerHTML = T('cashier.pay.aaTailOnly', { amount: money(tail) }, 'AA 各位都已收清，仅剩分摊尾差 ' + money(tail));
         } else if (allN && doneN > 0) {
             bn.hidden = false;
             bn.className = 'aa-banner info';
-            bn.innerHTML = '已收清 ' + doneN + '/' + allN + ' 位，还有 <b>' + leftN +
-                '</b> 位待收 <b>' + money(totalLeftShares()) + '</b>，请逐位收款（各位收清后本单自动结账）';
+            bn.innerHTML = T('cashier.pay.aaPartialBanner', {
+                done: doneN, total: allN, left: leftN, amount: money(totalLeftShares())
+            }, '已收清 ' + doneN + '/' + allN + ' 位，还有 ' + leftN + ' 位待收 ' + money(totalLeftShares()));
         } else {
             bn.hidden = true;
             bn.innerHTML = '';
@@ -1692,13 +1700,12 @@
         var th = $('aaTailHint');
         if (th) {
             if (leftN > 0) {
-                th.innerHTML = '还有 <b>' + leftN + '</b> 位未收清（待收 <b>' + money(totalLeftShares()) +
-                    '</b>），AA 必须逐位收款，各位收清后本单自动结账。';
+                th.innerHTML = T('cashier.pay.aaLeftHint', { count: leftN, amount: money(totalLeftShares()) },
+                    '还有 ' + leftN + ' 位未收清');
             } else if (tail > 0.001) {
-                th.innerHTML = '各位都已收清，仅剩分摊尾差 <b>' + money(tail) +
-                    '</b>，用扫码支付或银行卡一次收清即可结账。';
+                th.innerHTML = T('cashier.pay.aaTailPayHint', { amount: money(tail) }, '各位都已收清，仅剩分摊尾差 ' + money(tail));
             } else {
-                th.innerHTML = 'AA 各位都已收清，本单无尾差。';
+                th.innerHTML = T('cashier.pay.aaNoTailHint', null, 'AA 各位都已收清，本单无尾差。');
             }
         }
 
@@ -1750,7 +1757,7 @@
         var a = state.aa;
         var box = $('aaList');
         if (!a.shares.length) {
-            box.innerHTML = '<div class="aa-empty">还没有待收列表，请设置人数后点「生成待收列表」</div>';
+            box.innerHTML = '<div class="aa-empty">' + T('cashier.pay.aaEmptyList', null, '还没有待收列表，请设置人数后点「生成待收列表」') + '</div>';
             return;
         }
         box.innerHTML = a.shares.map(function (s) {
@@ -1764,10 +1771,11 @@
                 '<span class="r-no">' + s.seq + '</span>' +
                 '<span class="r-name">' + esc(s.name) + '</span>' +
                 amtHtml +
-                '<span class="r-paid">已收 ' + money(s.paid) + '</span>' +
-                '<span class="r-left">' + (done ? '<b class="g">✓ 已收清</b>' : '待收 ' + money(left)) + '</span>' +
+                '<span class="r-paid">' + T('cashier.pay.aaPaid', { amount: money(s.paid) }, '已收 ' + money(s.paid)) + '</span>' +
+                '<span class="r-left">' + (done ? '<b class="g">✓ ' + T('cashier.pay.aaCleared', null, '已收清') + '</b>'
+                    : T('cashier.pay.aaPending', { amount: money(left) }, '待收 ' + money(left))) + '</span>' +
                 '<button class="r-btn" data-seq="' + s.seq + '"' + (done ? ' disabled' : '') + '>' +
-                    (partial ? '补收' : '收款') + '</button>' +
+                    (partial ? T('cashier.pay.aaSupplement', null, '补收') : T('cashier.pay.aaCollect', null, '收款')) + '</button>' +
             '</div>';
         }).join('');
 
@@ -1787,17 +1795,20 @@
 
     function renderAaPays() {
         var a = state.aa;
-        $('aaPayCount').textContent = a.payments.length ? (a.payments.length + ' 笔') : '';
+        $('aaPayCount').textContent = a.payments.length
+            ? T('cashier.pay.aaTransactions', { count: a.payments.length }, a.payments.length + ' 笔') : '';
         var box = $('aaPays');
         if (!a.payments.length) {
-            box.innerHTML = '<div class="aa-empty">暂无收款记录</div>';
+            box.innerHTML = '<div class="aa-empty">' + T('cashier.pay.aaNoRecords', null, '暂无收款记录') + '</div>';
             return;
         }
         box.innerHTML = a.payments.slice().reverse().map(function (p) {
             var t1 = (p.payerName ? esc(p.payerName) + ' · ' : '') + esc(p.method);
             var t2 = [];
-            if (Number(p.balanceUsed) > 0) t2.push('余额抵 ' + money(Number(p.balanceUsed)) + (p.memberName ? '（' + esc(p.memberName) + '）' : ''));
-            if (Number(p.changeAmount) > 0) t2.push('找零 ' + money(Number(p.changeAmount)));
+            if (Number(p.balanceUsed) > 0) t2.push(T('cashier.pay.aaMemberDeduction', {
+                amount: money(Number(p.balanceUsed))
+            }, '余额抵 ' + money(Number(p.balanceUsed))) + (p.memberName ? '（' + esc(p.memberName) + '）' : ''));
+            if (Number(p.changeAmount) > 0) t2.push(T('cashier.pay.change', null, '找零') + ' ' + money(Number(p.changeAmount)));
             t2.push((p.paidAt || '').slice(11, 16));
             return '<div class="aa-pay">' +
                 '<span class="p-seq">' + p.paySeq + '</span>' +
@@ -1813,18 +1824,19 @@
      */
     function aaTailPay() {
         var a = state.aa;
-        if (a.settled) { App.toast('本单已结账', 'warn'); return; }
+        if (a.settled) { App.toast(T('cashier.pay.aaSettled', null, '本单已结账'), 'warn'); return; }
         if (a.paying) return;
 
         var leftN = aaLeftCount();
         if (leftN > 0) {
-            App.toast('还有 ' + leftN + ' 位未收清（待收 ' + money(totalLeftShares()) +
-                '），请逐位收款，不能一键结清', 'warn');
+            App.toast(T('cashier.pay.aaCannotOneClick', {
+                count: leftN, amount: money(totalLeftShares())
+            }, '还有 ' + leftN + ' 位未收清，请逐位收款'), 'warn');
             return;
         }
         var tail = tailDiff();
         if (tail <= 0.001) {
-            App.toast('本单没有尾差，请点各行的「收款」按钮逐位收款', 'warn');
+            App.toast(T('cashier.pay.aaNoTailNeedRows', null, '本单没有尾差，请逐位收款'), 'warn');
             return;
         }
 
@@ -1842,7 +1854,7 @@
                 balanceUsed: 0,
                 memberId: 0,
                 payerSeq: 0,
-                payerName: '尾差',
+                payerName: T('cashier.pay.aaTailName', null, '尾差'),
                 shareAmount: tail,
                 aaPlanTotal: shareTotal(),
                 changeAmount: 0,
@@ -1866,7 +1878,7 @@
         var s = findShare(seq);
         if (!s) return;
         var left = round2(Math.max(0, s.amount - s.paid));
-        if (left <= 0.001) { App.toast('该笔已收清', 'warn'); return; }
+        if (left <= 0.001) { App.toast(T('cashier.pay.aaCleared', null, '已收清'), 'warn'); return; }
 
         a.sheet = {
             seq: seq,
@@ -1908,15 +1920,17 @@
         var sh = state.aa.sheet;
         if (!sh) return;
 
-        $('shTitle').textContent = '第 ' + sh.seq + ' 位 · ' + sh.name + ' 收款';
-        $('shSub').innerHTML = '本笔份额 ' + money(sh.shareAmount) +
-            ' · 本笔待收 <b>' + money(sh.left) + '</b> · 整单剩余 ' + money(state.aa.remain) +
-            (sh.method === '现金' ? '<br>现金按实收到多少记多少，多收部分请自行找零' : '');
+        $('shTitle').textContent = T('cashier.pay.aaPersonTitle', { seq: sh.seq, name: sh.name }, '第 ' + sh.seq + ' 位 · ' + sh.name + ' 收款');
+        $('shSub').innerHTML = T('cashier.pay.aaShareLabel', {
+            share: money(sh.shareAmount), left: money(sh.left), remain: money(state.aa.remain)
+        }, '本笔份额 ' + money(sh.shareAmount) + ' · 本笔待收 ' + money(sh.left) +
+            ' · 整单剩余 ' + money(state.aa.remain)) +
+            (sh.method === '现金' ? '<br>' + T('cashier.pay.aaCashHint', null, '现金按实收记账') : '');
 
         $('shMethods').innerHTML = AA_METHODS.map(function (m) {
             return '<div class="sh-m' + (m.key === sh.method ? ' on' : '') + '" data-m="' + m.key + '">' +
                 '<div class="m-ic" style="color:' + m.color + '">' + m.icon + '</div>' +
-                '<div class="m-nm">' + m.key + '</div>' +
+                '<div class="m-nm">' + T('cashier.pay.' + ({'现金':'payCash','扫码支付':'payScan','银行卡':'payCard','会员余额':'payMember'}[m.key] || 'customMethod'), null, m.key) + '</div>' +
             '</div>';
         }).join('');
         $('shMethods').querySelectorAll('.sh-m').forEach(function (el) {
@@ -1934,14 +1948,16 @@
 
         $('shMember').hidden = sh.method !== '会员余额';
 
-        $('shAmtLabel').textContent = sh.method === '会员余额' ? '本次抵扣金额' : '本次收款金额';
+        $('shAmtLabel').textContent = sh.method === '会员余额'
+            ? T('cashier.pay.aaBalanceAmount', null, '本次抵扣金额')
+            : T('cashier.pay.aaPayAmount', null, '本次收款金额');
         renderSheetAmount();
 
         var cap = sheetCap();
         var chips = [
-            { label: '本笔待收 ' + cap.toFixed(2), val: String(cap) },
-            { label: '整单剩余 ' + state.aa.remain.toFixed(2), val: String(state.aa.remain) },
-            { label: '清空', val: '' }
+            { label: T('cashier.pay.aaCurrentDue', { amount: cap.toFixed(2) }, '本笔待收 ' + cap.toFixed(2)), val: String(cap) },
+            { label: T('cashier.pay.aaOrderRemain', { amount: state.aa.remain.toFixed(2) }, '整单剩余 ' + state.aa.remain.toFixed(2)), val: String(state.aa.remain) },
+            { label: T('cashier.pay.clearAmount', null, '清空'), val: '' }
         ];
         $('shQuick').innerHTML = chips.map(function (c, i) {
             return '<button data-i="' + i + '">' + c.label + '</button>';
@@ -1951,7 +1967,9 @@
         });
 
         var ok = $('shOk');
-        if (ok) ok.textContent = sh.method === '会员余额' ? '确认抵扣' : '确认收款';
+        if (ok) ok.textContent = sh.method === '会员余额'
+            ? T('cashier.pay.aaConfirmDeduct', null, '确认抵扣')
+            : T('cashier.pay.confirmPay', null, '确认收款');
     }
 
     function renderSheetAmount() {
@@ -1988,10 +2006,10 @@
 
     function shLookupMember() {
         var phone = ($('shPhone').value || '').trim();
-        if (!phone) { App.toast('请输入会员手机号', 'warn'); return; }
+        if (!phone) { App.toast(T('cashier.pay.enterMemberPhone', null, '请输入会员手机号'), 'warn'); return; }
         state.lookupFor = 'sheet';
         $('shMemberInfo').hidden = false;
-        $('shMemberInfo').textContent = '查询中…';
+        $('shMemberInfo').textContent = T('cashier.pay.searching', null, '查询中…');
         App.post({ action: 'memberLookup', data: { phone: phone, operatorNo: App.operatorNo() } });
     }
 
@@ -2002,7 +2020,7 @@
         if (!sh) return;
 
         if (!res.success || !(res.members || []).length) {
-            box.innerHTML = '<span style="color:#dc2626">' + esc(res.message || '未找到会员') + '</span>';
+            box.innerHTML = '<span style="color:#dc2626">' + esc(res.message || T('cashier.pay.memberNotFound', null, '未找到会员')) + '</span>';
             return;
         }
         // 多条命中时取第一条（AA 场景下用余额支付的一般就是本人卡）
@@ -2014,7 +2032,8 @@
         box.innerHTML = '<div class="mi-row"><span><b>' + esc(m.name) + '</b> <i style="color:#9ca3af;font-style:normal">' +
             esc(m.level || '') + '</i></span><button class="mi-del" onclick="shClearMember()">移除</button></div>' +
             '<div class="mi-row" style="margin-top:4px"><span>可用余额</span><span class="mi-bal">' + money(m.balance) + '</span></div>';
-        App.toast('已选择会员 ' + m.name + (canUse > 0 ? '，抵扣 ' + money(canUse) : '（余额不足）'));
+        App.toast(T('cashier.pay.memberSelected', null, '已选择会员') + ' ' + m.name +
+            (canUse > 0 ? '，' + T('cashier.pay.aaBalanceAmount', null, '抵扣') + ' ' + money(canUse) : ''));
     }
 
     function shClearMember() {
@@ -2029,18 +2048,19 @@
         if (!sh || state.aa.paying) return;
 
         var amt = round2(parseFloat(sh.input) || 0);
-        if (amt <= 0) { App.toast('请输入收款金额', 'warn'); return; }
+        if (amt <= 0) { App.toast(T('cashier.pay.aaAmountRequired', null, '请输入收款金额'), 'warn'); return; }
 
         var cap = sheetCap();
         if (amt > cap + 0.001) {
-            App.toast('超过本笔待收 ' + money(cap) + '，请先收清本笔再收下一笔', 'warn');
+            App.toast(T('cashier.pay.aaOverCap', { amount: money(cap) }, '超过本笔待收 ' + money(cap)), 'warn');
             return;
         }
 
         if (sh.method === '会员余额') {
-            if (!sh.member) { App.toast('请先查询并选择会员', 'warn'); return; }
+            if (!sh.member) { App.toast(T('cashier.pay.aaSelectMember', null, '请先查询并选择会员'), 'warn'); return; }
             if (amt > Number(sh.member.balance) + 0.001) {
-                App.toast('会员余额不足（可用 ' + money(sh.member.balance) + '）', 'warn');
+                App.toast(T('cashier.pay.aaMemberInsufficient', { amount: money(sh.member.balance) },
+                    '会员余额不足（可用 ' + money(sh.member.balance) + '）'), 'warn');
                 return;
             }
         }
