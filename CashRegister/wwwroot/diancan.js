@@ -533,13 +533,13 @@
                 if (Number(it.orderId) > 0) orderIds[Number(it.orderId)] = 1;
             });
             if (Object.keys(orderIds).length > 1) {
-                App.toast('一次催菜只能选择同一订单的菜品，请分开操作', 'warn');
+                App.toast(T('cashier.dining.crossOrderRush', null, '一次催菜只能选择同一订单的菜品，请分开操作'), 'warn');
                 return;
             }
             var orderId = Number(Object.keys(orderIds)[0] || 0)
                 || (state.order ? Number(state.order.id) : Number(state.table.orderId || 0));
             if (orderId <= 0) {
-                App.toast('订单信息未加载完成，请稍后重试', 'warn');
+                App.toast(T('cashier.dining.orderNotLoaded', null, '订单信息未加载完成，请稍后重试'), 'warn');
                 return;
             }
             var split = window.IdempotencyCore.partitionRushSelection(list);
@@ -628,7 +628,8 @@
 
         if (batch.kds.inflight || batch.evt.inflight) return;
         if (batch.kds.pending || batch.evt.pending) {
-            App.toast((d.message || '催菜提交失败') + '，可重试失败分区', 'warn');
+            App.toast(T('cashier.dining.rushRetry', { message: d.message || T('cashier.dining.rushFailed', null, '催菜失败') },
+                (d.message || '催菜提交失败') + '，可重试失败分区'), 'warn');
             return;
         }
         finishRushBatch();
@@ -644,11 +645,11 @@
         var ok = (batch.kds.status === 'success' ? 1 : 0) + (batch.evt.status === 'success' ? 1 : 0);
         var total = (batch.kds.status !== 'skipped' ? 1 : 0) + (batch.evt.status !== 'skipped' ? 1 : 0);
         if (ok === total && total > 0) {
-            App.toast('催菜成功', 'success');
+            App.toast(T('cashier.dining.rushSuccess', null, '催菜成功'), 'success');
         } else if (ok > 0) {
-            App.toast('部分催菜成功，失败分区请重新操作', 'warn');
+            App.toast(T('cashier.dining.rushPartial', null, '部分催菜成功，失败分区请重新操作'), 'warn');
         } else {
-            App.toast('催菜失败', 'error');
+            App.toast(T('cashier.dining.rushFailed', null, '催菜失败'), 'error');
         }
         if (ok > 0) reloadOrderDetail();
     }
@@ -659,21 +660,22 @@
         var list = selectedItems();
         if (!list.length) return;
         if (state.rushBatch) {
-            App.toast('催菜正在处理，请等待当前批次完成后再退菜', 'warn');
+            App.toast(T('cashier.dining.rushBlocksReturn', null, '催菜正在处理，请等待当前批次完成后再退菜'), 'warn');
             return;
         }
         var total = 0;
         list.forEach(function (it) { total += returnableQty(it); });
-        if (total <= 0) { App.toast('选中的菜品已全部退完或已上桌，不能退菜', 'warn'); return; }
+        if (total <= 0) { App.toast(T('cashier.dining.allReturned', null, '选中的菜品已全部退完或已上桌，不能退菜'), 'warn'); return; }
         var names = returnSummary(list);
         if (!noReturnPwdNeeded()) {
-            askReturnPwd('将退掉：' + names + '\n请输入退菜密码授权', '', function (pwd) {
+            askReturnPwd(T('cashier.dining.returnPrompt', { items: names }, '将退掉：' + names + '\n请输入退菜密码授权'), '', function (pwd) {
                 doReturnItems(list, pwd);
             });
             return;
         }
-        askConfirm('确认退菜',
-            '将退掉：' + names + '\n退菜会冲减订单金额与后厨票，操作不可撤销。',
+        askConfirm(T('cashier.dining.confirmReturn', null, '确认退菜'),
+            T('cashier.dining.returnWarning', { items: names },
+                '将退掉：' + names + '\n退菜会冲减订单金额与后厨票，操作不可撤销。'),
             function () { doReturnItems(list, ''); });
     }
 
@@ -709,8 +711,10 @@
     function pickTable(mode) {
         $('moreMenu').hidden = true;
         state.pickMode = mode;
-        $('pickTitle').textContent = mode === 'move' ? '转台：选择目标空闲桌台' : '并台：选择要并入的桌台（用餐中）';
-        $('pickList').innerHTML = '<div class="pick-empty">正在读取桌台…</div>';
+        $('pickTitle').textContent = mode === 'move'
+            ? T('cashier.dining.moveTitle', null, '转台：选择目标空闲桌台')
+            : T('cashier.dining.mergeTitle', null, '并台：选择要并入的桌台（用餐中）');
+        $('pickList').innerHTML = '<div class="pick-empty">' + T('cashier.dining.loadingTables', null, '正在读取桌台…') + '</div>';
         $('pickMask').hidden = false;
         App.post({ action: 'loadTables' });
     }
@@ -728,7 +732,9 @@
                     esc(t.tableNo) + (t.area ? '<br><span class="pick-sub">' + esc(t.area) + '</span>' : '') +
                 '</div>';
             }).join('')
-            : '<div class="pick-empty">' + (state.pickMode === 'move' ? '没有空闲桌台' : '没有可并入的用餐中桌台') + '</div>';
+            : '<div class="pick-empty">' + (state.pickMode === 'move'
+                ? T('cashier.dining.noIdleTables', null, '没有空闲桌台')
+                : T('cashier.dining.noDiningTables', null, '没有可并入的用餐中桌台')) + '</div>';
     }
 
     function chooseTable(toId) {
@@ -742,17 +748,23 @@
             action: isMove ? 'moveTable' : 'mergeTable',
             data: { fromId: fromId, toId: toId, operatorNo: App.operatorNo ? App.operatorNo() : '', device: '收银机' }
         });
-        App.toast(isMove ? '正在转台…' : '正在并台…', 'info', 1200);
+        App.toast(isMove ? T('cashier.dining.moving', null, '正在转台…') : T('cashier.dining.merging', null, '正在并台…'), 'info', 1200);
     }
 
     function cancelOrder() {
         $('moreMenu').hidden = true;
         var no = (state.order && state.order.orderNo) || '';
-        if (!state.order || !state.order.id) { App.toast('没有进行中的订单', 'warn'); return; }
+        if (!state.order || !state.order.id) { App.toast(T('cashier.dining.noActiveOrder', null, '没有进行中的订单'), 'warn'); return; }
         var quick = isQuickMode();
-        askConfirm(quick ? '确认取消订单' : '确认撤台',
-            '订单 #' + no + ' 将整单作废，菜品、后厨票和取餐队列一并撤销。'
-                + (quick ? '' : '\n桌台将释放为空闲。') + '\n操作不可撤销。',
+        askConfirm(quick
+                ? T('cashier.dining.cancelOrderTitle', null, '确认取消订单')
+                : T('cashier.dining.cancelTableTitle', null, '确认撤台'),
+            T('cashier.dining.cancelWarning', {
+                number: no,
+                table: quick ? '' : T('cashier.dining.releaseTable', null, '\n桌台将释放为空闲。'),
+                irreversible: T('cashier.dining.irreversibleLine', null, '\n操作不可撤销。')
+            }, '订单 #' + no + ' 将整单作废，菜品、后厨票和取餐队列一并撤销。'
+                + (quick ? '' : '\n桌台将释放为空闲。') + '\n操作不可撤销。'),
             function () {
                 state.lastAction = 'cancelTableOrder';
                 App.post({
@@ -770,9 +782,9 @@
     function printPrebill() {
         $('moreMenu').hidden = true;
         var r = buildGuestReceipt();
-        if (!r.items.length) { App.toast('还没有已下单的菜品，无法打印预结单', 'warn'); return; }
+        if (!r.items.length) { App.toast(T('cashier.dining.noPrebillItems', null, '还没有已下单的菜品，无法打印预结单'), 'warn'); return; }
         r.docType = 'prebill';
-        r.title = '预结单';
+        r.title = T('cashier.dining.prebillTitle', null, '预结单');
         r.settled = false;
         state.printSilent = false;
         App.post({ action: 'printReceipt', data: r });
@@ -830,7 +842,7 @@
         var pwd = ($('pwdInput').value || '').trim();
         if (!/^\d{4,8}$/.test(pwd)) {
             var errEl = $('pwdErr');
-            errEl.textContent = '请输入 4-8 位数字退菜密码';
+            errEl.textContent = T('cashier.dining.invalidReturnPassword', null, '请输入 4-8 位数字退菜密码');
             errEl.hidden = false;
             return;
         }
@@ -1430,7 +1442,9 @@
         state.specEditKey = (mode === 'edit' && item) ? cartKey(item) : null;
         $('specItemName').textContent = p.name;
         $('specInput').value = '';
-        $('specOkBtn').textContent = mode === 'edit' ? '保存修改' : '加入待下单';
+        $('specOkBtn').textContent = mode === 'edit'
+            ? T('cashier.dining.saveChanges', null, '保存修改')
+            : T('cashier.dining.add', null, '加入待下单');
         renderSpecPick();
         $('specMask').hidden = false;
     }
@@ -1440,7 +1454,7 @@
         for (var i = 0; i < state.cart.length; i++) {
             if (cartKey(state.cart[i]) !== key) continue;
             var p = menuOf(state.cart[i].productId);
-            if (!p) { App.toast('菜品已下架，无法修改做法', 'warn'); return; }
+            if (!p) { App.toast(T('cashier.dining.dishUnavailable', null, '菜品已下架，无法修改做法'), 'warn'); return; }
             openSpecPick(p, 'edit', state.cart[i]);
             return;
         }
@@ -1456,9 +1470,11 @@
             return '<button class="' + cls + '" data-kind="' + kind + '" data-g="' + g.id + '" data-i="' + it.id + '">' +
                 esc(it.name) + (d ? (d > 0 ? ' +' + d : ' ' + d) : '') + '</button>';
         }).join('');
-        var tag = g.multi ? '可多选' : (g.required ? '必选' : '可选');
-        if (g.minSel || g.maxSel) tag += '（' + (g.minSel || 0) + '~' + (g.maxSel || '不限') + '）';
-        if (kind === 'spec' && g.inSku) tag += ' · 决定价格';
+        var tag = g.multi ? T('cashier.dining.multiSelect', null, '可多选')
+            : (g.required ? T('cashier.dining.required', null, '必选') : T('cashier.dining.optional', null, '可选'));
+        if (g.minSel || g.maxSel) tag += '（' + (g.minSel || 0) + '~' +
+            (g.maxSel || T('cashier.dining.unlimited', null, '不限')) + '）';
+        if (kind === 'spec' && g.inSku) tag += ' · ' + T('cashier.dining.priceDetermining', null, '决定价格');
         return '<div class="size-group' + (kind === 'addon' ? ' addon' : '') + '"><div class="size-gname">' +
             esc(g.name) + '<span class="size-req">' + tag + '</span></div>' +
             '<div class="size-opts">' + opts + '</div></div>';
@@ -1537,14 +1553,16 @@
 
     function updateSpecSummary() {
         var sp = state.specPick, r = specPickResult();
-        var txt = '单价 ' + money(r.total);
+        var txt = T('cashier.dining.unitPrice', { amount: money(r.total) }, '单价 ' + money(r.total));
         if (r.sku) {
             txt += '（' + esc(r.sku.name) + '）';
-            if (r.sku.useStock) txt += ' · 库存 ' + r.sku.stockQty;
+            if (r.sku.useStock) txt += ' · ' + T('cashier.dining.stockCount', { count: r.sku.stockQty }, '库存 ' + r.sku.stockQty);
         } else if (sp.product.skuMode) {
-            txt += '（未匹配到组合价，暂按菜品价）';
+            txt += '（' + T('cashier.dining.comboPriceUnmatched', null, '未匹配到组合价，暂按菜品价') + '）';
         }
-        if (r.extra) txt += '（含加价 ' + (r.extra > 0 ? '+' : '') + money(r.extra) + '）';
+        if (r.extra) txt += '（' + T('cashier.dining.includedExtra', {
+            amount: (r.extra > 0 ? '+' : '') + money(r.extra)
+        }, '含加价 ' + (r.extra > 0 ? '+' : '') + money(r.extra)) + '）';
         var all = r.specNames.concat(r.addonNames).concat(state.specTags);
         if (all.length) txt += ' · ' + esc(all.join('·'));
         $('specSummary').innerHTML = txt;
@@ -1655,9 +1673,13 @@
                 var ep = Number(it.extraPrice) || 0;
                 return '<button class="size-opt' + (on ? ' on' : '') + (it.soldout ? ' off' : '') +
                     '" data-g="' + g.id + '" data-i="' + it.id + '"' + (it.soldout ? ' disabled' : '') + '>' +
-                    esc(it.name) + (ep ? (ep > 0 ? ' +' + ep : ' ' + ep) : '') + (it.soldout ? '（估清）' : '') + '</button>';
+                    esc(it.name) + (ep ? (ep > 0 ? ' +' + ep : ' ' + ep) : '') +
+                    (it.soldout ? '（' + T('cashier.dining.soldoutManual', null, '估清') + '）' : '') + '</button>';
             }).join('');
-            var tag = (g.required ? '必选 ' + g.pickCount + ' 样' : '最多 ' + g.pickCount + ' 样') + ' · 已选 ' + sel.length;
+            var tag = (g.required
+                ? T('cashier.dining.requiredCount', { count: g.pickCount }, '必选 ' + g.pickCount + ' 样')
+                : T('cashier.dining.upTo', { count: g.pickCount }, '最多 ' + g.pickCount + ' 样')) +
+                ' · ' + T('cashier.dining.selectedCount', { count: sel.length }, '已选 ' + sel.length);
             return '<div class="size-group"><div class="size-gname">' + esc(g.name) +
                 '<span class="size-req">' + tag + '</span></div><div class="size-opts">' + opts + '</div></div>';
         }).join('');
@@ -1675,7 +1697,7 @@
         var i = sel.indexOf(iid);
         if (i >= 0) sel.splice(i, 1);
         else {
-            if (sel.length >= g.pickCount) { App.toast('「' + g.name + '」最多选 ' + g.pickCount + ' 样', 'warn'); return; }
+            if (sel.length >= g.pickCount) { App.toast(T('cashier.dining.upTo', { count: g.pickCount }, '最多选 ' + g.pickCount + ' 样'), 'warn'); return; }
             sel.push(iid);
         }
         state.comboPick.sel[gid] = sel;
@@ -1684,8 +1706,10 @@
 
     function updateComboSummary() {
         var r = comboPickResult();
-        $('comboSummary').innerHTML = '单价 ' + money(r.total) +
-            (r.extra ? '（含换购加价 ' + (r.extra > 0 ? '+' : '') + money(r.extra) + '）' : '') +
+        $('comboSummary').innerHTML = T('cashier.dining.unitPrice', { amount: money(r.total) }, '单价 ' + money(r.total)) +
+            (r.extra ? '（' + T('cashier.dining.includedExtra', {
+                amount: (r.extra > 0 ? '+' : '') + money(r.extra)
+            }, '含换购加价 ' + (r.extra > 0 ? '+' : '') + money(r.extra)) + '）' : '') +
             (r.names.length ? ' · ' + esc(r.names.join('、')) : '');
     }
 
@@ -1693,23 +1717,24 @@
         var c = state.comboPick.combo;
         var miss = c.groups.filter(function (g) { return g.required && (state.comboPick.sel[g.id] || []).length !== g.pickCount; });
         if (miss.length) {
-            App.toast('「' + miss[0].name + '」要选 ' + miss[0].pickCount + ' 样', 'warn');
+            App.toast(T('cashier.dining.mustSelectCount', { name: miss[0].name, count: miss[0].pickCount },
+                '「' + miss[0].name + '」要选 ' + miss[0].pickCount + ' 样'), 'warn');
             return;
         }
         var r = comboPickResult();
-        if (!r.itemIds.length) { App.toast('请先选菜', 'warn'); return; }
+        if (!r.itemIds.length) { App.toast(T('cashier.dining.pleaseSelectDish', null, '请先选菜'), 'warn'); return; }
         addComboToCart(c, r);
         closeModal('comboMask');
     }
 
     /** 套餐入购物车：明细上只留「套餐」一行，价格=套餐价+换购加价，选菜清单进 spec 便于核对 */
     function addComboToCart(c, r) {
-        var spec = '含：' + r.names.join('/');
+        var spec = T('cashier.dining.comboIncluded', { items: r.names.join('/') }, '含：' + r.names.join('/'));
         var key = cartKey({ comboId: c.id, spec: spec });
         var exist = state.cart.filter(function (x) { return cartKey(x) === key; })[0];
         if (exist) exist.qty++;
         else state.cart.push({
-            productId: 0, comboId: c.id, name: '套餐·' + c.name,
+            productId: 0, comboId: c.id, name: T('cashier.dining.combo', null, '套餐') + '·' + c.name,
             price: r.total, qty: 1, spec: spec, comboPicks: r.itemIds,
             taxRate: 0, taxType: ''
         });
