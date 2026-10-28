@@ -2,15 +2,15 @@
   <view class="license-page">
     <view class="topbar">
       <view class="back" @click="goBack">‹</view>
-      <text class="title">授权中心</text>
-      <view class="refresh" @click="loadData">{{ loading ? '刷新中' : '刷新' }}</view>
+      <text class="title">{{ $t('boss.license.title') }}</text>
+      <view class="refresh" @click="loadData">{{ loading ? $t('boss.license.refreshing') : $t('boss.license.refresh') }}</view>
     </view>
 
     <scroll-view scroll-y class="body">
       <view v-if="error" class="error-card">
-        <text class="err-title">授权状态读取失败</text>
+        <text class="err-title">{{ $t('boss.license.loadFailed') }}</text>
         <text class="err-sub">{{ error }}</text>
-        <button class="retry" @click="loadData">重试</button>
+        <button class="retry" @click="loadData">{{ $t('boss.license.retry') }}</button>
       </view>
 
       <template v-else>
@@ -22,14 +22,14 @@
           </view>
           <view v-if="baseDays !== null" class="days">
             <text class="days-num">{{ baseDays }}</text>
-            <text class="days-label">天</text>
+            <text class="days-label">{{ $t('boss.license.days') }}</text>
           </view>
         </view>
 
         <view class="section">
           <view class="section-head">
-            <text class="section-title">授权权益</text>
-            <text class="section-sub">点数按已激活设备计算</text>
+            <text class="section-title">{{ $t('boss.license.entitlements') }}</text>
+            <text class="section-sub">{{ $t('boss.license.seatHint') }}</text>
           </view>
           <view class="ent-list">
             <view class="ent-row" v-for="e in entitlements" :key="e.code">
@@ -39,42 +39,42 @@
               </view>
               <text class="ent-status" :class="e.statusClass">{{ e.statusText }}</text>
             </view>
-            <view class="empty" v-if="!entitlements.length">尚未导入有效许可证</view>
+            <view class="empty" v-if="!entitlements.length">{{ $t('boss.license.noLicense') }}</view>
           </view>
         </view>
 
         <view class="section" v-if="diagnostics">
           <view class="section-head">
-            <text class="section-title">安装信息</text>
-            <text class="section-sub">{{ diagnostics.deploymentMode === 'offline' ? '离线部署' : '在线部署' }}</text>
+            <text class="section-title">{{ $t('boss.license.installInfo') }}</text>
+            <text class="section-sub">{{ diagnostics.deploymentMode === 'offline' ? $t('boss.license.offlineDeploy') : $t('boss.license.onlineDeploy') }}</text>
           </view>
-          <view class="kv"><text>安装 ID</text><text class="mono">{{ diagnostics.installationId || '在线门店无需填写' }}</text></view>
-          <view class="kv"><text>授权作用域</text><text class="mono">{{ diagnostics.scope }}</text></view>
-          <view class="kv"><text>强制验权</text><text>{{ diagnostics.enforcementEnabled ? '已开启' : '未开启' }}</text></view>
-          <view class="copy" v-if="diagnostics.installationId" @click="copyInstallationId">复制安装 ID</view>
+          <view class="kv"><text>{{ $t('boss.license.installId') }}</text><text class="mono">{{ diagnostics.installationId || $t('boss.license.onlineNoInstallId') }}</text></view>
+          <view class="kv"><text>{{ $t('boss.license.scope') }}</text><text class="mono">{{ diagnostics.scope }}</text></view>
+          <view class="kv"><text>{{ $t('boss.license.enforcement') }}</text><text>{{ diagnostics.enforcementEnabled ? $t('boss.license.enabled') : $t('boss.license.disabled') }}</text></view>
+          <view class="copy" v-if="diagnostics.installationId" @click="copyInstallationId">{{ $t('boss.license.copyInstallId') }}</view>
         </view>
 
         <view class="section" v-if="diagnostics && diagnostics.deploymentMode === 'cloud'">
           <view class="section-head">
-            <text class="section-title">在线授权租约</text>
+            <text class="section-title">{{ $t('boss.license.rentalTitle') }}</text>
             <text class="section-sub">{{ rentalStatusText }}</text>
           </view>
-          <view class="kv"><text>最近续约</text><text>{{ rental.issuedAt || '—' }}</text></view>
-          <view class="kv"><text>租约到期</text><text>{{ rental.expiresAt || '—' }}</text></view>
-          <view class="kv"><text>宽限截止</text><text>{{ rental.graceUntil || '—' }}</text></view>
+          <view class="kv"><text>{{ $t('boss.license.lastRenew') }}</text><text>{{ rental.issuedAt || '—' }}</text></view>
+          <view class="kv"><text>{{ $t('boss.license.rentalExpires') }}</text><text>{{ rental.expiresAt || '—' }}</text></view>
+          <view class="kv"><text>{{ $t('boss.license.graceUntil') }}</text><text>{{ rental.graceUntil || '—' }}</text></view>
           <button class="import-btn" :disabled="renewing" @click="renewRental">
-            {{ renewing ? '续约中…' : '立即续约' }}
+            {{ renewing ? $t('boss.license.renewing') : $t('boss.license.renewNow') }}
           </button>
         </view>
 
         <view class="section">
           <view class="section-head">
-            <text class="section-title">设备点位</text>
-            <text class="section-sub">平板和 KDS 永久点位</text>
+            <text class="section-title">{{ $t('boss.license.deviceTitle') }}</text>
+            <text class="section-sub">{{ $t('boss.license.deviceHint') }}</text>
           </view>
           <view class="seat-grid">
             <view class="seat-card">
-              <text class="seat-title">平板端</text>
+              <text class="seat-title">{{ $t('boss.license.tablet') }}</text>
               <text class="seat-num">{{ usedSeats.tablet_seat || 0 }}<text class="seat-total"> / {{ quantity('tablet_seat') }}</text></text>
             </view>
             <view class="seat-card">
@@ -89,37 +89,37 @@
                 <text class="device-sub">{{ deviceType(d.type) }} · {{ d.code }}</text>
               </view>
               <view class="device-actions">
-                <text class="device-status">{{ d.assignmentStatus || d.status }}</text>
-                <text class="release" v-if="d.assignmentId" @click="releaseDevice(d)">释放</text>
+                <text class="device-status">{{ deviceStatusLabel(d.assignmentStatus || d.status) }}</text>
+                <text class="release" v-if="d.assignmentId" @click="releaseDevice(d)">{{ $t('boss.license.release') }}</text>
               </view>
             </view>
-            <view class="empty" v-if="!devices.length">暂无已登记设备</view>
+            <view class="empty" v-if="!devices.length">{{ $t('boss.license.noDevices') }}</view>
           </view>
         </view>
 
         <view class="section" v-if="diagnostics && diagnostics.deploymentMode === 'offline'">
           <view class="section-head">
-            <text class="section-title">导入离线许可证</text>
-            <text class="section-sub">基础 / 续费 / 吊销文件</text>
+            <text class="section-title">{{ $t('boss.license.offlineImport') }}</text>
+            <text class="section-sub">{{ $t('boss.license.offlineHelp') }}</text>
           </view>
           <button class="import-btn" :disabled="requestingCode" @click="copyRequestCode">
-            {{ requestingCode ? '生成中…' : '生成安装/续费申请码' }}
+            {{ requestingCode ? $t('boss.license.requestingCode') : $t('boss.license.requestCode') }}
           </button>
           <!-- #ifdef H5 -->
           <label class="file-pick">
             <input type="file" accept=".lic,.json,application/json" @change="onFilePicked" />
-            <text>选择许可证文件</text>
+            <text>{{ $t('boss.license.chooseFile') }}</text>
           </label>
           <!-- #endif -->
           <textarea v-model="manualLicense" class="license-input" maxlength="-1"
-            placeholder="也可以粘贴许可证 JSON" />
+            :placeholder="$t('boss.license.jsonPlaceholder')" />
           <button class="import-btn" :disabled="importing || !manualLicense.trim()" @click="importLicense">
-            {{ importing ? '导入中…' : '导入许可证' }}
+            {{ importing ? $t('boss.license.importing') : $t('boss.license.import') }}
           </button>
         </view>
 
         <view class="foot-note">
-          许可证由厂商签发。任何提示“免费解锁”“修改 JSON 延期”的方式均无效。
+          {{ $t('boss.license.footnote') }}
         </view>
       </template>
     </scroll-view>
@@ -130,11 +130,11 @@
 import { boss } from '@/api/boss.js'
 
 const ENTITLEMENT_NAME = {
-  'base.trial': '软件试用',
-  'base.lifetime': '软件终身版',
-  scan_order: '扫码点餐',
-  tablet_seat: '平板端点位',
-  kds_seat: 'KDS 点位'
+  'base.trial': 'entTrial',
+  'base.lifetime': 'entLifetime',
+  scan_order: 'entScan',
+  tablet_seat: 'entTablet',
+  kds_seat: 'entKds'
 }
 
 export default {
@@ -153,23 +153,28 @@ export default {
   computed: {
     status() { return (this.summary && this.summary.status) || 'not_activated' },
     statusText() {
-      return {
-        not_activated: '尚未激活',
-        active: '授权正常',
-        grace: '已进入宽限期',
-        expired: '授权已到期',
-        suspended: '授权已暂停',
-        revoked: '授权已撤销'
-      }[this.status] || this.status
+      const keys = {
+        not_activated: 'statusNotActivated',
+        active: 'statusActive',
+        grace: 'statusGrace',
+        expired: 'statusExpired',
+        suspended: 'statusSuspended',
+        revoked: 'statusRevoked'
+      }
+      return keys[this.status] ? this.$t('boss.license.' + keys[this.status]) : this.status
     },
     statusClass() { return this.status === 'active' ? 'ok' : (this.status === 'grace' ? 'warn' : 'bad') },
     source() { return (this.summary && this.summary.entitlements) || {} },
     softwareLabel() {
-      if (this.source['base.lifetime']) return '终身版'
-      if (this.source['base.trial']) return '7 天试用版'
-      return '未导入基础授权'
+      if (this.source['base.lifetime']) return this.$t('boss.license.softwareLifetime')
+      if (this.source['base.trial']) return this.$t('boss.license.softwareTrial')
+      return this.$t('boss.license.softwareNone')
     },
-    modeLabel() { return this.diagnostics && this.diagnostics.deploymentMode === 'offline' ? '离线版' : '在线版' },
+    modeLabel() {
+      return this.diagnostics && this.diagnostics.deploymentMode === 'offline'
+        ? this.$t('boss.license.modeOffline')
+        : this.$t('boss.license.modeOnline')
+    },
     baseDays() {
       const e = this.source['base.trial']
       return e ? this.daysLeft(e.validUntil) : null
@@ -178,21 +183,25 @@ export default {
     devices() { return (this.diagnostics && this.diagnostics.devices) || [] },
     rental() { return (this.summary && this.summary.rental) || {} },
     rentalStatusText() {
-      return {
-        active: '租约有效',
-        grace: '断网宽限期',
-        pending: '尚未生效',
-        expired: '租约已过期'
-      }[this.rental.status] || '尚未续约'
+      const keys = {
+        active: 'rentalActive',
+        grace: 'rentalGrace',
+        pending: 'rentalPending',
+        expired: 'rentalExpired'
+      }
+      return keys[this.rental.status] ? this.$t('boss.license.' + keys[this.rental.status]) : this.$t('boss.license.rentalNone')
     },
     entitlements() {
       return Object.keys(this.source).map((code) => {
         const e = this.source[code]
         return {
           code,
-          name: ENTITLEMENT_NAME[code] || code,
-          detail: code === 'scan_order' ? (e.validUntil ? '到期 ' + e.validUntil : '年度权益') :
-            (code.endsWith('_seat') ? '永久 · ' + (e.quantity || 0) + ' 个' : '永久授权'),
+          name: ENTITLEMENT_NAME[code] ? this.$t('boss.license.' + ENTITLEMENT_NAME[code]) : code,
+          detail: code === 'scan_order'
+            ? (e.validUntil ? this.$t('boss.license.expiresAtDetail', { date: e.validUntil }) : this.$t('boss.license.annualEntitlement'))
+            : (code.endsWith('_seat')
+              ? this.$t('boss.license.permanentQuantity', { count: e.quantity || 0 })
+              : this.$t('boss.license.permanentLicense')),
           statusText: this.entStatusText(e.status),
           statusClass: e.status === 'active' ? 'ok' : (e.status === 'grace' ? 'warn' : 'bad')
         }
@@ -216,7 +225,7 @@ export default {
         this.summary = summary || null
         this.diagnostics = diagnostics || null
       } catch (e) {
-        this.error = (e && (e.message || e.errorCode)) || '请检查登录状态和后端连接'
+        this.error = (e && (e.message || e.errorCode)) || this.$t('boss.license.loginConnectionError')
       } finally {
         this.loading = false
       }
@@ -231,24 +240,45 @@ export default {
       return (this.source[code] && this.source[code].quantity) || 0
     },
     entStatusText(status) {
-      return { active: '有效', grace: '宽限期', expired: '已到期', revoked: '已撤销', suspended: '已暂停' }[status] || status
+      const keys = {
+        active: 'entActive',
+        grace: 'entGrace',
+        expired: 'entExpired',
+        revoked: 'entRevoked',
+        suspended: 'entSuspended'
+      }
+      return keys[status] ? this.$t('boss.license.' + keys[status]) : status
     },
-    deviceType(type) { return { tablet: '平板端', kds: 'KDS', cashier: '收银端' }[type] || type },
+    deviceStatusLabel(status) {
+      const keys = {
+        active: 'deviceAssigned',
+        assigned: 'deviceAssigned',
+        inactive: 'deviceUnassigned',
+        unassigned: 'deviceUnassigned',
+        已分配: 'deviceAssigned',
+        未分配: 'deviceUnassigned'
+      }
+      return keys[status] ? this.$t('boss.license.' + keys[status]) : status
+    },
+    deviceType(type) {
+      const keys = { tablet: 'deviceTablet', kds: 'deviceKds', cashier: 'deviceCashier' }
+      return keys[type] ? this.$t('boss.license.' + keys[type]) : type
+    },
     copyInstallationId() {
       uni.setClipboardData({ data: this.diagnostics.installationId })
     },
     releaseDevice(device) {
       uni.showModal({
-        title: '释放设备点位',
-        content: '释放后该设备将不能继续使用对应权益，确定继续？',
+        title: this.$t('boss.license.releaseTitle'),
+        content: this.$t('boss.license.releaseConfirm'),
         success: async ({ confirm }) => {
           if (!confirm) return
           try {
             await boss.licenseDeviceRelease(device.assignmentId)
-            uni.showToast({ title: '点位已释放', icon: 'none' })
+            uni.showToast({ title: this.$t('boss.license.released'), icon: 'none' })
             await this.loadData()
           } catch (e) {
-            this.error = (e && (e.message || e.errorCode)) || '释放失败'
+            this.error = (e && (e.message || e.errorCode)) || this.$t('boss.license.releaseFailed')
           }
         }
       })
@@ -257,7 +287,7 @@ export default {
       const file = e && e.target && e.target.files && e.target.files[0]
       if (!file) return
       if (file.size > 2 * 1024 * 1024) {
-        uni.showToast({ title: '许可证文件不能超过 2MB', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.license.fileTooLarge'), icon: 'none' })
         return
       }
       const reader = new FileReader()
@@ -269,19 +299,19 @@ export default {
       if (!text || this.importing) return
       let license
       try { license = JSON.parse(text) } catch (e) {
-        uni.showToast({ title: '许可证 JSON 格式错误', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.license.jsonInvalid'), icon: 'none' })
         return
       }
       this.importing = true
       try {
         await boss.licenseImport(license, this.diagnostics && this.diagnostics.hardwareFingerprintComponents)
-        uni.showToast({ title: '许可证导入成功', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.license.importSuccess'), icon: 'none' })
         this.manualLicense = ''
         await this.loadData()
       } catch (e) {
         uni.showModal({
-          title: '导入失败',
-          content: (e && (e.message || e.errorCode)) || '许可证无效',
+          title: this.$t('boss.license.importFailed'),
+          content: (e && (e.message || e.errorCode)) || this.$t('boss.license.invalidLicense'),
           showCancel: false
         })
       } finally {
@@ -293,12 +323,12 @@ export default {
       this.renewing = true
       try {
         await boss.licenseRental()
-        uni.showToast({ title: '租约已续约', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.license.renewSuccess'), icon: 'none' })
         await this.loadData()
       } catch (e) {
         uni.showModal({
-          title: '续约失败',
-          content: (e && (e.message || e.errorCode)) || '请检查厂商授权服务配置和网络',
+          title: this.$t('boss.license.renewFailed'),
+          content: (e && (e.message || e.errorCode)) || this.$t('boss.license.vendorConfigError'),
           showCancel: false
         })
       } finally {
@@ -314,10 +344,10 @@ export default {
         )
         uni.setClipboardData({
           data: result.requestCode,
-          success: () => uni.showToast({ title: '申请码已复制', icon: 'none' })
+          success: () => uni.showToast({ title: this.$t('boss.license.requestCopied'), icon: 'none' })
         })
       } catch (e) {
-        this.error = (e && (e.message || e.errorCode)) || '申请码生成失败'
+        this.error = (e && (e.message || e.errorCode)) || this.$t('boss.license.requestFailed')
       } finally {
         this.requestingCode = false
       }
