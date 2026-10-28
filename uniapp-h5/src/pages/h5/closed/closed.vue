@@ -9,45 +9,45 @@
           <view class="row" style="gap: 10px;">
             <view class="shoplogo">店</view>
             <view>
-              <view style="font-size: 15px; font-weight: 600; color: #0F172A;">{{ st.shopName || '门店' }}</view>
-              <view class="dim" style="margin-top: 2px;">桌号 {{ st.tableNo || '—' }} · 已扫码识别</view>
+              <view style="font-size: 15px; font-weight: 600; color: #0F172A;">{{ st.shopName || $t('customer.shopDefault') }}</view>
+              <view class="dim" style="margin-top: 2px;">{{ $t('customer.table') }} {{ st.tableNo || '—' }} · {{ $t('customer.scannedIdentified') }}</view>
             </view>
           </view>
-          <text class="tag tag-gray">休息中</text>
+          <text class="tag tag-gray">{{ $t('customer.resting') }}</text>
         </view>
       </view>
 
       <!-- 休息中 -->
       <view class="hero">
         <view class="clock">🕐</view>
-        <view class="htitle">现在休息中</view>
+        <view class="htitle">{{ $t('customer.closedNow') }}</view>
         <view class="hsub">
           {{ tipText }}<br>
-          可以先逛菜单加购物车，开餐后一键提交
+          {{ $t('customer.canBrowseBefore') }}
         </view>
       </view>
 
       <!-- 营业时间 -->
-      <view class="grp-t">营业时间</view>
+      <view class="grp-t">{{ $t('customer.businessHours') }}</view>
       <view class="card">
         <view class="kv">
-          <text class="k">全天</text>
+          <text class="k">{{ $t('customer.allDay') }}</text>
           <text class="v">{{ st.hoursText }}</text>
         </view>
         <view class="kv" style="border-bottom: 0;">
-          <text class="k">当前时间</text>
-          <text class="v">{{ nowText }}<text class="tag tag-orange" style="margin-left: 8px;">未在营业时段</text></text>
+          <text class="k">{{ $t('customer.currentTime') }}</text>
+          <text class="v">{{ nowText }}<text class="tag tag-orange" style="margin-left: 8px;">{{ $t('customer.outsideHours') }}</text></text>
         </view>
       </view>
 
       <view style="margin-top: 18px; display: flex; flex-direction: column; gap: 10px; padding-bottom: 20px;">
-        <view class="btn-orange" @click="goMenu">🍽 先逛逛菜单</view>
-        <view class="btn-orange btn-plain" @click="remind">🔔 开店提醒我</view>
+        <view class="btn-orange" @click="goMenu">🍽 {{ $t('customer.browseFirst') }}</view>
+        <view class="btn-orange btn-plain" @click="remind">🔔 {{ $t('customer.openReminder') }}</view>
       </view>
 
       <view class="hint blue">
         <text class="ico">ⓘ</text>
-        <view>本页由收银机「系统设置 · 营业时间」驱动：营业时段为 {{ st.hoursText }}，时段外扫码自动进入本页；恢复营业后刷新即可正常下单。逛菜单、会员登录不受影响，仅「提交订单」关闭。</view>
+        <view>{{ $t('customer.closedHint', { hours: st.hoursText }) }}</view>
       </view>
     </scroll-view>
   </view>
@@ -68,7 +68,7 @@ export default {
     st() { return useOrderStore() },
     tipText() {
       const h = this.st.hoursText || ''
-      return h ? '营业时间为 ' + h : '门店暂未开始营业'
+      return h ? this.$t('customer.hoursRange', { hours: h }) : this.$t('customer.storeNotOpen')
     }
   },
   onLoad(query) {
@@ -108,7 +108,7 @@ export default {
     remind() {
       try {
         uni.setStorageSync('lsf_h5_open_remind', '1')
-        uni.showToast({ title: '已开启提醒，恢复营业后进入本页会提示', icon: 'none' })
+        uni.showToast({ title: this.$t('customer.reminderSet'), icon: 'none' })
       } catch (e) { /* ignore */ }
     }
   }

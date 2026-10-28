@@ -3,8 +3,8 @@
     <view class="statusbar"></view>
     <view class="navbar">
       <text class="back" @click="goMenu">‹</text>
-      <h1>订单详情</h1>
-      <text class="rt" @click="goSync">同步状态</text>
+      <h1>{{ $t('customer.orderDetail') }}</h1>
+      <text class="rt" @click="goSync">{{ $t('customer.syncStatus') }}</text>
     </view>
 
     <scroll-view scroll-y class="body" v-if="d">
@@ -13,7 +13,7 @@
         <view class="ring">✓</view>
         <view class="succ-t">{{ headTitle }}</view>
         <view class="succ-p">
-          订单已同步到收银台并驱动后厨出餐&#10;出餐后会送到 {{ d.tableNo }} 桌
+          {{ $t('customer.orderSyncedKitchen') }}&#10;{{ $t('customer.deliveredToTable', { table: d.tableNo }) }}
         </view>
       </view>
 
@@ -21,11 +21,11 @@
       <view class="card" style="background: linear-gradient(150deg, #FFF7ED, #FEF0E1); border-color: #FBD9B5;" v-if="d.pickupNo">
         <view class="between">
           <view>
-            <view style="font-size: 12px; color: #B45309;">取餐号</view>
+            <view style="font-size: 12px; color: #B45309;">{{ $t('customer.pickupNo') }}</view>
             <view class="tknum" style="margin-top: 6px;">{{ d.pickupNo }}</view>
           </view>
           <view style="text-align: right;">
-            <view style="font-size: 12px; color: #B45309;">当前状态</view>
+            <view style="font-size: 12px; color: #B45309;">{{ $t('customer.currentStatus') }}</view>
             <view style="font-size: 17px; font-weight: 600; color: #C2410C; margin-top: 8px;">{{ pickupText }}</view>
           </view>
         </view>
@@ -33,41 +33,41 @@
 
       <!-- 订单进度 -->
       <view class="card mt">
-        <view class="ctitle">订单进度</view>
+        <view class="ctitle">{{ $t('customer.orderProgress') }}</view>
         <view class="timeline">
           <view class="tlrow on">
             <text class="dot"></text>
-            <view class="tt">订单已提交</view>
-            <view class="td">{{ d.createdAt }} · 已同步收银台</view>
+            <view class="tt">{{ $t('customer.orderSubmitted') }}</view>
+            <view class="td">{{ d.createdAt }} · {{ $t('customer.syncedCashier') }}</view>
           </view>
           <view class="tlrow" :class="{ on: step >= 1, dim: step < 1 }">
             <text class="dot"></text>
-            <view class="tt">后厨已接单</view>
-            <view class="td">{{ step >= 1 ? '后厨小票已打印，开始制作' : '等待后厨接单' }}</view>
+            <view class="tt">{{ $t('customer.kitchenAccepted') }}</view>
+            <view class="td">{{ step >= 1 ? $t('customer.kitchenPrinted') : $t('customer.waitingKitchen') }}</view>
           </view>
           <view class="tlrow" :class="{ on: step >= 2, dim: step < 2 }">
             <text class="dot"></text>
-            <view class="tt">已出餐叫号</view>
-            <view class="td">{{ step >= 2 ? '请留意取餐叫号' : '制作完成后服务员送桌' }}</view>
+            <view class="tt">{{ $t('customer.readyCall') }}</view>
+            <view class="td">{{ step >= 2 ? $t('customer.watchPickup') : $t('customer.servedAfterReady') }}</view>
           </view>
           <view class="tlrow" :class="{ on: step >= 3, dim: step < 3 }">
             <text class="dot"></text>
-            <view class="tt">已上桌 / 已取餐</view>
-            <view class="td">出餐后由服务员送达 {{ d.tableNo }} 桌</view>
+            <view class="tt">{{ $t('customer.servedPicked') }}</view>
+            <view class="td">{{ $t('customer.serveToTable', { table: d.tableNo }) }}</view>
           </view>
         </view>
       </view>
 
       <!-- 订单信息 -->
       <view class="card mt">
-        <view class="ctitle">订单信息</view>
+        <view class="ctitle">{{ $t('customer.orderInfo') }}</view>
         <view style="margin-top: 4px;">
-          <view class="kv"><text class="k">订单号</text><text class="v">#{{ d.orderNo }}</text></view>
-          <view class="kv"><text class="k">用餐方式</text><text class="v">堂食 · {{ d.tableNo }} 桌 · {{ d.people }} 人</text></view>
-          <view class="kv"><text class="k">支付方式</text><text class="v">{{ payText }}</text></view>
-          <view class="kv" v-if="d.memberName"><text class="k">会员</text><text class="v">{{ d.memberName }}{{ d.settleStatus === '已结账' ? '' : '（待支付）' }}</text></view>
+          <view class="kv"><text class="k">{{ $t('customer.orderNo') }}</text><text class="v">#{{ d.orderNo }}</text></view>
+          <view class="kv"><text class="k">{{ $t('customer.diningMethod') }}</text><text class="v">{{ $t('customer.dineIn') }} · {{ d.tableNo }} {{ $t('customer.table') }} · {{ d.people }} {{ $t('customer.people') }}</text></view>
+          <view class="kv"><text class="k">{{ $t('customer.paymentMethod') }}</text><text class="v">{{ payText }}</text></view>
+          <view class="kv" v-if="d.memberName"><text class="k">{{ $t('customer.memberLabel') }}</text><text class="v">{{ d.memberName }}{{ d.settleStatus === '已结账' ? '' : '（' + $t('customer.pendingPayment') + '）' }}</text></view>
           <view class="kv" style="border-bottom: 0;">
-            <text class="k">实付金额</text>
+            <text class="k">{{ $t('customer.paidAmount') }}</text>
             <text class="v" style="color: #EA580C; font-size: 15px; font-weight: 700;">¥{{ (d.payable != null ? d.payable : d.amount).toFixed(2) }}</text>
           </view>
         </view>
@@ -75,23 +75,23 @@
 
       <!-- 菜品清单 -->
       <view class="card mt">
-        <view class="ctitle">菜品清单（{{ d.items.length }} 项）</view>
+        <view class="ctitle">{{ $t('customer.itemList', { count: d.items.length }) }}</view>
         <view class="kv" v-for="(it, i) in d.items" :key="i">
-          <text class="k">{{ it.name }}<text v-if="it.isGift" class="tag tag-orange" style="margin-left: 5px;">赠品</text></text>
-          <text class="v">× {{ it.qty }}<text style="margin-left: 8px;" :class="{ dim: it.isGift }">{{ it.isGift ? '赠' : '¥' + it.price.toFixed(2) }}</text></text>
+          <text class="k">{{ it.name }}<text v-if="it.isGift" class="tag tag-orange" style="margin-left: 5px;">{{ $t('customer.gift') }}</text></text>
+          <text class="v">× {{ it.qty }}<text style="margin-left: 8px;" :class="{ dim: it.isGift }">{{ it.isGift ? $t('customer.gift') : '¥' + it.price.toFixed(2) }}</text></text>
         </view>
       </view>
 
       <view class="hint" style="margin: 12px 0 20px;">
         <text class="ico">ⓘ</text>
-        <view>还想加菜？点下方「继续加菜」即可，会合并到同一张单，不用重新排队。</view>
+        <view>{{ $t('customer.addMoreHint') }}</view>
       </view>
     </scroll-view>
-    <view v-else class="loading">{{ loadError || '订单加载中…' }}</view>
+    <view v-else class="loading">{{ loadError || $t('customer.orderLoading') }}</view>
 
     <view class="foot">
-      <view class="btn-ghost" @click="goSync">同步状态</view>
-      <view class="cartgo" style="width: 140px;" @click="goMenu">继续加菜</view>
+      <view class="btn-ghost" @click="goSync">{{ $t('customer.syncStatus') }}</view>
+      <view class="cartgo" style="width: 140px;" @click="goMenu">{{ $t('customer.continueAdd') }}</view>
     </view>
   </view>
 </template>
@@ -112,10 +112,17 @@ export default {
     st() { return useOrderStore() },
     headTitle() {
       if (!this.d) return ''
-      return this.d.settleStatus === '已结账' ? '下单成功，后厨已开始制作' : '下单成功，请到收银台完成付款'
+      return this.d.settleStatus === '已结账'
+        ? this.$t('customer.successPaidTitle')
+        : this.$t('customer.successUnpaidTitle')
     },
     pickupText() {
-      const map = { '制作中': '制作中', '待叫号': '待叫号', '已叫号': '叫号取餐中', '已取餐': '已取餐' }
+      const map = {
+        '制作中': this.$t('customer.pickupMaking'),
+        '待叫号': this.$t('customer.waitingCall'),
+        '已叫号': this.$t('customer.calling'),
+        '已取餐': this.$t('customer.pickedUp')
+      }
       return map[this.d.pickupStatus] || this.d.pickupStatus || '—'
     },
     step() {
@@ -130,9 +137,11 @@ export default {
       const pays = this.d.payments || []
       if (this.d.settleStatus === '已结账') {
         const m = this.d.payMethod || (pays.length ? pays[pays.length - 1].method : '')
-        return (m || '已支付') + (pays.length ? '（已收 ¥' + this.d.received.toFixed(2) + '）' : '')
+        return (m || this.$t('customer.paid')) + (pays.length
+          ? '（' + this.$t('customer.paidReceived', { amount: this.d.received.toFixed(2) }) + '）'
+          : '')
       }
-      return '待支付（可到收银台补付）'
+      return this.$t('customer.pendingPayCounter')
     }
   },
   onLoad(query) {
@@ -145,7 +154,7 @@ export default {
   methods: {
     async load() {
       if (!this.orderId) {
-        this.loadError = '缺少订单信息'
+        this.loadError = this.$t('customer.missingOrder')
         return
       }
       try {
@@ -153,10 +162,10 @@ export default {
         if (res && res.success) {
           this.d = res.data
         } else {
-          this.loadError = (res && res.message) || '订单不存在'
+          this.loadError = (res && res.message) || this.$t('customer.orderMissing')
         }
       } catch (e) {
-        this.loadError = '加载失败，请下拉重试'
+        this.loadError = this.$t('customer.loadFailedRefresh')
       }
     },
     goMenu() {

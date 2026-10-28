@@ -3,8 +3,8 @@
     <view class="statusbar"></view>
     <view class="navbar">
       <text class="back" @click="goBack">‹</text>
-      <h1>同步状态</h1>
-      <text class="rt" @click="reload">刷新</text>
+      <h1>{{ $t('customer.syncStatus') }}</h1>
+      <text class="rt" @click="reload">{{ $t('customer.refresh') }}</text>
     </view>
 
     <scroll-view scroll-y class="body" v-if="d">
@@ -12,18 +12,18 @@
       <view class="card" style="background: linear-gradient(150deg, #FFF7ED, #FEF0E1); border-color: #FBD9B5;">
         <view class="between">
           <view>
-            <view style="font-size: 12.5px; color: #B45309;">本单同步结果</view>
+            <view style="font-size: 12.5px; color: #B45309;">{{ $t('customer.syncResult') }}</view>
             <view style="font-size: 19px; font-weight: 600; color: #C2410C; margin-top: 7px;">{{ syncTitle }}</view>
           </view>
           <view class="ring">✓</view>
         </view>
         <view style="font-size: 11.5px; color: #B45309; margin-top: 12px; padding-top: 11px; border-top: 1px solid #FBD9B5;">
-          订单号 #{{ d.orderNo }} · 下单时间 {{ d.createdAt }}
+          {{ $t('customer.orderNoTime', { orderNo: d.orderNo, time: d.createdAt }) }}
         </view>
       </view>
 
       <!-- 同步明细 -->
-      <view class="grp-t">同步明细</view>
+      <view class="grp-t">{{ $t('customer.syncDetails') }}</view>
       <view class="synclist">
         <view class="syncrow" v-for="(r, i) in rows" :key="i">
           <view class="sdot" :class="{ wait: r.wait }">{{ r.wait ? '⏳' : '✓' }}</view>
@@ -36,20 +36,20 @@
       </view>
 
       <!-- 同步链路 -->
-      <view class="grp-t">本单信息链路</view>
+      <view class="grp-t">{{ $t('customer.orderChain') }}</view>
       <view class="card">
-        <view class="kv"><text class="k">H5 点餐端</text><text class="v"><text class="tag tag-green">在线</text></text></view>
-        <view class="kv"><text class="k">主收银机</text><text class="v">{{ st.shopName }}<text class="tag tag-green" style="margin-left: 8px;">已接入</text></text></view>
-        <view class="kv"><text class="k">桌台状态</text><text class="v">{{ d.tableNo }} 桌 · {{ d.tableStatus || '—' }}</text></view>
-        <view class="kv" style="border-bottom: 0;"><text class="k">取餐号</text><text class="v">{{ d.pickupNo || '—' }} · {{ d.pickupStatus || '—' }}</text></view>
+        <view class="kv"><text class="k">H5</text><text class="v"><text class="tag tag-green">{{ $t('customer.online') }}</text></text></view>
+        <view class="kv"><text class="k">{{ $t('customer.shopDefault') }}</text><text class="v">{{ st.shopName }}<text class="tag tag-green" style="margin-left: 8px;">{{ $t('customer.connected') }}</text></text></view>
+        <view class="kv"><text class="k">{{ $t('customer.tableStatus') }}</text><text class="v">{{ d.tableNo }} {{ $t('customer.table') }} · {{ d.tableStatus || '—' }}</text></view>
+        <view class="kv" style="border-bottom: 0;"><text class="k">{{ $t('customer.pickupNo') }}</text><text class="v">{{ d.pickupNo || '—' }} · {{ d.pickupStatus || '—' }}</text></view>
       </view>
 
       <view class="hint blue" style="margin: 12px 0 20px;">
         <text class="ico">ⓘ</text>
-        <view>菜品价格以下单时服务端校验为准；若与收银机的连接中断，订单不会丢失，恢复后自动补单并补打后厨小票。</view>
+        <view>{{ $t('customer.syncHint') }}</view>
       </view>
     </scroll-view>
-    <view v-else class="loading">{{ loadError || '加载中…' }}</view>
+    <view v-else class="loading">{{ loadError || $t('common.loading') }}</view>
   </view>
 </template>
 
@@ -73,43 +73,43 @@ export default {
     syncTitle() {
       if (!this.d) return ''
       const ok = this.rows.filter(r => !r.wait).length
-      return ok + ' 项全部成功'
+      return this.$t('customer.syncSuccessAll', { count: ok })
     },
     rows() {
       if (!this.d) return []
       const paid = this.d.settleStatus === '已结账'
       const list = [
         {
-          title: '菜品与价格校验',
-          sub: this.d.items.length + ' 个菜品与收银机一致（服务端下单校验通过）',
+          title: this.$t('customer.itemPriceCheck'),
+          sub: this.$t('customer.itemPriceCheckDesc', { count: this.d.items.length }),
           wait: false,
           time: this.hhmm(this.d.createdAt)
         },
         {
-          title: '订单写入主收银',
-          sub: '收银台已出现本单（订单号 #' + this.d.orderNo + '）',
+          title: this.$t('customer.orderWrite'),
+          sub: this.$t('customer.orderWriteDesc', { orderNo: this.d.orderNo }),
           wait: false,
           time: this.hhmm(this.d.createdAt)
         },
         {
-          title: '桌台状态更新',
-          sub: this.d.tableNo + ' 桌 → ' + (this.d.tableStatus || '用餐中'),
+          title: this.$t('customer.tableUpdate'),
+          sub: this.$t('customer.tableUpdateDesc', { table: this.d.tableNo, status: this.d.tableStatus || this.$t('customer.dineIn') }),
           wait: false,
           time: this.hhmm(this.d.createdAt)
         },
         {
-          title: paid ? '会员余额支付成功' : '收款进行中',
+          title: paid ? this.$t('customer.paymentSuccess') : this.$t('customer.paymentProcessing'),
           sub: paid
-            ? '实收 ¥' + this.d.received.toFixed(2) + ' · 订单已结账'
-            : '待收 ¥' + this.payable.toFixed(2) + ' · 可到收银台补付，不影响出餐',
+            ? this.$t('customer.paymentReceivedDesc', { amount: this.d.received.toFixed(2) })
+            : this.$t('customer.paymentPendingDesc', { amount: this.payable.toFixed(2) }),
           wait: !paid,
-          time: paid ? ((this.d.payments || []).length ? this.hhmm(this.d.payments[this.d.payments.length - 1].paidAt) : '') : '等待中'
+          time: paid ? ((this.d.payments || []).length ? this.hhmm(this.d.payments[this.d.payments.length - 1].paidAt) : '') : this.$t('customer.waitingCall')
         },
         {
-          title: '后厨出票与沽清回写',
-          sub: '由主收银机分发后厨打印；沽清状态 30 秒内回写点餐菜单',
+          title: this.$t('customer.kitchenPrint'),
+          sub: this.$t('customer.kitchenPrintDesc'),
           wait: this.d.pickupStatus === '制作中',
-          time: this.d.pickupStatus === '制作中' ? '处理中' : '已完成'
+          time: this.d.pickupStatus === '制作中' ? this.$t('customer.processing') : this.$t('customer.completed')
         }
       ]
       return list
@@ -127,15 +127,15 @@ export default {
     },
     async reload() {
       if (!this.orderId) {
-        this.loadError = '缺少订单信息'
+        this.loadError = this.$t('customer.missingOrder')
         return
       }
       try {
         const res = await orderApi.status({ orderId: this.orderId })
         if (res && res.success) this.d = res.data
-        else this.loadError = (res && res.message) || '订单不存在'
+        else this.loadError = (res && res.message) || this.$t('customer.orderMissing')
       } catch (e) {
-        this.loadError = '加载失败，请点右上角刷新'
+        this.loadError = this.$t('customer.loadFailedRefresh')
       }
     },
     goBack() {

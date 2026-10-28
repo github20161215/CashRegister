@@ -37,7 +37,7 @@
           <text class="v" style="color: #EA580C;">− ¥{{ promoDiscount.toFixed(2) }}</text>
         </view>
         <view class="kv" v-if="memberDiscount > 0">
-          <text class="k">{{ st.member.level }}会员 {{ (st.member.levelRate * 10).toFixed(1) }} 折</text>
+          <text class="k">{{ $t('customer.memberDiscountLabel', { level: st.member.level, rate: (st.member.levelRate * 10).toFixed(1) }) }}</text>
           <text class="v" style="color: #EA580C;">− ¥{{ memberDiscount.toFixed(2) }}</text>
         </view>
         <view class="kv" v-if="!bestPromo && memberDiscount <= 0" style="border-bottom: 0;">
