@@ -5,7 +5,7 @@
       <view class="nav-back" @click="goBack">
         <lsf-icon name="back" :size="18" />
       </view>
-      <text class="nav-title">营业额明细</text>
+      <text class="nav-title">{{ $t('boss.sales.title') }}</text>
       <view class="nav-right">
         <lsf-icon name="doc" :size="20" />
       </view>
@@ -18,40 +18,40 @@
         class="range-tab" :class="{ active: range === t.key }"
         @click="switchRange(t.key)"
       >
-        <text>{{ t.name }}</text>
+        <text>{{ $t('boss.sales.' + t.nameKey) }}</text>
       </view>
     </view>
 
     <!-- 自定义日期选择 -->
     <view class="custom-range" v-if="range === 'custom'">
       <picker mode="date" :value="dateFrom" @change="e => dateFrom = e.detail.value">
-        <view class="date-box"><text>{{ dateFrom || '开始日期' }}</text></view>
+        <view class="date-box"><text>{{ dateFrom || $t('boss.sales.startDate') }}</text></view>
       </picker>
-      <text class="date-sep">至</text>
+      <text class="date-sep">{{ $t('boss.sales.to') }}</text>
       <picker mode="date" :value="dateTo" @change="e => dateTo = e.detail.value">
-        <view class="date-box"><text>{{ dateTo || '结束日期' }}</text></view>
+        <view class="date-box"><text>{{ dateTo || $t('boss.sales.endDate') }}</text></view>
       </picker>
-      <view class="date-ok" @click="loadData"><text>查询</text></view>
+      <view class="date-ok" @click="loadData"><text>{{ $t('boss.sales.query') }}</text></view>
     </view>
 
     <scroll-view class="body" scroll-y>
       <!-- 营业额深色卡 -->
       <view class="rev-card">
         <view class="rev-glow"></view>
-        <text class="rev-label">{{ revLabel }}营业额（元）</text>
+        <text class="rev-label">{{ $t('boss.sales.revenue', { range: revLabel }) }}</text>
         <view class="rev-amount">
           <text class="rmb">¥</text>
           <text class="num">{{ fmtMain(d.Revenue) }}</text>
         </view>
         <view class="rev-cmp">
           <template v-if="d.Growth !== null">
-            <text class="cmp-label">较上期</text>
+            <text class="cmp-label">{{ $t('boss.sales.comparePrevious') }}</text>
             <text class="cmp-val" :class="d.Growth >= 0 ? 'up' : 'down'">
               {{ d.Growth >= 0 ? '↑' : '↓' }} {{ Math.abs(d.Growth).toFixed(1) }}%
             </text>
           </template>
-          <text class="cmp-label" v-else>上期无数据</text>
-          <text class="cmp-recv">实收 ¥{{ fmtMain(d.Received) }}</text>
+          <text class="cmp-label" v-else>{{ $t('boss.sales.noPrevious') }}</text>
+          <text class="cmp-recv">{{ $t('boss.sales.received', { amount: fmtMain(d.Received) }) }}</text>
         </view>
       </view>
 
@@ -59,21 +59,21 @@
       <view class="stat-row">
         <view class="stat-card">
           <text class="v">{{ d.Orders }}</text>
-          <text class="l">订单数</text>
+          <text class="l">{{ $t('boss.sales.orders') }}</text>
         </view>
         <view class="stat-card">
           <text class="v">{{ d.AvgPrice }}</text>
-          <text class="l">客单价</text>
+          <text class="l">{{ $t('boss.sales.avgPrice') }}</text>
         </view>
         <view class="stat-card">
           <text class="v">{{ d.AvgDishes }}</text>
-          <text class="l">单均菜品</text>
+          <text class="l">{{ $t('boss.sales.avgDishes') }}</text>
         </view>
       </view>
 
       <!-- 支付方式构成 -->
       <view class="card">
-        <text class="card-title">支付方式构成</text>
+        <text class="card-title">{{ $t('boss.sales.paymentMix') }}</text>
         <view class="pay-bar" v-if="payTotal > 0">
           <view
             v-for="(seg, i) in paySegs" :key="i"
@@ -84,7 +84,7 @@
         <view class="pay-legend">
           <view class="pl-item" v-for="(seg, i) in payLegend" :key="i">
             <view class="dot" :style="{ background: seg.color }"></view>
-            <text class="pl-name">{{ seg.name }}</text>
+            <text class="pl-name">{{ $t('boss.sales.' + seg.nameKey) }}</text>
             <text class="pl-pct">{{ seg.pctLabel }}</text>
           </view>
         </view>
@@ -92,7 +92,7 @@
 
       <!-- 分布图 -->
       <view class="card">
-        <text class="card-title">{{ d.DistLabel || '时段分布' }}</text>
+        <text class="card-title">{{ distLabel }}</text>
         <view class="chart">
           <view class="bar-item" v-for="(b, i) in distBars" :key="i">
             <view class="bar-wrap">
@@ -113,11 +113,11 @@ import { boss } from '@/api/boss.js'
 import { goBackOr } from '@/utils/nav.js'
 
 const PAY_COLORS = {
-  scan:   { name: '扫码支付', color: '#2563EB' },
-  member: { name: '会员余额', color: '#F59E0B' },
-  cash:   { name: '现金',     color: '#CBD5E1' },
-  card:   { name: '银行卡',   color: '#10B981' },
-  group:  { name: '团购券',   color: '#EF4444' }
+  scan:   { nameKey: 'payScan', color: '#2563EB' },
+  member: { nameKey: 'payMember', color: '#F59E0B' },
+  cash:   { nameKey: 'payCash', color: '#CBD5E1' },
+  card:   { nameKey: 'payCard', color: '#10B981' },
+  group:  { nameKey: 'payGroup', color: '#EF4444' }
 }
 
 export default {
@@ -125,23 +125,29 @@ export default {
     return {
       range: 'today',
       rangeTabs: [
-        { key: 'today', name: '今日' },
-        { key: 'week', name: '本周' },
-        { key: 'month', name: '本月' },
-        { key: 'custom', name: '自定义' }
+        { key: 'today', nameKey: 'today' },
+        { key: 'week', nameKey: 'week' },
+        { key: 'month', nameKey: 'month' },
+        { key: 'custom', nameKey: 'custom' }
       ],
       dateFrom: '',
       dateTo: '',
       d: {
         Revenue: 0, Received: 0, Growth: null, Orders: 0,
-        AvgPrice: 0, AvgDishes: 0, Payments: {}, DistLabel: '时段分布', Dist: []
+        AvgPrice: 0, AvgDishes: 0, Payments: {}, DistLabel: '', Dist: []
       }
     }
   },
   computed: {
     revLabel() {
-      const m = { today: '今日', week: '近7天', month: '本月' }
-      return m[this.range] || '所选区间'
+      if (this.range === 'today') return this.$t('boss.sales.today')
+      if (this.range === 'week') return this.$t('boss.sales.rangeWeek')
+      if (this.range === 'month') return this.$t('boss.sales.month')
+      return this.$t('boss.sales.rangeCustom')
+    },
+    distLabel() {
+      const label = this.d.DistLabel || ''
+      return label && label !== '时段分布' ? label : this.$t('boss.sales.distDefault')
     },
     payTotal() {
       const p = this.d.Payments || {}
@@ -158,7 +164,7 @@ export default {
         const pct = total > 0 ? Math.round(v / total * 100) : 0
         return {
           key: k,
-          name: PAY_COLORS[k].name,
+          nameKey: PAY_COLORS[k].nameKey,
           color: PAY_COLORS[k].color,
           pct,
           pctLabel: total > 0 ? (v > 0 ? pct + '%' : '0%') : '—'
@@ -186,13 +192,13 @@ export default {
       if (k !== 'custom') this.loadData()
     },
     fmtMain(n) {
-      return Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      return Number(n || 0).toLocaleString(this.$i18n.locale || 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     },
     async loadData() {
       const p = { range: this.range }
       if (this.range === 'custom') {
         if (!this.dateFrom || !this.dateTo) {
-          return uni.showToast({ title: '请选择起止日期', icon: 'none' })
+          return uni.showToast({ title: this.$t('boss.sales.selectDates'), icon: 'none' })
         }
         p.dateFrom = this.dateFrom
         p.dateTo = this.dateTo

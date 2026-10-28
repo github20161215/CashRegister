@@ -5,7 +5,7 @@
       <view class="nav-back" @click="goBack">
         <lsf-icon name="back" :size="18" />
       </view>
-      <text class="nav-title">对账报表</text>
+      <text class="nav-title">{{ $t('boss.recon.title') }}</text>
       <view class="nav-right"></view>
     </view>
 
@@ -13,10 +13,10 @@
       <!-- 对账日期 -->
       <view class="date-card">
         <view class="dc-left">
-          <text class="dc-label">对账日期</text>
+          <text class="dc-label">{{ $t('boss.recon.date') }}</text>
           <view class="dc-date-row">
             <picker mode="date" :value="date" @change="changeDate">
-              <text class="dc-date">{{ d.Date || date }} {{ d.Weekday || '' }}</text>
+              <text class="dc-date">{{ d.Date || date }} {{ weekdayLabel(d.Weekday) }}</text>
             </picker>
           </view>
         </view>
@@ -26,33 +26,33 @@
       <!-- 四指标卡 -->
       <view class="kpi-grid">
         <view class="kpi">
-          <text class="k-label">营业额</text>
+          <text class="k-label">{{ $t('boss.recon.revenue') }}</text>
           <text class="k-val dark">¥{{ fmtShort(d.Revenue) }}</text>
         </view>
         <view class="kpi">
-          <text class="k-label">实收合计</text>
+          <text class="k-label">{{ $t('boss.recon.received') }}</text>
           <text class="k-val green">¥{{ fmtShort(d.Received) }}</text>
         </view>
         <view class="kpi">
-          <text class="k-label">退款</text>
+          <text class="k-label">{{ $t('boss.recon.refund') }}</text>
           <text class="k-val red">¥{{ fmtShort(d.Refund) }}</text>
         </view>
         <view class="kpi">
-          <text class="k-label">优惠让利</text>
+          <text class="k-label">{{ $t('boss.recon.discount') }}</text>
           <text class="k-val orange">¥{{ fmtShort(d.Discount) }}</text>
         </view>
       </view>
 
       <!-- 可导出的报表 -->
-      <text class="sec-label">可导出的报表</text>
+      <text class="sec-label">{{ $t('boss.recon.exports') }}</text>
       <view class="export-list">
         <view class="exp-item" v-for="(r, i) in exports" :key="i" @click="doExport(r)">
           <view class="exp-ico" :style="{ background: r.bg }">
             <lsf-icon :name="r.icon" :size="18" />
           </view>
           <view class="exp-mid">
-            <text class="exp-name">{{ r.name }}</text>
-            <text class="exp-desc">{{ r.desc }}</text>
+            <text class="exp-name">{{ $t('boss.recon.' + r.nameKey) }}</text>
+            <text class="exp-desc">{{ $t('boss.recon.' + r.descKey) }}</text>
           </view>
           <view class="exp-down"><lsf-icon name="back" :size="16" style="transform: rotate(90deg)" /></view>
         </view>
@@ -60,10 +60,10 @@
 
       <!-- 支付渠道明细（当日有数据时展示） -->
       <view class="card" v-if="(d.Channels || []).length">
-        <text class="card-title">支付渠道对账（{{ d.Date }}）</text>
+        <text class="card-title">{{ $t('boss.recon.channelsTitle', { date: d.Date }) }}</text>
         <view class="ch-row" v-for="(c, i) in d.Channels" :key="i">
-          <text class="ch-name">{{ c.method }}</text>
-          <text class="ch-count">{{ c.count }} 笔</text>
+          <text class="ch-name">{{ payMethodLabel(c.method) }}</text>
+          <text class="ch-count">{{ $t('boss.recon.transactionCount', { count: c.count }) }}</text>
           <text class="ch-amt">¥{{ fmt(c.amount) }}</text>
         </view>
       </view>
@@ -71,7 +71,7 @@
       <!-- 提示条 -->
       <view class="notice">
         <lsf-icon name="warn" :size="14" />
-        <text class="notice-txt">报表数据来自收银机本地流水，断网期间的订单会在恢复联网后自动补齐，不会丢单。</text>
+        <text class="notice-txt">{{ $t('boss.recon.notice') }}</text>
       </view>
 
       <view class="bottom-pad"></view>
@@ -89,10 +89,10 @@ export default {
       date: '',
       d: { Channels: [], Shifts: [], Dishes: [] },
       exports: [
-        { key: 'shift',   name: '交班对账',     desc: '按班次汇总，核对现金与差额', icon: 'clock', bg: '#EFF6FF' },
-        { key: 'daily',   name: '日结汇总',     desc: '当日营收、退款、折扣一览',   icon: 'book',  bg: '#EFF6FF' },
-        { key: 'channel', name: '支付渠道对账', desc: '微信 / 支付宝 / 会员余额分账', icon: 'pay', bg: '#EFF6FF' },
-        { key: 'dish',    name: '菜品销售报表', desc: '销量、毛利、退菜排行',       icon: 'dish',  bg: '#EFF6FF' }
+        { key: 'shift', nameKey: 'shiftName', descKey: 'shiftDesc', icon: 'clock', bg: '#EFF6FF' },
+        { key: 'daily', nameKey: 'dailyName', descKey: 'dailyDesc', icon: 'book', bg: '#EFF6FF' },
+        { key: 'channel', nameKey: 'channelName', descKey: 'channelDesc', icon: 'pay', bg: '#EFF6FF' },
+        { key: 'dish', nameKey: 'dishName', descKey: 'dishDesc', icon: 'dish', bg: '#EFF6FF' }
       ]
     }
   },
@@ -110,12 +110,37 @@ export default {
       this.date = e.detail.value
       this.loadData()
     },
+    weekdayLabel(value) {
+      const map = {
+        周一: 'weekMon', 星期一: 'weekMon',
+        周二: 'weekTue', 星期二: 'weekTue',
+        周三: 'weekWed', 星期三: 'weekWed',
+        周四: 'weekThu', 星期四: 'weekThu',
+        周五: 'weekFri', 星期五: 'weekFri',
+        周六: 'weekSat', 星期六: 'weekSat',
+        周日: 'weekSun', 星期日: 'weekSun', 周天: 'weekSun', 星期天: 'weekSun'
+      }
+      return map[value] ? this.$t('boss.promos.' + map[value]) : value
+    },
+    payMethodLabel(method) {
+      const map = {
+        现金: 'payCash',
+        扫码支付: 'payScan',
+        微信: 'payScan',
+        支付宝: 'payScan',
+        会员余额: 'payMember',
+        银行卡: 'payCard',
+        团购券: 'payGroup',
+        团购券核销: 'payGroup'
+      }
+      return map[method] ? this.$t('boss.sales.' + map[method]) : method
+    },
     fmt(n) {
-      return Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      return Number(n || 0).toLocaleString(this.$i18n.locale || 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     },
     fmtShort(n) {
       const v = Number(n || 0)
-      return v.toLocaleString('zh-CN', { maximumFractionDigits: 0 })
+      return v.toLocaleString(this.$i18n.locale || 'en-US', { maximumFractionDigits: 0 })
     },
     async loadData() {
       try {
@@ -144,32 +169,36 @@ export default {
       const d = this.d
       const date = d.Date || this.date
       if (r.key === 'shift') {
-        if (!(d.Shifts || []).length) return uni.showToast({ title: '当日无交班记录', icon: 'none' })
-        this.downloadCsv(`交班对账_${date}.csv`, [
-          ['班次号', '收银员', '开班时间', '关班时间', '营业额', '现金', '现金差额', '状态'],
+        if (!(d.Shifts || []).length) return uni.showToast({ title: this.$t('boss.recon.noShift'), icon: 'none' })
+        this.downloadCsv(`${this.$t('boss.recon.shiftFile')}_${date}.csv`, [
+          [
+            this.$t('boss.recon.shiftNo'), this.$t('boss.recon.cashier'), this.$t('boss.recon.openedAt'),
+            this.$t('boss.recon.closedAt'), this.$t('boss.recon.amount'), this.$t('boss.recon.cash'),
+            this.$t('boss.recon.cashDiff'), this.$t('boss.recon.status')
+          ],
           ...d.Shifts.map(s => [s.shiftNo, s.cashierName, s.openedAt, s.closedAt, s.totalAmount, s.cashAmount, s.diffCash, s.status])
         ])
       } else if (r.key === 'daily') {
-        this.downloadCsv(`日结汇总_${date}.csv`, [
-          ['日期', date],
-          ['营业额', d.Revenue || 0],
-          ['实收合计', d.Received || 0],
-          ['退款', d.Refund || 0],
-          ['优惠让利', d.Discount || 0],
+        this.downloadCsv(`${this.$t('boss.recon.dailyFile')}_${date}.csv`, [
+          [this.$t('boss.recon.dateLabel'), date],
+          [this.$t('boss.recon.revenue'), d.Revenue || 0],
+          [this.$t('boss.recon.received'), d.Received || 0],
+          [this.$t('boss.recon.refund'), d.Refund || 0],
+          [this.$t('boss.recon.discount'), d.Discount || 0],
           [],
-          ['支付渠道', '笔数', '金额'],
-          ...(d.Channels || []).map(c => [c.method, c.count, c.amount])
+          [this.$t('boss.recon.paymentChannel'), this.$t('boss.recon.count'), this.$t('boss.recon.amount')],
+          ...(d.Channels || []).map(c => [this.payMethodLabel(c.method), c.count, c.amount])
         ])
       } else if (r.key === 'channel') {
-        if (!(d.Channels || []).length) return uni.showToast({ title: '当日无收款流水', icon: 'none' })
-        this.downloadCsv(`支付渠道对账_${date}.csv`, [
-          ['支付方式', '笔数', '金额'],
-          ...d.Channels.map(c => [c.method, c.count, c.amount])
+        if (!(d.Channels || []).length) return uni.showToast({ title: this.$t('boss.recon.noFlow'), icon: 'none' })
+        this.downloadCsv(`${this.$t('boss.recon.channelFile')}_${date}.csv`, [
+          [this.$t('boss.recon.paymentMethod'), this.$t('boss.recon.count'), this.$t('boss.recon.amount')],
+          ...d.Channels.map(c => [this.payMethodLabel(c.method), c.count, c.amount])
         ])
       } else if (r.key === 'dish') {
-        if (!(d.Dishes || []).length) return uni.showToast({ title: '当日无菜品销售', icon: 'none' })
-        this.downloadCsv(`菜品销售报表_${date}.csv`, [
-          ['菜品', '销量', '销售额'],
+        if (!(d.Dishes || []).length) return uni.showToast({ title: this.$t('boss.recon.noDishes'), icon: 'none' })
+        this.downloadCsv(`${this.$t('boss.recon.dishFile')}_${date}.csv`, [
+          [this.$t('boss.recon.dish'), this.$t('boss.recon.quantity'), this.$t('boss.recon.salesAmount')],
           ...d.Dishes.map(x => [x.name, x.qty, x.amount])
         ])
       }

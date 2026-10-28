@@ -2,9 +2,9 @@
   <view class="i18n-page">
     <view class="topbar">
       <view class="back" @click="goBack">‹</view>
-      <text class="title">多语言翻译</text>
+      <text class="title">{{ $t('boss.i18n.title') }}</text>
       <view class="save" :class="{ dim: saving }" @click="saveAll">
-        {{ saving ? '保存中' : '保存' }}
+        {{ saving ? $t('boss.i18n.saving') : $t('boss.i18n.save') }}
       </view>
     </view>
 
@@ -17,8 +17,8 @@
       </picker>
     </view>
 
-    <view v-if="loading" class="state">正在读取菜单数据…</view>
-    <view v-else-if="error" class="state error" @click="loadMatrix">{{ error }}，点击重试</view>
+    <view v-if="loading" class="state">{{ $t('boss.i18n.loading') }}</view>
+    <view v-else-if="error" class="state error" @click="loadMatrix">{{ $t('boss.i18n.retrySuffix', { message: error }) }}</view>
     <scroll-view v-else scroll-y class="body">
       <view v-for="item in items" :key="item.id" class="entity-card">
         <view class="entity-id">#{{ item.id }}</view>
@@ -26,17 +26,17 @@
           <view class="field-head">
             <text class="field-label">{{ field.label }}</text>
             <text class="source-text">{{ field.source || '—' }}</text>
-            <text v-if="field.status === 'inactive'" class="status">已停用</text>
+            <text v-if="field.status === 'inactive'" class="status">{{ $t('boss.i18n.stopped') }}</text>
           </view>
           <input
             v-model="field.translation"
             class="translation-input"
-            :placeholder="'填写 ' + currentLocaleLabel + ' 译文'"
+            :placeholder="$t('boss.i18n.translationPlaceholder', { locale: currentLocaleLabel })"
             maxlength="500"
           />
         </view>
       </view>
-      <view v-if="!items.length" class="state">当前类型暂无数据</view>
+      <view v-if="!items.length" class="state">{{ $t('boss.i18n.empty') }}</view>
       <view class="bottom-space"></view>
     </scroll-view>
   </view>
@@ -47,14 +47,14 @@ import { boss } from '@/api/boss.js'
 import { goBackOr } from '@/utils/nav.js'
 
 const TYPES = [
-  ['product', '菜品 / 分类'],
-  ['spec_group', '规格组'],
-  ['spec_item', '规格项'],
-  ['addon_group', '加料组'],
-  ['addon_item', '加料项'],
-  ['combo', '套餐'],
-  ['combo_group', '套餐分组'],
-  ['stall', '后厨档口']
+  ['product', 'typeProduct'],
+  ['spec_group', 'typeSpecGroup'],
+  ['spec_item', 'typeSpecItem'],
+  ['addon_group', 'typeAddonGroup'],
+  ['addon_item', 'typeAddonItem'],
+  ['combo', 'typeCombo'],
+  ['combo_group', 'typeComboGroup'],
+  ['stall', 'typeStall']
 ]
 
 export default {
@@ -70,9 +70,9 @@ export default {
     }
   },
   computed: {
-    typeLabels() { return TYPES.map(item => item[1]) },
+    typeLabels() { return TYPES.map(item => this.$t('boss.i18n.' + item[1])) },
     typeIndex() { return Math.max(0, TYPES.findIndex(item => item[0] === this.type)) },
-    currentTypeName() { return TYPES[this.typeIndex][1] },
+    currentTypeName() { return this.$t('boss.i18n.' + TYPES[this.typeIndex][1]) },
     localeLabels() { return this.locales.map(item => item.nativeName || item.name) },
     localeIndex() {
       return Math.max(0, this.locales.findIndex(item => item.code === this.locale))
@@ -92,7 +92,7 @@ export default {
         if (saved && this.locales.some(item => item.code === saved)) this.locale = saved
         await this.loadMatrix()
       } catch (e) {
-        this.error = (e && (e.message || e.errorCode)) || '语言列表读取失败'
+        this.error = (e && (e.message || e.errorCode)) || this.$t('boss.i18n.loadLocalesFailed')
       }
     },
     async loadMatrix() {
@@ -103,7 +103,7 @@ export default {
         const result = await boss.i18nMatrix(this.type, this.locale)
         this.items = result.items || []
       } catch (e) {
-        this.error = (e && (e.message || e.errorCode)) || '翻译数据读取失败'
+        this.error = (e && (e.message || e.errorCode)) || this.$t('boss.i18n.loadMatrixFailed')
       } finally {
         this.loading = false
       }
@@ -136,12 +136,12 @@ export default {
       this.saving = true
       try {
         await boss.i18nSave(rows)
-        uni.showToast({ title: '翻译已保存', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.i18n.saved'), icon: 'none' })
         await this.loadMatrix()
       } catch (e) {
         uni.showModal({
-          title: '保存失败',
-          content: (e && (e.message || e.errorCode)) || '请检查登录状态',
+          title: this.$t('boss.i18n.saveFailed'),
+          content: (e && (e.message || e.errorCode)) || this.$t('boss.i18n.loginCheck'),
           showCancel: false
         })
       } finally {
