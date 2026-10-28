@@ -3,42 +3,42 @@
 <head>
 	<meta charset="UTF-8">
 	<link rel="stylesheet" href="common.css">
-	<title>系统设置</title>
+	<title data-i18n="cashier.settings.title">系统设置</title>
 	<link rel="stylesheet" href="settings.css">
 </head>
 <body>
 	<header class="topbar">
 		<div class="topbar-left">
-			<button class="btn-back" onclick="goBack()">←</button>
-			<span class="page-title" id="secTitle">系统设置</span>
-			<span class="summary" id="topSummary">加载中…</span>
+			<button class="btn-back" onclick="goBack()" data-i18n-title="cashier.products.back">←</button>
+			<span class="page-title" id="secTitle" data-i18n="cashier.settings.title">系统设置</span>
+			<span class="summary" id="topSummary" data-i18n="cashier.settings.loading">加载中…</span>
 		</div>
 		<div class="top-actions" id="topActions">
 			<button class="btn-ghost" onclick="I18n && I18n.openPicker()" data-i18n="common.language">语言</button>
-			<button class="btn-ghost" onclick="resetDefault()">恢复默认</button>
-			<button class="btn-primary" onclick="saveSettings()">✓ 保存设置</button>
+			<button class="btn-ghost" onclick="resetDefault()" data-i18n="cashier.settings.restoreDefault">恢复默认</button>
+			<button class="btn-primary" onclick="saveSettings()">✓ <span data-i18n="cashier.settings.save">保存设置</span></button>
 		</div>
 	</header>
 
 	<main class="content">
 		<aside class="sidebar" id="sideMenu">
-			<div class="menu-item active" data-section="shop" onclick="switchSection(this)">🏪 门店信息</div>
-			<div class="menu-item" data-section="cashier" onclick="switchSection(this)">💳 收银设置</div>
-			<div class="menu-item" data-section="hours" onclick="switchSection(this)">🕐 营业时间</div>
-			<div class="menu-item" data-section="display" onclick="switchSection(this)">🖼️ 点单显示</div>
-			<div class="menu-item" data-section="homecards" onclick="switchSection(this)">🏠 卡片管理</div>
-			<div class="menu-item" data-section="payment" onclick="switchSection(this)">💰 支付方式</div>
-			<div class="menu-item" data-section="servicefee" onclick="switchSection(this)">💴 服务费</div>
-			<div class="menu-item" data-section="printer" onclick="switchSection(this)">🖨️ 打印设置</div>
-			<div class="menu-item" data-section="staff" onclick="switchSection(this)">👤 账号与权限</div>
-			<div class="menu-item" data-section="upgrade" onclick="switchSection(this)">⬆️ 系统升级</div>
-			<div class="menu-item" data-section="sync" onclick="switchSection(this)">☁️ 数据与同步</div>
-			<div class="menu-item" data-section="license" onclick="switchSection(this)">👑 版本与续费</div>
-			<div class="menu-item" data-section="about" onclick="switchSection(this)">🖥️ 关于本机</div>
+			<div class="menu-item active" data-section="shop" onclick="switchSection(this)">🏪 <span data-i18n="cashier.settings.shop">门店信息</span></div>
+			<div class="menu-item" data-section="cashier" onclick="switchSection(this)">💳 <span data-i18n="cashier.settings.cashier">收银设置</span></div>
+			<div class="menu-item" data-section="hours" onclick="switchSection(this)">🕐 <span data-i18n="cashier.settings.hours">营业时间</span></div>
+			<div class="menu-item" data-section="display" onclick="switchSection(this)">🖼️ <span data-i18n="cashier.settings.display">点单显示</span></div>
+			<div class="menu-item" data-section="homecards" onclick="switchSection(this)">🏠 <span data-i18n="cashier.settings.homecards">卡片管理</span></div>
+			<div class="menu-item" data-section="payment" onclick="switchSection(this)">💰 <span data-i18n="cashier.settings.payment">支付方式</span></div>
+			<div class="menu-item" data-section="servicefee" onclick="switchSection(this)">💴 <span data-i18n="cashier.settings.servicefee">服务费</span></div>
+			<div class="menu-item" data-section="printer" onclick="switchSection(this)">🖨️ <span data-i18n="cashier.settings.printer">打印设置</span></div>
+			<div class="menu-item" data-section="staff" onclick="switchSection(this)">👤 <span data-i18n="cashier.settings.staff">账号与权限</span></div>
+			<div class="menu-item" data-section="upgrade" onclick="switchSection(this)">⬆️ <span data-i18n="cashier.settings.upgrade">系统升级</span></div>
+			<div class="menu-item" data-section="sync" onclick="switchSection(this)">☁️ <span data-i18n="cashier.settings.sync">数据与同步</span></div>
+			<div class="menu-item" data-section="license" onclick="switchSection(this)">👑 <span data-i18n="cashier.settings.license">版本与续费</span></div>
+			<div class="menu-item" data-section="about" onclick="switchSection(this)">🖥️ <span data-i18n="cashier.settings.about">关于本机</span></div>
 		</aside>
 
 		<section class="settings-panel" id="settingsPanel">
-			<div class="module-title">正在加载设置…</div>
+			<div class="module-title" data-i18n="cashier.settings.loading">正在加载设置…</div>
 		</section>
 
 		<!-- 隐藏的资质上传控件 -->

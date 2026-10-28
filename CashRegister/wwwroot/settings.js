@@ -40,6 +40,10 @@ const NO_SAVE_SECTIONS = ['payment', 'printer', 'staff', 'about', 'license', 'ho
 
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]); }
+function T(key, params, fallback) { return App.t(key, params, fallback); }
+function sectionTitle(section) {
+    return T('cashier.settings.' + section, null, SECTION_TITLES[section] || T('cashier.settings.title', null, '系统设置'));
+}
 function money(n) { return Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function pos() { return (data && data.pos) || JSON.parse(JSON.stringify(DEFAULT_POS)); }
 
@@ -52,7 +56,11 @@ App.onMessage((event) => {
     const msg = event.data || {};
     if (msg.action === 'settingsGetResult') {
         const d = msg.data || {};
-        if (d.success === false) { $('settingsPanel').innerHTML = '<div class="module-title">加载失败：' + esc(d.message) + '</div>'; return; }
+        if (d.success === false) {
+            $('settingsPanel').innerHTML = '<div class="module-title">' +
+                esc(T('cashier.settings.loadFailed', { message: d.message || '' }, '加载失败：' + (d.message || ''))) + '</div>';
+            return;
+        }
         data = d.data;
         renderSection(currentSection);
         // 设置读到后再决定要不要自动检查（升级设置里可关），避免和 settingsGet 抢请求
@@ -71,16 +79,16 @@ App.onMessage((event) => {
         onUpdateResult(msg.data || {});
     } else if (msg.action === 'settingsSaveResult') {
         const d = msg.data || {};
-        if (d.success === false) { App.toast(d.message || '保存失败', 'error'); return; }
-        App.toast('设置已保存', 'success');
+        if (d.success === false) { App.toast(d.message || T('cashier.settings.saveFailed', null, '保存失败'), 'error'); return; }
+        App.toast(T('cashier.settings.saved', null, '设置已保存'), 'success');
     } else if (msg.action === 'paymentToggleResult') {
         const d = msg.data || {};
-        if (d.success === false) { App.toast(d.message || '操作失败', 'error'); App.post({ action: 'loadAllSettings', data: {} }); return; }
+        if (d.success === false) { App.toast(d.message || T('cashier.settings.operationFailed', null, '操作失败'), 'error'); App.post({ action: 'loadAllSettings', data: {} }); return; }
         const r = d.data || {};
         const p = (data.payments || []).find(x => x.id === r.id);
         if (p) p[r.field] = r.value;
         renderSection('payment');
-        App.toast('已更新', 'success');
+        App.toast(T('cashier.settings.updated', null, '已更新'), 'success');
     } else if (msg.action === 'serviceFeeGetResult') {
         onServiceFeeConfig(msg.data || {});
     } else if (msg.action === 'serviceFeeSaveResult') {
@@ -181,7 +189,7 @@ function switchSection(el) {
 
 function renderSection(section) {
     const panel = $('settingsPanel');
-    $('secTitle').textContent = SECTION_TITLES[section] || '系统设置';
+    $('secTitle').textContent = sectionTitle(section);
     $('topActions').style.display = NO_SAVE_SECTIONS.includes(section) ? 'none' : 'flex';
     if (section === 'homecards') { renderHomeCards(); return; }   // 不依赖后端数据
     if (!data) return;
@@ -192,8 +200,16 @@ function renderSection(section) {
         case 'display': panel.innerHTML = renderDisplay(); break;
         case 'payment': panel.innerHTML = renderPayment(); break;
         case 'servicefee': renderServiceFee(); break;
-        case 'printer': panel.innerHTML = renderJump('打印机管理', '打印机列表、状态探测、收银小票机指定、打印测试', 'printer'); break;
-        case 'staff': panel.innerHTML = renderJump('员工账号与权限', '员工账号、角色权限、敏感操作授权、登录锁定与解锁', 'staff'); break;
+        case 'printer': panel.innerHTML = renderJump(
+            T('cashier.settings.jumpPrinterTitle', null, '打印机管理'),
+            T('cashier.settings.jumpPrinterDesc', null, '打印机列表、状态探测、收银小票机指定、打印测试'),
+            'printer'
+        ); break;
+        case 'staff': panel.innerHTML = renderJump(
+            T('cashier.settings.jumpStaffTitle', null, '员工账号与权限'),
+            T('cashier.settings.jumpStaffDesc', null, '员工账号、角色权限、敏感操作授权、登录锁定与解锁'),
+            'staff'
+        ); break;
         case 'upgrade': panel.innerHTML = renderUpgrade(); break;
         case 'sync': panel.innerHTML = renderSync(); break;
         case 'license': panel.innerHTML = renderLicense(); break;
@@ -206,72 +222,74 @@ function renderShop() {
     const s = (data.shop || {});
     const bizOptions = ['快餐小吃', '中餐正常', '火锅', '茶饮烘焙'];
     const curBiz = s.business_type || '中餐正常';
+    const bizKeys = { '快餐小吃': 'bizFast', '中餐正常': 'bizChinese', '火锅': 'bizHotpot', '茶饮烘焙': 'bizCafe' };
     const qual = (label, key, fileId) => {
         const has = !!s[key];
         return `<div class="qual-row">
             <div class="qual-info"><div class="form-label">${label}</div>
-            <div class="form-desc">${has ? '已上传 · 有效' : '未上传'}</div></div>
-            ${has ? '<span class="status-tag opened">已存档</span>' : '<span class="status-tag closed">未存档</span>'}
-            <button class="btn-mini" onclick="document.getElementById('${fileId}').click()">${has ? '更换' : '上传'}</button>
+            <div class="form-desc">${has ? T('cashier.settings.uploadedValid', null, '已上传 · 有效') : T('cashier.settings.notUploaded', null, '未上传')}</div></div>
+            ${has ? '<span class="status-tag opened">' + T('cashier.settings.archived', null, '已存档') + '</span>'
+                : '<span class="status-tag closed">' + T('cashier.settings.notArchived', null, '未存档') + '</span>'}
+            <button class="btn-mini" onclick="document.getElementById('${fileId}').click()">${has ? T('cashier.settings.replace', null, '更换') : T('cashier.settings.upload', null, '上传')}</button>
         </div>`;
     };
     return `
-        <div class="module-title">基础信息</div>
-        <div class="module-sub">带 * 的会同步显示在小票抬头与扫码点餐页</div>
+        <div class="module-title">${T('cashier.settings.basicInfo', null, '基础信息')}</div>
+        <div class="module-sub">${T('cashier.settings.requiredSyncHint', null, '带 * 的会同步显示在小票抬头与扫码点餐页')}</div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">门店名称<span class="required">*</span></div><div class="form-desc">小票抬头、H5 点餐页顶部展示名</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.shopName', null, '门店名称')}<span class="required">*</span></div><div class="form-desc">${T('cashier.settings.shopNameHint', null, '小票抬头、H5 点餐页顶部展示名')}</div></div>
             <div class="form-control"><input type="text" id="shopName" value="${esc(s.shop_name || '')}"></div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">门店编码</div><div class="form-desc">系统分配，多店数据汇总用，不可修改</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.shopCode', null, '门店编码')}</div><div class="form-desc">${T('cashier.settings.shopCodeHint', null, '系统分配，多店数据汇总用，不可修改')}</div></div>
             <div class="form-control"><input type="text" value="${esc(s.shop_code || '')}" disabled></div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">经营业态</div><div class="form-desc">影响默认点餐模式与取餐叫号样式</div></div>
-            <div class="form-control"><div class="segment" id="bizSeg">${bizOptions.map(b => `<button class="${b === curBiz ? 'active' : ''}" onclick="pickBiz('${b}')">${b}</button>`).join('')}</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.businessType', null, '经营业态')}</div><div class="form-desc">${T('cashier.settings.businessTypeHint', null, '影响默认点餐模式与取餐叫号样式')}</div></div>
+            <div class="form-control"><div class="segment" id="bizSeg">${bizOptions.map(b => `<button data-v="${b}" class="${b === curBiz ? 'active' : ''}" onclick="pickBiz('${b}')">${T('cashier.settings.' + bizKeys[b], null, b)}</button>`).join('')}</div></div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">联系电话<span class="required">*</span></div><div class="form-desc">印在小票底部，顾客售后能直接找到店</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.phone', null, '联系电话')}<span class="required">*</span></div><div class="form-desc">${T('cashier.settings.phoneHint', null, '印在小票底部，顾客售后能直接找到店')}</div></div>
             <div class="form-control"><input type="text" id="shopPhone" value="${esc(s.phone || '')}"></div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">营业时间</div><div class="form-desc">只读展示，修改请去「系统设置 · 营业时间」</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.businessHours', null, '营业时间')}</div><div class="form-desc">${T('cashier.settings.businessHoursHint', null, '只读展示，修改请去「系统设置 · 营业时间」')}</div></div>
             <div class="form-control"><input type="text" value="${esc(s.business_hours || '')}" disabled></div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">门店地址<span class="required">*</span></div><div class="form-desc">小票与扫码点餐页展示的门店地址</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.address', null, '门店地址')}<span class="required">*</span></div><div class="form-desc">${T('cashier.settings.addressHint', null, '小票与扫码点餐页展示的门店地址')}</div></div>
             <div class="form-control"><input type="text" id="shopAddress" value="${esc(s.address || '')}"></div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">发票抬头 / 税号</div><div class="form-desc">顾客扫码开发票时默认带出</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.invoice', null, '发票抬头 / 税号')}</div><div class="form-desc">${T('cashier.settings.invoiceHint', null, '顾客扫码开发票时默认带出')}</div></div>
             <div class="form-control"><input type="text" id="shopInvoice" value="${esc(s.invoice_title || '')}"></div>
         </div>
 
-        <div class="module-title" style="margin-top:30px;">顾客 WiFi</div>
-        <div class="module-sub">留空则小票不打印 WiFi 信息</div>
+        <div class="module-title" style="margin-top:30px;">${T('cashier.settings.customerWifi', null, '顾客 WiFi')}</div>
+        <div class="module-sub">${T('cashier.settings.wifiHint', null, '留空则小票不打印 WiFi 信息')}</div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">WiFi 名称</div><div class="form-desc">小票底部印出，等顾客隔窗可连</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.wifiName', null, 'WiFi 名称')}</div><div class="form-desc">${T('cashier.settings.wifiNameHint', null, '小票底部印出，顾客可连接')}</div></div>
             <div class="form-control"><input type="text" id="wifiName" value="${esc(s.wifi_name || '')}"></div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">WiFi 密码</div><div class="form-desc">留空则小票不打印 WiFi 信息</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.wifiPassword', null, 'WiFi 密码')}</div><div class="form-desc">${T('cashier.settings.wifiHint', null, '留空则小票不打印 WiFi 信息')}</div></div>
             <div class="form-control"><input type="text" id="wifiPwd" value="${esc(s.wifi_password || '')}"></div>
         </div>
 
-        <div class="module-title" style="margin-top:30px;">资质与展示</div>
-        <div class="module-sub">证照仅存档备查；LOGO 与 WiFi 信息会出现在顾客端</div>
-        ${qual('门店 LOGO', 'logo_path', 'fileLogo')}
-        ${qual('营业执照', 'license_path', 'fileLicense')}
-        ${qual('食品经营许可证', 'food_license_path', 'fileFood')}
+        <div class="module-title" style="margin-top:30px;">${T('cashier.settings.qualification', null, '资质与展示')}</div>
+        <div class="module-sub">${T('cashier.settings.qualificationHint', null, '证照仅存档备查；LOGO 与 WiFi 信息会出现在顾客端')}</div>
+        ${qual(T('cashier.settings.logo', null, '门店 LOGO'), 'logo_path', 'fileLogo')}
+        ${qual(T('cashier.settings.licenseImage', null, '营业执照'), 'license_path', 'fileLicense')}
+        ${qual(T('cashier.settings.foodLicense', null, '食品经营许可证'), 'food_license_path', 'fileFood')}
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">门店简介</div><div class="form-desc">H5 点餐页「关于我们」一段，60 字以内</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.shopIntro', null, '门店简介')}</div><div class="form-desc">${T('cashier.settings.shopIntroHint', null, 'H5 点餐页「关于我们」一段，60 字以内')}</div></div>
             <div class="form-control"><input type="text" id="shopIntro" maxlength="60" value="${esc(s.shop_intro || '')}"></div>
         </div>
     `;
 }
 
 function pickBiz(b) {
-    document.querySelectorAll('#bizSeg button').forEach(x => x.classList.toggle('active', x.textContent === b));
+    document.querySelectorAll('#bizSeg button').forEach(x => x.classList.toggle('active', x.dataset.v === b));
 }
 
 // ============ 收银设置（设计稿 18） ============
@@ -279,38 +297,42 @@ function renderCashier() {
     const c = pos().cashier || {};
     const seg = (cur, items) => items.map(([v, label]) => `<button class="${cur === v ? 'active' : ''}" data-v="${v}" onclick="segPick(this)">${label}</button>`).join('');
     return `
-        <div class="module-title">收银设置</div>
-        <div class="module-sub">影响收银员日常操作流程，建议由店长统一配置</div>
+        <div class="module-title">${T('cashier.settings.cashier', null, '收银设置')}</div>
+        <div class="module-sub">${T('cashier.settings.cashierHint', null, '影响收银员日常操作流程，建议由店长统一配置')}</div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">开机自动进入收银台</div><div class="form-desc">收银机开机后直接跳到点单页，跳过主菜单</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.autoEnter', null, '开机自动进入收银台')}</div><div class="form-desc">${T('cashier.settings.autoEnterHint', null, '收银机开机后直接跳到点单页，跳过主菜单')}</div></div>
             <div class="form-control"><label class="switch"><input type="checkbox" id="ckAutoEnter" ${c.autoEnter ? 'checked' : ''}><span class="slider"></span></label></div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">结账后自动弹钱箱</div><div class="form-desc">现金结账完成后自动打开钱箱</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.autoCashbox', null, '结账后自动弹钱箱')}</div><div class="form-desc">${T('cashier.settings.autoCashboxHint', null, '现金结账完成后自动打开钱箱')}</div></div>
             <div class="form-control"><label class="switch"><input type="checkbox" id="ckCashbox" ${c.autoCashbox ? 'checked' : ''}><span class="slider"></span></label></div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">小票自动打印份数</div><div class="form-desc">结账时自动打印小票，0 表示不自动打印</div></div>
-            <div class="form-control"><input type="number" id="ckReceipt" min="0" max="5" value="${c.receiptCount ?? 1}"> 份</div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.receiptCopies', null, '小票自动打印份数')}</div><div class="form-desc">${T('cashier.settings.receiptCopiesHint', null, '结账时自动打印小票，0 表示不自动打印')}</div></div>
+            <div class="form-control"><input type="number" id="ckReceipt" min="0" max="5" value="${c.receiptCount ?? 1}"> ${T('cashier.settings.copyUnit', null, '份')}</div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">抹零方式</div><div class="form-desc">现金收款时的尾数处理方式</div></div>
-            <div class="form-control"><div class="segment" id="ckRound">${seg(c.roundMode || 'jiao', [['none', '不抹零'], ['jiao', '抹到角'], ['yuan', '抹到元']])}</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.roundMode', null, '抹零方式')}</div><div class="form-desc">${T('cashier.settings.roundModeHint', null, '现金收款时的尾数处理方式')}</div></div>
+            <div class="form-control"><div class="segment" id="ckRound">${seg(c.roundMode || 'jiao', [
+                ['none', T('cashier.settings.roundNone', null, '不抹零')],
+                ['jiao', T('cashier.settings.roundJiao', null, '抹到角')],
+                ['yuan', T('cashier.settings.roundYuan', null, '抹到元')]
+            ])}</div></div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">整单折扣上限</div><div class="form-desc">收银员可自行打折的最高比例，超限需店长授权</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.maxDiscount', null, '整单折扣上限')}</div><div class="form-desc">${T('cashier.settings.maxDiscountHint', null, '收银员可自行打折的最高比例，超限需店长授权')}</div></div>
             <div class="form-control"><input type="number" id="ckMaxDisc" min="0" max="100" value="${c.maxDiscount ?? 20}"> %</div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">取餐号前缀</div><div class="form-desc">叫号取餐的号码前缀，可按业态自定义</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.callPrefix', null, '取餐号前缀')}</div><div class="form-desc">${T('cashier.settings.callPrefixHint', null, '叫号取餐的号码前缀，可按业态自定义')}</div></div>
             <div class="form-control"><input type="text" id="ckPrefix" value="${esc(c.callPrefix || 'A-')}"></div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">允许负库存售卖</div><div class="form-desc">开启后库存为 0 也能点单，适合先卖后补录的门店</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.allowNegative', null, '允许负库存售卖')}</div><div class="form-desc">${T('cashier.settings.allowNegativeHint', null, '开启后库存为 0 也能点单，适合先卖后补录的门店')}</div></div>
             <div class="form-control"><label class="switch"><input type="checkbox" id="ckNegative" ${c.allowNegative ? 'checked' : ''}><span class="slider"></span></label></div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">交接班强制点钞</div><div class="form-desc">交班时必须输入实点现金才能结束班次</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.forceCashCheck', null, '交接班强制点钞')}</div><div class="form-desc">${T('cashier.settings.forceCashCheckHint', null, '交班时必须输入实点现金才能结束班次')}</div></div>
             <div class="form-control"><label class="switch"><input type="checkbox" id="ckForceCash" ${c.forceCashCheck ? 'checked' : ''}><span class="slider"></span></label></div>
         </div>
     `;
@@ -330,47 +352,47 @@ function renderHours() {
     return `
         <div class="hours-banner ${st.open ? 'open' : 'closed'}">
             <div class="hb-left">
-                <div class="hb-status">${st.open ? '正常营业中' : '关店中'}</div>
+                <div class="hb-status">${st.open ? T('cashier.settings.openNow', null, '正常营业中') : T('cashier.settings.closed', null, '关店中')}</div>
                 <div class="hb-tags">
-                    <span class="hb-tag">${st.open ? '到店 / 扫码点餐 / 线上商店 全开放' : '非营业时段 · 扫码点餐显示休息中'}</span>
+                    <span class="hb-tag">${st.open ? T('cashier.settings.allOpen', null, '到店 / 扫码点餐 / 线上商店 全开放') : T('cashier.settings.closedOnline', null, '非营业时段 · 扫码点餐显示休息中')}</span>
                 </div>
-                <div class="hb-today">今日营业时段 <b>${segs.map(s => `${s.start}~${s.end}`).join(' · ') || '未设置'}</b> · 现在 ${st.nowText}</div>
+                <div class="hb-today">${T('cashier.settings.todayHours', null, '今日营业时段')} <b>${segs.map(s => `${s.start}~${s.end}`).join(' · ') || T('cashier.settings.notSet', null, '未设置')}</b> · ${T('cashier.settings.now', { time: st.nowText }, '现在 ' + st.nowText)}</div>
             </div>
             <div class="hb-right">
-                <div class="hb-badge ${st.open ? 'on' : ''}">${st.open ? '正常营业' : '关店中'}<small>${st.open ? '当前状态' : (st.nextText || '')}</small></div>
+                <div class="hb-badge ${st.open ? 'on' : ''}">${st.open ? T('cashier.settings.normalOpen', null, '正常营业') : T('cashier.settings.closed', null, '关店中')}<small>${st.open ? T('cashier.settings.currentStatus', null, '当前状态') : (st.nextText || '')}</small></div>
             </div>
         </div>
         <div style="display:flex;gap:20px;margin-top:20px;align-items:flex-start;">
             <div style="flex:1;">
-                <div class="module-title">每日营业时段</div>
-                <div class="module-sub">扫码点餐按此时间自动开放，到点不用人管（最多 4 段）</div>
+                <div class="module-title">${T('cashier.settings.dailyHours', null, '每日营业时段')}</div>
+                <div class="module-sub">${T('cashier.settings.dailyHoursHint', null, '扫码点餐按此时间自动开放，到点不用人管（最多 4 段）')}</div>
                 <div id="hoursList">${segs.map((s, i) => hourRow(s, i)).join('')}</div>
-                ${segs.length < 4 ? '<button class="btn-ghost" style="margin-top:12px;" onclick="addHour()">＋ 添加时段（最多 4 段）</button>' : ''}
+                ${segs.length < 4 ? '<button class="btn-ghost" style="margin-top:12px;" onclick="addHour()">＋ ' + T('cashier.settings.addHours', null, '添加时段（最多 4 段）') + '</button>' : ''}
                 <div class="form-row-item" style="margin-top:10px;">
-                    <div class="form-label-block"><div class="form-label">跨零点营业</div><div class="form-desc">夜宵店启用，如 17:00 至次日 02:00</div></div>
+                    <div class="form-label-block"><div class="form-label">${T('cashier.settings.crossDay', null, '跨零点营业')}</div><div class="form-desc">${T('cashier.settings.crossDayHint', null, '夜宵店启用，如 17:00 至次日 02:00')}</div></div>
                     <div class="form-control"><label class="switch"><input type="checkbox" id="hrCross" ${h.crossDay ? 'checked' : ''}><span class="slider"></span></label></div>
                 </div>
                 <div class="form-row-item">
-                    <div class="form-label-block"><div class="form-label">按时段自动切换状态</div><div class="form-desc">到点自动切换「正常营业」，落场自动转「休息中」</div></div>
+                    <div class="form-label-block"><div class="form-label">${T('cashier.settings.autoSwitch', null, '按时段自动切换状态')}</div><div class="form-desc">${T('cashier.settings.autoSwitchHint', null, '到点自动切换「正常营业」，落场自动转「休息中」')}</div></div>
                     <div class="form-control"><label class="switch"><input type="checkbox" id="hrAuto" ${h.autoSwitch ? 'checked' : ''}><span class="slider"></span></label></div>
                 </div>
             </div>
             <div style="width:400px;">
-                <div class="module-title">联动开关</div>
-                <div class="module-sub">状态变化后各端怎么反应</div>
+                <div class="module-title">${T('cashier.settings.linkSwitches', null, '联动开关')}</div>
+                <div class="module-sub">${T('cashier.settings.linkHint', null, '状态变化后各端怎么反应')}</div>
                 <div class="form-row-item">
-                    <div class="form-label-block"><div class="form-label">非营业时段扫码点餐显示「休息中」</div><div class="form-desc">顾客能逛菜单、不能下单</div></div>
+                    <div class="form-label-block"><div class="form-label">${T('cashier.settings.offShowRest', null, '非营业时段扫码点餐显示「休息中」')}</div><div class="form-desc">${T('cashier.settings.offShowRestHint', null, '顾客能逛菜单、不能下单')}</div></div>
                     <div class="form-control"><label class="switch"><input type="checkbox" id="hrOffRest" ${h.offShowRest ? 'checked' : ''}><span class="slider"></span></label></div>
                 </div>
                 <div class="form-row-item">
-                    <div class="form-label-block"><div class="form-label">关店中暂停线上接单</div><div class="form-desc">线上店铺同步挂出「休息中」，已接订单正常处理</div></div>
+                    <div class="form-label-block"><div class="form-label">${T('cashier.settings.offlineAccept', null, '关店中暂停线上接单')}</div><div class="form-desc">${T('cashier.settings.offlineAcceptHint', null, '线上店铺同步挂出「休息中」，已接订单正常处理')}</div></div>
                     <div class="form-control"><label class="switch"><input type="checkbox" id="hrOffAccept" ${h.offlineAccept ? 'checked' : ''}><span class="slider"></span></label></div>
                 </div>
                 <div class="form-row-item">
-                    <div class="form-label-block"><div class="form-label">关店前提醒未结订单</div><div class="form-desc">切「关店中」时若还有在桌或待结的单，先弹确认</div></div>
+                    <div class="form-label-block"><div class="form-label">${T('cashier.settings.closeRemind', null, '关店前提醒未结订单')}</div><div class="form-desc">${T('cashier.settings.closeRemindHint', null, '切「关店中」时若还有在桌或待结的单，先弹确认')}</div></div>
                     <div class="form-control"><label class="switch"><input type="checkbox" id="hrCloseRemind" ${h.closeRemind ? 'checked' : ''}><span class="slider"></span></label></div>
                 </div>
-                <div class="bottom-tip">堂食收银不受限：「关店中」只拦线上入口，收银机点单结账照常——别让员工自己开不了台。</div>
+                <div class="bottom-tip">${T('cashier.settings.hoursBottomTip', null, '堂食收银不受限：「关店中」只拦线上入口，收银机点单结账照常。')}</div>
             </div>
         </div>
     `;
@@ -378,9 +400,9 @@ function renderHours() {
 
 function hourRow(s, i) {
     return `<div class="hour-row" data-idx="${i}">
-        <b class="hr-name" contenteditable="true" spellcheck="false">${esc(s.name || '时段 ' + (i + 1))}</b>
-        <input type="time" class="hr-start" value="${s.start}"> <span>至</span> <input type="time" class="hr-end" value="${s.end}">
-        <button class="btn-mini danger" onclick="delHour(${i})">删除</button>
+        <b class="hr-name" contenteditable="true" spellcheck="false">${esc(s.name || T('cashier.settings.period', { number: i + 1 }, '时段 ' + (i + 1)))}</b>
+        <input type="time" class="hr-start" value="${s.start}"> <span>${T('cashier.settings.to', null, '至')}</span> <input type="time" class="hr-end" value="${s.end}">
+        <button class="btn-mini danger" onclick="delHour(${i})">${T('cashier.products.delete', null, '删除')}</button>
     </div>`;
 }
 
@@ -388,7 +410,7 @@ function readHours() {
     const segs = [];
     document.querySelectorAll('#hoursList .hour-row').forEach(row => {
         segs.push({
-            name: row.querySelector('.hr-name').textContent.trim() || '时段',
+            name: row.querySelector('.hr-name').textContent.trim() || T('cashier.settings.period', { number: 1 }, '时段'),
             start: row.querySelector('.hr-start').value || '10:00',
             end: row.querySelector('.hr-end').value || '22:00'
         });
@@ -400,7 +422,8 @@ window.addHour = function () {
     const h = pos().hours;
     h.segments = readHours();
     if (h.segments.length >= 4) return;
-    h.segments.push({ name: '时段 ' + (h.segments.length + 1), start: '09:00', end: '21:00' });
+    const number = h.segments.length + 1;
+    h.segments.push({ name: T('cashier.settings.period', { number: number }, '时段 ' + number), start: '09:00', end: '21:00' });
     renderSection('hours');
 };
 window.delHour = function (i) {
@@ -431,7 +454,9 @@ function hoursStatus() {
     return {
         open,
         nowText: fmt(n),
-        nextText: (!open && next !== null) ? fmt(next) + ' 自动开' : ''
+        nextText: (!open && next !== null)
+            ? T('cashier.settings.autoOpen', { time: fmt(next) }, fmt(next) + ' 自动开')
+            : ''
     };
 }
 
@@ -729,11 +754,11 @@ function onServiceFeeSaved(d) {
 function renderJump(title, desc, page) {
     return `
         <div class="module-title">${title}</div>
-        <div class="module-sub">该功能已有独立管理页面</div>
+        <div class="module-sub">${T('cashier.settings.independentPage', null, '该功能已有独立管理页面')}</div>
         <div class="jump-card">
             <div class="jc-icon">${page === 'printer' ? '🖨️' : '👤'}</div>
             <div class="jc-main"><b>${title}</b><small>${desc}</small></div>
-            <button class="btn-primary" onclick="openPage('${page}')">打开${title}</button>
+            <button class="btn-primary" onclick="openPage('${page}')">${T('cashier.settings.openPage', { title: title }, '打开' + title)}</button>
         </div>
     `;
 }
@@ -1088,7 +1113,7 @@ function collectSection(section) {
     const out = {};
     if (section === 'shop') {
         out.shop = {
-            shop_name: g('shopName'), business_type: (document.querySelector('#bizSeg button.active') || {}).textContent || '',
+            shop_name: g('shopName'), business_type: (document.querySelector('#bizSeg button.active') || {}).dataset?.v || '',
             phone: g('shopPhone'), address: g('shopAddress'), invoice_title: g('shopInvoice'),
             wifi_name: g('wifiName'), wifi_password: g('wifiPwd'), shop_intro: g('shopIntro'),
             logo_path: data.shop.logo_path, license_path: data.shop.license_path, food_license_path: data.shop.food_license_path
