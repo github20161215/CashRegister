@@ -58,7 +58,9 @@
     "noCandidate": "候选地址均不可达，请手动填写",
     "foundAddress": "找到可用地址 {url}（{shop}），请输入店长账号后点「应用并连接」",
     "foundToast": "已找到 {url}",
-    "shopFallback": "门店"
+    "shopFallback": "门店",
+    "qrTitle": "服务地址二维码（其他设备扫码即可得到）",
+    "qrHint": "点餐宝 / KDS 扫此码即可拿到当前收银服务地址。"
   },
   "kds": {
     "loginTitle": "登录 KDS",
@@ -478,6 +480,72 @@
       "orderTypeTakeaway": "外带",
       "orderTypeOnline": "线上",
       "orderTypePickup": "自取"
+    }
+  },
+  "boss": {
+    "common": {
+      "shopLoading": "加载中…",
+      "shop": "门店",
+      "loading": "加载中…"
+    },
+    "login": {
+      "brandName": "立收富",
+      "heroTitle": "老板助手",
+      "heroSub1": "人在外面，店里的事一样清楚",
+      "heroSub2": "营业额 · 订单 · 对账，随时打开随时看",
+      "passwordLogin": "密码登录",
+      "smsLogin": "验证码登录",
+      "phone": "手机号",
+      "phonePlaceholder": "请输入 11 位手机号",
+      "password": "密码",
+      "passwordPlaceholder": "请输入登录密码",
+      "smsCode": "验证码",
+      "codePlaceholder": "请输入 6 位验证码",
+      "resendIn": "{seconds}s 后重发",
+      "getCode": "获取验证码",
+      "devCodeTip": "开发模式：本次验证码 {code}（暂未接短信网关，直接回显便于联调）",
+      "loggingIn": "登录中…",
+      "login": "登 录",
+      "agreementPrefix": "已阅读并同意",
+      "userAgreement": "《用户协议》",
+      "privacyPolicy": "《隐私政策》",
+      "lastLogin": "上次登录",
+      "shopCode": "门店编号 {code}",
+      "switchToSms": "用验证码登录",
+      "switchToPassword": "用账号密码登录",
+      "cannotConnect": "连不上？修改服务器地址",
+      "version": "立收富 v3.2.1 · 郑州立收网络科技",
+      "invalidPhone": "请输入正确的手机号",
+      "codeSent": "验证码已发送",
+      "passwordRequired": "请输入密码",
+      "codeSix": "请输入 6 位验证码",
+      "agreementRequired": "请先阅读并同意用户协议与隐私政策",
+      "loginSuccess": "登录成功"
+    },
+    "dashboard": {
+      "todayRevenue": "今日营业额（元）",
+      "orderCountValue": "{count} 单",
+      "compareYesterday": "较昨日",
+      "yesterdayRevenue": "昨日营业 ¥{amount}",
+      "orders": "订单数",
+      "avgPrice": "客单价",
+      "refunds": "退款单",
+      "sevenDayRevenue": "近 7 天营业额",
+      "detail": "明细",
+      "paymentMix": "今日支付构成",
+      "noPayments": "今日暂无收款",
+      "quickActions": "常用功能",
+      "payScan": "扫码支付",
+      "payCash": "现金",
+      "payCard": "银行卡",
+      "payMember": "会员余额",
+      "payGroup": "团购券",
+      "menuRevenue": "营业额",
+      "menuOrders": "订单",
+      "menuRecon": "对账报表",
+      "menuMembers": "会员",
+      "loadFailed": "数据加载失败",
+      "featurePending": "功能开发中"
     }
   },
   "waiter": {

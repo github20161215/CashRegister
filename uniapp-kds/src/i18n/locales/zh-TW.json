@@ -58,7 +58,9 @@
     "noCandidate": "候選位址均不可達，請手動填寫",
     "foundAddress": "找到可用位址 {url}（{shop}），請輸入店長帳號後點「套用並連接」",
     "foundToast": "已找到 {url}",
-    "shopFallback": "門店"
+    "shopFallback": "門店",
+    "qrTitle": "服務位址 QR Code（其他裝置掃碼即可取得）",
+    "qrHint": "點餐寶 / KDS 掃此碼即可取得目前收銀服務位址。"
   },
   "kds": {
     "loginTitle": "登入 KDS",
@@ -478,6 +480,72 @@
       "orderTypeTakeaway": "外帶",
       "orderTypeOnline": "線上",
       "orderTypePickup": "自取"
+    }
+  },
+  "boss": {
+    "common": {
+      "shopLoading": "載入中…",
+      "shop": "門店",
+      "loading": "載入中…"
+    },
+    "login": {
+      "brandName": "立收富",
+      "heroTitle": "老闆助手",
+      "heroSub1": "人在外面，店裡的事一樣清楚",
+      "heroSub2": "營業額 · 訂單 · 對帳，隨時打開隨時看",
+      "passwordLogin": "密碼登入",
+      "smsLogin": "驗證碼登入",
+      "phone": "手機號碼",
+      "phonePlaceholder": "請輸入 11 位手機號碼",
+      "password": "密碼",
+      "passwordPlaceholder": "請輸入登入密碼",
+      "smsCode": "驗證碼",
+      "codePlaceholder": "請輸入 6 位驗證碼",
+      "resendIn": "{seconds}s 後重發",
+      "getCode": "取得驗證碼",
+      "devCodeTip": "開發模式：本次驗證碼 {code}（暫未接簡訊閘道，直接回顯便於聯調）",
+      "loggingIn": "登入中…",
+      "login": "登入",
+      "agreementPrefix": "已閱讀並同意",
+      "userAgreement": "《使用者協議》",
+      "privacyPolicy": "《隱私政策》",
+      "lastLogin": "上次登入",
+      "shopCode": "門店編號 {code}",
+      "switchToSms": "用驗證碼登入",
+      "switchToPassword": "用帳號密碼登入",
+      "cannotConnect": "連不上？修改伺服器位址",
+      "version": "立收富 v3.2.1 · 鄭州立收網路科技",
+      "invalidPhone": "請輸入正確的手機號碼",
+      "codeSent": "驗證碼已發送",
+      "passwordRequired": "請輸入密碼",
+      "codeSix": "請輸入 6 位驗證碼",
+      "agreementRequired": "請先閱讀並同意使用者協議與隱私政策",
+      "loginSuccess": "登入成功"
+    },
+    "dashboard": {
+      "todayRevenue": "今日營業額（元）",
+      "orderCountValue": "{count} 單",
+      "compareYesterday": "較昨日",
+      "yesterdayRevenue": "昨日營業 ¥{amount}",
+      "orders": "訂單數",
+      "avgPrice": "客單價",
+      "refunds": "退款單",
+      "sevenDayRevenue": "近 7 天營業額",
+      "detail": "明細",
+      "paymentMix": "今日付款組成",
+      "noPayments": "今日暫無收款",
+      "quickActions": "常用功能",
+      "payScan": "掃碼付款",
+      "payCash": "現金",
+      "payCard": "銀行卡",
+      "payMember": "會員餘額",
+      "payGroup": "團購券",
+      "menuRevenue": "營業額",
+      "menuOrders": "訂單",
+      "menuRecon": "對帳報表",
+      "menuMembers": "會員",
+      "loadFailed": "資料載入失敗",
+      "featurePending": "功能開發中"
     }
   },
   "waiter": {

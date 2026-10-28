@@ -17,22 +17,22 @@
     <!-- 今日营收卡（深色渐变） -->
     <view class="revenue-card">
       <view class="rev-glow"></view>
-      <text class="rev-label">今日营业额（元）</text>
+      <text class="rev-label">{{ $t('boss.dashboard.todayRevenue') }}</text>
       <view class="rev-row">
         <view class="rev-amount">
           <text class="rmb">¥</text>
           <text class="num">{{ fmtMain(today.revenue) }}</text>
         </view>
-        <text class="rev-orders">{{ today.orders }} 单</text>
+        <text class="rev-orders">{{ $t('boss.dashboard.orderCountValue', { count: today.orders }) }}</text>
       </view>
       <view class="rev-cmp" v-if="today.growth !== null">
-        <text class="cmp-label">较昨日</text>
+        <text class="cmp-label">{{ $t('boss.dashboard.compareYesterday') }}</text>
         <text class="cmp-val" :class="today.growth >= 0 ? 'up' : 'down'">
           {{ today.growth >= 0 ? '↑' : '↓' }} {{ Math.abs(today.growth).toFixed(1) }}%
         </text>
       </view>
       <view class="rev-cmp" v-else>
-        <text class="cmp-label">昨日营业 ¥{{ fmtMain(today.revYesterday) }}</text>
+        <text class="cmp-label">{{ $t('boss.dashboard.yesterdayRevenue', { amount: fmtMain(today.revYesterday) }) }}</text>
       </view>
     </view>
 
@@ -40,24 +40,24 @@
     <view class="stat-row">
       <view class="stat-card">
         <text class="v">{{ today.orders }}</text>
-        <text class="l">订单数</text>
+        <text class="l">{{ $t('boss.dashboard.orders') }}</text>
       </view>
       <view class="stat-card">
         <text class="v">{{ fmtAvg(today.avgPrice) }}</text>
-        <text class="l">客单价</text>
+        <text class="l">{{ $t('boss.dashboard.avgPrice') }}</text>
       </view>
       <view class="stat-card">
         <text class="v">{{ today.refunds }}</text>
-        <text class="l">退款单</text>
+        <text class="l">{{ $t('boss.dashboard.refunds') }}</text>
       </view>
     </view>
 
     <!-- 近 7 天营业额 -->
     <view class="card">
       <view class="card-head">
-        <text class="card-title">近 7 天营业额</text>
+        <text class="card-title">{{ $t('boss.dashboard.sevenDayRevenue') }}</text>
         <view class="detail" @click="goReports">
-          <text class="detail-txt">明细</text>
+          <text class="detail-txt">{{ $t('boss.dashboard.detail') }}</text>
           <lsf-icon name="chev" :size="11" />
         </view>
       </view>
@@ -73,7 +73,7 @@
 
     <!-- 今日支付构成 -->
     <view class="card">
-      <text class="card-title">今日支付构成</text>
+      <text class="card-title">{{ $t('boss.dashboard.paymentMix') }}</text>
       <view class="pay-bar" v-if="payList.length">
         <view
           class="seg"
@@ -83,12 +83,12 @@
         ></view>
       </view>
       <view class="pay-empty" v-else>
-        <text>今日暂无收款</text>
+        <text>{{ $t('boss.dashboard.noPayments') }}</text>
       </view>
       <view class="pay-legend" v-if="payList.length">
         <view class="pl-item" v-for="p in payList" :key="p.key">
           <view class="dot" :style="{ background: p.color }"></view>
-          <text class="pl-name">{{ p.name }}</text>
+          <text class="pl-name">{{ $t('boss.dashboard.' + p.nameKey) }}</text>
           <text class="pl-amt">{{ fmtInt(p.amount) }}</text>
         </view>
       </view>
@@ -96,13 +96,13 @@
 
     <!-- 常用功能 -->
     <view class="card">
-      <text class="card-title">常用功能</text>
+      <text class="card-title">{{ $t('boss.dashboard.quickActions') }}</text>
       <view class="quick-grid">
-        <view class="q-item" v-for="m in quickMenus" :key="m.name" @click="nav(m.path)">
+        <view class="q-item" v-for="m in quickMenus" :key="m.nameKey" @click="nav(m.path)">
           <view class="q-icon">
             <lsf-icon :name="m.icon" :size="22" />
           </view>
-          <text class="q-name">{{ m.name }}</text>
+          <text class="q-name">{{ $t('boss.dashboard.' + m.nameKey) }}</text>
         </view>
       </view>
     </view>
@@ -118,22 +118,22 @@ import storage from '@/utils/storage.js'
 export default {
   data() {
     return {
-      shopName: '加载中…',
+      shopName: '',
       today: { revenue: 0, orders: 0, avgPrice: 0, refunds: 0, revYesterday: 0, growth: null },
       week: [],
       payments: {},
       payMeta: [
-        { key: 'scan',   name: '扫码支付', color: '#2563EB' },
-        { key: 'cash',   name: '现金',     color: '#10B981' },
-        { key: 'card',   name: '银行卡',   color: '#F59E0B' },
-        { key: 'member', name: '会员余额', color: '#8B5CF6' },
-        { key: 'group',  name: '团购券',   color: '#EF4444' }
+        { key: 'scan',   nameKey: 'payScan', color: '#2563EB' },
+        { key: 'cash',   nameKey: 'payCash', color: '#10B981' },
+        { key: 'card',   nameKey: 'payCard', color: '#F59E0B' },
+        { key: 'member', nameKey: 'payMember', color: '#8B5CF6' },
+        { key: 'group',  nameKey: 'payGroup', color: '#EF4444' }
       ],
       quickMenus: [
-        { name: '营业额',   icon: 'chart',  path: '/pages/boss/sales/sales' },
-        { name: '订单',     icon: 'doc',    path: '/pages/boss/orders/orders' },
-        { name: '对账报表', icon: 'book',   path: '/pages/boss/recon/recon' },
-        { name: '会员',     icon: 'member', path: '/pages/boss/members/members' }
+        { nameKey: 'menuRevenue', icon: 'chart',  path: '/pages/boss/sales/sales' },
+        { nameKey: 'menuOrders', icon: 'doc',    path: '/pages/boss/orders/orders' },
+        { nameKey: 'menuRecon', icon: 'book',   path: '/pages/boss/recon/recon' },
+        { nameKey: 'menuMembers', icon: 'member', path: '/pages/boss/members/members' }
       ]
     }
   },
@@ -154,7 +154,7 @@ export default {
       return
     }
     const shop = storage.get('shop_info')
-    if (shop && shop.shopName) this.shopName = shop.shopName
+    this.shopName = shop && shop.shopName ? shop.shopName : this.$t('boss.common.shopLoading')
     this.loadData()
   },
   onShow() {
@@ -205,12 +205,12 @@ export default {
         this.payments = d.Payments || {}
       } catch (e) {
         console.error('经营总览加载失败:', e)
-        uni.showToast({ title: '数据加载失败', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.dashboard.loadFailed'), icon: 'none' })
       }
     },
     nav(path) {
       if (!path) {
-        uni.showToast({ title: '功能开发中', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.dashboard.featurePending'), icon: 'none' })
         return
       }
       uni.navigateTo({ url: path, fail: () => uni.switchTab({ url: path }) })

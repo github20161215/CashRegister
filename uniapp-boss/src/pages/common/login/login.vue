@@ -5,32 +5,35 @@
       <view class="hero-glow"></view>
       <view class="hero-inner">
         <view class="brand">
-          <view class="brand-logo">立</view>
+          <view class="brand-logo">{{ $t('boss.login.brandName').slice(0, 1) }}</view>
           <view class="brand-text">
-            <view class="brand-name">立收富</view>
+            <view class="brand-name">{{ $t('boss.login.brandName') }}</view>
             <view class="brand-en">LISHOUFU</view>
           </view>
         </view>
-        <view class="hero-title">老板助手</view>
-        <view class="hero-sub">人在外面，店里的事一样清楚</view>
-        <view class="hero-sub">营业额 · 订单 · 对账，随时打开随时看</view>
+        <view class="hero-title">{{ $t('boss.login.heroTitle') }}</view>
+        <view class="hero-sub">{{ $t('boss.login.heroSub1') }}</view>
+        <view class="hero-sub">{{ $t('boss.login.heroSub2') }}</view>
       </view>
     </view>
 
     <!-- ============ 表单区 ============ -->
     <view class="panel">
+      <view class="locale-row">
+        <locale-picker compact />
+      </view>
       <!-- 登录方式切换 -->
       <view class="tabs">
         <view class="tab" :class="{ on: mode === 'pwd' }" @click="switchMode('pwd')">
-          <text>密码登录</text>
+          <text>{{ $t('boss.login.passwordLogin') }}</text>
         </view>
         <view class="tab" :class="{ on: mode === 'sms' }" @click="switchMode('sms')">
-          <text>验证码登录</text>
+          <text>{{ $t('boss.login.smsLogin') }}</text>
         </view>
       </view>
 
       <!-- 手机号 -->
-      <view class="fl">手机号</view>
+      <view class="fl">{{ $t('boss.login.phone') }}</view>
       <view class="inp" :class="{ focus: focus === 'phone' }">
         <lsf-icon name="phone" :size="19" />
         <input
@@ -38,7 +41,7 @@
           type="number"
           maxlength="11"
           v-model="phone"
-          placeholder="请输入 11 位手机号"
+          :placeholder="$t('boss.login.phonePlaceholder')"
           placeholder-class="ph"
           @focus="focus = 'phone'"
           @blur="focus = ''"
@@ -47,14 +50,14 @@
 
       <!-- 密码 -->
       <template v-if="mode === 'pwd'">
-        <view class="fl mt16">密码</view>
+        <view class="fl mt16">{{ $t('boss.login.password') }}</view>
         <view class="inp" :class="{ focus: focus === 'pwd' }">
           <lsf-icon name="lock" :size="19" />
           <input
             class="ipt"
             :password="!showPwd"
             v-model="password"
-            placeholder="请输入登录密码"
+            :placeholder="$t('boss.login.passwordPlaceholder')"
             placeholder-class="ph"
             @focus="focus = 'pwd'"
             @blur="focus = ''"
@@ -68,7 +71,7 @@
 
       <!-- 验证码 -->
       <template v-else>
-        <view class="fl mt16">验证码</view>
+        <view class="fl mt16">{{ $t('boss.login.smsCode') }}</view>
         <view class="inp" :class="{ focus: focus === 'code' }">
           <lsf-icon name="shield" :size="19" />
           <input
@@ -76,25 +79,25 @@
             type="number"
             maxlength="6"
             v-model="code"
-            placeholder="请输入 6 位验证码"
+            :placeholder="$t('boss.login.codePlaceholder')"
             placeholder-class="ph"
             @focus="focus = 'code'"
             @blur="focus = ''"
             @confirm="handleLogin"
           />
           <view class="act" :class="{ dim: countdown > 0 }" @click="handleSendCode">
-            <text>{{ countdown > 0 ? countdown + 's 后重发' : '获取验证码' }}</text>
+            <text>{{ countdown > 0 ? $t('boss.login.resendIn', { seconds: countdown }) : $t('boss.login.getCode') }}</text>
           </view>
         </view>
         <view v-if="devCode" class="dev-tip">
           <lsf-icon name="warn" :size="14" />
-          <text class="dev-tip-txt">开发模式：本次验证码 {{ devCode }}（暂未接短信网关，直接回显便于联调）</text>
+          <text class="dev-tip-txt">{{ $t('boss.login.devCodeTip', { code: devCode }) }}</text>
         </view>
       </template>
 
       <!-- 登录按钮 -->
       <view class="btn" :class="{ dim: submitting }" @click="handleLogin">
-        <text>{{ submitting ? '登录中…' : '登 录' }}</text>
+        <text>{{ submitting ? $t('boss.login.loggingIn') : $t('boss.login.login') }}</text>
       </view>
 
       <!-- 协议 -->
@@ -102,30 +105,30 @@
         <view class="agree-box" :class="{ on: agreed }">
           <lsf-icon v-if="agreed" name="check" :size="11" :stroke="3" />
         </view>
-        <text class="agree-txt">已阅读并同意</text>
-        <text class="agree-lk">《用户协议》</text>
-        <text class="agree-lk">《隐私政策》</text>
+        <text class="agree-txt">{{ $t('boss.login.agreementPrefix') }}</text>
+        <text class="agree-lk">{{ $t('boss.login.userAgreement') }}</text>
+        <text class="agree-lk">{{ $t('boss.login.privacyPolicy') }}</text>
       </view>
 
       <!-- 上次登录（仅展示，不提供切换门店） -->
       <view v-if="lastShopName" class="last">
-        <view class="last-label">上次登录</view>
+        <view class="last-label">{{ $t('boss.login.lastLogin') }}</view>
         <view class="last-shop">
           <text class="last-name">{{ lastShopName }}</text>
-          <text class="last-code">{{ lastShopCode }}</text>
+          <text class="last-code" v-if="lastShopCode">{{ $t('boss.login.shopCode', { code: lastShopCode }) }}</text>
         </view>
       </view>
 
       <!-- 底部 -->
       <view class="foot">
         <view class="foot-link" @click="switchMode(mode === 'pwd' ? 'sms' : 'pwd')">
-          <text>{{ mode === 'pwd' ? '用验证码登录' : '用账号密码登录' }}</text>
+          <text>{{ mode === 'pwd' ? $t('boss.login.switchToSms') : $t('boss.login.switchToPassword') }}</text>
         </view>
         <!-- 连不上收银服务时的应急入口：改后端地址 -->
         <view class="foot-link" @click="goServerAddr">
-          <text>连不上？修改服务器地址</text>
+          <text>{{ $t('boss.login.cannotConnect') }}</text>
         </view>
-        <view class="ver">立收富 v3.2.1 · 郑州立收网络科技</view>
+        <view class="ver">{{ $t('boss.login.version') }}</view>
       </view>
     </view>
   </view>
@@ -135,9 +138,10 @@
 import boss from '@/api/boss.js'
 import storage from '@/utils/storage.js'
 import LsfIcon from '@/components/lsf-icon/lsf-icon.vue'
+import LocalePicker from '@/components/locale-picker.vue'
 
 export default {
-  components: { LsfIcon },
+  components: { LsfIcon, LocalePicker },
   data() {
     return {
       mode: 'pwd',          // pwd=密码登录（默认） / sms=验证码登录
@@ -162,7 +166,7 @@ export default {
     const shop = storage.get('shop_info')
     if (shop && shop.shopName) {
       this.lastShopName = shop.shopName
-      this.lastShopCode = shop.shopCode ? '门店编号 ' + shop.shopCode : ''
+      this.lastShopCode = shop.shopCode ? String(shop.shopCode) : ''
     }
   },
   onUnload() {
@@ -195,13 +199,13 @@ export default {
     async handleSendCode() {
       if (this.countdown > 0) return
       if (!/^1[3-9]\d{9}$/.test(this.phone)) {
-        this.toast('请输入正确的手机号')
+        this.toast(this.$t('boss.login.invalidPhone'))
         return
       }
       try {
         const res = await boss.sendSmsCode(this.phone)
         this.devCode = (res && res.devCode) || ''
-        this.toast('验证码已发送')
+        this.toast(this.$t('boss.login.codeSent'))
         this.startCountdown(60)
       } catch (e) {
         // 后端限流时返回 retryAfter，用它校准倒计时
@@ -227,19 +231,19 @@ export default {
     async handleLogin() {
       if (this.submitting) return
       if (!/^1[3-9]\d{9}$/.test(this.phone)) {
-        this.toast('请输入正确的手机号')
+        this.toast(this.$t('boss.login.invalidPhone'))
         return
       }
       if (this.mode === 'pwd' && !this.password) {
-        this.toast('请输入密码')
+        this.toast(this.$t('boss.login.passwordRequired'))
         return
       }
       if (this.mode === 'sms' && !/^\d{6}$/.test(this.code)) {
-        this.toast('请输入 6 位验证码')
+        this.toast(this.$t('boss.login.codeSix'))
         return
       }
       if (!this.agreed) {
-        this.toast('请先阅读并同意用户协议与隐私政策')
+        this.toast(this.$t('boss.login.agreementRequired'))
         return
       }
 
@@ -256,7 +260,7 @@ export default {
         storage.set('boss_phone', this.phone)
         storage.set('boss_login_mode', this.mode)
 
-        uni.showToast({ title: '登录成功', icon: 'success' })
+        uni.showToast({ title: this.$t('boss.login.loginSuccess'), icon: 'success' })
         setTimeout(() => {
           uni.reLaunch({ url: '/pages/boss/dashboard/dashboard' })
         }, 600)
@@ -374,6 +378,12 @@ export default {
 }
 
 /* 登录方式切换 */
+.locale-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
 .tabs {
   display: flex;
   gap: 22px;
