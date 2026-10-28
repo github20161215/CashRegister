@@ -450,6 +450,31 @@ export const boss = {
     return post('tblgoods/boss-sku-save', p)
   },
 
+  /** 当前门店/离线安装的授权摘要 */
+  licenseSummary() {
+    return post('tblgoods/license-summary', {})
+  },
+
+  /** 安装 ID、权益、点位和设备诊断 */
+  licenseDiagnostics() {
+    return post('tblgoods/license-diagnostics', {})
+  },
+
+  /** 离线许可证导入 */
+  licenseImport(license, hardwareFingerprintComponents = {}) {
+    return post('tblgoods/license-import', { license, hardwareFingerprintComponents })
+  },
+
+  /** 生成离线安装申请信息 */
+  licenseRequestCode(hardwareFingerprintComponents = {}) {
+    return post('tblgoods/license-request-code', { hardwareFingerprintComponents })
+  },
+
+  /** 释放一个平板/KDS 点位 */
+  licenseDeviceRelease(assignmentId, operatorNo = '') {
+    return post('tblgoods/license-device-release', { assignmentId, operatorNo })
+  },
+
   /** 套餐列表 */
   comboList() {
     return post('tblgoods/boss-combo-list', {})

@@ -43,7 +43,9 @@ trait TblgoodsLicenseTrait
                 'errorCode' => 'E_LICENSE_PAYLOAD_INVALID',
             ]);
         }
-        $components = $data['hardwareFingerprintComponents'] ?? [];
+        $components = $data['hardwareFingerprintComponents']
+            ?? $this->licenseConfig()['hardwareFingerprintComponents']
+            ?? [];
         if (!is_array($components)) {
             return $this->bossFail('硬件指纹格式错误', 400, [
                 'errorCode' => 'E_LICENSE_FINGERPRINT_INVALID',
@@ -86,12 +88,40 @@ trait TblgoodsLicenseTrait
                 $st->execute([':code' => $code]);
                 $used[$code] = (int)$st->fetchColumn();
             }
+            $deviceStmt = $pdo->prepare(
+                "SELECT d.id,d.device_type,d.device_code,d.device_name,d.status,
+                        a.id AS assignment_id,
+                        d.last_seen_at,e.entitlement_code,a.status AS assignment_status
+                   FROM tbl_registered_devices d
+                   LEFT JOIN tbl_license_device_assignments a
+                     ON a.registered_device_id=d.id AND a.status='active'
+                   LEFT JOIN tbl_license_entitlements e ON e.id=a.entitlement_id
+                  WHERE d.shop_code=:shop
+                  ORDER BY d.device_type,d.id
+                  LIMIT 200"
+            );
+            $deviceStmt->execute([':shop' => (string)$this->currentShopCode()]);
+            $devices = array_map(static function (array $row): array {
+                return [
+                    'id' => (int)$row['id'],
+                    'type' => (string)$row['device_type'],
+                    'code' => (string)$row['device_code'],
+                    'name' => (string)$row['device_name'],
+                    'status' => (string)$row['status'],
+                    'lastSeenAt' => $row['last_seen_at'],
+                    'assignmentId' => (int)($row['assignment_id'] ?? 0),
+                    'entitlementCode' => $row['entitlement_code'],
+                    'assignmentStatus' => $row['assignment_status'],
+                ];
+            }, $deviceStmt->fetchAll(\PDO::FETCH_ASSOC));
             return $this->bossOk([
                 'deploymentMode' => (string)$config['deploymentMode'],
                 'installationId' => (string)$config['installationId'],
+                'hardwareFingerprintComponents' => (array)$config['hardwareFingerprintComponents'],
                 'scope' => $scope->key(),
                 'snapshot' => $snapshot,
                 'usedSeats' => $used,
+                'devices' => $devices,
                 'enforcementEnabled' => (bool)$config['enforcement'],
             ]);
         } catch (LicenseFailure $e) {
@@ -104,7 +134,9 @@ trait TblgoodsLicenseTrait
         \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
         $config = $this->licenseConfig();
         $data = $this->licenseJsonBody();
-        $components = $data['hardwareFingerprintComponents'] ?? [];
+        $components = $data['hardwareFingerprintComponents']
+            ?? $config['hardwareFingerprintComponents']
+            ?? [];
         if (!is_array($components) || $components === []) {
             return $this->bossFail('缺少硬件指纹组件', 400, [
                 'errorCode' => 'E_LICENSE_FINGERPRINT_INVALID',

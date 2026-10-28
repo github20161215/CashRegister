@@ -25,6 +25,7 @@ class TblgoodsController extends \yii\web\Controller
 	use PrintTaskTrait;
 	use TblgoodsWaiterTrait;
 	use TblgoodsLicenseTrait;
+	use TblgoodsH5SessionTrait;
 // 纯无状态 API（Bearer / 机器码 / KDS 自定义 header 鉴权，无 cookie/session），CSRF 不适用；决策依据见 controllers/AuthGate.php 头注
 	public $enableCsrfValidation = false;
 
@@ -96,6 +97,7 @@ class TblgoodsController extends \yii\web\Controller
 			'shop-info', 'table-list', 'pos-menu', 'table-open', 'table-order-submit', 'table-order-detail',
 			'pos-order-pay-info', 'pos-pay-methods',
 			'h5-member-login', 'h5-member-sendcode', 'h5-claim-coupon', 'h5-promo-coupons', 'h5-order-status',
+			'h5-session-open', 'h5-table-detail', 'h5-order-recover', 'h5-order-submit',
 			'kds-device-get', 'kds-device-save', 'kds-poll', 'kds-prep', 'kds-revert',
 			'kds-flag', 'kds-return-ack', 'kds-print', 'kds-goods-names',
 			// 资质图片上传（收银台设置页浏览器直传，不带自定义头；仅限内网 + 2MB 白名单放行）

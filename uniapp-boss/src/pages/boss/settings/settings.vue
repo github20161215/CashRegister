@@ -62,6 +62,7 @@ export default {
         { name: '员工管理',   icon: 'staff',  path: '/pages/boss/staff/staff' },
         { name: '门店管理',   icon: 'store',  path: '/pages/boss/store/store' },
         { name: '门店列表',   icon: 'shop',   path: '/pages/boss/shops/shops' },
+        { name: '授权中心',   icon: 'shield', path: '/pages/boss/license/license' },
         { name: '结账方式',   icon: 'pay',    path: '/pages/boss/pay-methods/pay-methods' },
         { name: '老板账号',   icon: 'user',   path: '/pages/boss/accounts/accounts' }
       ],

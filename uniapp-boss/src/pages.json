@@ -104,6 +104,14 @@
       }
     },
     {
+      "path": "pages/boss/license/license",
+      "style": {
+        "navigationBarTitleText": "授权中心",
+        "navigationStyle": "custom",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
       "path": "pages/boss/staff/staff",
       "style": {
         "navigationBarTitleText": "员工账号",

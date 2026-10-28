@@ -13,4 +13,8 @@ return [
     'publicKeys' => json_decode(getenv('LICENSE_PUBLIC_KEYS_JSON') ?: '{}', true) ?: [],
     'qrKeys' => json_decode(getenv('LICENSE_QR_KEYS_JSON') ?: '{}', true) ?: [],
     'qrCurrentKeyVersion' => getenv('LICENSE_QR_CURRENT_KEY') ?: '',
+    'hardwareFingerprintComponents' => json_decode(
+        getenv('LICENSE_FINGERPRINT_COMPONENTS_JSON') ?: '{}',
+        true
+    ) ?: [],
 ];
