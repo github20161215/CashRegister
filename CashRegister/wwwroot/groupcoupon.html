@@ -3,41 +3,41 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>团购券核销</title>
+    <title data-i18n="cashier.groupCoupon.title">团购券核销</title>
     <link rel="stylesheet" href="groupcoupon.css">
 </head>
 <body>
     <!-- 顶部 -->
     <header class="topbar">
         <div class="topbar-left">
-            <button class="btn-back" onclick="goBack()">←</button>
-            <span class="page-title">团购券核销</span>
-            <span class="summary">今日已核销 <b id="sumCount">38</b> 张 · <b id="sumAmount">¥2,614.00</b></span>
+            <button class="btn-back" onclick="goBack()" data-i18n-title="cashier.products.back">←</button>
+            <span class="page-title" data-i18n="cashier.groupCoupon.title">团购券核销</span>
+            <span class="summary" id="couponSummary">今日已核销 <b id="sumCount">0</b> 张 · <b id="sumAmount">¥0.00</b></span>
         </div>
         <div class="top-actions">
-            <button class="btn-ghost">📋 核销明细</button>
+            <button class="btn-ghost">📋 <span data-i18n="cashier.groupCoupon.details">核销明细</span></button>
         </div>
     </header>
 
     <main class="content">
         <!-- 左侧：扫码核销 -->
         <div class="left-panel">
-            <div class="panel-title">扫码核销</div>
-            <div class="panel-sub">支持扫码枪扫描，或手动输入 12 位券码</div>
+            <div class="panel-title" data-i18n="cashier.groupCoupon.scanTitle">扫码核销</div>
+            <div class="panel-sub" data-i18n="cashier.groupCoupon.scanHint">支持扫码枪扫描，或手动输入 12 位券码</div>
 
             <div class="scan-box" id="scanBox">
                 <div class="scan-icon">📷</div>
-                <div class="scan-tip">等待扫码，光标已就位</div>
+                <div class="scan-tip" data-i18n="cashier.groupCoupon.waiting">等待扫码，光标已就位</div>
                 <div class="scan-code" id="scanCode">8837 2910 4471</div>
             </div>
 
             <button class="btn-verify" onclick="verifyCoupon()">
-                确认核销 <span id="verifyAmount">¥68.00</span>
+                <span data-i18n="cashier.groupCoupon.verifyLabel">确认核销</span> <span id="verifyAmount">¥0.00</span>
             </button>
-            <button class="btn-cancel" onclick="cancelScan()">取消 / 重新扫码</button>
+            <button class="btn-cancel" onclick="cancelScan()" data-i18n="cashier.groupCoupon.cancel">取消 / 重新扫码</button>
 
             <div class="panel-tip">
-                核销后金额自动抵扣当前桌账单，不再重复开票。同一张券重复扫码会直接提示“已核销”。
+                <span data-i18n="cashier.groupCoupon.tip">核销后金额自动抵扣当前桌账单，不再重复开票。</span>
             </div>
         </div>
 
@@ -45,50 +45,50 @@
         <div class="middle-panel">
             <div class="coupon-header">
                 <span class="platform-tag" id="platformTag">美团</span>
-                <span class="status-tag" id="statusTag">校验通过</span>
+                <span class="status-tag" id="statusTag" data-i18n="cashier.groupCoupon.valid">校验通过</span>
             </div>
 
             <div class="coupon-name" id="couponName">双人套餐 5 折券</div>
 
             <div class="coupon-amount">
-                <span class="amount-label">可抵扣</span>
+                <span class="amount-label" data-i18n="cashier.groupCoupon.deductible">可抵扣</span>
                 <span class="amount-value" id="couponAmount">¥68.00</span>
             </div>
 
             <div class="coupon-info">
                 <div class="info-row">
-                    <span class="label">券码</span>
+                    <span class="label" data-i18n="cashier.groupCoupon.code">券码</span>
                     <span class="value" id="couponCode">8837 2910 4471</span>
                 </div>
                 <div class="info-row">
-                    <span class="label">有效期</span>
+                    <span class="label" data-i18n="cashier.groupCoupon.validity">有效期</span>
                     <span class="value" id="couponValid">2026-09-01 至 2026-09-30</span>
                 </div>
                 <div class="info-row">
-                    <span class="label">适用门店</span>
+                    <span class="label" data-i18n="cashier.groupCoupon.applicableStore">适用门店</span>
                     <span class="value" id="couponStore">全部门店通用</span>
                 </div>
                 <div class="info-row">
-                    <span class="label">核销记录</span>
-                    <span class="value green" id="couponRecord">未使用（首次核销）</span>
+                    <span class="label" data-i18n="cashier.groupCoupon.record">核销记录</span>
+                    <span class="value green" id="couponRecord" data-i18n="cashier.groupCoupon.notUsed">未使用（首次核销）</span>
                 </div>
                 <div class="info-row">
-                    <span class="label">平台补贴</span>
+                    <span class="label" data-i18n="cashier.groupCoupon.subsidy">平台补贴</span>
                     <span class="value" id="couponSubsidy">平台承担 ¥68.00，门店不贴钱</span>
                 </div>
             </div>
 
             <div class="verify-tip" id="verifyTip">
                 <span class="tip-icon">✓</span>
-                可以核销。核销后本单立减 ¥68.00，平台结算款次月 10 日到账。
+                <span data-i18n="cashier.groupCoupon.canVerify" data-i18n-params='{"amount":"¥0.00"}'>可以核销。</span>
             </div>
         </div>
 
         <!-- 右侧：今日核销记录（可滚动） -->
         <div class="right-panel">
             <div class="list-header">
-                <div class="list-title">今日核销记录</div>
-                <div class="list-sub">共 <span id="listCount">38</span> 张 · <span id="listAmount">¥2,614.00</span></div>
+                <div class="list-title" data-i18n="cashier.groupCoupon.todayRecords">今日核销记录</div>
+                <div class="list-sub" id="listSummary">共 <span id="listCount">0</span> 张 · <span id="listAmount">¥0.00</span></div>
             </div>
             <div class="record-list" id="recordList"></div>
         </div>

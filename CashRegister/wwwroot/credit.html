@@ -3,38 +3,38 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>挂账管理</title>
+    <title data-i18n="cashier.credit.title">挂账管理</title>
     <link rel="stylesheet" href="credit.css">
 </head>
 <body>
     <!-- 顶部 -->
     <header class="topbar">
         <div class="topbar-left">
-            <button class="btn-back" onclick="goBack()">←</button>
-            <span class="page-title">挂账管理</span>
-            <span class="summary">未结清 <b id="sumCount">0</b> 笔 · 合计 <b id="sumAmount">¥0.00</b></span>
+            <button class="btn-back" onclick="goBack()" data-i18n-title="cashier.products.back">←</button>
+            <span class="page-title" data-i18n="cashier.credit.title">挂账管理</span>
+            <span class="summary" id="creditSummary">未结清 <b id="sumCount">0</b> 笔 · 合计 <b id="sumAmount">¥0.00</b></span>
         </div>
         <div class="top-actions">
-            <button class="btn-ghost" onclick="batchRemind()">📋 批量催收</button>
-            <button class="btn-primary" onclick="openAdd()">+ 新增挂账</button>
+            <button class="btn-ghost" onclick="batchRemind()">📋 <span data-i18n="cashier.credit.batchRemind">批量催收</span></button>
+            <button class="btn-primary" onclick="openAdd()">+ <span data-i18n="cashier.credit.add">新增挂账</span></button>
         </div>
     </header>
 
     <!-- 统计卡片 -->
     <section class="stats-row">
         <div class="stat-card dark">
-            <div class="stat-label">挂账总额（未结清）</div>
+            <div class="stat-label" data-i18n="cashier.credit.total">挂账总额（未结清）</div>
             <div class="stat-value"><span class="currency">¥</span><span id="statTotal">0.00</span></div>
-            <div class="stat-sub">本月累计挂账 <b id="statMonthCredit">¥0</b> · 已结清 <b id="statMonthSettled">¥0</b></div>
+            <div class="stat-sub" id="monthSummary">本月累计挂账 ¥0 · 已结清 ¥0</div>
         </div>
         <div class="stat-card">
-            <div class="stat-label">未结清笔数</div>
-            <div class="stat-value"><span id="statCount">0</span> <span class="unit">笔</span></div>
-            <div class="stat-sub">涉及 <b id="statCustomers">0</b> 位客户 / 企业</div>
+            <div class="stat-label" data-i18n="cashier.credit.unpaidCount">未结清笔数</div>
+            <div class="stat-value"><span id="statCount">0</span> <span class="unit" data-i18n="cashier.credit.countUnit">笔</span></div>
+            <div class="stat-sub" id="customerSummary">涉及 0 位客户 / 企业</div>
         </div>
         <div class="stat-card danger">
-            <div class="stat-label">已超期</div>
-            <div class="stat-value red"><span id="statOverdue">0</span> <span class="unit">笔</span> · <span id="statOverdueAmount">¥0</span></div>
+            <div class="stat-label" data-i18n="cashier.credit.overdue">已超期</div>
+            <div class="stat-value red"><span id="statOverdue">0</span> <span class="unit" data-i18n="cashier.credit.countUnit">笔</span> · <span id="statOverdueAmount">¥0</span></div>
             <div class="stat-sub" id="statOverdueSub">暂无超期</div>
         </div>
     </section>
@@ -42,10 +42,10 @@
     <!-- 挂账明细 -->
     <section class="list-section">
         <div class="list-header">
-            <div class="list-title">挂账明细</div>
-            <div class="list-sub">按约定结清日排序，超期置顶 · 每页 10 条</div>
+            <div class="list-title" data-i18n="cashier.credit.details">挂账明细</div>
+            <div class="list-sub" data-i18n="cashier.credit.sortHint">按约定结清日排序，超期置顶 · 每页 10 条</div>
             <div class="list-actions">
-                <input type="text" id="searchInput" placeholder="搜索客户 / 联系人 / 单号">
+                <input type="text" id="searchInput" placeholder="搜索客户 / 联系人 / 单号" data-i18n-placeholder="cashier.credit.search">
             </div>
         </div>
 
@@ -53,13 +53,13 @@
             <table class="credit-table">
                 <thead>
                     <tr>
-                        <th>客户 / 单号</th>
-                        <th>联系人</th>
-                        <th>挂账金额</th>
-                        <th>挂账时间</th>
-                        <th>约定结清</th>
-                        <th>状态</th>
-                        <th>操作</th>
+                        <th data-i18n="cashier.credit.customerOrder">客户 / 单号</th>
+                        <th data-i18n="cashier.credit.contact">联系人</th>
+                        <th data-i18n="cashier.credit.amount">挂账金额</th>
+                        <th data-i18n="cashier.credit.creditTime">挂账时间</th>
+                        <th data-i18n="cashier.credit.due">约定结清</th>
+                        <th data-i18n="cashier.credit.status">状态</th>
+                        <th data-i18n="cashier.credit.actions">操作</th>
                     </tr>
                 </thead>
                 <tbody id="creditTableBody"></tbody>
@@ -67,10 +67,10 @@
         </div>
 
         <div class="pager" id="pager" hidden>
-            <button id="pgPrev" onclick="turnPage(-1)">‹ 上一页</button>
+            <button id="pgPrev" onclick="turnPage(-1)">‹ <span data-i18n="cashier.credit.previous">上一页</span></button>
             <span id="pgInfo"></span>
             <div class="pg-nums" id="pgNums"></div>
-            <button id="pgNext" onclick="turnPage(1)">下一页 ›</button>
+            <button id="pgNext" onclick="turnPage(1)"><span data-i18n="cashier.credit.next">下一页</span> ›</button>
         </div>
     </section>
 
@@ -78,40 +78,40 @@
     <div class="modal-mask" id="addMask" hidden>
         <div class="modal">
             <div class="modal-head">
-                <span>新增挂账</span>
+                <span data-i18n="cashier.credit.addTitle">新增挂账</span>
                 <button class="modal-close" onclick="closeAdd()">✕</button>
             </div>
             <div class="modal-body">
                 <div class="form-grid">
                     <div class="form-item span2">
-                        <label>客户名称 <i>*</i></label>
-                        <input type="text" id="fCustomer" placeholder="个人或企业名称">
+                        <label><span data-i18n="cashier.credit.customer">客户名称</span> <i>*</i></label>
+                        <input type="text" id="fCustomer" placeholder="个人或企业名称" data-i18n-placeholder="cashier.credit.customerPlaceholder">
                     </div>
                     <div class="form-item">
-                        <label>联系人</label>
-                        <input type="text" id="fContact" placeholder="选填">
+                        <label data-i18n="cashier.credit.contact">联系人</label>
+                        <input type="text" id="fContact" placeholder="选填" data-i18n-placeholder="cashier.credit.optional">
                     </div>
                     <div class="form-item">
-                        <label>联系电话</label>
-                        <input type="text" id="fPhone" placeholder="选填">
+                        <label data-i18n="cashier.credit.phone">联系电话</label>
+                        <input type="text" id="fPhone" placeholder="选填" data-i18n-placeholder="cashier.credit.optional">
                     </div>
                     <div class="form-item">
-                        <label>挂账金额（¥） <i>*</i></label>
+                        <label><span data-i18n="cashier.credit.amountLabel">挂账金额（¥）</span> <i>*</i></label>
                         <input type="number" id="fAmount" min="0.01" step="0.01" placeholder="0.00">
                     </div>
                     <div class="form-item">
-                        <label>约定结清日 <i>*</i></label>
+                        <label><span data-i18n="cashier.credit.dueDate">约定结清日</span> <i>*</i></label>
                         <input type="date" id="fDue">
                     </div>
                     <div class="form-item span2">
-                        <label>备注</label>
-                        <input type="text" id="fRemark" placeholder="如：生日宴 3 桌、月结等">
+                        <label data-i18n="cashier.credit.remark">备注</label>
+                        <input type="text" id="fRemark" placeholder="如：生日宴 3 桌、月结等" data-i18n-placeholder="cashier.credit.remarkPlaceholder">
                     </div>
                 </div>
             </div>
             <div class="modal-foot">
-                <button class="btn-ghost" onclick="closeAdd()">取消</button>
-                <button class="btn-primary" onclick="submitAdd()">确认挂账</button>
+                <button class="btn-ghost" onclick="closeAdd()" data-i18n="cashier.credit.cancel">取消</button>
+                <button class="btn-primary" onclick="submitAdd()" data-i18n="cashier.credit.confirmAdd">确认挂账</button>
             </div>
         </div>
     </div>
