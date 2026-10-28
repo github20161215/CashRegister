@@ -7,13 +7,13 @@
     <view class="topbar">
       <view class="back" @click="goBack">‹</view>
       <view class="col">
-        <text class="title">{{ tableNo }} 桌 · {{ people }}人</text>
-        <text class="sub">已点 {{ orderQty }} 件 ¥{{ money(orderAmount) }} · {{ durationMin }} 分钟</text>
+        <text class="title">{{ $t('waiter.ordering.tableTitle', { table: tableNo, people }) }}</text>
+        <text class="sub">{{ $t('waiter.ordering.orderedSummary', { qty: orderQty, amount: money(orderAmount), minutes: durationMin }) }}</text>
       </view>
       <view class="row right">
-        <view class="tag tag-green big">就餐中</view>
-        <view class="transfer-btn" @click="goOrderDetail">已点单</view>
-        <view class="transfer-btn" @click="goTransfer">转台</view>
+        <view class="tag tag-green big">{{ $t('waiter.ordering.dining') }}</view>
+        <view class="transfer-btn" @click="goOrderDetail">{{ $t('waiter.ordering.orderedDishes') }}</view>
+        <view class="transfer-btn" @click="goTransfer">{{ $t('waiter.ordering.transfer') }}</view>
       </view>
     </view>
 
@@ -40,27 +40,27 @@
           <view class="ginfo">
             <view class="row">
               <text class="gname ellipsis">{{ g.name }}</text>
-              <view v-if="g.name.indexOf('招牌') > -1" class="tag tag-orange">招牌</view>
-              <view v-if="g.soldout" class="tag tag-gray">已沽清</view>
+              <view v-if="isSignature(g)" class="tag tag-orange">{{ $t('waiter.common.signature') }}</view>
+              <view v-if="g.soldout" class="tag tag-gray">{{ $t('waiter.common.soldOut') }}</view>
             </view>
             <text class="gdesc ellipsis">{{ goodsDesc(g) }}</text>
             <view class="row" v-if="!g.soldout">
               <text class="gprice">¥{{ money(g.price) }}</text>
               <view class="gadd" @click.stop="quickAdd(g)">＋</view>
             </view>
-            <text v-else class="gsoldout-tip">今日售完，明日恢复</text>
+            <text v-else class="gsoldout-tip">{{ $t('waiter.ordering.todaySoldOut') }}</text>
           </view>
         </view>
-        <view v-if="!filteredGoods.length" class="empty"><text>该分类暂无菜品</text></view>
+        <view v-if="!filteredGoods.length" class="empty"><text>{{ $t('waiter.ordering.emptyCategory') }}</text></view>
       </scroll-view>
 
       <!-- 右：已点菜品 -->
       <view class="ordered">
         <view class="row od-head">
-          <text class="od-title">已点菜品</text>
-          <text class="od-clear" @click="clearCart">清空</text>
+          <text class="od-title">{{ $t('waiter.ordering.orderedTitle') }}</text>
+          <text class="od-clear" @click="clearCart">{{ $t('waiter.ordering.clear') }}</text>
         </view>
-        <text class="od-sub">共 {{ cartQty }} 件 · 点右上角清空</text>
+        <text class="od-sub">{{ $t('waiter.ordering.orderedCount', { count: cartQty }) }}</text>
         <scroll-view scroll-y class="od-list">
           <view v-for="(c, i) in cart" :key="i" class="od-item">
             <text class="od-name ellipsis">{{ c.name }}</text>
@@ -71,15 +71,15 @@
               <view class="od-btn plus" @click="cartPlus(i)">＋</view>
             </view>
           </view>
-          <view v-if="!cart.length" class="od-empty"><text>还没加菜\n点击中间菜品的 ＋ 添加</text></view>
+          <view v-if="!cart.length" class="od-empty"><text>{{ $t('waiter.ordering.emptyCart') }}</text></view>
         </scroll-view>
         <view class="od-foot">
           <view class="col">
-            <text class="od-total-label">已点合计</text>
+            <text class="od-total-label">{{ $t('waiter.ordering.total') }}</text>
             <text class="od-total">¥{{ money(cartTotal) }}</text>
           </view>
           <view class="od-submit" :class="{ disabled: !cart.length }" @click="goConfirm">
-            <text>下单</text>
+            <text>{{ $t('waiter.ordering.submitOrder') }}</text>
           </view>
         </view>
       </view>
@@ -135,7 +135,7 @@ export default {
         // 分类聚合
         const map = {}
         this.goodsList.forEach(g => {
-          const cat = g.category || '未分类'
+          const cat = g.category || this.$t('waiter.common.uncategorized')
           map[cat] = (map[cat] || 0) + 1
         })
         this.categories = Object.keys(map).map(name => ({ name, count: map[name] }))
@@ -157,10 +157,13 @@ export default {
     },
     goodsDesc(g) {
       const parts = []
-      if (g.lowStock) parts.push('库存紧张')
-      if (g.useStock) parts.push('库存 ' + g.stockQty)
-      parts.push('月售 ' + (g.sales || 0))
+      if (g.lowStock) parts.push(this.$t('waiter.common.lowStock'))
+      if (g.useStock) parts.push(this.$t('waiter.common.stockQty', { count: g.stockQty }))
+      parts.push(this.$t('waiter.common.monthlySales', { count: g.sales || 0 }))
       return parts.join(' · ')
+    },
+    isSignature(g) {
+      return !!(g.isSignature || g.signature || String(g.name || '').indexOf(this.$t('waiter.common.signature')) >= 0 || String(g.name || '').indexOf('招牌') >= 0)
     },
     iconBg(name) {
       const bgs = ['#FEF3E2', '#FDE8E8', '#E8F5EE', '#EEF2FF', '#F3E8FF']
@@ -209,14 +212,14 @@ export default {
     clearCart() {
       if (!this.cart.length) return
       uni.showModal({
-        title: '清空',
-        content: '确定清空本次新加的菜品吗？',
+        title: this.$t('waiter.ordering.clearTitle'),
+        content: this.$t('waiter.ordering.clearConfirm'),
         success: (res) => { if (res.confirm) this.cart = [] }
       })
     },
     openDetail(g) {
       if (g.soldout) {
-        uni.showToast({ title: '「' + g.name + '」已估清', icon: 'none' })
+        uni.showToast({ title: this.$t('waiter.ordering.soldOutToast', { name: g.name }), icon: 'none' })
         return
       }
       // 菜品现在带规格组 / 加料组 / SKU 列表，整对象塞 URL 容易超限，改为「ID + 菜单缓存」
@@ -232,7 +235,7 @@ export default {
     },
     goOrderDetail() {
       if (!this.orderId) {
-        uni.showToast({ title: '还没有下单记录', icon: 'none' })
+        uni.showToast({ title: this.$t('waiter.ordering.noOrderRecord'), icon: 'none' })
         return
       }
       uni.navigateTo({

@@ -7,26 +7,26 @@
     <view class="brand-panel">
       <view class="brand-header">
         <view class="brand-logo">
-          <text class="logo-char">立</text>
+          <text class="logo-char">{{ $t('waiter.login.brandName').slice(0, 1) }}</text>
           <view class="logo-dot"></view>
         </view>
         <view class="brand-title">
-          <text class="brand-name">立收富</text>
+          <text class="brand-name">{{ $t('waiter.login.brandName') }}</text>
           <text class="brand-sub">{{ $t('nav.waiter') }}</text>
         </view>
       </view>
       <view class="brand-body">
-        <text class="brand-big">点餐宝\n{{ $t('nav.waiter') }}</text>
-        <text class="brand-line">桌台状态与收银机实时同步</text>
-        <text class="brand-line">点菜、加菜、退菜、结账一台搞定</text>
+        <text class="brand-big">{{ $t('waiter.login.brandBig') }}</text>
+        <text class="brand-line">{{ $t('waiter.login.subtitleSync') }}</text>
+        <text class="brand-line">{{ $t('waiter.login.subtitleAllInOne') }}</text>
       </view>
       <view class="brand-feats">
-        <view class="feat"><text class="feat-check">✓</text><text>桌台与菜品实时同步</text></view>
-        <view class="feat"><text class="feat-check">✓</text><text>支持会员余额结账</text></view>
-        <view class="feat"><text class="feat-check">✓</text><text>点餐即打后厨小票</text></view>
+        <view class="feat"><text class="feat-check">✓</text><text>{{ $t('waiter.login.featureSync') }}</text></view>
+        <view class="feat"><text class="feat-check">✓</text><text>{{ $t('waiter.login.featureBalance') }}</text></view>
+        <view class="feat"><text class="feat-check">✓</text><text>{{ $t('waiter.login.featurePrint') }}</text></view>
       </view>
       <view class="brand-foot">
-        <text>设备 {{ deviceName }} · {{ shopName }}</text>
+        <text>{{ $t('waiter.login.deviceShop', { device: deviceName, shop: shopName || $t('waiter.common.shop') }) }}</text>
       </view>
     </view>
 
@@ -36,8 +36,8 @@
         <view class="locale-row">
           <locale-picker compact />
         </view>
-        <text class="form-title">选择你的工号</text>
-        <text class="form-sub">点一下工号，输密码即可开始接单</text>
+        <text class="form-title">{{ $t('waiter.login.chooseEmployee') }}</text>
+        <text class="form-sub">{{ $t('waiter.login.chooseEmployeeHelp') }}</text>
 
         <scroll-view scroll-x class="staff-scroll" :class="{ shake: shakeStaff }" v-if="staffList.length">
           <view class="staff-row">
@@ -55,13 +55,13 @@
             </view>
           </view>
         </scroll-view>
-        <view v-else-if="!loadError" class="staff-empty"><text>正在加载员工列表…</text></view>
+        <view v-else-if="!loadErrorKey" class="staff-empty"><text>{{ $t('waiter.login.loadingEmployees') }}</text></view>
         <view v-else class="staff-empty" @click="reload">
-          <text>{{ loadError }}</text>
-          <text class="staff-retry">点击重试</text>
+          <text>{{ $t(loadErrorKey) }}</text>
+          <text class="staff-retry">{{ $t('waiter.common.clickRetry') }}</text>
         </view>
 
-        <text class="field-label">工号密码{{ selected ? '（' + selected.name + '）' : '' }}</text>
+        <text class="field-label">{{ $t('waiter.login.passwordLabel') }}{{ selected ? '（' + selected.name + '）' : '' }}</text>
         <view class="pwd-box" :class="{ shake: shakePwd, disabled: !selected }">
           <text class="pwd-icon">🔒</text>
           <input
@@ -71,29 +71,29 @@
             :password="!showPwd"
             :focus="pwdFocus"
             :disabled="!selected"
-            :placeholder="selected ? '请输入密码' : '请先点选上方工号'"
+            :placeholder="selected ? $t('waiter.login.passwordPlaceholder') : $t('waiter.login.selectEmployeePlaceholder')"
             @confirm="handleLogin"
           />
-          <text class="pwd-toggle" @click="toggleShow">{{ showPwd ? '隐藏' : '显示' }}</text>
+          <text class="pwd-toggle" @click="toggleShow">{{ showPwd ? $t('waiter.login.hide') : $t('waiter.login.show') }}</text>
         </view>
 
         <view class="remember-row" @click="remember = !remember">
           <view class="checkbox" :class="{ checked: remember }"><text v-if="remember">✓</text></view>
-          <text class="remember-text">记住工号，下次免输入</text>
+          <text class="remember-text">{{ $t('waiter.login.rememberEmployee') }}</text>
         </view>
 
         <view class="login-actions">
           <view class="btn-card" @click="handleCardLogin">
-            <text>刷卡接单</text>
+            <text>{{ $t('waiter.login.cardLogin') }}</text>
           </view>
           <view class="btn-login" :class="{ loading }" @click="handleLogin">
-            <text>{{ loading ? '登录中…' : '开始接单' }}</text>
+            <text>{{ loading ? $t('waiter.login.loggingIn') : $t('waiter.login.startShift') }}</text>
           </view>
         </view>
 
         <!-- 连不上收银服务时的应急入口：改后端地址 -->
         <view class="server-link" @click="goServerAddr">
-          <text>连不上收银服务？修改服务器地址 →</text>
+          <text>{{ $t('waiter.login.serverHelp') }}</text>
         </view>
       </view>
     </view>
@@ -115,12 +115,12 @@ export default {
       showPwd: false,
       remember: true,
       loading: false,
-      shopName: '中关村店',
+      shopName: '',
       deviceName: 'PAD-01',
       pwdFocus: false,   // 密码框聚焦（点工号后自动聚焦）
       shakePwd: false,   // 未输密码提示抖动
       shakeStaff: false, // 未选工号提示抖动
-      loadError: ''
+      loadErrorKey: ''
     }
   },
   onLoad() {
@@ -128,7 +128,7 @@ export default {
   },
   methods: {
     reload() {
-      this.loadError = ''
+      this.loadErrorKey = ''
       const config = uni.getStorageSync('app_config') || {}
       this.deviceName = config.deviceName || 'PAD-01'
       const savedNo = storage.get('remember_employee_no')
@@ -150,10 +150,10 @@ export default {
           const hit = this.staffList.find(s => s.employeeNo === no)
           if (hit) this.selected = hit
         }
-        if (!this.staffList.length) this.loadError = '本店暂无启用的员工账号'
+        if (!this.staffList.length) this.loadErrorKey = 'waiter.login.noEmployees'
       } catch (e) {
         console.error('加载员工失败', e)
-        this.loadError = '员工列表加载失败，请检查收银服务'
+        this.loadErrorKey = 'waiter.login.loadEmployeesFailed'
       }
       // 店铺名（PAD 绑定机器码后由后端返回）
       try {
@@ -193,13 +193,13 @@ export default {
     async handleLogin() {
       if (this.loading) return
       if (!this.selected) {
-        uni.showToast({ title: '请先点选上方工号', icon: 'none' })
+        uni.showToast({ title: this.$t('waiter.login.selectEmployeeToast'), icon: 'none' })
         this.shakeStaff = true
         setTimeout(() => { this.shakeStaff = false }, 400)
         return
       }
       if (!this.password) {
-        uni.showToast({ title: '请输入工号密码', icon: 'none' })
+        uni.showToast({ title: this.$t('waiter.login.enterPassword'), icon: 'none' })
         this.shakePwd = true
         setTimeout(() => { this.shakePwd = false }, 400)
         this.focusPwd()
@@ -222,17 +222,17 @@ export default {
           })
           if (this.remember) storage.set('remember_employee_no', res.employeeNo)
           else storage.remove('remember_employee_no')
-          uni.showToast({ title: '欢迎回来，' + res.name, icon: 'success' })
+          uni.showToast({ title: this.$t('waiter.login.welcomeBack', { name: res.name }), icon: 'success' })
           setTimeout(() => this.goHome(), 700)
         } else {
           // 密码错误 / 账号停用 / 锁定等后端明确提示
-          uni.showToast({ title: (res && res.message) || '登录失败，请重试', icon: 'none' })
+          uni.showToast({ title: (res && res.message) || this.$t('waiter.login.loginFailedRetry'), icon: 'none' })
           this.password = ''
           this.focusPwd()
         }
       } catch (e) {
         this.loading = false
-        uni.showToast({ title: '无法连接收银服务，请检查网络', icon: 'none' })
+        uni.showToast({ title: this.$t('waiter.login.cannotConnect'), icon: 'none' })
       }
     },
     goHome() {
@@ -248,7 +248,7 @@ export default {
       })
     },
     handleCardLogin() {
-      uni.showToast({ title: '请将员工卡靠近读卡区（NFC）', icon: 'none' })
+      uni.showToast({ title: this.$t('waiter.login.nfcPrompt'), icon: 'none' })
     }
   }
 }

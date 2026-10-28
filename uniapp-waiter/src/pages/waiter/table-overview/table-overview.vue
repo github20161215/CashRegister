@@ -8,12 +8,12 @@
       <view class="row">
         <view class="avatar" :style="{ background: avatarColor }">{{ user.name ? user.name[0] : '?' }}</view>
         <view class="col">
-          <text class="hello">{{ user.name }}，{{ greeting }}</text>
-          <text class="sub">{{ shopName }} · 与收银机已同步</text>
+          <text class="hello">{{ $t('waiter.tables.hello', { name: user.name, greeting }) }}</text>
+          <text class="sub">{{ $t('waiter.tables.syncedWithCashier', { shop: shopName }) }}</text>
         </view>
       </view>
       <view class="row right-tools">
-        <view class="sync-tag"><view class="sync-dot"></view><text>已同步</text></view>
+        <view class="sync-tag"><view class="sync-dot"></view><text>{{ $t('waiter.common.synced') }}</text></view>
         <text class="clock">{{ clock }}</text>
         <view class="bell" @click="handleRefresh">🔔</view>
       </view>
@@ -24,7 +24,7 @@
       <scroll-view scroll-x class="area-scroll">
         <view class="area-row">
           <view class="area-tab" :class="{ active: currentArea === '' }" @click="selectArea('')">
-            <text>全部</text><text class="cnt">{{ totalCnt }}</text>
+            <text>{{ $t('waiter.tables.all') }}</text><text class="cnt">{{ totalCnt }}</text>
           </view>
           <view class="area-tab" v-for="(a, i) in areas" :key="i"
                 :class="{ active: currentArea === a }" @click="selectArea(a)">
@@ -34,7 +34,7 @@
       </scroll-view>
       <view class="search-box">
         <text class="search-ico">🔍</text>
-        <input class="search-input" v-model="keyword" placeholder="搜桌号" />
+        <input class="search-input" v-model="keyword" :placeholder="$t('waiter.tables.searchTable')" />
       </view>
     </view>
 
@@ -47,17 +47,17 @@
               @click="handleTableClick(t)">
           <view class="tc-head">
             <text class="tc-no">{{ t.tableNo }}</text>
-            <view v-if="t.state === 'dining'" class="tag tag-blue">就餐</view>
-            <view v-else-if="t.state === 'cleaning'" class="tag tag-orange">待清台</view>
-            <view v-else-if="t.state === 'reserved'" class="tag tag-purple">已预订</view>
-            <view v-else-if="t.state === 'hold'" class="tag tag-gray">挂单</view>
+            <view v-if="t.state === 'dining'" class="tag tag-blue">{{ $t('waiter.tables.dining') }}</view>
+            <view v-else-if="t.state === 'cleaning'" class="tag tag-orange">{{ $t('waiter.tables.cleaning') }}</view>
+            <view v-else-if="t.state === 'reserved'" class="tag tag-purple">{{ $t('waiter.tables.reserved') }}</view>
+            <view v-else-if="t.state === 'hold'" class="tag tag-gray">{{ $t('waiter.tables.hold') }}</view>
           </view>
           <text class="tc-sub">{{ tableSub(t) }}</text>
           <text v-if="t.state === 'dining'" class="tc-amount">¥{{ money(t.amount) }}</text>
-          <text v-else-if="t.state === 'reserved'" class="tc-resv">{{ t.reservedTime }} · {{ t.customerName || '预订' }}</text>
+          <text v-else-if="t.state === 'reserved'" class="tc-resv">{{ t.reservedTime }} · {{ t.customerName || $t('waiter.tables.reservationFallback') }}</text>
         </view>
       </view>
-      <view v-if="!filteredTables.length" class="empty"><text>没有匹配的桌台</text></view>
+      <view v-if="!filteredTables.length" class="empty"><text>{{ $t('waiter.tables.noMatches') }}</text></view>
     </scroll-view>
   </view>
 </template>
@@ -84,10 +84,10 @@ export default {
   computed: {
     greeting() {
       const h = new Date().getHours()
-      if (h < 11) return '上午好'
-      if (h < 14) return '中午好'
-      if (h < 18) return '下午好'
-      return '晚上好'
+      if (h < 11) return this.$t('waiter.tables.morning')
+      if (h < 14) return this.$t('waiter.tables.noon')
+      if (h < 18) return this.$t('waiter.tables.afternoon')
+      return this.$t('waiter.tables.evening')
     },
     avatarColor() {
       const colors = ['#2563EB', '#0D9488', '#EA580C', '#7C3AED']
@@ -107,7 +107,7 @@ export default {
   },
   onLoad() {
     this.user = storage.user.get() || {}
-    this.shopName = uni.getStorageSync('shop_name') || '门店'
+    this.shopName = uni.getStorageSync('shop_name') || this.$t('waiter.common.shop')
     this.load()
     this.clock = this.nowText()
     this.timer = setInterval(() => { this.clock = this.nowText() }, 30000)
@@ -136,7 +136,7 @@ export default {
     },
     handleRefresh() {
       this.load()
-      uni.showToast({ title: '已刷新', icon: 'success' })
+      uni.showToast({ title: this.$t('waiter.tables.refreshed'), icon: 'success' })
     },
     areaCount(a) {
       return this.tables.filter(t => t.area === a && t.state !== 'disabled').length
@@ -148,20 +148,20 @@ export default {
     tableSub(t) {
       if (t.state === 'dining') {
         const min = t.duration || 0
-        return `${t.people} 人 · ${min} 分钟`
+        return this.$t('waiter.tables.diningMeta', { people: t.people, minutes: min })
       }
-      if (t.state === 'cleaning') return `${t.people} 人桌 · 已结账`
-      if (t.state === 'reserved') return `${t.people} 人桌`
-      return `${t.people} 人桌 · 空闲`
+      if (t.state === 'cleaning') return this.$t('waiter.tables.cleaningMeta', { people: t.people })
+      if (t.state === 'reserved') return this.$t('waiter.tables.reservedMeta', { people: t.people })
+      return this.$t('waiter.tables.idleMeta', { people: t.people })
     },
     handleTableClick(t) {
       if (t.state === 'idle') {
         // 开台：输入人数
         uni.showModal({
-          title: `开台 ${t.tableNo}`,
+          title: this.$t('waiter.tables.openTitle', { table: t.tableNo }),
           editable: true,
           content: String(t.people || 4),
-          placeholderText: '请输入就餐人数',
+          placeholderText: this.$t('waiter.tables.enterPeople'),
           success: async (res) => {
             if (!res.confirm) return
             const people = parseInt(res.content) || t.people || 4
@@ -172,7 +172,7 @@ export default {
                   url: `/pages/waiter/ordering/ordering?tableId=${t.id}&tableNo=${t.tableNo}&orderId=${(r.data && r.data.orderId) || 0}&area=${encodeURIComponent(t.area)}&people=${people}`
                 })
               } else {
-                uni.showToast({ title: r.message || '开台失败', icon: 'none' })
+                uni.showToast({ title: r.message || this.$t('waiter.tables.openFailed'), icon: 'none' })
               }
             } catch (e) { /* toast 由请求层处理 */ }
           }
@@ -183,16 +183,16 @@ export default {
         })
       } else if (t.state === 'cleaning') {
         uni.showModal({
-          title: '清台',
-          content: `确定已清完 ${t.tableNo} 台面吗？`,
+          title: this.$t('waiter.tables.cleanTitle'),
+          content: this.$t('waiter.tables.cleanConfirm', { table: t.tableNo }),
           success: async (res) => {
             if (!res.confirm) return
             const r = await table.clean({ tableId: t.id })
-            if (r.success) { uni.showToast({ title: '已清台', icon: 'success' }); this.load() }
+            if (r.success) { uni.showToast({ title: this.$t('waiter.tables.cleaned'), icon: 'success' }); this.load() }
           }
         })
       } else if (t.state === 'reserved') {
-        uni.showToast({ title: '预订桌台请在收银机管理', icon: 'none' })
+        uni.showToast({ title: this.$t('waiter.tables.reservedAtCashier'), icon: 'none' })
       }
     }
   }
