@@ -281,13 +281,13 @@
     <div class="aa-sheet-mask" id="svcMask" hidden>
         <div class="aa-sheet">
             <div class="sh-head">
-                <b>本单服务费</b>
+                <b data-i18n="cashier.pay.serviceTitle">本单服务费</b>
                 <button class="sh-close" onclick="closeServiceModal()">✕</button>
             </div>
             <div class="sh-sub" id="svcSub">—</div>
 
             <div class="sh-amt">
-                <label>本单加收服务费</label>
+                <label data-i18n="cashier.pay.serviceAdd">本单加收服务费</label>
                 <div class="sh-amt-val">¥<span id="svcAmount">0.00</span></div>
                 <div class="sh-quick" id="svcQuick"></div>
             </div>
@@ -306,9 +306,9 @@
                 <button class="sh-key" data-k="0">0</button>
                 <button class="sh-key gray" data-k="back">⌫</button>
             </div>
-            <button class="sh-clear" onclick="svcClear()">清空重输（清空后确定 = 免收）</button>
+            <button class="sh-clear" onclick="svcClear()" data-i18n="cashier.pay.serviceClear">清空重输（清空后确定 = 免收）</button>
 
-            <button class="sh-ok" onclick="svcConfirm()">确定</button>
+            <button class="sh-ok" onclick="svcConfirm()" data-i18n="cashier.pay.confirm">确定</button>
         </div>
     </div>
 
@@ -316,17 +316,17 @@
     <div class="aa-sheet-mask" id="promoMask" hidden>
         <div class="aa-sheet promo-sheet">
             <div class="sh-head">
-                <b>本单优惠活动</b>
+                <b data-i18n="cashier.pay.promoTitle">本单优惠活动</b>
                 <button class="sh-close" onclick="closePromoModal()">✕</button>
             </div>
-            <div class="sh-sub" id="promoSub">正在匹配本店活动…</div>
+            <div class="sh-sub" id="promoSub" data-i18n="cashier.pay.promoMatching">正在匹配本店活动…</div>
             <div class="promo-list" id="promoList"></div>
-            <div class="promo-skip-title" id="promoHintTitle" hidden>门店其他活动（不减免本单）</div>
+            <div class="promo-skip-title" id="promoHintTitle" hidden data-i18n="cashier.pay.promoOther">门店其他活动（不减免本单）</div>
             <div class="promo-hint" id="promoHint"></div>
-            <div class="promo-skip-title" id="promoSkippedTitle" hidden>本单未命中</div>
+            <div class="promo-skip-title" id="promoSkippedTitle" hidden data-i18n="cashier.pay.promoNotHit">本单未命中</div>
             <div class="promo-skip" id="promoSkipped"></div>
-            <div class="promo-foot" id="promoFoot">默认自动选用让利最多的一条，可点选其他活动或放弃优惠。</div>
-            <button class="sh-ok" onclick="closePromoModal()">完成</button>
+            <div class="promo-foot" id="promoFoot" data-i18n="cashier.pay.promoDefaultHint">默认自动选用让利最多的一条，可点选其他活动或放弃优惠。</div>
+            <button class="sh-ok" onclick="closePromoModal()" data-i18n="cashier.call.done">完成</button>
         </div>
     </div>
 
@@ -334,13 +334,13 @@
     <div class="aa-sheet-mask" id="couponMask" hidden>
         <div class="aa-sheet promo-sheet">
             <div class="sh-head">
-                <b>本单会员券</b>
+                <b data-i18n="cashier.pay.couponTitle">本单会员券</b>
                 <button class="sh-close" onclick="closeCouponModal()">✕</button>
             </div>
-            <div class="sh-sub" id="couponSub">选择一张券，随首笔收款核销</div>
+            <div class="sh-sub" id="couponSub" data-i18n="cashier.pay.couponSub">选择一张券，随首笔收款核销</div>
             <div class="promo-list" id="couponList"></div>
-            <div class="promo-foot" id="couponFoot">券抵扣与会员折扣、活动优惠可叠加；门槛按菜品小计判断。</div>
-            <button class="sh-ok" onclick="closeCouponModal()">完成</button>
+            <div class="promo-foot" id="couponFoot" data-i18n="cashier.pay.couponFoot">券抵扣与会员折扣、活动优惠可叠加；随首笔收款自动核销。</div>
+            <button class="sh-ok" onclick="closeCouponModal()" data-i18n="cashier.call.done">完成</button>
         </div>
     </div>
 

@@ -327,9 +327,9 @@
     }
 
     function openPromoModal() {
-        if (!state.data) { App.toast('缺少订单数据', 'warn'); return; }
+        if (!state.data) { App.toast(T('cashier.pay.missingOrder', null, '缺少订单数据'), 'warn'); return; }
         if (promo.loading && !promo.matched.length && !promo.locked) {
-            App.toast('正在匹配本店活动，请稍候', 'warn');
+            App.toast(T('cashier.pay.promoMatchingShort', null, '正在匹配本店活动，请稍候'), 'warn');
         }
         renderPromoModal();
         $('promoMask').hidden = false;
@@ -339,14 +339,17 @@
 
     function renderPromoModal() {
         if (promo.locked) {
-            $('promoSub').textContent = '本单优惠已随收款生效：' + (promo.name || '—') + ' −' + money(promo.amount);
+            $('promoSub').textContent = T('cashier.pay.promoLocked', { name: promo.name || '—', amount: money(promo.amount) },
+                '本单优惠已随收款生效：' + (promo.name || '—') + ' −' + money(promo.amount));
         } else if (promo.loading && !promo.matched.length) {
-            $('promoSub').textContent = '正在匹配本店活动…';
+            $('promoSub').textContent = T('cashier.pay.promoMatching', null, '正在匹配本店活动…');
         } else if (promo.matched.length) {
-            $('promoSub').textContent = '命中 ' + promo.matched.length + ' 条 · 自动选用让利最多的一条' +
+            $('promoSub').textContent = T('cashier.pay.promoMatches', { count: promo.matched.length },
+                '命中 ' + promo.matched.length + ' 条 · 自动选用让利最多的一条') +
                 (promo.checkedAt ? ' · ' + promo.checkedAt : '');
         } else {
-            $('promoSub').textContent = '本单暂无命中活动' + (promo.skipped.length ? '（下方为未命中原因）' : '');
+            $('promoSub').textContent = T('cashier.pay.promoNone', null, '本单暂无命中活动') +
+                (promo.skipped.length ? T('cashier.pay.promoNoneReason', null, '（下方为未命中原因）') : '');
         }
 
         var cur = activePromo();
@@ -357,9 +360,9 @@
                 '<div class="promo-row' + (on ? ' on' : '') + '" data-id="' + m.id + '">' +
                 '<span class="pr-check">✓</span>' +
                 '<div class="pr-main"><div class="pr-name">' + esc(m.name) +
-                (i === 0 ? ' <span style="color:#16a34a;font-size:11px">最优</span>' : '') + '</div>' +
+                (i === 0 ? ' <span style="color:#16a34a;font-size:11px">' + T('cashier.pay.promoBest', null, '最优') + '</span>' : '') + '</div>' +
                 '<div class="pr-desc">' + esc(m.ptype) + ' · ' + esc(m.condition || '') +
-                (m.scopeDesc ? ' · 适用 ' + esc(m.scopeDesc) : '') + '</div></div>' +
+                (m.scopeDesc ? ' · ' + T('cashier.pay.promoScope', { scope: esc(m.scopeDesc) }, '适用 ' + esc(m.scopeDesc)) : '') + '</div></div>' +
                 '<div class="pr-amt">-' + money(m.amount) + '</div>' +
                 '</div>');
         });
@@ -367,13 +370,13 @@
             rows.push(
                 '<div class="promo-row none' + (cur ? '' : ' on') + '" data-id="-1">' +
                 '<span class="pr-check">✓</span>' +
-                '<div class="pr-main"><div class="pr-name">本单不使用优惠</div>' +
-                '<div class="pr-desc">按原价结算（顾客已另行优惠时用）</div></div>' +
+                '<div class="pr-main"><div class="pr-name">' + T('cashier.pay.promoSkip', null, '本单不使用优惠') + '</div>' +
+                '<div class="pr-desc">' + T('cashier.pay.promoSkipDesc', null, '按原价结算') + '</div></div>' +
                 '<div class="pr-amt">-¥0.00</div>' +
                 '</div>');
         }
         $('promoList').innerHTML = rows.length ? rows.join('')
-            : '<div style="font-size:12px;color:#9ca3af;padding:10px 2px">本单没有可用的活动</div>';
+            : '<div style="font-size:12px;color:#9ca3af;padding:10px 2px">' + T('cashier.pay.promoNoAvailable', null, '本单没有可用的活动') + '</div>';
         $('promoList').querySelectorAll('.promo-row').forEach(function (el) {
             el.onclick = function () { pickPromo(Number(el.dataset.id)); };
         });
@@ -386,8 +389,8 @@
             return '<div class="hi' + (dep ? ' dep' : '') + '"' + (dep ? ' data-dep="' + i + '"' : '') + '>' +
                 '<span>' + (dep ? '💳' : '🎁') + '</span>' +
                 '<span><b>' + esc(h.name) + '</b> ' + esc(h.ruleText || '') +
-                (h.scopeDesc ? ' · 适用 ' + esc(h.scopeDesc) : '') + '</span>' +
-                '<span class="hi-tip">' + esc(h.tip || '') + (dep ? '<br>点击充值 ›' : '') + '</span></div>';
+                (h.scopeDesc ? ' · ' + T('cashier.pay.promoScope', { scope: esc(h.scopeDesc) }, '适用 ' + esc(h.scopeDesc)) : '') + '</span>' +
+                '<span class="hi-tip">' + esc(h.tip || '') + (dep ? '<br>' + T('cashier.pay.promoRecharge', null, '点击充值 ›') : '') + '</span></div>';
         }).join('');
         $('promoHint').querySelectorAll('.hi.dep').forEach(function (el) {
             el.onclick = openRecharge;
@@ -402,17 +405,18 @@
     }
 
     function pickPromo(id) {
-        if (promo.locked) { App.toast('本单优惠已随收款生效，不可更改', 'warn'); return; }
+        if (promo.locked) { App.toast(T('cashier.pay.promoNoChange', null, '本单优惠已随收款生效，不可更改'), 'warn'); return; }
         promo.pickId = id;
         refreshFee();
         recomputeTotals();
         renderPromoModal();
         afterSvcRender();
         if (id === -1) {
-            App.toast('本单不使用优惠活动', 'warn');
+            App.toast(T('cashier.pay.promoNotUse', null, '本单不使用优惠活动'), 'warn');
         } else if (id > 0) {
             var m = promo.matched.filter(function (x) { return x.id === id; })[0];
-            if (m) App.toast('已选用「' + m.name + '」−' + money(m.amount), 'success');
+            if (m) App.toast(T('cashier.pay.promoChosen', { name: m.name, amount: money(m.amount) },
+                '已选用「' + m.name + '」−' + money(m.amount)), 'success');
         }
     }
 
@@ -470,9 +474,9 @@
 
     /** 打开服务费调整弹窗（顶栏「服务费」按钮 / 应收明细行点击） */
     function openServiceModal() {
-        if (!state.data) { App.toast('缺少订单数据', 'warn'); return; }
+        if (!state.data) { App.toast(T('cashier.pay.missingOrder', null, '缺少订单数据'), 'warn'); return; }
         if (svc.locked || aaPaidTotal() > 0.001) {
-            App.toast('服务费已随首笔收款生效，本单不可再调整', 'warn');
+            App.toast(T('cashier.pay.serviceLocked', null, '服务费已随首笔收款生效，本单不可再调整'), 'warn');
             return;
         }
         svc.draft = svc.fee > 0 ? svc.fee.toFixed(2) : '';
@@ -480,14 +484,16 @@
         var cfg = svc.cfg;
         var tip = [];
         if (cfg && cfg.mode && cfg.mode !== '不收') {
-            var label = cfg.mode === '比例' ? ('按比例 ' + cfg.ratePercent + '%')
-                : cfg.mode === '人头' ? ('茶位费 ¥' + cfg.perPerson + '/人 × ' + (state.data.people || 0) + ' 人')
-                : ('每单固定 ¥' + cfg.fixedAmount);
-            tip.push('店铺默认：' + label + ' = ' + money(svc.auto));
-            if (cfg.minConsume > 0) tip.push('低消 ¥' + cfg.minConsume + (state.subtotal < cfg.minConsume ? '（未达，默认免收）' : '（已达标）'));
-            if (!cfg.autoEnabled) tip.push('本店已关闭自动加收');
+            var label = cfg.mode === '比例' ? (cfg.ratePercent + '%')
+                : cfg.mode === '人头' ? ('¥' + cfg.perPerson + ' × ' + (state.data.people || 0))
+                : money(cfg.fixedAmount);
+            tip.push(T('cashier.pay.serviceConfigured', { rule: label, amount: money(svc.auto) }, '店铺默认：' + label + ' = ' + money(svc.auto)));
+            if (cfg.minConsume > 0) tip.push('¥' + cfg.minConsume + ' · ' + (state.subtotal < cfg.minConsume
+                ? T('cashier.pay.serviceMinUnmet', null, '未达，默认免收')
+                : T('cashier.pay.serviceMinMet', null, '已达标')));
+            if (!cfg.autoEnabled) tip.push(T('cashier.pay.serviceAutoOff', null, '本店已关闭自动加收'));
         } else {
-            tip.push('本店未设置服务费，可手动输入本单加收金额');
+            tip.push(T('cashier.pay.serviceNoConfig', null, '本店未设置服务费，可手动输入本单加收金额'));
         }
         $('svcSub').textContent = tip.join(' · ');
         renderSvcQuick();
@@ -497,8 +503,8 @@
 
     function renderSvcQuick() {
         var chips = [
-            { label: '免收', val: '' },
-            { label: '默认 ' + svc.auto.toFixed(2), val: svc.auto > 0 ? svc.auto.toFixed(2) : '' }
+            { label: T('cashier.pay.serviceNoCharge', null, '免收'), val: '' },
+            { label: T('cashier.pay.serviceDefault', { amount: svc.auto.toFixed(2) }, '默认 ' + svc.auto.toFixed(2)), val: svc.auto > 0 ? svc.auto.toFixed(2) : '' }
         ];
         $('svcQuick').innerHTML = chips.map(function (c, i) {
             return '<button data-i="' + i + '">' + c.label + '</button>';
@@ -524,7 +530,9 @@
         recomputeTotals();
         closeServiceModal();
         afterSvcRender();
-        App.toast(v > 0 ? '本单服务费 ' + money(v) : '本单已免收服务费', 'success');
+        App.toast(v > 0
+            ? T('cashier.pay.serviceSuccess', { amount: money(v) }, '本单服务费 ' + money(v))
+            : T('cashier.pay.serviceFree', null, '本单已免收服务费'), 'success');
     }
 
     /** 服务费变化后的统一刷新（AA 待收列表未开始收款时按新总额对账重摊） */
@@ -756,9 +764,10 @@
         var pa = promoAmount();
         $('bkPromo').textContent = pa > 0 ? '-' + money(pa) : '¥0.00';
         $('bkPromoRow').hidden = !(promo.matched.length || promo.hints.length || promo.locked);
-        $('bkPromoTag').textContent = promo.locked ? '已生效'
-            : (promo.matched.length > 1 ? ('共 ' + promo.matched.length + ' 条可选')
-                : (promo.matched.length ? '查看' : '有其他活动'));
+        $('bkPromoTag').textContent = promo.locked ? T('cashier.pay.active', null, '已生效')
+            : (promo.matched.length > 1
+                ? T('cashier.pay.promoCount', { count: promo.matched.length }, '共 ' + promo.matched.length + ' 条可选')
+                : (promo.matched.length ? T('cashier.pay.view', null, '查看') : T('cashier.pay.otherPromo', null, '有其他活动')));
         var feeTxt = svc.fee > 0 ? '+' + money(svc.fee)
             : (svc.manual ? '已免收' : '+¥0.00');
         $('bkService').textContent = feeTxt;
@@ -768,9 +777,10 @@
         var cd = couponDiscountAmount();
         var usableN = usableCoupons().length;
         $('bkCouponRow').hidden = !(cd > 0.005 || usableN > 0);
-        $('bkCoupon').textContent = cd > 0.005 ? '-' + money(cd) : (usableN > 0 ? usableN + ' 张可用' : '¥0.00');
-        $('bkCouponTag').textContent = state.couponLocked > 0.001 ? '已核销'
-            : (cd > 0.005 ? couponNameText() || '已选用' : '选择');
+        $('bkCoupon').textContent = cd > 0.005 ? '-' + money(cd)
+            : (usableN > 0 ? T('cashier.pay.couponAvailable', { count: usableN }, usableN + ' 张可用') : '¥0.00');
+        $('bkCouponTag').textContent = state.couponLocked > 0.001 ? T('cashier.pay.couponUsed', null, '已核销')
+            : (cd > 0.005 ? couponNameText() || T('cashier.pay.selected', null, '已选用') : T('cashier.pay.choose', null, '选择'));
         $('bkCoupon').classList.toggle('green', cd > 0.005);
 
         // 其中税额（价内拆分，展示用）
@@ -2071,8 +2081,8 @@
 
     // ===================== 选券弹窗 =====================
     function openCouponModal() {
-        if (!state.member) { App.toast('请先选择会员', 'warn'); return; }
-        if (aaPaidTotal() > 0.001) { App.toast('已有收款记录，券不可再使用', 'warn'); return; }
+        if (!state.member) { App.toast(T('cashier.pay.couponNeedMember', null, '请先选择会员'), 'warn'); return; }
+        if (aaPaidTotal() > 0.001) { App.toast(T('cashier.pay.couponAlreadyPaid', null, '已有收款记录，券不可再使用'), 'warn'); return; }
         renderCouponModal();
         $('couponMask').hidden = false;
     }
@@ -2081,16 +2091,23 @@
         var usable = usableCoupons();
         var chosen = couponPick();
         var html = '<div class="cp-item' + (!chosen ? ' on' : '') + '" data-id="0">' +
-            '<div class="cp-left"><b>—</b><i>不用券</i></div>' +
-            '<div class="cp-mid"><div class="cp-title">不使用会员券</div><div class="cp-meta">按现有优惠结算</div></div>' +
+            '<div class="cp-left"><b>—</b><i>' + T('cashier.pay.couponNoUse', null, '不用券') + '</i></div>' +
+            '<div class="cp-mid"><div class="cp-title">' + T('cashier.pay.couponNoUse', null, '不使用会员券') + '</div><div class="cp-meta">' +
+            T('cashier.pay.couponNoUseMeta', null, '按现有优惠结算') + '</div></div>' +
             '<span class="cp-check">✓</span></div>';
         html += usable.map(function (c) {
             var cap = round2(Math.min(Number(c.amount) || 0, Math.max(0, (state.subtotal || 0) - memberDiscountAmount() - promoAmount())));
             return '<div class="cp-item' + (chosen && chosen.id === c.id ? ' on' : '') + '" data-id="' + c.id + '">' +
                 '<div class="cp-left"><b>¥' + (Number(c.amount) || 0).toFixed(2).replace(/\.00$/, '') + '</b><i>' +
-                    ((Number(c.minConsume) || 0) > 0 ? '满' + c.minConsume + '可用' : '无门槛') + '</i></div>' +
+                    ((Number(c.minConsume) || 0) > 0
+                        ? T('cashier.pay.couponThreshold', { amount: c.minConsume }, '满' + c.minConsume + '可用')
+                        : T('cashier.pay.couponNoThreshold', null, '无门槛')) + '</i></div>' +
                 '<div class="cp-mid"><div class="cp-title">' + esc(c.title) + '</div>' +
-                    '<div class="cp-meta">' + esc(c.source) + '券 · 有效期至 ' + esc(c.expireAt || '永久') + ' · 本单抵 ' + money(cap) + '</div></div>' +
+                    '<div class="cp-meta">' + esc(c.source) + ' · ' +
+                    T('cashier.pay.couponExpire', {
+                        date: esc(c.expireAt || T('cashier.pay.couponPermanent', null, '永久'))
+                    }, '有效期至 ' + (c.expireAt || '永久')) + ' · ' +
+                    T('cashier.pay.couponThisOrder', { amount: money(cap) }, '本单抵 ' + money(cap)) + '</div></div>' +
                 '<span class="cp-check">✓</span></div>';
         }).join('');
         box.innerHTML = html;
@@ -2098,12 +2115,13 @@
             el.onclick = function () { pickCoupon(Number(el.dataset.id)); };
         });
         $('couponFoot').textContent = usable.length
-            ? '券抵扣与会员折扣、活动优惠可叠加；随首笔收款自动核销。'
-            : (state.couponLocked > 0.001 ? '本单已用券（随首笔收款核销）。'
-                : '当前会员没有本单可用的券（无待用券或未达门槛）。');
+            ? T('cashier.pay.couponFoot', null, '券抵扣与会员折扣、活动优惠可叠加；随首笔收款自动核销。')
+            : (state.couponLocked > 0.001
+                ? T('cashier.pay.couponLocked', null, '本单已用券（随首笔收款核销）。')
+                : T('cashier.pay.couponNone', null, '当前会员没有本单可用的券。'));
     }
     function pickCoupon(id) {
-        if (aaPaidTotal() > 0.001) { App.toast('已有收款记录，券不可再使用', 'warn'); return; }
+        if (aaPaidTotal() > 0.001) { App.toast(T('cashier.pay.couponAlreadyPaid', null, '已有收款记录，券不可再使用'), 'warn'); return; }
         state.couponId = id;
         renderCouponModal();
         recomputeTotals();
