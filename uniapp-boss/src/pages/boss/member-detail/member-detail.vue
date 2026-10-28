@@ -6,7 +6,7 @@
         <view class="nav-back" @click="goBack">
           <lsf-icon name="back" :size="18" />
         </view>
-        <text class="nav-title">会员详情</text>
+        <text class="nav-title">{{ $t('boss.memberDetail.title') }}</text>
         <view class="nav-right"></view>
       </view>
       <view class="hero-user">
@@ -16,7 +16,7 @@
             <text class="hu-name">{{ m.name }}</text>
             <view class="hu-level">{{ m.level }}</view>
           </view>
-          <text class="hu-sub">{{ m.phone || '—' }} · {{ m.joinedAt }} 入会</text>
+          <text class="hu-sub">{{ m.phone || '—' }} · {{ $t('boss.memberDetail.joinedAt', { date: m.joinedAt }) }}</text>
         </view>
       </view>
     </view>
@@ -26,18 +26,18 @@
       <view class="panel">
         <view class="p-balance">
           <view class="p-left">
-            <text class="p-label">储值余额（元）</text>
+            <text class="p-label">{{ $t('boss.memberDetail.balance') }}</text>
             <text class="p-val">{{ fmt(m.balance) }}</text>
-            <text class="p-sub" v-if="m.balanceGift > 0">含赠送 ¥{{ fmt(m.balanceGift) }}</text>
+            <text class="p-sub" v-if="m.balanceGift > 0">{{ $t('boss.memberDetail.giftIncluded', { amount: fmt(m.balanceGift) }) }}</text>
           </view>
           <view class="p-right">
-            <text class="p-label">可用积分</text>
+            <text class="p-label">{{ $t('boss.memberDetail.points') }}</text>
             <text class="p-points">{{ m.points }}</text>
           </view>
         </view>
         <view class="p-tabs">
-          <view class="p-tab" :class="{ active: seg === 'card' }" @click="seg = 'card'"><text>会员卡</text></view>
-          <view class="p-tab" :class="{ active: seg === 'logs' }" @click="seg = 'logs'"><text>消费记录</text></view>
+          <view class="p-tab" :class="{ active: seg === 'card' }" @click="seg = 'card'"><text>{{ $t('boss.memberDetail.memberCard') }}</text></view>
+          <view class="p-tab" :class="{ active: seg === 'logs' }" @click="seg = 'logs'"><text>{{ $t('boss.memberDetail.consumeLogs') }}</text></view>
         </view>
       </view>
 
@@ -45,32 +45,32 @@
       <view class="stat-row">
         <view class="stat-card">
           <text class="v">{{ m.consumeCount }}</text>
-          <text class="l">累计消费次数</text>
+          <text class="l">{{ $t('boss.memberDetail.consumeCount') }}</text>
         </view>
         <view class="stat-card">
           <text class="v">{{ fmtShort(m.totalConsume) }}</text>
-          <text class="l">累计消费额</text>
+          <text class="l">{{ $t('boss.memberDetail.totalSpend') }}</text>
         </view>
         <view class="stat-card">
           <text class="v">{{ fmtShort(m.avgConsume) }}</text>
-          <text class="l">单均消费</text>
+          <text class="l">{{ $t('boss.memberDetail.avgSpend') }}</text>
         </view>
       </view>
 
       <!-- 会员卡明细 -->
       <view class="card" v-if="seg === 'card'">
-        <text class="card-title">会员卡信息</text>
-        <view class="kv"><text class="k">会员卡号</text><text class="v">{{ m.cardNo }}</text></view>
-        <view class="kv"><text class="k">会员等级</text><text class="v">{{ m.level }}</text></view>
-        <view class="kv"><text class="k">储值本金</text><text class="v">¥{{ fmt(m.balanceBase) }}</text></view>
-        <view class="kv"><text class="k">储值赠送</text><text class="v">¥{{ fmt(m.balanceGift) }}</text></view>
-        <view class="kv"><text class="k">可用余额</text><text class="v strong">¥{{ fmt(m.balance) }}</text></view>
-        <view class="kv"><text class="k">状态</text><text class="v">{{ m.status }}</text></view>
+        <text class="card-title">{{ $t('boss.memberDetail.cardInfo') }}</text>
+        <view class="kv"><text class="k">{{ $t('boss.memberDetail.cardNo') }}</text><text class="v">{{ m.cardNo }}</text></view>
+        <view class="kv"><text class="k">{{ $t('boss.memberDetail.level') }}</text><text class="v">{{ m.level }}</text></view>
+        <view class="kv"><text class="k">{{ $t('boss.memberDetail.baseBalance') }}</text><text class="v">¥{{ fmt(m.balanceBase) }}</text></view>
+        <view class="kv"><text class="k">{{ $t('boss.memberDetail.giftBalance') }}</text><text class="v">¥{{ fmt(m.balanceGift) }}</text></view>
+        <view class="kv"><text class="k">{{ $t('boss.memberDetail.availableBalance') }}</text><text class="v strong">¥{{ fmt(m.balance) }}</text></view>
+        <view class="kv"><text class="k">{{ $t('boss.memberDetail.status') }}</text><text class="v">{{ m.status }}</text></view>
       </view>
 
       <!-- 消费记录 -->
       <view class="card" v-if="seg === 'logs'">
-        <text class="card-title">最近消费</text>
+        <text class="card-title">{{ $t('boss.memberDetail.recent') }}</text>
         <view class="log-row" v-for="l in m.logs" :key="l.id">
           <view class="log-ico" :class="logCls(l.type)"><lsf-icon :name="logIcon(l.type)" :size="15" /></view>
           <view class="log-mid">
@@ -78,10 +78,10 @@
             <text class="log-time">{{ shortTime(l.createdAt) }}<template v-if="l.remark"> · {{ l.remark.slice(0, 18) }}</template></text>
           </view>
           <text class="log-amount" :class="{ plus: l.amount > 0 }">
-            {{ l.amount > 0 ? '+' : '' }}{{ l.amount !== 0 ? '¥' + fmt(Math.abs(l.amount)) : '+' + l.pointsChange + '分' }}
+            {{ l.amount > 0 ? '+' : '' }}{{ l.amount !== 0 ? '¥' + fmt(Math.abs(l.amount)) : $t('boss.memberDetail.pointsChange', { count: l.pointsChange }) }}
           </text>
         </view>
-        <view class="empty-logs" v-if="!(m.logs || []).length"><text>暂无消费记录</text></view>
+        <view class="empty-logs" v-if="!(m.logs || []).length"><text>{{ $t('boss.memberDetail.noLogs') }}</text></view>
       </view>
 
       <view class="bottom-pad"></view>
@@ -89,31 +89,31 @@
 
     <!-- 底部操作 -->
     <view class="footer">
-      <view class="f-btn ghost" @click="openEdit"><text>编辑资料</text></view>
-      <view class="f-btn primary" @click="openLevel"><text>调整等级</text></view>
+      <view class="f-btn ghost" @click="openEdit"><text>{{ $t('boss.memberDetail.editProfile') }}</text></view>
+      <view class="f-btn primary" @click="openLevel"><text>{{ $t('boss.memberDetail.adjustLevel') }}</text></view>
     </view>
 
     <!-- 编辑资料弹窗 -->
     <view class="mask" v-if="showEdit" @click="showEdit = false">
       <view class="modal" @click.stop>
-        <text class="modal-title">编辑资料</text>
-        <view class="form-row"><text class="f-label">姓名</text><input class="f-ipt" v-model="editForm.name" placeholder="会员姓名" /></view>
-        <view class="form-row"><text class="f-label">手机号</text><input class="f-ipt" v-model="editForm.phone" type="number" maxlength="11" placeholder="11 位手机号" /></view>
-        <view class="form-row"><text class="f-label">性别</text>
+        <text class="modal-title">{{ $t('boss.memberDetail.editProfile') }}</text>
+        <view class="form-row"><text class="f-label">{{ $t('boss.memberDetail.name') }}</text><input class="f-ipt" v-model="editForm.name" :placeholder="$t('boss.memberDetail.namePlaceholder')" /></view>
+        <view class="form-row"><text class="f-label">{{ $t('boss.memberDetail.phone') }}</text><input class="f-ipt" v-model="editForm.phone" type="number" maxlength="11" :placeholder="$t('boss.memberDetail.phonePlaceholder')" /></view>
+        <view class="form-row"><text class="f-label">{{ $t('boss.memberDetail.gender') }}</text>
           <view class="seg-group">
-            <view class="seg" :class="{ on: editForm.gender === '男' }" @click="editForm.gender = '男'"><text>男</text></view>
-            <view class="seg" :class="{ on: editForm.gender === '女' }" @click="editForm.gender = '女'"><text>女</text></view>
-            <view class="seg" :class="{ on: editForm.gender === '保密' }" @click="editForm.gender = '保密'"><text>保密</text></view>
+            <view class="seg" :class="{ on: editForm.gender === '男' }" @click="editForm.gender = '男'"><text>{{ $t('boss.memberDetail.male') }}</text></view>
+            <view class="seg" :class="{ on: editForm.gender === '女' }" @click="editForm.gender = '女'"><text>{{ $t('boss.memberDetail.female') }}</text></view>
+            <view class="seg" :class="{ on: editForm.gender === '保密' }" @click="editForm.gender = '保密'"><text>{{ $t('boss.memberDetail.secret') }}</text></view>
           </view>
         </view>
-        <view class="form-row"><text class="f-label">生日</text>
+        <view class="form-row"><text class="f-label">{{ $t('boss.memberDetail.birthday') }}</text>
           <picker mode="date" :value="editForm.birthday || '2000-01-01'" @change="e => editForm.birthday = e.detail.value">
-            <text class="f-picker">{{ editForm.birthday || '选择日期' }}</text>
+            <text class="f-picker">{{ editForm.birthday || $t('boss.memberDetail.selectDate') }}</text>
           </picker>
         </view>
         <view class="modal-btns">
-          <view class="f-btn ghost" @click="showEdit = false"><text>取消</text></view>
-          <view class="f-btn primary" @click="saveProfile"><text>保存</text></view>
+          <view class="f-btn ghost" @click="showEdit = false"><text>{{ $t('boss.memberDetail.cancel') }}</text></view>
+          <view class="f-btn primary" @click="saveProfile"><text>{{ $t('boss.memberDetail.save') }}</text></view>
         </view>
       </view>
     </view>
@@ -121,7 +121,7 @@
     <!-- 调整等级弹窗 -->
     <view class="mask" v-if="showLevel" @click="showLevel = false">
       <view class="modal" @click.stop>
-        <text class="modal-title">调整等级</text>
+        <text class="modal-title">{{ $t('boss.memberDetail.adjustLevel') }}</text>
         <view class="level-list">
           <view
             v-for="lv in m.levels" :key="lv"
@@ -133,8 +133,8 @@
           </view>
         </view>
         <view class="modal-btns">
-          <view class="f-btn ghost" @click="showLevel = false"><text>取消</text></view>
-          <view class="f-btn primary" @click="saveLevel"><text>确认调整</text></view>
+          <view class="f-btn ghost" @click="showLevel = false"><text>{{ $t('boss.memberDetail.cancel') }}</text></view>
+          <view class="f-btn primary" @click="saveLevel"><text>{{ $t('boss.memberDetail.confirmAdjust') }}</text></view>
         </view>
       </view>
     </view>
@@ -164,10 +164,10 @@ export default {
   methods: {
     goBack() { goBackOr('/pages/boss/members/members') },
     fmt(n) {
-      return Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      return Number(n || 0).toLocaleString(this.$i18n.locale || 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     },
     fmtShort(n) {
-      return Number(n || 0).toLocaleString('zh-CN', { maximumFractionDigits: 0 })
+      return Number(n || 0).toLocaleString(this.$i18n.locale || 'en-US', { maximumFractionDigits: 0 })
     },
     shortTime(t) {
       const s = String(t || '')
@@ -201,7 +201,7 @@ export default {
     },
     async saveProfile() {
       if (!this.editForm.name || !this.editForm.name.trim()) {
-        return uni.showToast({ title: '请输入姓名', icon: 'none' })
+        return uni.showToast({ title: this.$t('boss.memberDetail.enterName'), icon: 'none' })
       }
       try {
         await boss.memberSave({
@@ -211,7 +211,7 @@ export default {
           gender: this.editForm.gender,
           birthday: this.editForm.birthday
         })
-        uni.showToast({ title: '资料已保存', icon: 'success' })
+        uni.showToast({ title: this.$t('boss.memberDetail.profileSaved'), icon: 'success' })
         this.showEdit = false
         this.loadData()
       } catch (e) { /* request 层已 toast */ }
@@ -219,7 +219,7 @@ export default {
     async saveLevel() {
       try {
         await boss.memberSave({ id: this.id, action: 'level', level: this.levelPick })
-        uni.showToast({ title: '等级已调整', icon: 'success' })
+        uni.showToast({ title: this.$t('boss.memberDetail.levelAdjusted'), icon: 'success' })
         this.showLevel = false
         this.loadData()
       } catch (e) { /* request 层已 toast */ }

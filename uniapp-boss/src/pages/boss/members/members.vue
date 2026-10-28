@@ -5,7 +5,7 @@
       <view class="nav-back" @click="goBack">
         <lsf-icon name="back" :size="18" />
       </view>
-      <text class="nav-title">会员管理</text>
+      <text class="nav-title">{{ $t('boss.members.title') }}</text>
       <view class="nav-right"></view>
     </view>
 
@@ -16,7 +16,7 @@
         <input
           class="search-ipt"
           v-model="keyword"
-          placeholder="搜索姓名 / 手机号 / 会员卡号"
+          :placeholder="$t('boss.members.searchPlaceholder')"
           confirm-type="search"
           @confirm="reload"
         />
@@ -28,14 +28,14 @@
       <!-- 统计双卡 -->
       <view class="stat-cards">
         <view class="sc-item">
-          <text class="sc-label">会员总数</text>
+          <text class="sc-label">{{ $t('boss.members.total') }}</text>
           <text class="sc-val">{{ stats.members }}</text>
-          <text class="sc-sub green">本月新增 {{ stats.newThisMonth }}</text>
+          <text class="sc-sub green">{{ $t('boss.members.newThisMonth', { count: stats.newThisMonth }) }}</text>
         </view>
         <view class="sc-item">
-          <text class="sc-label">储值余额合计</text>
+          <text class="sc-label">{{ $t('boss.members.balanceTotal') }}</text>
           <text class="sc-val blue">¥{{ fmtShort(stats.balanceTotal) }}</text>
-          <text class="sc-sub">已消耗 {{ stats.usedPct }}%</text>
+          <text class="sc-sub">{{ $t('boss.members.consumedPct', { percent: stats.usedPct }) }}</text>
         </view>
       </view>
 
@@ -47,7 +47,7 @@
             class="t-item" :class="{ active: tab === t.key }"
             @click="switchTab(t.key)"
           >
-            <text>{{ t.name }}</text>
+            <text>{{ $t('boss.members.' + t.nameKey) }}</text>
           </view>
         </view>
       </scroll-view>
@@ -58,27 +58,27 @@
         <view class="m-mid">
           <view class="m-name-row">
             <text class="m-name">{{ m.name }}</text>
-            <view class="m-level" :class="levelCls(m.level)">{{ m.level }}</view>
+            <view class="m-level" :class="levelCls(m.level)">{{ levelLabel(m.level) }}</view>
           </view>
-          <text class="m-sub">{{ maskPhone(m.phone) }} · 消费 {{ m.consumeCount }} 次</text>
+          <text class="m-sub">{{ maskPhone(m.phone) }} · {{ $t('boss.members.consumeCount', { count: m.consumeCount }) }}</text>
         </view>
         <view class="m-right">
           <text class="m-balance">¥{{ fmtShort(m.balance) }}</text>
-          <text class="m-balance-label">余额</text>
+          <text class="m-balance-label">{{ $t('boss.members.balance') }}</text>
         </view>
       </view>
 
       <view class="empty" v-if="!loading && list.length === 0">
         <lsf-icon name="member" :size="42" />
-        <text class="empty-text">没有符合条件的会员</text>
+        <text class="empty-text">{{ $t('boss.members.empty') }}</text>
       </view>
-      <view class="load-more" v-if="loading"><text>加载中…</text></view>
-      <view class="load-more" v-else-if="!hasMore && list.length > 0"><text>没有更多了</text></view>
+      <view class="load-more" v-if="loading"><text>{{ $t('boss.members.loading') }}</text></view>
+      <view class="load-more" v-else-if="!hasMore && list.length > 0"><text>{{ $t('boss.members.noMore') }}</text></view>
 
       <!-- 提示条 -->
       <view class="notice">
         <lsf-icon name="warn" :size="14" />
-        <text class="notice-txt">会员数据与收银机实时同步，老板端可查看和编辑资料，储值收退款需在收银机路由店长权限操作。</text>
+        <text class="notice-txt">{{ $t('boss.members.notice') }}</text>
       </view>
 
       <view class="bottom-pad"></view>
@@ -96,10 +96,10 @@ export default {
       keyword: '',
       tab: 'all',
       tabs: [
-        { key: 'all', name: '全部' },
-        { key: 'stored', name: '储值会员' },
-        { key: 'new', name: '本月新客' },
-        { key: 'sleep', name: '沉睡' }
+        { key: 'all', nameKey: 'all' },
+        { key: 'stored', nameKey: 'stored' },
+        { key: 'new', nameKey: 'new' },
+        { key: 'sleep', nameKey: 'sleep' }
       ],
       stats: { members: 0, newThisMonth: 0, balanceTotal: 0, usedPct: 0 },
       list: [],
@@ -136,11 +136,15 @@ export default {
     levelCls(l) {
       return l === '铂金' ? 'v4' : (l === '黄金' ? 'v3' : (l === '白银' ? 'v2' : 'v1'))
     },
+    levelLabel(level) {
+      const keys = { 铂金: 'levelPlatinum', 黄金: 'levelGold', 白银: 'levelSilver' }
+      return keys[level] ? this.$t('boss.members.' + keys[level]) : (level || this.$t('boss.members.levelRegular'))
+    },
     avatarCls(l) {
       return this.levelCls(l)
     },
     fmtShort(n) {
-      return Number(n || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+      return Number(n || 0).toLocaleString(this.$i18n.locale || 'en-US', { maximumFractionDigits: 2 })
     },
     async reload() {
       this.page = 1
