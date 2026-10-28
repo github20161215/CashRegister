@@ -19,6 +19,11 @@
         ping: ''             // 桌台变更指纹（table-ping 返回，变化才拉全量）
     };
     var TABLE_TYPES = ['方桌', '圆桌', '卡座', '包间'];
+    function T(key, params, fallback) { return App.t(key, params, fallback); }
+    function typeName(type) {
+        var keys = { '方桌': 'square', '圆桌': 'round', '卡座': 'booth', '包间': 'room' };
+        return keys[type] ? T('cashier.tables.' + keys[type], null, type) : type;
+    }
 
     // ===================== 初始化 =====================
     function boot() {
@@ -63,7 +68,8 @@
                 if (fp) state.ping = fp;
             } else if (msg.action === 'tableActionResult') {
                 var d = msg.data || {};
-                App.toast(d.message || (d.success ? '操作成功' : '操作失败'),
+                App.toast(d.message || (d.success ? T('cashier.tables.operationSuccess', null, '操作成功')
+                    : T('cashier.tables.operationFailed', null, '操作失败')),
                     d.success ? 'success' : 'error');
                 // 开台成功 → 直接进点餐页（10 秒内有效，避免回执丢失后误判后续其它操作）
                 var po = pendingOpen;
@@ -75,7 +81,8 @@
             } else if (msg.action === 'ordersResumeResult') {
                 // 挂单取回成功 → 刷新桌台图（后端已把桌台恢复就餐中）
                 var rd = msg.data || {};
-                App.toast(rd.message || (rd.success ? '已取回挂单' : '取回失败'),
+                App.toast(rd.message || (rd.success ? T('cashier.tables.resumeSuccess', null, '已取回挂单')
+                    : T('cashier.tables.resumeFailed', null, '取回失败')),
                     rd.success ? 'success' : 'error');
                 if (rd.success) App.post({ action: 'loadTables', data: {} });
             }
@@ -129,11 +136,12 @@
         state.zombieSig = sig;
         if (first) return;   // 首次进页面不翻旧账，只提示「本次会话里新发生」的变化
         rel.forEach(function (r) {
-            App.toast(App.escapeHtml(r.tableNo) + ' 空台已自动释放（开台 ' + r.minutes +
-                ' 分钟未点单，单据已作废）', 'warn');
+            App.toast(T('cashier.tables.zombieReleased', { table: App.escapeHtml(r.tableNo), minutes: r.minutes },
+                App.escapeHtml(r.tableNo) + ' 空台已自动释放'), 'warn');
         });
         warn.forEach(function (w) {
-            App.toast(App.escapeHtml(w.tableNo) + ' 已开台 ' + w.minutes + ' 分钟未点单，请确认', 'warn');
+            App.toast(T('cashier.tables.zombieWarn', { table: App.escapeHtml(w.tableNo), minutes: w.minutes },
+                App.escapeHtml(w.tableNo) + ' 已开台 ' + w.minutes + ' 分钟未点单，请确认'), 'warn');
         });
     }
 
@@ -161,8 +169,13 @@
         });
         var sub = document.getElementById('pageSub');
         if (due.length) {
-            sub.innerHTML = '⏰ <b style="color:#d97706">' + due.length + ' 张挂单到时提醒</b>（' +
+            sub.innerHTML = '⏰ <b style="color:#d97706">' +
+                T('cashier.tables.dueHolds', { count: due.length }, due.length + ' 张挂单到时提醒') + '</b>（' +
                 due.map(function (t) { return App.escapeHtml(t.tableNo) + ' ' + App.escapeHtml(t.holdReason || ''); }).join('、') + '）';
+        } else {
+            sub.innerHTML = T('cashier.tables.subtitle', {
+                count: state.list.filter(function (t) { return t.state !== 'disabled'; }).length
+            }, '桌台图 · 共 ' + state.list.filter(function (t) { return t.state !== 'disabled'; }).length + ' 桌');
         }
     }
 
@@ -170,7 +183,8 @@
         var tabs = ['全部'].concat(state.areas);
         var html = tabs.map(function (a) {
             return '<button class="area-tab' + (a === state.activeArea ? ' on' : '') +
-                '" data-area="' + App.escapeHtml(a) + '">' + App.escapeHtml(a) + '</button>';
+                '" data-area="' + App.escapeHtml(a) + '">' + (a === '全部'
+                    ? T('cashier.tables.all', null, '全部') : App.escapeHtml(a)) + '</button>';
         }).join('');
         var box = document.getElementById('areaTabs');
         box.innerHTML = html;
@@ -187,8 +201,9 @@
         var grid = document.getElementById('tableGrid');
         var list = visibleList();
         if (!list.length) {
-            grid.innerHTML = '<div class="empty"><div class="big">🪑</div>该区域暂无桌台' +
-                '<div style="margin-top:6px;font-size:12px">点击上方「添加桌台」创建</div></div>';
+            grid.innerHTML = '<div class="empty"><div class="big">🪑</div>' +
+                T('cashier.tables.emptyArea', null, '该区域暂无桌台') +
+                '<div style="margin-top:6px;font-size:12px">' + T('cashier.tables.emptyAdd', null, '点击上方添加桌台创建') + '</div></div>';
             return;
         }
         grid.innerHTML = list.map(cardHtml).join('');
@@ -209,48 +224,64 @@
         if (t.state === 'dining') {
             var pct = t.orderedCount > 0 ? Math.round(t.servedCount / t.orderedCount * 100) : 0;
             mid = '<div class="progress-bar"><div class="progress-inner" style="width:' + pct + '%"></div></div>' +
-                '<div class="progress-text">已点 ' + t.orderedCount + ' 道 · 已上 ' + t.servedCount + ' 道</div>';
+                '<div class="progress-text">' + T('cashier.tables.orderedServed', {
+                    ordered: t.orderedCount, served: t.servedCount
+                }, '已点 ' + t.orderedCount + ' 道 · 已上 ' + t.servedCount + ' 道') + '</div>';
             // 并台：从桌标「已并入 X」；主桌标「合并 N 桌 · 合计」（结账在组内任意一桌发起都收整组）
             if (t.mergeTo > 0) {
-                mid += '<div class="merge-badge slave">⇄ 已并入 ' +
-                    App.escapeHtml(t.mergeTableNo || '主桌') + ' · 结账统一收</div>';
+                mid += '<div class="merge-badge slave">⇄ ' + T('cashier.tables.mergedInto', {
+                    table: App.escapeHtml(t.mergeTableNo || T('cashier.tables.mainTable', null, '主桌'))
+                }, '已并入 ' + App.escapeHtml(t.mergeTableNo || '主桌') + ' · 结账统一收') + '</div>';
             } else if (t.mergeCount > 0) {
-                mid += '<div class="merge-badge master">⇄ 合并 ' + t.mergeCount +
-                    ' 桌 · 合计 ¥' + (t.mergeAmount || 0) + '</div>';
+                mid += '<div class="merge-badge master">⇄ ' + T('cashier.tables.mergedCount', {
+                    count: t.mergeCount, amount: '¥' + (t.mergeAmount || 0)
+                }, '合并 ' + t.mergeCount + ' 桌 · 合计 ¥' + (t.mergeAmount || 0)) + '</div>';
             }
             foot = '<div class="tc-amount">¥' + (t.amount || 0) + '</div>' +
-                '<div class="tc-time">' + (t.duration || 0) + ' 分钟</div>';
+                '<div class="tc-time">' + T('cashier.tables.minutes', { count: t.duration || 0 }, (t.duration || 0) + ' 分钟') + '</div>';
         } else if (t.state === 'reserved') {
-            mid = '<div class="reserved-info">' + App.escapeHtml(t.customerName || '预订客户') +
+            mid = '<div class="reserved-info">' + App.escapeHtml(t.customerName || T('cashier.tables.reservedCustomer', null, '预订客户')) +
                 ' · ' + App.escapeHtml(t.reservedTime || '') + '</div>' +
-                '<div class="reserved-time">预订金 ¥' + (t.deposit || 0) +
-                (t.depositPaid ? ' · 已付' : ' · 未付') + '</div>';
-            foot = '<div class="tc-amount small">还有 ' + App.escapeHtml(t.remainingTime || '—') + '</div>';
+                '<div class="reserved-time">' + T('cashier.tables.deposit', { amount: '¥' + (t.deposit || 0) },
+                    '预订金 ¥' + (t.deposit || 0)) +
+                ' · ' + (t.depositPaid ? T('cashier.tables.paid', null, '已付') : T('cashier.tables.unpaid', null, '未付')) + '</div>';
+            foot = '<div class="tc-amount small">' + T('cashier.tables.remaining', {
+                time: App.escapeHtml(t.remainingTime || '—')
+            }, '还有 ' + App.escapeHtml(t.remainingTime || '—')) + '</div>';
         } else if (t.state === 'cleaning') {
-            mid = '<div class="progress-text">已结账 · 待清台</div>';
+            mid = '<div class="progress-text">' + T('cashier.tables.settledCleaning', null, '已结账 · 待清台') + '</div>';
             foot = '<div class="tc-amount">¥' + (t.amount || 0) + '</div>' +
-                '<div class="tc-time">刚结账</div>';
+                '<div class="tc-time">' + T('cashier.tables.justSettled', null, '刚结账') + '</div>';
         } else if (t.state === 'hold') {
-            mid = '<div class="progress-text hold-text">🕐 挂单 ' + App.escapeHtml(t.holdNo || '') + ' · ' +
-                App.escapeHtml(t.holdReason || '挂单中') + '</div>' +
+            mid = '<div class="progress-text hold-text">🕐 ' + T('cashier.tables.holdNo', {
+                number: App.escapeHtml(t.holdNo || '')
+            }, '挂单 ' + App.escapeHtml(t.holdNo || '')) + ' · ' +
+                App.escapeHtml(t.holdReason || T('cashier.tables.holdReason', null, '挂单中')) + '</div>' +
                 (t.holdNote ? '<div class="progress-text">' + App.escapeHtml(t.holdNote) + '</div>' : '') +
-                (t.holdDue ? '<div class="progress-text hold-due">⏰ 提醒时间已到</div>' : '');
-            foot = '<div class="tc-amount small">挂单中</div>' +
-                '<div class="tc-time">点击取回</div>';
+                (t.holdDue ? '<div class="progress-text hold-due">⏰ ' + T('cashier.tables.holdDue', null, '提醒时间已到') + '</div>' : '');
+            foot = '<div class="tc-amount small">' + T('cashier.tables.holdReason', null, '挂单中') + '</div>' +
+                '<div class="tc-time">' + T('cashier.tables.retrieveHold', null, '点击取回') + '</div>';
         } else {
-            mid = '<div class="progress-text">' + (t.bookable ? '可开台 · 空闲中' : '可开台 · 不可预订') + '</div>';
-            foot = '<div class="tc-amount small">空闲</div>' +
-                '<div class="tc-time">' + App.escapeHtml(t.tableType || '方桌') + '</div>';
+            mid = '<div class="progress-text">' + (t.bookable
+                ? T('cashier.tables.bookableIdle', null, '可开台 · 空闲中')
+                : T('cashier.tables.notBookable', null, '可开台 · 不可预订')) + '</div>';
+            foot = '<div class="tc-amount small">' + T('cashier.tables.idle', null, '空闲') + '</div>' +
+                '<div class="tc-time">' + typeName(t.tableType || '方桌') + '</div>';
         }
 
         var tag = t.state === 'idle' && !t.bookable
-            ? '<span class="tag">不可预订</span>'
-            : '<span class="tc-dur">' + App.escapeHtml(t.stateText || '') + '</span>';
+            ? '<span class="tag">' + T('cashier.tables.notBookableShort', null, '不可预订') + '</span>'
+            : '<span class="tc-dur">' + App.escapeHtml(t.state === 'dining'
+                ? T('cashier.tables.legendDining', null, '用餐中')
+                : t.state === 'reserved' ? T('cashier.tables.legendReserved', null, '已预订')
+                : t.state === 'cleaning' ? T('cashier.tables.legendCleaning', null, '待清台')
+                : t.state === 'hold' ? T('cashier.tables.hold', null, '挂单')
+                : T('cashier.tables.idle', null, '空闲')) + '</span>';
 
         return '<div class="' + cls.join(' ') + '" data-id="' + t.id + '">' +
             '<div>' +
                 '<div class="tc-top"><span class="tc-no">' + App.escapeHtml(t.tableNo) + '</span>' + tag + '</div>' +
-                '<div class="tc-meta">' + t.people + ' 人桌' +
+                '<div class="tc-meta">' + T('cashier.tables.peopleTable', { count: t.people }, t.people + ' 人桌') +
                     (t.waiter ? ' · ' + App.escapeHtml(t.waiter) : '') +
                     ' · ' + App.escapeHtml(t.area) + '</div>' +
                 mid +
@@ -274,11 +305,11 @@
     }
 
     var MODE_TIP = {
-        'merge-src': '并台：请选择要并入的「源桌台」（用餐中，未并台）',
-        'merge-dst': '并台：请选择「目标桌台」（用餐中，作为统一结账主桌）',
-        'move-src': '换台：请选择要换出的「源桌台」（用餐中）',
-        'move-dst': '换台：请选择「目标桌台」（空闲）',
-        'reserve': '新增预订：请选择要预订的空闲桌台'
+        'merge-src': 'cashier.tables.modeMergeSrc',
+        'merge-dst': 'cashier.tables.modeMergeDst',
+        'move-src': 'cashier.tables.modeMoveSrc',
+        'move-dst': 'cashier.tables.modeMoveDst',
+        'reserve': 'cashier.tables.modeReserve'
     };
 
     function setMode(mode) {
@@ -291,7 +322,8 @@
                 document.getElementById(id).classList.remove('on');
             });
         } else {
-            document.getElementById('modeTipText').textContent = MODE_TIP[mode] || '';
+            document.getElementById('modeTipText').textContent = MODE_TIP[mode]
+                ? T(MODE_TIP[mode], null, '') : '';
             tip.hidden = false;
             document.getElementById('btnMerge').classList.toggle('on', mode.indexOf('merge') === 0);
             document.getElementById('btnMove').classList.toggle('on', mode.indexOf('move') === 0);
@@ -318,16 +350,20 @@
         } else if (t.state === 'dining') {
             enterDiancan(t, t.people);
         } else if (t.state === 'cleaning') {
-            if (App.confirm('确认 ' + t.tableNo + ' 已清台？清台后恢复为空闲。')) {
+            if (App.confirm(T('cashier.tables.cleanConfirm', { table: t.tableNo },
+                '确认 ' + t.tableNo + ' 已清台？清台后恢复为空闲。'))) {
                 App.post({ action: 'cleanTable', data: writeData({ tableId: t.id }) });
             }
         } else if (t.state === 'hold') {
-            if (App.confirm('取回 ' + t.tableNo + ' 的挂单' + (t.holdNo ? '（' + t.holdNo + '）' : '') +
-                '？取回后恢复为用餐中，可继续点餐或去结账。')) {
+            if (App.confirm(T('cashier.tables.holdConfirm', {
+                table: t.tableNo, number: t.holdNo ? '（' + t.holdNo + '）' : ''
+            }, '取回 ' + t.tableNo + ' 的挂单' + (t.holdNo ? '（' + t.holdNo + '）' : '') + '？'))) {
                 App.post({ action: 'ordersResume', data: writeData({ orderId: t.orderId }) });
             }
         } else if (t.state === 'reserved') {
-            if (App.confirm('取消「' + (t.customerName || '') + '」对 ' + t.tableNo + ' 的预订？')) {
+            if (App.confirm(T('cashier.tables.cancelReserveConfirm', {
+                name: t.customerName || '', table: t.tableNo
+            }, '取消「' + (t.customerName || '') + '」对 ' + t.tableNo + ' 的预订？'))) {
                 App.post({ action: 'cleanTable', data: writeData({ tableId: t.id }) });
             }
         }
@@ -335,10 +371,11 @@
 
     function onPick(t) {
         if (!pickable(t)) {
-            var why = state.mode === 'move-dst' ? '换台目标必须是空闲桌' :
-                state.mode === 'merge-src' ? '该桌已并台或是并台主桌，不能再作为源桌' :
-                state.mode === 'merge-dst' ? '该桌已并入其他桌，不能作为主桌' :
-                state.mode === 'reserve' ? '该桌不可预订，请选其他空闲桌' : '请选择状态匹配的桌台';
+            var whyKey = state.mode === 'move-dst' ? 'needIdleMove' :
+                state.mode === 'merge-src' ? 'needMergeSrc' :
+                state.mode === 'merge-dst' ? 'needMergeDst' :
+                state.mode === 'reserve' ? 'needBookable' : 'needMatching';
+            var why = T('cashier.tables.' + whyKey, null, '');
             App.toast(why, 'warn');
             return;
         }
@@ -356,14 +393,15 @@
 
     function doMergeOrMove(from, to) {
         if (from.id === to.id) {
-            App.toast('不能选择同一张桌', 'warn');
+            App.toast(T('cashier.tables.sameTable', null, '不能选择同一张桌'), 'warn');
             return;
         }
         var isMerge = state.mode === 'merge-dst';
         var tip = isMerge
-            ? '并台：把「' + from.tableNo + '」（¥' + from.amount + '）并入「' + to.tableNo +
-              '」作为统一结账主单。\n两桌仍可分别加菜，最后在任意一桌点结账都按整组合计收款。'
-            : '换台：把「' + from.tableNo + '」的整单换到「' + to.tableNo + '」？';
+            ? T('cashier.tables.mergeConfirm', { from: from.tableNo, amount: '¥' + from.amount, to: to.tableNo },
+                '并台：把「' + from.tableNo + '」（¥' + from.amount + '）并入「' + to.tableNo + '」作为统一结账主单。')
+            : T('cashier.tables.moveConfirm', { from: from.tableNo, to: to.tableNo },
+                '换台：把「' + from.tableNo + '」的整单换到「' + to.tableNo + '」？');
         if (!App.confirm(tip)) return;
         App.post({
             action: isMerge ? 'mergeTable' : 'moveTable',
@@ -390,7 +428,8 @@
 
     function openOpenModal(t) {
         document.getElementById('openSub').textContent =
-            t.area + ' · ' + t.tableNo + ' · ' + t.people + ' 人桌 · ' + (t.tableType || '方桌');
+            t.area + ' · ' + t.tableNo + ' · ' + T('cashier.tables.peopleTable', { count: t.people }, t.people + ' 人桌') +
+            ' · ' + typeName(t.tableType || '方桌');
         document.getElementById('openPeople').value = t.people || 4;
         document.getElementById('openMask').hidden = false;
         document.getElementById('openMask').dataset.id = t.id;
@@ -399,7 +438,7 @@
     function submitOpen() {
         var id = Number(document.getElementById('openMask').dataset.id);
         var people = parseInt(document.getElementById('openPeople').value, 10);
-        if (!(people >= 1 && people <= 99)) { App.toast('就餐人数需为 1-99', 'warn'); return; }
+        if (!(people >= 1 && people <= 99)) { App.toast(T('cashier.tables.peopleRange', null, '就餐人数需为 1-99'), 'warn'); return; }
         pendingOpen = { tableId: id, people: people, at: Date.now() };
         App.post({ action: 'openTable', data: writeData({ tableId: id, people: people }) });
         closeModal('openMask');
@@ -408,7 +447,7 @@
     // ===================== 预订 =====================
     function openReserveModal(t) {
         document.getElementById('reserveSub').textContent =
-            t.area + ' · ' + t.tableNo + ' · ' + t.people + ' 人桌';
+            t.area + ' · ' + t.tableNo + ' · ' + T('cashier.tables.peopleTable', { count: t.people }, t.people + ' 人桌');
         document.getElementById('resCustomer').value = '';
         document.getElementById('resTime').value = '18:30';
         document.getElementById('resDeposit').value = 0;
@@ -423,8 +462,8 @@
         var time = document.getElementById('resTime').value;
         var deposit = parseFloat(document.getElementById('resDeposit').value) || 0;
         var paid = document.getElementById('resPaid').checked;
-        if (!name) { App.toast('请填写预订人', 'warn'); return; }
-        if (!time) { App.toast('请选择到店时间', 'warn'); return; }
+        if (!name) { App.toast(T('cashier.tables.customerRequired', null, '请填写预订人'), 'warn'); return; }
+        if (!time) { App.toast(T('cashier.tables.timeRequired', null, '请选择到店时间'), 'warn'); return; }
         App.post({
             action: 'reserveTable',
             data: writeData({
@@ -438,7 +477,7 @@
 
     // ===================== 添加桌台 =====================
     function startAdd() {
-        state.addArea = state.activeArea !== '全部' ? state.activeArea : (state.areas[0] || '大厅');
+        state.addArea = state.activeArea !== '全部' ? state.activeArea : (state.areas[0] || T('cashier.tables.defaultHall', null, '大厅'));
         state.addType = '方桌';
         document.getElementById('addTableNo').value = '';
         document.getElementById('addPeople').value = 4;
@@ -453,16 +492,16 @@
         }).join('');
         document.getElementById('addTypeSeg').innerHTML = TABLE_TYPES.map(function (tp) {
             return '<button class="' + (tp === state.addType ? 'on' : '') + '" data-type="' +
-                tp + '">' + tp + '</button>';
+                tp + '">' + typeName(tp) + '</button>';
         }).join('');
     }
 
     function submitAdd() {
         var tableNo = document.getElementById('addTableNo').value.trim();
         var people = parseInt(document.getElementById('addPeople').value, 10);
-        if (!state.addArea) { App.toast('请选择所属区域', 'warn'); return; }
-        if (!tableNo) { App.toast('请填写桌号/台号', 'warn'); return; }
-        if (!(people >= 1 && people <= 99)) { App.toast('容纳人数需为 1-99', 'warn'); return; }
+        if (!state.addArea) { App.toast(T('cashier.tables.areaRequired', null, '请选择所属区域'), 'warn'); return; }
+        if (!tableNo) { App.toast(T('cashier.tables.tableNoRequired', null, '请填写桌号/台号'), 'warn'); return; }
+        if (!(people >= 1 && people <= 99)) { App.toast(T('cashier.tables.capacityRange', null, '容纳人数需为 1-99'), 'warn'); return; }
         App.post({
             action: 'saveTable',
             data: writeData({
