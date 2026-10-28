@@ -140,6 +140,7 @@ body {
     cursor: pointer;
 }
 .receipt-bar .rb-btn:hover { background: #eef5ff; }
+.receipt-bar .rb-btn.primary { background: #1677ff; border-color: #1677ff; color: #fff; }
 
 /* 筛选栏 */
 .filter-bar {

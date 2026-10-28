@@ -515,6 +515,16 @@ namespace CashRegister
             return await resp.Content.ReadFromJsonAsync<PrinterActionResultDto>();
         }
 
+        /// <summary>设置门店打印路由：direct / cloud</summary>
+        public async Task<PrinterActionResultDto?> SetPrinterModeAsync(string mode, string operatorNo)
+        {
+            var resp = await _httpClient.PostAsJsonAsync(
+                "index.php?r=tblgoods/printer-mode-save",
+                new { mode, operatorNo }
+            );
+            return await resp.Content.ReadFromJsonAsync<PrinterActionResultDto>();
+        }
+
         /// <summary>网口打印机打测试页（真实出纸）</summary>
         public async Task<PrinterActionResultDto?> TestNetPrinterAsync(int id, string operatorNo)
         {

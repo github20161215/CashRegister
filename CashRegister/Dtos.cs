@@ -890,6 +890,9 @@ namespace CashRegister
         public bool IsVirtual { get; set; }
         /// <summary>本机设备是否已被某条数据库记录接管</summary>
         public bool Bound { get; set; }
+
+        /// <summary>门店打印路由：direct=后端直连，cloud=门店 PrintAgent 执行。</summary>
+        public string PrintMode { get; set; } = string.Empty;
     }
 
     // 打印机检测结果

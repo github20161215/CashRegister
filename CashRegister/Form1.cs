@@ -2061,6 +2061,10 @@ namespace CashRegister
                     await PrinterSetDefault(root);
                     break;
 
+                case "printerModeSave":
+                    await PrinterModeSave(root);
+                    break;
+
                 case "printerCount":
                     await PrinterCount(root);
                     break;
@@ -3008,6 +3012,7 @@ namespace CashRegister
                         // 收银机小票机（结账小票 + 钱箱共用）：Saved = 手动指定的，Effective = 实际会用哪台
                         receiptSaved = CashDrawer.LoadChoice() ?? "",
                         receiptEffective = CashDrawer.Resolve(names) ?? "",
+                        printMode = dbList.FirstOrDefault()?.PrintMode ?? "direct",
                         checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                         message,
                         ok,
@@ -3027,6 +3032,7 @@ namespace CashRegister
                         pcNames = new List<string>(),
                         receiptSaved = "",
                         receiptEffective = "",
+                        printMode = "direct",
                         checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                         message = "加载打印机失败：" + ex.Message,
                         ok = false,
@@ -3298,7 +3304,7 @@ namespace CashRegister
 
         private async Task AfterPrinterAction(PrinterActionResultDto? r, string failPrefix)
         {
-            if (r?.Data?.List != null && r.Data.List.Count > 0)
+            if (r?.Code == 200 && r.Data?.List != null)
             {
                 var pcList = PrinterManager.ListPcPrinters();
                 var merged = PrinterManager.Merge(r.Data.List, pcList);
@@ -3309,6 +3315,7 @@ namespace CashRegister
                     {
                         list = merged,
                         pcNames = pcList.Select(p => p.Name).ToList(),
+                        printMode = r.Data.List.FirstOrDefault()?.PrintMode ?? "direct",
                         checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                         message = r.Message,
                         ok = r.Code == 200,
@@ -3319,6 +3326,26 @@ namespace CashRegister
             else
             {
                 await PushPrinterList(r?.Message ?? failPrefix, false);
+            }
+        }
+
+        private async Task PrinterModeSave(JsonElement root)
+        {
+            try
+            {
+                var d = root.GetProperty("data");
+                string mode = GetStr(d, "mode");
+                if (mode != "direct" && mode != "cloud")
+                {
+                    await PushPrinterList("打印模式无效", false);
+                    return;
+                }
+                var result = await api.SetPrinterModeAsync(mode, GetStr(d, "operatorNo"));
+                await AfterPrinterAction(result, "打印模式设置失败");
+            }
+            catch (Exception ex)
+            {
+                await PushPrinterList("打印模式设置失败：" + ex.Message, false);
             }
         }
 

@@ -57,6 +57,13 @@
             <button class="rb-btn" id="receiptClearBtn" onclick="clearReceipt()" hidden>恢复自动选择</button>
         </div>
 
+        <div class="receipt-bar" id="printModeBar" hidden>
+            <span class="rb-ic">☁️</span>
+            <span class="rb-text" id="printModeText">—</span>
+            <button class="rb-btn" id="modeDirectBtn" onclick="setPrintMode('direct')">后端直连</button>
+            <button class="rb-btn" id="modeCloudBtn" onclick="setPrintMode('cloud')">PrintAgent 云打印</button>
+        </div>
+
         <!-- 顾客显示屏（背面 LED 客显，串口） -->
         <div class="receipt-bar" id="cdBar" hidden>
             <span class="rb-ic">🔢</span>

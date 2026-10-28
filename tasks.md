@@ -6748,3 +6748,14 @@ Session 门店。该作用域测试已并入 H5 真实链路集成。
 - 局域网有 1 台 Wi-Fi 打印机：建议分配 DHCP 静态地址，通过门店内网 TCP 9100
   由本机 PrintAgent 打印；在线部署不要求云服务器直接访问门店内网。
 - 尚缺 Wi-Fi 打印机实际 IP/端口和型号，暂不能完成双打印机真机测试。
+
+### 86.1 打印路由设置入口
+
+- 收银端“打印设置”新增“后端直连 / PrintAgent 云打印”切换。
+- 在线后端 + 门店内网 Wi-Fi 打印机应选择 `PrintAgent 云打印`；
+  `direct` 仅用于后端能直接访问打印机 IP:9100 的部署。
+- 新增 `printer-mode-save`，设置写入 `tbl_shop_settings.print_mode`，返回当前设备列表。
+- `PrinterDto`、`ApiClient`、`Form1` 和打印机页已接通该设置。
+- 新增 `tools/print-mode-tests.php`，切换、持久化、非法值拒绝和授权路由 **5/5 PASS**。
+- `.NET 8 / .NET 6` 双目标构建 **0 errors**。
+- 现场配置和验收步骤见 `docs/双打印机现场配置与验收-2026-10-28.md`。

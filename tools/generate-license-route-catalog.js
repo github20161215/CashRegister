@@ -25,7 +25,8 @@ const special = {
   h5Existing: new Set([
     'h5-order-recover', 'h5-table-detail', 'h5-order-status', 'h5-order-pay',
     'pos-promo-match'
-  ])
+  ]),
+  cashierExtra: new Set(['printer-mode-save'])
 }
 
 function kebab(action) {
@@ -63,6 +64,7 @@ for (const action of [...actions].sort()) {
   else if (special.recovery.has(action)) groups.recovery.push(action)
   else if (special.h5Write.has(action)) groups.h5Write.push(action)
   else if (special.h5Existing.has(action)) groups.h5Existing.push(action)
+  else if (special.cashierExtra.has(action)) groups.cashier.push(action)
   else if (action.startsWith('kds-') || action === 'printerslist' ||
            action.startsWith('printer-') || action.startsWith('stall-')) groups.kds.push(action)
   else groups.cashier.push(action)

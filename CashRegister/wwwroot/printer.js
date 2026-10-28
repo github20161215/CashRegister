@@ -12,6 +12,7 @@
         pcNames: [],       // 本机系统打印机名（表单下拉用）
         receiptSaved: '',  // 手动指定的收银机小票机（'' = 自动挑选）
         receiptEffective: '',// 实际会用于结账小票 / 钱箱的本机打印机名
+        printMode: 'direct',
         checkedAt: '',
         loaded: false,
         detecting: false,
@@ -103,11 +104,13 @@
         if (d.pcNames) state.pcNames = d.pcNames || [];
         if (typeof d.receiptSaved !== 'undefined') state.receiptSaved = d.receiptSaved || '';
         if (typeof d.receiptEffective !== 'undefined') state.receiptEffective = d.receiptEffective || '';
+        if (typeof d.printMode !== 'undefined') state.printMode = d.printMode === 'cloud' ? 'cloud' : 'direct';
         if (d.checkedAt) state.checkedAt = d.checkedAt;
 
         renderStats();
         renderTabs();
         renderReceiptBar();
+        renderPrintModeBar();
         renderList();
         updateDetectBtn();
 
@@ -228,6 +231,30 @@
 
         if (btn) btn.hidden = !manual;
     }
+
+    function renderPrintModeBar() {
+        var box = $('printModeBar');
+        var txt = $('printModeText');
+        if (!box || !txt) return;
+        box.hidden = false;
+        var cloud = state.printMode === 'cloud';
+        txt.innerHTML = '打印链路：<b>' + (cloud ? 'PrintAgent 云打印' : '后端直连打印机') + '</b>'
+            + '<span class="rb-mode">' + (cloud ? '适用于在线后端 + 门店内网打印机' : '要求后端能直接访问打印机 IP') + '</span>';
+        var directBtn = $('modeDirectBtn');
+        var cloudBtn = $('modeCloudBtn');
+        if (directBtn) directBtn.className = 'rb-btn' + (!cloud ? ' primary' : '');
+        if (cloudBtn) cloudBtn.className = 'rb-btn' + (cloud ? ' primary' : '');
+    }
+
+    window.setPrintMode = function (mode) {
+        if (mode !== 'direct' && mode !== 'cloud') return;
+        if (mode === state.printMode) return;
+        var message = mode === 'cloud'
+            ? '切换为 PrintAgent 云打印？\n\n在线部署且打印机位于门店局域网时必须使用此模式。收银端必须保持运行并已绑定设备。'
+            : '切换为后端直连打印？\n\n只有后端服务器能直接访问打印机 IP:9100 时才可使用；云服务器通常无法访问门店内网。';
+        if (!App.confirm(message)) return;
+        App.post({ action: 'printerModeSave', data: { mode: mode, operatorNo: opNo() } });
+    };
 
     window.clearReceipt = function () {
         if (App.confirm('恢复为自动挑选小票打印机？\n\n之后会按「POS / 热敏 / 汉印」等关键词自动选择。')) {

@@ -1330,11 +1330,41 @@ trait TblgoodsPrinterTrait
 		return ['code' => 200, 'data' => $this->printerRows($this->currentShopCode())];
 	}
 
+	/**
+	 * 打印路由模式：direct=后端直连打印机；cloud=由收银端 PrintAgent 轮询执行。
+	 * 在线部署且打印机在门店内网时必须使用 cloud。
+	 */
+	public function actionPrinterModeSave()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$shop = $this->currentShopCode();
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$mode = trim((string)($data['mode'] ?? ''));
+		if (!in_array($mode, ['direct', 'cloud'], true)) {
+			return ['code' => 400, 'message' => '打印模式必须是 direct 或 cloud'];
+		}
+		$this->setShopSetting($shop, 'print_mode', $mode);
+		$this->writeOpLog(
+			(string)($data['operatorNo'] ?? ''),
+			'修改打印模式',
+			$shop,
+			$mode === 'cloud' ? '云端入队，由门店 PrintAgent 执行' : '后端直连打印机',
+			'重要',
+			'收银台'
+		);
+		return [
+			'code' => 200,
+			'data' => ['id' => 0, 'list' => $this->printerRows($shop)],
+			'message' => $mode === 'cloud' ? '已切换为 PrintAgent 云打印模式' : '已切换为后端直连模式',
+		];
+	}
+
 
 	/** 本店打印机列表（含跨日归零处理） */
 	private function printerRows($shopCode)
 	{
 		$db = \Yii::$app->db;
+		$printMode = $this->printModeIsCloud((string)$shopCode) ? 'cloud' : 'direct';
 		$rows = $db->createCommand(
 			"SELECT id, name, type, connection, address, local_name, paper_spec, `extra`,
 			        status, status_detail, offline_minutes, is_default, today_prints, prints_date,
@@ -1373,6 +1403,7 @@ trait TblgoodsPrinterTrait
 				'enabled'        => $enabled,
 				'lastOnlineAt'   => (string)($r['last_online_at'] ?: ''),
 				'lastCheckAt'    => (string)($r['last_check_at'] ?: ''),
+				'printMode'      => $printMode,
 			];
 		}
 		return $out;
