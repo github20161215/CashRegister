@@ -211,7 +211,17 @@
     "storeNotOpen": "The shop has not opened yet",
     "canBrowseBefore": "You can browse the menu and add dishes now, then submit when service starts.",
     "closedHint": "This page follows the cashier's business-hours setting: {hours}. Outside these hours the menu is viewable and members can sign in, but order submission is disabled until the shop reopens.",
-    "memberDiscountLabel": "{level} member · {rate}/10"
+    "memberDiscountLabel": "{level} member · {rate}/10",
+    "validation": {
+      "invalidOption": "“{name}” contains an invalid choice. Select again.",
+      "required": "Select “{name}”",
+      "single": "Choose only one option from “{name}”",
+      "max": "Choose at most {max} options from “{name}”",
+      "min": "Choose at least {min} options from “{name}”",
+      "unavailable": "This specification combination is currently unavailable. Choose another.",
+      "skuStockRemaining": "Only {count} left for this specification",
+      "stockRemaining": "Only {count} left in stock"
+    }
   },
   "kds": {
     "loginTitle": "KDS sign in",
@@ -1633,7 +1643,8 @@
       "itemRequired": "Add at least one specification option",
       "minMaxInvalid": "Minimum choices cannot exceed maximum choices",
       "saved": "Saved",
-      "saveFailed": "Unable to save"
+      "saveFailed": "Unable to save",
+      "imagePlaceholder": "IMG"
     },
     "addon": {
       "title": "Add-on settings",
@@ -2497,5 +2508,30 @@
       "requestFailed": "Unable to generate request code",
       "loginConnectionError": "Check your sign-in status and backend connection"
     }
+  },
+  "network": {
+    "responseInvalid": "Invalid response data",
+    "deviceExpired": "Device session expired",
+    "requestFailed": "Request failed",
+    "timeout": "Request timed out",
+    "connectionFailed": "Network connection failed",
+    "foundAddress": "Found an available address: {url}. Confirm it in Server address.",
+    "autoSwitched": "Automatically switched to {url}",
+    "responseAbnormal": "Unexpected response",
+    "addressEmpty": "Address is empty",
+    "notCashierBackend": "This address is not a cashier backend",
+    "connectTimeout": "Connection timed out",
+    "cannotConnect": "Unable to connect",
+    "managerCredentialsRequired": "Enter the manager employee ID and password",
+    "dataAbnormal": "Invalid response data",
+    "invalidCredentials": "Invalid account or password",
+    "roleDenied": "The current role is “{role}”. Only managers and owners can change the server address.",
+    "verificationConnectFailed": "Unable to connect to this address for verification",
+    "requestTimeout": "Request timed out",
+    "sessionExpiredRelogin": "Your session expired. Please sign in again.",
+    "requestFailedStatus": "Request failed ({status})",
+    "requestTimeoutNetwork": "Request timed out. Check the network.",
+    "cannotConnectCashier": "Unable to reach the cashier service",
+    "cannotConnectOrdering": "Unable to reach the ordering service"
   }
 }

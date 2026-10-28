@@ -205,7 +205,15 @@ export default {
       const ctx = this.coreContext
       const v = SpecSkuCore.validateSelections(ctx.groups, ctx.selection, {
         skuMode: SpecSkuCore.isSkuMode(this.g),
-        sku: this.sku
+        sku: this.sku,
+        messages: {
+          invalidOption: ({ name }) => this.$t('customer.validation.invalidOption', { name }),
+          required: ({ name }) => this.$t('customer.validation.required', { name }),
+          single: ({ name }) => this.$t('customer.validation.single', { name }),
+          max: ({ name, max }) => this.$t('customer.validation.max', { name, max }),
+          min: ({ name, min }) => this.$t('customer.validation.min', { name, min }),
+          unavailable: () => this.$t('customer.validation.unavailable')
+        }
       })
       return v.ok ? '' : v.message
     },
@@ -220,7 +228,10 @@ export default {
       const lim = SpecSkuCore.stockLimitOf(this.g, this.coreContext.selection)
       if (v > lim.left) {
         const skuOn = !!(this.sku && this.sku.useStock)
-        uni.showToast({ title: (skuOn ? '该规格仅剩 ' : '库存仅剩 ') + lim.left, icon: 'none' })
+        uni.showToast({
+          title: this.$t(skuOn ? 'customer.validation.skuStockRemaining' : 'customer.validation.stockRemaining', { count: lim.left }),
+          icon: 'none'
+        })
         return
       }
       this.qty = v

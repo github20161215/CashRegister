@@ -22,6 +22,31 @@
     "network": "網路連線失敗",
     "sessionExpired": "掃碼工作階段已失效，請重新掃碼"
   },
+  "network": {
+    "responseInvalid": "回傳資料異常",
+    "deviceExpired": "裝置登入已過期",
+    "requestFailed": "請求失敗",
+    "timeout": "請求逾時",
+    "connectionFailed": "網路連線失敗",
+    "foundAddress": "發現可用位址 {url}，請到「伺服器位址」確認",
+    "autoSwitched": "已自動切換到 {url}",
+    "responseAbnormal": "回應異常",
+    "addressEmpty": "位址為空",
+    "notCashierBackend": "此位址不是收銀後端",
+    "connectTimeout": "連線逾時",
+    "cannotConnect": "無法連線",
+    "managerCredentialsRequired": "請輸入店長工號與密碼",
+    "dataAbnormal": "回傳資料異常",
+    "invalidCredentials": "帳號或密碼錯誤",
+    "roleDenied": "目前帳號角色為「{role}」，僅店長 / 老闆可修改伺服器位址",
+    "verificationConnectFailed": "無法連線此位址進行驗證",
+    "requestTimeout": "請求逾時",
+    "sessionExpiredRelogin": "登入已過期，請重新登入",
+    "requestFailedStatus": "請求失敗({status})",
+    "requestTimeoutNetwork": "請求逾時，請檢查網路",
+    "cannotConnectCashier": "無法連接收銀服務",
+    "cannotConnectOrdering": "無法連接點餐服務"
+  },
   "serverAddr": {
     "title": "收銀服務位址",
     "connected": "已連接",
@@ -1020,6 +1045,7 @@
       "maxSel": "最多選擇數",
       "unlimitedHint": "0=不限",
       "itemsTitle": "規格項（名稱 + 加價 + 預設項）",
+      "imagePlaceholder": "圖",
       "itemName": "項名稱",
       "priceIncrease": "加價",
       "default": "預設",
@@ -2498,5 +2524,16 @@
     "storeNotOpen": "門店暫未開始營業",
     "canBrowseBefore": "可以先逛菜單加入購物車，開餐後一鍵提交",
     "closedHint": "本頁由收銀機「系統設定 · 營業時間」驅動：營業時段為 {hours}，時段外掃碼自動進入本頁；恢復營業後重新整理即可正常下單。逛菜單、會員登入不受影響，僅「提交訂單」關閉。"
+    ,
+    "validation": {
+      "invalidOption": "「{name}」包含無效的選項，請重新選擇",
+      "required": "請選擇「{name}」",
+      "single": "「{name}」只能選一項",
+      "max": "「{name}」最多選 {max} 項",
+      "min": "「{name}」最少選 {min} 項",
+      "unavailable": "此規格組合暫不可點，請更換規格",
+      "skuStockRemaining": "此規格僅剩 {count}",
+      "stockRemaining": "庫存僅剩 {count}"
+    }
   }
 }

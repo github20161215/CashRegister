@@ -22,6 +22,31 @@
     "network": "网络连接失败",
     "sessionExpired": "扫码会话已失效，请重新扫码"
   },
+  "network": {
+    "responseInvalid": "返回数据异常",
+    "deviceExpired": "设备登录已过期",
+    "requestFailed": "请求失败",
+    "timeout": "请求超时",
+    "connectionFailed": "网络连接失败",
+    "foundAddress": "发现可用地址 {url}，请到「服务器地址」确认",
+    "autoSwitched": "已自动切换到 {url}",
+    "responseAbnormal": "响应异常",
+    "addressEmpty": "地址为空",
+    "notCashierBackend": "该地址不是收银后端",
+    "connectTimeout": "连接超时",
+    "cannotConnect": "无法连接",
+    "managerCredentialsRequired": "请输入店长工号与密码",
+    "dataAbnormal": "返回数据异常",
+    "invalidCredentials": "账号或密码错误",
+    "roleDenied": "当前账号角色为「{role}」，仅店长 / 老板可修改服务器地址",
+    "verificationConnectFailed": "无法连接该地址进行校验",
+    "requestTimeout": "请求超时",
+    "sessionExpiredRelogin": "登录已过期，请重新登录",
+    "requestFailedStatus": "请求失败({status})",
+    "requestTimeoutNetwork": "请求超时，请检查网络",
+    "cannotConnectCashier": "无法连接收银服务",
+    "cannotConnectOrdering": "无法连接点餐服务"
+  },
   "serverAddr": {
     "title": "收银服务地址",
     "connected": "已连接",
@@ -1020,6 +1045,7 @@
       "maxSel": "最多选择数",
       "unlimitedHint": "0=不限",
       "itemsTitle": "规格项（名称 + 加价 + 默认项）",
+      "imagePlaceholder": "图",
       "itemName": "项名称",
       "priceIncrease": "加价",
       "default": "默认",
@@ -2498,5 +2524,16 @@
     "storeNotOpen": "门店暂未开始营业",
     "canBrowseBefore": "可以先逛菜单加购物车，开餐后一键提交",
     "closedHint": "本页由收银机「系统设置 · 营业时间」驱动：营业时段为 {hours}，时段外扫码自动进入本页；恢复营业后刷新即可正常下单。逛菜单、会员登录不受影响，仅「提交订单」关闭。"
+    ,
+    "validation": {
+      "invalidOption": "「{name}」包含无效的选项，请重新选择",
+      "required": "请选择「{name}」",
+      "single": "「{name}」只能选一项",
+      "max": "「{name}」最多选 {max} 项",
+      "min": "「{name}」最少选 {min} 项",
+      "unavailable": "该规格组合暂不可点，请换个规格",
+      "skuStockRemaining": "该规格仅剩 {count}",
+      "stockRemaining": "库存仅剩 {count}"
+    }
   }
 }

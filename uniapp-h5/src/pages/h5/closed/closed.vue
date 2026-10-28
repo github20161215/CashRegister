@@ -7,7 +7,7 @@
       <view class="card">
         <view class="between">
           <view class="row" style="gap: 10px;">
-            <view class="shoplogo">店</view>
+        <view class="shoplogo">🏪</view>
             <view>
               <view style="font-size: 15px; font-weight: 600; color: #0F172A;">{{ st.shopName || $t('customer.shopDefault') }}</view>
               <view class="dim" style="margin-top: 2px;">{{ $t('customer.table') }} {{ st.tableNo || '—' }} · {{ $t('customer.scannedIdentified') }}</view>

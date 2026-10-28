@@ -5,9 +5,9 @@
       <view class="in">
         <view class="statusbar"></view>
         <view class="shopline">
-          <view class="shoplogo">店</view>
+      <view class="shoplogo">🏪</view>
           <view class="grow">
-            <view class="shopname">{{ st.shopName || '立收富 · ' + $t('nav.customer') }}</view>
+      <view class="shopname">{{ st.shopName || $t('nav.customer') }}</view>
             <view class="shopmeta">
               {{ st.hoursText }} · {{ st.isOpen ? $t('customer.openNow') : $t('customer.resting') }}
             </view>

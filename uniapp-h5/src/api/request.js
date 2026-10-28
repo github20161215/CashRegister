@@ -6,6 +6,8 @@
  * 后端签发短期 Session 后，店铺/桌台/订单归属全部由 X-H5-Session 决定。
  */
 
+import { translate } from '@/i18n/runtime.js'
+
 export function baseUrl() {
   const config = uni.getStorageSync('app_config')
   if (config && config.api_base) return config.api_base
@@ -73,12 +75,14 @@ function request(options) {
         if (res.statusCode >= 200 && res.statusCode < 400) {
           resolve(res.data)
         } else {
-          uni.showToast({ title: '请求失败(' + res.statusCode + ')', icon: 'none' })
+          uni.showToast({ title: translate('network.requestFailedStatus', { status: res.statusCode }), icon: 'none' })
           reject(res)
         }
       },
       fail: (err) => {
-        const msg = (err.errMsg || '').indexOf('timeout') > -1 ? '请求超时，请检查网络' : '无法连接点餐服务'
+        const msg = (err.errMsg || '').indexOf('timeout') > -1
+          ? translate('network.requestTimeoutNetwork')
+          : translate('network.cannotConnectOrdering')
         uni.showToast({ title: msg, icon: 'none' })
         reject(err)
       }
@@ -89,7 +93,7 @@ function request(options) {
 // POST JSON（后端接口绝大多数是 POST + JSON body）
 export function post(path, data = {}) {
   const payload = Object.assign({
-    device: 'H5扫码点餐'
+    device: translate('nav.customer')
   }, data)
   return request({ url: path, method: 'POST', data: payload })
 }

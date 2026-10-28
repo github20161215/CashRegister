@@ -4,13 +4,13 @@
     <view class="shopbar">
       <view class="statusbar"></view>
       <view class="shoprow">
-        <view class="shoplogo sm">店</view>
+        <view class="shoplogo sm">🏪</view>
         <view class="grow">
           <view class="shopname">{{ st.shopName || $t('customer.scanOrder') }}</view>
           <view class="shopmeta">{{ $t('customer.dineIn') }} · {{ st.tableNo }} {{ $t('customer.table') }} · {{ st.tablePeople }} {{ $t('customer.people') }}</view>
         </view>
         <view class="coupon-btn" @click="openCoupons">
-          <text class="cb-t">券</text>
+            <text class="cb-t">🎫</text>
         </view>
         <text class="tag tag-orange">{{ $t('customer.dineIn') }}</text>
       </view>

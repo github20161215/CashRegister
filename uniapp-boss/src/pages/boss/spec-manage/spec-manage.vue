@@ -95,7 +95,7 @@
         <view class="m-item" v-for="(it, i) in editForm.items" :key="i">
           <view class="m-item-pic" @click="pickItemImage(i)">
             <image v-if="it.image" :src="imgUrl(it.image)" class="m-pic" mode="aspectFill" />
-            <text v-else class="m-pic-add">图</text>
+            <text v-else class="m-pic-add">{{ $t('boss.spec.imagePlaceholder') }}</text>
           </view>
           <input class="m-item-name" v-model="it.name" :placeholder="$t('boss.spec.itemName')" placeholder-class="ph" maxlength="10" />
           <input class="m-item-price" type="digit" v-model="it.priceDiff" :placeholder="$t('boss.spec.priceIncrease')" placeholder-class="ph" />

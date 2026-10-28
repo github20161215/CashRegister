@@ -11,6 +11,7 @@
  */
 import storage from './storage.js'
 import nr from './netResolver.js'
+import { translate } from '@/i18n/runtime.js'
 
 const TIMEOUT = 8000
 
@@ -86,7 +87,7 @@ function request(route, data = {}, { silent = false, auth = true } = {}) {
       success: (res) => {
         const body = res.data
         if (!body || typeof body !== 'object') {
-          if (!silent) uni.showToast({ title: '返回数据异常', icon: 'none' })
+          if (!silent) uni.showToast({ title: translate('network.responseInvalid'), icon: 'none' })
           // C41-02：非 JSON 响应也透传 HTTP 状态码，调用方才能区分「5xx 服务端故障（保留
           // 幂等键重试）」与「4xx 业务错误（终结动作）」，统一走 shouldKeepClientActionId
           const e = new Error('bad response')
@@ -105,20 +106,22 @@ function request(route, data = {}, { silent = false, auth = true } = {}) {
         }
         if (body.code === 401) {
           if (!silent) {
-            uni.showToast({ title: '设备登录已过期', icon: 'none' })
+            uni.showToast({ title: translate('network.deviceExpired'), icon: 'none' })
             setTimeout(() => uni.reLaunch({ url: '/pages/login/login' }), 1200)
           }
           reject(withStatus(body, res.statusCode))
           return
         }
-        if (!silent) uni.showToast({ title: body.message || '请求失败', icon: 'none' })
+        if (!silent) uni.showToast({ title: body.message || translate('network.requestFailed'), icon: 'none' })
         // C41-02：HTTP 失败分支 reject 必须附加 statusCode——否则 5xx 带 E_* body 时
         // 调用方（api.js 幂等判定）拿不到状态码，会把「服务端临时故障该保留重试」
         // 误判成「4xx 业务错误清键」，导致催菜动作在 5xx 后丢键换新 ID 重复执行
         reject(withStatus(body, res.statusCode))
       },
       fail: (err) => {
-        const msg = err && err.errMsg && err.errMsg.indexOf('timeout') > -1 ? '请求超时' : '网络连接失败'
+        const msg = err && err.errMsg && err.errMsg.indexOf('timeout') > -1
+          ? translate('network.timeout')
+          : translate('network.connectionFailed')
         if (!silent) uni.showToast({ title: msg, icon: 'none' })
         maybeSelfHeal()          // 连不上后端 → 试一次候选地址自愈
         // C41-02：网络异常打上 networkError 标记（无 HTTP 响应 = 结果未确认），
@@ -144,11 +147,11 @@ async function maybeSelfHeal() {
     const r = await nr.selfHeal()
     if (!r) return
     if (r.needConfirm) {
-      uni.showToast({ title: '发现可用地址 ' + r.url + '，请到「服务器地址」确认', icon: 'none', duration: 4000 })
+      uni.showToast({ title: translate('network.foundAddress', { url: r.url }), icon: 'none', duration: 4000 })
       return
     }
     nr.applyBase(r.url)
-    uni.showToast({ title: '已自动切换到 ' + r.url, icon: 'none', duration: 3000 })
+    uni.showToast({ title: translate('network.autoSwitched', { url: r.url }), icon: 'none', duration: 3000 })
   } catch (e) {
     /* 自愈失败不影响原错误处理 */
   } finally {
@@ -172,7 +175,7 @@ export default {
         success: (res) => {
           const body = res.data
           if (body && body.ok) resolve(body)
-          else reject(new Error((body && body.message) || '响应异常'))
+          else reject(new Error((body && body.message) || translate('network.responseAbnormal')))
         },
         fail: (err) => reject(err)
       })

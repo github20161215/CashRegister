@@ -25,6 +25,8 @@
  *   （后端已全站放行 CORS，H5 跨源也能读）
  */
 
+import { translate } from '@/i18n/runtime.js'
+
 const PING_ROUTE = 'index.php?r=tblgoods/kds-ping'
 const LOGIN_ROUTE = 'index.php?r=tblgoods/login'
 const KEY_CANDS = 'srv_candidates'      // 候选地址簿
@@ -130,7 +132,7 @@ function httpGet(url, timeout) {
 /** 探测某基址是不是本项目后端；返回 { ok, url, shop, shopCode, ms, message } */
 export async function probe(base, timeout = 2500) {
   const b = normalizeBase(base)
-  if (!b) return { ok: false, url: '', message: '地址为空' }
+  if (!b) return { ok: false, url: '', message: translate('network.addressEmpty') }
   const t0 = Date.now()
   try {
     const res = await httpGet(b + '/' + PING_ROUTE, timeout)
@@ -139,10 +141,15 @@ export async function probe(base, timeout = 2500) {
     if (d && d.ok === true) {
       return { ok: true, url: b, shop: d.shop || '', shopCode: d.shopCode || '', ms: ms }
     }
-    return { ok: false, url: b, ms: ms, message: '该地址不是收银后端' }
+    return { ok: false, url: b, ms: ms, message: translate('network.notCashierBackend') }
   } catch (e) {
     const to = !!(e && e.errMsg && e.errMsg.indexOf('timeout') > -1)
-    return { ok: false, url: b, ms: Date.now() - t0, message: to ? '连接超时' : '无法连接' }
+    return {
+      ok: false,
+      url: b,
+      ms: Date.now() - t0,
+      message: to ? translate('network.connectTimeout') : translate('network.cannotConnect')
+    }
   }
 }
 
@@ -194,8 +201,8 @@ export async function selfHeal() {
  */
 export function managerCheck(base, employeeNo, password) {
   const b = normalizeBase(base)
-  if (!b) return Promise.resolve({ ok: false, message: '地址为空' })
-  if (!employeeNo || !password) return Promise.resolve({ ok: false, message: '请输入店长工号与密码' })
+  if (!b) return Promise.resolve({ ok: false, message: translate('network.addressEmpty') })
+  if (!employeeNo || !password) return Promise.resolve({ ok: false, message: translate('network.managerCredentialsRequired') })
   return new Promise(resolve => {
     uni.request({
       url: b + '/' + LOGIN_ROUTE,
@@ -205,16 +212,16 @@ export function managerCheck(base, employeeNo, password) {
       data: { employeeNo: String(employeeNo).trim(), password: String(password) },
       success: res => {
         const d = res && res.data
-        if (!d) { resolve({ ok: false, message: '返回数据异常' }); return }
-        if (d.success !== true) { resolve({ ok: false, message: d.message || '账号或密码错误' }); return }
+        if (!d) { resolve({ ok: false, message: translate('network.dataAbnormal') }); return }
+        if (d.success !== true) { resolve({ ok: false, message: d.message || translate('network.invalidCredentials') }); return }
         const role = d.role || ''
         if (MANAGER_ROLES.indexOf(role) < 0) {
-          resolve({ ok: false, message: '当前账号角色为「' + role + '」，仅店长 / 老板可修改服务器地址' })
+          resolve({ ok: false, message: translate('network.roleDenied', { role }) })
           return
         }
         resolve({ ok: true, role: role, name: d.name || '', employeeNo: d.employeeNo || '' })
       },
-      fail: () => resolve({ ok: false, message: '无法连接该地址进行校验' })
+      fail: () => resolve({ ok: false, message: translate('network.verificationConnectFailed') })
     })
   })
 }

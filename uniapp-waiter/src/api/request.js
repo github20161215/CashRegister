@@ -5,6 +5,7 @@
  */
 
 import nr from '@/utils/netResolver.js'
+import { translate } from '@/i18n/runtime.js'
 
 // 后端地址：统一走 netResolver（手动指定 > 本地配置 > 运行时探测），
 // 勿在此写死 IP —— 写死会让旧地址永远优先于自愈（2026-10-07 修复）。
@@ -71,17 +72,19 @@ function request(options) {
           rememberCandidate()
           resolve(res.data)
         } else if (res.statusCode === 401 || res.statusCode === 403) {
-          uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
+          uni.showToast({ title: translate('network.sessionExpiredRelogin'), icon: 'none' })
           uni.removeStorageSync('user_info')
           setTimeout(() => uni.reLaunch({ url: '/pages/common/login/login' }), 1200)
           reject(res)
         } else {
-          uni.showToast({ title: '请求失败(' + res.statusCode + ')', icon: 'none' })
+          uni.showToast({ title: translate('network.requestFailedStatus', { status: res.statusCode }), icon: 'none' })
           reject(res)
         }
       },
       fail: (err) => {
-        const msg = (err.errMsg || '').indexOf('timeout') > -1 ? '请求超时，请检查网络' : '无法连接收银服务'
+        const msg = (err.errMsg || '').indexOf('timeout') > -1
+          ? translate('network.requestTimeoutNetwork')
+          : translate('network.cannotConnectCashier')
         uni.showToast({ title: msg, icon: 'none' })
         maybeSelfHeal()          // 连不上后端 → 试一次候选地址自愈
         reject(err)
@@ -121,11 +124,11 @@ async function maybeSelfHeal() {
     const r = await nr.selfHeal()
     if (!r) return
     if (r.needConfirm) {
-      uni.showToast({ title: '发现可用地址 ' + r.url + '，请到「服务器地址」确认', icon: 'none', duration: 4000 })
+      uni.showToast({ title: translate('network.foundAddress', { url: r.url }), icon: 'none', duration: 4000 })
       return
     }
     nr.applyBase(r.url)
-    uni.showToast({ title: '已自动切换到 ' + r.url, icon: 'none', duration: 3000 })
+    uni.showToast({ title: translate('network.autoSwitched', { url: r.url }), icon: 'none', duration: 3000 })
   } catch (e) {
     /* 自愈失败不影响原错误处理 */
   } finally {

@@ -22,6 +22,31 @@
     "network": "Network connection failed",
     "sessionExpired": "The QR session has expired. Please scan again."
   },
+  "network": {
+    "responseInvalid": "Invalid response data",
+    "deviceExpired": "Device session expired",
+    "requestFailed": "Request failed",
+    "timeout": "Request timed out",
+    "connectionFailed": "Network connection failed",
+    "foundAddress": "Found an available address: {url}. Confirm it in Server address.",
+    "autoSwitched": "Automatically switched to {url}",
+    "responseAbnormal": "Unexpected response",
+    "addressEmpty": "Address is empty",
+    "notCashierBackend": "This address is not a cashier backend",
+    "connectTimeout": "Connection timed out",
+    "cannotConnect": "Unable to connect",
+    "managerCredentialsRequired": "Enter the manager employee ID and password",
+    "dataAbnormal": "Invalid response data",
+    "invalidCredentials": "Invalid account or password",
+    "roleDenied": "The current role is “{role}”. Only managers and owners can change the server address.",
+    "verificationConnectFailed": "Unable to connect to this address for verification",
+    "requestTimeout": "Request timed out",
+    "sessionExpiredRelogin": "Your session expired. Please sign in again.",
+    "requestFailedStatus": "Request failed ({status})",
+    "requestTimeoutNetwork": "Request timed out. Check the network.",
+    "cannotConnectCashier": "Unable to reach the cashier service",
+    "cannotConnectOrdering": "Unable to reach the ordering service"
+  },
   "serverAddr": {
     "title": "Cashier service address",
     "connected": "Connected",
@@ -1020,6 +1045,7 @@
       "maxSel": "Maximum choices",
       "unlimitedHint": "0 = unlimited",
       "itemsTitle": "Options (name + price adjustment + default)",
+      "imagePlaceholder": "IMG",
       "itemName": "Option name",
       "priceIncrease": "Adjustment",
       "default": "Default",
@@ -2498,5 +2524,16 @@
     "storeNotOpen": "The shop has not opened yet",
     "canBrowseBefore": "You can browse the menu and add dishes now, then submit when service starts.",
     "closedHint": "This page follows the cashier's business-hours setting: {hours}. Outside these hours the menu is viewable and members can sign in, but order submission is disabled until the shop reopens."
+    ,
+    "validation": {
+      "invalidOption": "“{name}” contains an invalid choice. Select again.",
+      "required": "Select “{name}”",
+      "single": "Choose only one option from “{name}”",
+      "max": "Choose at most {max} options from “{name}”",
+      "min": "Choose at least {min} options from “{name}”",
+      "unavailable": "This specification combination is currently unavailable. Choose another.",
+      "skuStockRemaining": "Only {count} left for this specification",
+      "stockRemaining": "Only {count} left in stock"
+    }
   }
 }

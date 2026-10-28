@@ -5,7 +5,7 @@
       <view class="brand-top">
         <view class="logo-badge">
           <text class="logo-icon">🖥</text>
-          <text class="logo-text">立收富 KDS</text>
+        <text class="logo-text">{{ $t('kds.work.brand') }}</text>
         </view>
       </view>
       <view class="brand-main">

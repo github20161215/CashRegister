@@ -9,6 +9,7 @@
 
 import storage from '@/utils/storage.js'
 import nr from '@/utils/netResolver.js'
+import { translate } from '@/i18n/runtime.js'
 
 const TIMEOUT = 15000
 
@@ -81,7 +82,7 @@ function toLogin() {
   storage.remove('shop_info')
   if (redirecting) return
   redirecting = true
-  uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
+  uni.showToast({ title: translate('network.sessionExpiredRelogin'), icon: 'none' })
   setTimeout(() => {
     redirecting = false
     uni.reLaunch({ url: '/pages/common/login/login' })
@@ -118,7 +119,7 @@ function request(options) {
       success: (res) => {
         const data = res.data
         if (!data || typeof data !== 'object') {
-          if (!options.silent) uni.showToast({ title: '返回数据异常', icon: 'none' })
+          if (!options.silent) uni.showToast({ title: translate('network.responseInvalid'), icon: 'none' })
           reject(new Error('bad response'))
           return
         }
@@ -139,7 +140,7 @@ function request(options) {
           return
         }
 
-        const msg = data.message || data.msg || '请求失败'
+        const msg = data.message || data.msg || translate('network.requestFailed')
         if (!options.silent) {
           uni.showToast({ title: msg, icon: 'none' })
         }
@@ -147,8 +148,8 @@ function request(options) {
       },
       fail: (err) => {
         const msg = err && err.errMsg && err.errMsg.indexOf('timeout') > -1
-          ? '请求超时，请检查网络'
-          : '网络连接失败'
+          ? translate('network.requestTimeoutNetwork')
+          : translate('network.connectionFailed')
         if (!options.silent) uni.showToast({ title: msg, icon: 'none' })
         maybeSelfHeal()          // 连不上后端 → 试一次候选地址自愈
         reject(err)
@@ -219,11 +220,11 @@ async function maybeSelfHeal() {
     const r = await nr.selfHeal()
     if (!r) return
     if (r.needConfirm) {
-      uni.showToast({ title: '发现可用地址 ' + r.url + '，请到「服务器地址」确认', icon: 'none', duration: 4000 })
+      uni.showToast({ title: translate('network.foundAddress', { url: r.url }), icon: 'none', duration: 4000 })
       return
     }
     nr.applyBase(r.url)
-    uni.showToast({ title: '已自动切换到 ' + r.url, icon: 'none', duration: 3000 })
+    uni.showToast({ title: translate('network.autoSwitched', { url: r.url }), icon: 'none', duration: 3000 })
   } catch (e) {
     /* 自愈失败不影响原错误处理 */
   } finally {
