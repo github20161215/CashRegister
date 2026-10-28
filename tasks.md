@@ -1,13 +1,13 @@
 # 立收富餐饮收银系统：AI 协作与开发任务说明
 
-- 更新时间：2026-10-26
-- 当前客户端发布版本：`2026.10.26.2`
+- 更新时间：2026-10-28
+- 当前客户端发布版本：`2026.10.28.1`
 - 当前 Git 分支：`main`
 - Git 远端：`github`
-- 最新验收状态：**规格组与加料组同号导致“辣度”误报无效选项的问题已修复；68 项共享算法、生产真实菜单数据、收银端/顾客 H5/点餐宝构建及 26 个升级包模拟升级全部通过**，详见第 22 节
-- 最新发布状态：**2026-10-26 已发布生产更新清单 `2026.10.26.2`；13 个兼容基线、26 个 Win10/Win7 升级包及 H5/点餐宝更新已上线**
-- P0 打印改造状态：**契约 v1.5 + §16.8/§16.9 补录；P0 编码清单 v1.3 已修订（C33-01~10 关闭 + 第二轮五项补充），待复审授权 M1**，详见 §35、§36
-- 当前验收范围不含 Win10/Win7 真机联调和 GitHub 推送
+- 最新验收状态：**M5 代码、自动化、升级包与生产发布链路均已通过；smoke 241/0、C# 249/0、打印门禁 5/0**，详见 §82、§83
+- 最新发布状态：**2026-10-28 已发布生产更新清单 `2026.10.28.1`；14 个兼容基线、28 个 Win10/Win7 升级包、Win11/Win7 完整基线、后端、数据库及四端 H5 已上线**
+- P0 打印改造状态：**M1～M5 已收口并上线；生产打印 worker `cr-print-worker` 已运行，重启策略 `unless-stopped`**
+- 当前验收范围不含打印设备、KDS、移动端及 C# WebView 物理真机联调
 
 本文档面向接手本项目的其他 AI 或开发者。开始修改前先阅读本文件、根目录
 `README.md` 和 `docs/问题跟踪清单.md`。文档中的历史状态可能早于当前代码，
@@ -6357,3 +6357,93 @@ PASS=238 FAIL=0
 - 文档旧口径：修正。
 - M5：代码与自动化验收 PASS；物理设备与 WebView 真机联调仍未执行。
 - 未 push、未发布。
+
+---
+
+## 83. 2026-10-28 正式发布 `2026.10.28.1`
+
+### 83.1 发布包
+
+| 项目 | 结果 |
+|---|---|
+| 客户端版本 | `2026.10.28.1` |
+| Win10/Win11 构建 | `.NET 8 self-contained win-x64`，0 错误 |
+| Win7 构建 | `.NET 6 self-contained win-x64`，0 错误；仅保留既有 NETSDK1138 EOL 警告 |
+| 支持基线 | `2026.10.21.3` 至 `2026.10.26.2` 共 14 个 |
+| 增量包 | Win10/Win7 各 14 个，共 28 个 |
+| 当前版本包 | `CashRegister-patch-2026.10.28.1-win10.zip` / `-win7.zip`，各约 0.32 MB |
+| 更新清单 | `https://cashregister.zs-sy.com/uploads/download/update.json` |
+
+完整基线：
+
+- Win11/Win10：
+  `https://cashregister.zs-sy.com/uploads/download/CashRegister-win11-full-2026.10.28.1-baseline.zip`
+  - 286,839,044 字节
+  - MD5 `4491E44CBEE6B7B48B78C09299FAE984`
+  - SHA-256 `219C861C97C11D98DBCCF3A44E742943F2E30E8549B157C4D048633C98576BCC`
+- Win7：
+  `https://cashregister.zs-sy.com/uploads/download/CashRegister-win7-full-2026.10.28.1-baseline.zip`
+  - 286,035,894 字节
+  - MD5 `A33372616EB9C9397112B7D15A185509`
+  - SHA-256 `BF303B5CAF5A32DBA5627045FF515DCED1A9CB8F61E5C6E8FB1601938D6A3251`
+
+两个完整包都包含完整 .NET 运行时、固定版 WebView2、`server.json`、`version.txt`、
+`upgrade.ps1` 和 `upgrade.bat`，具备后续自动更新能力。
+
+### 83.2 发布前验证
+
+| 项目 | 结果 |
+|---|---|
+| 28 个包的 size/MD5、ZIP 内容哈希 | 28/28 PASS |
+| “基线快照 + 补丁 = 新版本快照”合并验证 | 28/28 PASS |
+| Win11 实际升级 `2026.10.26.2 → 2026.10.28.1` | PASS |
+| Win7 实际升级 `2026.10.26.2 → 2026.10.28.1` | PASS |
+| 升级后程序文件 SHA-256 | 两平台 PASS |
+| `server.json` 保留 | 两平台 PASS |
+| 固定版 WebView2 保留 | 两平台 PASS |
+| 完整基线 ZIP 全条目解压校验 | Win11/Win7 PASS |
+| 四端 H5 构建 | 顾客 H5 / 老板端 / 点餐宝 / KDS 全部 `Build complete` |
+
+### 83.3 生产部署
+
+- 发布前备份：
+  `/opt/cashregister/backups/release-2026.10.28.1-20261028-120048`
+  - 生产数据库 `db.sql.gz`
+  - 后端代码 `backend-code.tgz`
+  - 四个 H5 构建 `h5-frontends.tgz`
+  - 旧 `update.json`
+- 生产数据库按顺序执行并重复执行验证：
+  - `20261027_01_print_outbox.sql`
+  - `20261027_02_print_tasks_idem.sql`
+  - `20261027_03_client_actions.sql`
+  - `20261027_04_print_agent_heartbeat.sql`
+- 打印域表与 `tbl_print_tasks` 幂等列已创建；`rows_without_event_id=0`。
+- 18 个后端 PHP 文件 `php -l` 全部通过；后端已复制并重启。
+- 四端 H5 已覆盖部署。
+- 28 个增量包、2 个完整基线和 `update.json` 已上传下载目录。
+- 新增常驻容器 `cr-print-worker`：
+  - 命令：`php /app/yii print-worker/run --batch=20 --interval=2`
+  - 重启策略：`unless-stopped`
+  - 生产日志连续输出空批 JSON，无错误。
+  - `_global_` 心跳持续更新，版本 `m4-wp05`。
+
+### 83.4 公网验收
+
+| 检查 | 结果 |
+|---|---|
+| `update.json` 最新版本 | `2026.10.28.1` |
+| 清单基线/包数量 | 14 个基线、28 个包 |
+| 全部增量包公网 size/MD5 | 28/28 PASS |
+| 两个完整基线公网 HTTP/大小 | PASS |
+| `/`、`/boss/`、`/waiter/`、`/kds/` | 全部 HTTP 200 |
+| `index.php?r=tblgoods/ping` | HTTP 200，`pong` |
+| `tblgoods/print-event` 未授权请求 | 路由存在，返回 401 业务错误 |
+| `tblgoods/kds-flag` 未授权请求 | 路由存在，返回 401 业务错误 |
+
+### 83.5 业务更新说明
+
+1. 已安装收银端：打开「设置 → 检查更新」，升级到 `2026.10.28.1` 后重启客户端。
+2. 新安装或缺失固定版 WebView2：使用上面的 Win11 或 Win7 完整基线包。
+3. 本次新增 `print-event` 强制校验已绑定机器码。升级前必须确认门店收银机已完成设备绑定；
+   仅登录 token、未绑定机器码的存量设备会收到 401。
+4. 打印机、KDS、移动端和 C# WebView 真机联调仍需业务按现场型号验收；自动化与发布链路已通过。
