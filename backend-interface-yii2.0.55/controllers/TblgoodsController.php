@@ -15,6 +15,7 @@ use yii\helpers\Json;
 class TblgoodsController extends \yii\web\Controller
 {
 	use AuthGate;
+	use LicenseGateTrait;
 	use TblgoodsCommonTrait;
 	use TblgoodsBossTrait;
 	use TblgoodsKdsTrait;
@@ -186,6 +187,9 @@ class TblgoodsController extends \yii\web\Controller
 
 		// ===== 接口鉴权防火墙（三级：公开白名单 / 设备绑定 / 登录令牌） =====
 		if (!$this->authGate($action->id)) {
+			return false;
+		}
+		if (!$this->checkLicenseGate($action->id)) {
 			return false;
 		}
 

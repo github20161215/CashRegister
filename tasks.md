@@ -6545,4 +6545,15 @@ PASS=238 FAIL=0
 | 过期会话清理 | PASS |
 | 合计 | **PASS=13 FAIL=0** |
 
-尚未接线到真实 H5 控制器；LicenseGate 和路由执行仍待下一批。
+### 84.6 第 3 批：授权 Gate 框架
+
+已完成：
+
+- `generate-license-route-catalog.js` 从所有使用 `AuthGate` 的控制器生成完整路由目录。
+- `LicenseRoutePolicy` 按权益/渠道分类，未知 Action 默认拒绝。
+- `LicenseGate` 执行功能校验；H5 只读/支付路由额外要求有效 Session。
+- `LicenseGateTrait` 已接入 `TblgoodsController::beforeAction`。
+- `LICENSE_ENFORCEMENT` 默认关闭，现网业务行为不变。
+- 路由目录覆盖 282 个 Action；路由与 Gate 测试 `11/11 PASS`。
+
+尚未实现 H5 控制器 API 和授权状态/导入 API；下一批继续。
