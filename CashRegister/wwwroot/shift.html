@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>交接班 · 日结</title>
+    <title data-i18n="cashier.shift.title">交接班 · 日结</title>
     <link rel="stylesheet" href="shift.css">
 </head>
 <body>
@@ -11,12 +11,12 @@
     <header class="topbar">
         <div class="topbar-left">
             <button class="btn-back" onclick="goBack()">←</button>
-            <span class="page-title">交接班 · 日结</span>
+            <span class="page-title" data-i18n="cashier.shift.title">交接班 · 日结</span>
             <span class="shift-info" id="shiftInfo"></span>
         </div>
         <div class="top-actions">
-            <button class="btn-ghost" id="btnCashOut" onclick="openCashOut()" hidden>💵 记一笔现金支出</button>
-            <button class="btn-ghost" onclick="printShift()">🖨️ 打印交班单</button>
+            <button class="btn-ghost" id="btnCashOut" onclick="openCashOut()" hidden>💵 <span data-i18n="cashier.shift.cashExpenseAction">记一笔现金支出</span></button>
+            <button class="btn-ghost" onclick="printShift()">🖨️ <span data-i18n="cashier.shift.printShift">打印交班单</span></button>
         </div>
     </header>
 
@@ -24,11 +24,11 @@
     <div class="open-wrap" id="openWrap" hidden>
         <div class="open-card">
             <div class="open-icon">🔓</div>
-            <div class="open-title">开班</div>
-            <div class="open-sub">开始新一班营业前，请先清点钱箱并录入<b>备用金</b>（用于给顾客找零的零钞）。<br>交班时系统会用「备用金 + 现金收入 − 现金支出」与实际清点金额自动比对。</div>
+            <div class="open-title" data-i18n="cashier.shift.openTitle">开班</div>
+            <div class="open-sub" data-i18n="cashier.shift.openDesc">开始新一班营业前，请先清点钱箱并录入备用金。交班时系统会用「备用金 + 现金收入 − 现金支出」与实际清点金额自动比对。</div>
 
             <div class="open-cash">
-                <label>备用金（开班）</label>
+                <label data-i18n="cashier.shift.openingCash">备用金（开班）</label>
                 <div class="open-input">
                     <span>¥</span>
                     <input type="number" id="openingCash" min="0" step="0.01" placeholder="0.00" oninput="onOpeningCashInput()">
@@ -40,18 +40,18 @@
                     <button onclick="quickCash(1000)">¥1000</button>
                 </div>
                 <div class="open-scale">
-                    <div class="scale-title">按面额清点 <em>可选，自动累加</em></div>
+                    <div class="scale-title"><span data-i18n="cashier.shift.denominationCount">按面额清点</span> <em data-i18n="cashier.shift.optionalAutoSum">可选，自动累加</em></div>
                     <div class="scale-grid" id="scaleGrid"></div>
-                    <div class="scale-sum">合计 <b id="scaleSum">¥0.00</b></div>
+                    <div class="scale-sum"><span data-i18n="cashier.shift.total">合计</span> <b id="scaleSum">¥0.00</b></div>
                 </div>
             </div>
 
             <div class="open-ops">
-                <div class="open-op"><span>收银员</span><b id="openOperator">—</b></div>
-                <div class="open-op"><span>开班时间</span><b id="openTime">—</b></div>
+                <div class="open-op"><span data-i18n="cashier.shift.cashier">收银员</span><b id="openOperator">—</b></div>
+                <div class="open-op"><span data-i18n="cashier.shift.openTime">开班时间</span><b id="openTime">—</b></div>
             </div>
 
-            <button class="btn-open-go" id="btnOpenGo" onclick="confirmOpen()">✔ 开始营业</button>
+            <button class="btn-open-go" id="btnOpenGo" onclick="confirmOpen()">✔ <span data-i18n="cashier.shift.startBusiness">开始营业</span></button>
         </div>
     </div>
 
@@ -60,7 +60,7 @@
         <!-- 左侧：收款汇总 + 订单概况 -->
         <div class="left-panel">
             <div class="card">
-                <div class="card-title">收款汇总</div>
+                <div class="card-title" data-i18n="cashier.shift.paymentSummary">收款汇总</div>
                 <div class="card-sub" id="paySub">按支付方式统计本班次的实收金额</div>
 
                 <div class="pay-list" id="payList"></div>
@@ -68,15 +68,15 @@
                 <div class="divider"></div>
 
                 <div class="order-summary">
-                    <div class="summary-title">订单概况</div>
-                    <div class="summary-row"><span>已完成订单</span><b id="doneCount">0 单</b></div>
-                    <div class="summary-row"><span>已退款订单</span><b id="refundCount">0 单</b></div>
-                    <div class="summary-row"><span>挂单未结</span><b id="pendingCount">0 单</b></div>
-                    <div class="summary-row"><span>优惠总额（折扣 + 券）</span><b class="red" id="discountTotal">- ¥0.00</b></div>
+                    <div class="summary-title" data-i18n="cashier.shift.orderOverview">订单概况</div>
+                    <div class="summary-row"><span data-i18n="cashier.shift.doneOrders">已完成订单</span><b id="doneCount">0 单</b></div>
+                    <div class="summary-row"><span data-i18n="cashier.shift.refundedOrders">已退款订单</span><b id="refundCount">0 单</b></div>
+                    <div class="summary-row"><span data-i18n="cashier.shift.heldOrders">挂单未结</span><b id="pendingCount">0 单</b></div>
+                    <div class="summary-row"><span data-i18n="cashier.shift.discountTotal">优惠总额（折扣 + 券）</span><b class="red" id="discountTotal">- ¥0.00</b></div>
                 </div>
 
                 <div class="total-row">
-                    <span>本班次实收合计</span>
+                    <span data-i18n="cashier.shift.shiftTotal">本班次实收合计</span>
                     <span class="total-amount" id="totalAmount">¥0.00</span>
                 </div>
             </div>
@@ -85,21 +85,21 @@
         <!-- 右侧：现金清点 -->
         <div class="right-panel">
             <div class="card">
-                <div class="card-title">现金清点</div>
-                <div class="card-sub">按面额录入实际张数，系统自动比对</div>
+                <div class="card-title" data-i18n="cashier.shift.cashCount">现金清点</div>
+                <div class="card-sub" data-i18n="cashier.shift.cashCountDesc">按面额录入实际张数，系统自动比对</div>
 
                 <div class="cash-summary" id="cashSummary"></div>
 
                 <div class="cash-inputs" id="cashInputs"></div>
 
                 <div class="cash-result">
-                    <div class="result-row"><span>实点现金</span><b id="actualCash">¥0.00</b></div>
-                    <div class="result-row"><span>差额</span><b id="diffCash">¥0.00</b></div>
+                    <div class="result-row"><span data-i18n="cashier.shift.actualCash">实点现金</span><b id="actualCash">¥0.00</b></div>
+                    <div class="result-row"><span data-i18n="cashier.shift.difference">差额</span><b id="diffCash">¥0.00</b></div>
                 </div>
 
                 <div class="action-buttons">
-                    <button class="btn-cancel" onclick="printShift()">打印交接单</button>
-                    <button class="btn-confirm" onclick="askConfirmShift()">确认交班</button>
+                    <button class="btn-cancel" onclick="printShift()" data-i18n="cashier.shift.printHandover">打印交接单</button>
+                    <button class="btn-confirm" onclick="askConfirmShift()" data-i18n="cashier.shift.confirmShift">确认交班</button>
                 </div>
             </div>
         </div>
@@ -109,22 +109,22 @@
     <div class="mask" id="outMask" hidden>
         <div class="out-panel">
             <div class="out-head">
-                <span>💵 记一笔现金支出</span>
+                <span>💵 <span data-i18n="cashier.shift.cashOutTitle">记一笔现金支出</span></span>
                 <button class="out-close" onclick="closeCashOut()">✕</button>
             </div>
             <div class="out-body">
-                <div class="out-tip">从钱箱拿走的钱（退菜退款、临时备用等），交班时会计入「现金支出」并计入应有现金。</div>
-                <label class="out-label">支出金额</label>
+                <div class="out-tip" data-i18n="cashier.shift.cashOutTip">从钱箱拿走的钱（退菜退款、临时备用等），交班时会计入现金支出并计入应有现金。</div>
+                <label class="out-label" data-i18n="cashier.shift.expenseAmount">支出金额</label>
                 <div class="out-input"><span>¥</span><input type="number" id="outAmount" min="0" step="0.01" placeholder="0.00"></div>
-                <label class="out-label">支出原因</label>
+                <label class="out-label" data-i18n="cashier.shift.expenseReason">支出原因</label>
                 <div class="out-reasons" id="outReasons">
-                    <button class="on" data-r="退菜">退菜</button>
-                    <button data-r="备用">备用</button>
-                    <button data-r="供应商">供应商</button>
-                    <button data-r="其他">其他</button>
+                    <button class="on" data-r="退菜" data-i18n="cashier.shift.reasonRefund">退菜</button>
+                    <button data-r="备用" data-i18n="cashier.shift.reasonStandby">备用</button>
+                    <button data-r="供应商" data-i18n="cashier.shift.reasonSupplier">供应商</button>
+                    <button data-r="其他" data-i18n="cashier.shift.reasonOther">其他</button>
                 </div>
             </div>
-            <button class="out-submit" id="outSubmit" onclick="confirmCashOut()">确认支出</button>
+            <button class="out-submit" id="outSubmit" onclick="confirmCashOut()" data-i18n="cashier.shift.confirmExpense">确认支出</button>
         </div>
     </div>
 
@@ -132,17 +132,17 @@
     <div class="mask" id="closeMask" hidden>
         <div class="close-panel">
             <div class="close-head">
-                <span>📋 确认交班</span>
+                <span>📋 <span data-i18n="cashier.shift.confirmShiftTitle">确认交班</span></span>
                 <button class="close-x" onclick="closeCloseMask()">✕</button>
             </div>
             <div class="close-body" id="closeBody"></div>
             <div class="close-remark">
-                <input type="text" id="closeRemark" placeholder="交班备注（可选，如交接给谁 / 特殊情况）" maxlength="100">
+                <input type="text" id="closeRemark" placeholder="交班备注（可选，如交接给谁 / 特殊情况）" data-i18n-placeholder="cashier.shift.closeRemarkPlaceholder" maxlength="100">
             </div>
             <div class="close-warn" id="closeWarn" hidden></div>
             <div class="close-actions">
-                <button class="close-cancel" onclick="closeCloseMask()">再核对一下</button>
-                <button class="close-ok" id="closeOk" onclick="doConfirmShift()">确认交班并落库</button>
+                <button class="close-cancel" onclick="closeCloseMask()" data-i18n="cashier.shift.recheck">再核对一下</button>
+                <button class="close-ok" id="closeOk" onclick="doConfirmShift()" data-i18n="cashier.shift.confirmAndSave">确认交班并落库</button>
             </div>
         </div>
     </div>
@@ -150,11 +150,11 @@
     <!-- ===== 交班完成 ===== -->
     <div class="mask" id="doneMask" hidden>
         <div class="close-panel">
-            <div class="close-head"><span>✅ 交班完成</span></div>
+            <div class="close-head"><span>✅ <span data-i18n="cashier.shift.shiftComplete">交班完成</span></span></div>
             <div class="close-body" id="doneBody"></div>
             <div class="close-actions">
-                <button class="close-cancel" onclick="printShift()">打印交班单</button>
-                <button class="close-ok" onclick="goHome()">返回首页</button>
+                <button class="close-cancel" onclick="printShift()" data-i18n="cashier.shift.printShift">打印交班单</button>
+                <button class="close-ok" onclick="goHome()" data-i18n="cashier.shift.returnHome">返回首页</button>
             </div>
         </div>
     </div>

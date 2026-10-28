@@ -10,6 +10,7 @@ let outReason = '退菜';
 let lastClose = null;         // 交班结果（用于完成弹窗展示）
 
 function $(id) { return document.getElementById(id); }
+function T(key, params, fallback) { return App.t(key, params, fallback); }
 function money(n) { return '¥' + (Math.round((Number(n) || 0) * 100) / 100).toFixed(2); }
 function hm(dt) { return dt ? String(dt).substring(11, 16) : '--:--'; }
 
@@ -56,9 +57,13 @@ function onShiftCurrent(d) {
 function renderTopInfo() {
     const info = $('shiftInfo');
     if (shiftInfo) {
-        info.innerHTML = `${App.escapeHtml(shiftInfo.cashierName || App.operatorName())} · 本班 ${hm(shiftInfo.openedAt)} 开始 · 备用金 <b>${money(shiftInfo.openingCash)}</b>`;
+        info.innerHTML = T('cashier.shift.shiftTopInfo', {
+            name: App.escapeHtml(shiftInfo.cashierName || App.operatorName()),
+            time: hm(shiftInfo.openedAt),
+            cash: money(shiftInfo.openingCash)
+        }, `${App.escapeHtml(shiftInfo.cashierName || App.operatorName())} · 本班 ${hm(shiftInfo.openedAt)} 开始 · 备用金 ${money(shiftInfo.openingCash)}`);
     } else {
-        info.innerHTML = '尚未开班 · 录入备用金后开始营业';
+        info.innerHTML = T('cashier.shift.notOpened', null, '尚未开班 · 录入备用金后开始营业');
     }
 }
 
@@ -74,7 +79,7 @@ function renderScaleGrid(containerId, store, handler) {
     const el = $(containerId);
     el.innerHTML = [100, 50, 20, 10, 5, 1].map(d => `
         <div class="scale-item">
-            <span class="scale-denom">${d} 元</span>
+            <span class="scale-denom">${T('cashier.shift.yuan', { count: d }, d + ' 元')}</span>
             <input type="number" min="0" value="0" data-d="${d}" oninput="${handler}">
             <span class="scale-sub" id="${containerId}-sub-${d}">¥0</span>
         </div>
@@ -125,7 +130,7 @@ function onOpeningCashInput() {
 
 function confirmOpen() {
     const amount = openCashValue || 0;
-    if (amount < 0) { App.toast('备用金不能为负', 'warn'); return; }
+    if (amount < 0) { App.toast(T('cashier.shift.negativeOpening', null, '备用金不能为负'), 'warn'); return; }
     $('btnOpenGo').disabled = true;
     App.post({
         action: 'shiftOpen',
@@ -135,9 +140,11 @@ function confirmOpen() {
 
 function onShiftOpenResult(d) {
     $('btnOpenGo').disabled = false;
-    if (!d.success) { App.toast(d.message || '开班失败', 'error'); return; }
+    if (!d.success) { App.toast(d.message || T('cashier.shift.openFailed', null, '开班失败'), 'error'); return; }
     const dd = d.data || {};
-    App.toast(`已开班（${dd.shiftNo}），备用金 ${money(dd.openingCash)}`);
+    App.toast(T('cashier.shift.openSuccess', {
+        shiftNo: dd.shiftNo, cash: money(dd.openingCash)
+    }, `已开班（${dd.shiftNo}），备用金 ${money(dd.openingCash)}`));
     App.post({ action: 'shiftCurrent' });
 }
 
@@ -154,12 +161,12 @@ function renderAll() {
 function renderPayList() {
     const list = $('payList');
     const methods = [
-        { name: '扫码支付（微信 / 支付宝）', key: 'scan', color: '#1677ff' },
-        { name: '现金', key: 'cash', color: '#faad14' },
-        { name: '银行卡', key: 'card', color: '#10b981' },
-        { name: '会员余额', key: 'member', color: '#8b5cf6' },
-        { name: '团购券核销', key: 'group', color: '#06b6d4' },
-        { name: '退款（-）', key: 'refund', color: '#ff4d4f' }
+        { name: T('cashier.shift.scanPay', null, '扫码支付（微信 / 支付宝）'), key: 'scan', color: '#1677ff' },
+        { name: T('cashier.shift.cash', null, '现金'), key: 'cash', color: '#faad14' },
+        { name: T('cashier.shift.bankCard', null, '银行卡'), key: 'card', color: '#10b981' },
+        { name: T('cashier.shift.memberBalance', null, '会员余额'), key: 'member', color: '#8b5cf6' },
+        { name: T('cashier.shift.voucher', null, '团购券核销'), key: 'group', color: '#06b6d4' },
+        { name: T('cashier.shift.refundMinus', null, '退款（-）'), key: 'refund', color: '#ff4d4f' }
     ];
     const payments = shiftData.payments || {};
     list.innerHTML = methods.map(m => {
@@ -179,24 +186,26 @@ function renderPayList() {
     }).join('');
 
     $('paySub').textContent = shiftData.scope === 'shift'
-        ? `按支付方式统计本班次（${hm(shiftInfo && shiftInfo.openedAt)} 至今）的实收金额`
-        : '按支付方式统计今日实收金额（未开班）';
+        ? T('cashier.shift.paymentDescShift', { time: hm(shiftInfo && shiftInfo.openedAt) },
+            `按支付方式统计本班次（${hm(shiftInfo && shiftInfo.openedAt)} 至今）的实收金额`)
+        : T('cashier.shift.paymentDescToday', null, '按支付方式统计今日实收金额（未开班）');
 }
 
 function renderOrderSummary() {
-    $('doneCount').textContent = (shiftData.doneCount || 0) + ' 单';
-    $('refundCount').textContent = (shiftData.refundCount || 0) + ' 单';
-    $('pendingCount').textContent = (shiftData.pendingCount || 0) + ' 单';
+    const orders = n => T('cashier.shift.ordersCount', { count: n || 0 }, (n || 0) + ' 单');
+    $('doneCount').textContent = orders(shiftData.doneCount);
+    $('refundCount').textContent = orders(shiftData.refundCount);
+    $('pendingCount').textContent = orders(shiftData.pendingCount);
     $('discountTotal').textContent = '- ¥' + (Number(shiftData.discountTotal) || 0).toFixed(2);
     $('totalAmount').textContent = money(shiftData.totalAmount);
 }
 
 function renderCashSummary() {
     $('cashSummary').innerHTML = `
-        <div class="cash-summary-row"><span>备用金（开班）</span><b>${money(shiftData.openingCash)}</b></div>
-        <div class="cash-summary-row"><span>现金收入</span><b>${money(shiftData.cashIncome)}</b></div>
-        <div class="cash-summary-row"><span>现金支出（退菜 / 备用）</span><b class="red">- ${money(shiftData.cashExpense)}</b></div>
-        <div class="cash-summary-row"><span>应有现金</span><b class="blue">${money(shiftData.expectedCash)}</b></div>
+        <div class="cash-summary-row"><span>${T('cashier.shift.openingCashShort', null, '备用金（开班）')}</span><b>${money(shiftData.openingCash)}</b></div>
+        <div class="cash-summary-row"><span>${T('cashier.shift.cashIncome', null, '现金收入')}</span><b>${money(shiftData.cashIncome)}</b></div>
+        <div class="cash-summary-row"><span>${T('cashier.shift.cashExpenseSummary', null, '现金支出（退菜 / 备用）')}</span><b class="red">- ${money(shiftData.cashExpense)}</b></div>
+        <div class="cash-summary-row"><span>${T('cashier.shift.expectedCash', null, '应有现金')}</span><b class="blue">${money(shiftData.expectedCash)}</b></div>
     `;
 }
 
@@ -205,7 +214,7 @@ function renderCashInputs() {
     const denominations = [100, 50, 20, 10, 5, 1, 0.5];
     container.innerHTML = denominations.map(d => `
         <div class="cash-input-row">
-            <span class="denom">${d >= 1 ? d + ' 元' : '5 角'}</span>
+            <span class="denom">${d >= 1 ? T('cashier.shift.yuan', { count: d }, d + ' 元') : T('cashier.shift.halfYuan', null, '5 角')}</span>
             <input type="number" min="0" value="${actualCashInputs[d] || 0}" data-denom="${d}"
                    oninput="onCashInput(this)">
             <span class="subtotal" id="subtotal-${d}">¥${((actualCashInputs[d] || 0) * d).toFixed(2)}</span>
@@ -239,8 +248,9 @@ function updateCashResult() {
     const diffEl = $('diffCash');
     diffEl.textContent = (diff >= 0 ? '+' : '') + money(diff);
     diffEl.className = Math.abs(diff) < 0.01 ? 'green' : 'red';
-    if (Math.abs(diff) < 0.01) diffEl.textContent += ' 账实相符';
-    else diffEl.textContent += diff > 0 ? ' 长款' : ' 短款';
+    diffEl.textContent += ' ' + (Math.abs(diff) < 0.01
+        ? T('cashier.shift.matched', null, '账实相符')
+        : T(diff > 0 ? 'cashier.shift.over' : 'cashier.shift.short', null, diff > 0 ? '长款' : '短款'));
 }
 
 // ===================== 现金支出 =====================
@@ -256,7 +266,7 @@ function closeCashOut() { $('outMask').hidden = true; }
 
 function confirmCashOut() {
     const amount = parseFloat($('outAmount').value) || 0;
-    if (amount <= 0) { App.toast('请输入大于 0 的支出金额', 'warn'); return; }
+    if (amount <= 0) { App.toast(T('cashier.shift.invalidExpense', null, '请输入大于 0 的支出金额'), 'warn'); return; }
     $('outSubmit').disabled = true;
     App.post({
         action: 'shiftCashout',
@@ -266,40 +276,49 @@ function confirmCashOut() {
 
 function onCashOutResult(d) {
     $('outSubmit').disabled = false;
-    if (!d.success) { App.toast(d.message || '记账失败', 'error'); return; }
+    if (!d.success) { App.toast(d.message || T('cashier.shift.cashOutFailed', null, '记账失败'), 'error'); return; }
     const dd = d.data || {};
     closeCashOut();
-    App.toast(`已记支出 ${money(dd.amount)}（${dd.reason}），本班支出合计 ${money(dd.cashOut)}`);
+    App.toast(T('cashier.shift.cashOutSuccess', {
+        amount: money(dd.amount), reason: dd.reason, total: money(dd.cashOut)
+    }, `已记支出 ${money(dd.amount)}（${dd.reason}），本班支出合计 ${money(dd.cashOut)}`));
     App.post({ action: 'loadShiftData' });
 }
 
 // ===================== 确认交班 =====================
 function askConfirmShift() {
-    if (!shiftData || !shiftInfo) { App.toast('班次信息还没加载好', 'warn'); return; }
+    if (!shiftData || !shiftInfo) { App.toast(T('cashier.shift.shiftNotReady', null, '班次信息还没加载好'), 'warn'); return; }
     const actual = actualCashTotal();
     const expected = Number(shiftData.expectedCash) || 0;
     const diff = Math.round((actual - expected) * 100) / 100;
 
     $('closeBody').innerHTML = `
-        <div class="cb-row"><span>班次</span><b>${App.escapeHtml(shiftInfo.shiftNo)}（${hm(shiftInfo.openedAt)} 至今）</b></div>
-        <div class="cb-row"><span>收款笔数 / 已完成</span><b>${(shiftData.details || []).length} 笔 / ${shiftData.doneCount || 0} 单</b></div>
-        <div class="cb-row"><span>本班实收合计</span><b class="blue">${money(shiftData.totalAmount)}</b></div>
+        <div class="cb-row"><span>${T('cashier.shift.closeShift', null, '班次')}</span><b>${T('cashier.shift.closeRange', {
+            shiftNo: App.escapeHtml(shiftInfo.shiftNo), time: hm(shiftInfo.openedAt)
+        }, `${App.escapeHtml(shiftInfo.shiftNo)}（${hm(shiftInfo.openedAt)} 至今）`)}</b></div>
+        <div class="cb-row"><span>${T('cashier.shift.paymentDone', null, '收款笔数 / 已完成')}</span><b>${T('cashier.shift.paymentsOrders', {
+            payments: (shiftData.details || []).length, orders: shiftData.doneCount || 0
+        }, `${(shiftData.details || []).length} 笔 / ${shiftData.doneCount || 0} 单`)}</b></div>
+        <div class="cb-row"><span>${T('cashier.shift.shiftTotal', null, '本班次实收合计')}</span><b class="blue">${money(shiftData.totalAmount)}</b></div>
         <div class="cb-sep"></div>
-        <div class="cb-row"><span>备用金（开班）</span><b>${money(shiftData.openingCash)}</b></div>
-        <div class="cb-row"><span>现金收入</span><b>+ ${money(shiftData.cashIncome)}</b></div>
-        <div class="cb-row"><span>现金支出</span><b>- ${money(shiftData.cashExpense)}</b></div>
-        <div class="cb-row"><span>应有现金</span><b>${money(expected)}</b></div>
-        <div class="cb-row big"><span>实点现金</span><b>${money(actual)}</b></div>
-        <div class="cb-row big"><span>差额</span><b class="${Math.abs(diff) < 0.01 ? 'green' : 'red'}">${(diff >= 0 ? '+' : '')}${money(diff)}${Math.abs(diff) < 0.01 ? ' 账实相符' : (diff > 0 ? ' 长款' : ' 短款')}</b></div>
+        <div class="cb-row"><span>${T('cashier.shift.openingCashShort', null, '备用金（开班）')}</span><b>${money(shiftData.openingCash)}</b></div>
+        <div class="cb-row"><span>${T('cashier.shift.cashIncome', null, '现金收入')}</span><b>+ ${money(shiftData.cashIncome)}</b></div>
+        <div class="cb-row"><span>${T('cashier.shift.cashExpenseSummary', null, '现金支出')}</span><b>- ${money(shiftData.cashExpense)}</b></div>
+        <div class="cb-row"><span>${T('cashier.shift.expectedCash', null, '应有现金')}</span><b>${money(expected)}</b></div>
+        <div class="cb-row big"><span>${T('cashier.shift.actualCash', null, '实点现金')}</span><b>${money(actual)}</b></div>
+        <div class="cb-row big"><span>${T('cashier.shift.difference', null, '差额')}</span><b class="${Math.abs(diff) < 0.01 ? 'green' : 'red'}">${(diff >= 0 ? '+' : '')}${money(diff)} ${Math.abs(diff) < 0.01 ? T('cashier.shift.matched', null, '账实相符') : T(diff > 0 ? 'cashier.shift.over' : 'cashier.shift.short', null, diff > 0 ? '长款' : '短款')}</b></div>
     `;
 
     const warn = $('closeWarn');
     if (actual <= 0 && expected > 0.005) {
         warn.hidden = false;
-        warn.textContent = '⚠️ 实点现金为 0，但应有现金 ' + money(expected) + '，请确认是否已清点钱箱。';
+        warn.textContent = '⚠️ ' + T('cashier.shift.zeroCountWarn', { expected: money(expected) },
+            '实点现金为 0，但应有现金 ' + money(expected) + '，请确认是否已清点钱箱。');
     } else if (Math.abs(diff) > 0.005) {
         warn.hidden = false;
-        warn.textContent = '⚠️ 存在差额 ' + (diff > 0 ? '+' : '') + money(diff) + '，交班后将记录在案，请确认无误。';
+        warn.textContent = '⚠️ ' + T('cashier.shift.differenceWarn', {
+            amount: (diff > 0 ? '+' : '') + money(diff)
+        }, '存在差额 ' + (diff > 0 ? '+' : '') + money(diff) + '，交班后将记录在案，请确认无误。');
     } else {
         warn.hidden = true;
     }
@@ -326,18 +345,18 @@ function doConfirmShift() {
 
 function onCloseResult(d) {
     $('closeOk').disabled = false;
-    if (!d.success) { App.toast(d.message || '交班失败', 'error'); return; }
+    if (!d.success) { App.toast(d.message || T('cashier.shift.closeFailed', null, '交班失败'), 'error'); return; }
     const dd = d.data || {};
     lastClose = dd;
     closeCloseMask();
 
     const diff = Number(dd.diffCash) || 0;
     $('doneBody').innerHTML = `
-        <div class="done-ok">本班次已交班归档</div>
-        <div class="cb-row"><span>班次号</span><b>${App.escapeHtml(dd.shiftNo || '')}</b></div>
-        <div class="cb-row"><span>本班实收</span><b class="blue">${money(dd.totalAmount)}</b></div>
-        <div class="cb-row"><span>应有 / 实点现金</span><b>${money(dd.expectedCash)} / ${money(dd.actualCash)}</b></div>
-        <div class="cb-row big"><span>差额</span><b class="${Math.abs(diff) < 0.01 ? 'green' : 'red'}">${(diff >= 0 ? '+' : '')}${money(diff)}${Math.abs(diff) < 0.01 ? ' 账实相符' : (diff > 0 ? ' 长款' : ' 短款')}</b></div>
+        <div class="done-ok">${T('cashier.shift.archived', null, '本班次已交班归档')}</div>
+        <div class="cb-row"><span>${T('cashier.shift.shiftNo', null, '班次号')}</span><b>${App.escapeHtml(dd.shiftNo || '')}</b></div>
+        <div class="cb-row"><span>${T('cashier.shift.shiftRevenue', null, '本班实收')}</span><b class="blue">${money(dd.totalAmount)}</b></div>
+        <div class="cb-row"><span>${T('cashier.shift.expectedActual', null, '应有 / 实点现金')}</span><b>${money(dd.expectedCash)} / ${money(dd.actualCash)}</b></div>
+        <div class="cb-row big"><span>${T('cashier.shift.difference', null, '差额')}</span><b class="${Math.abs(diff) < 0.01 ? 'green' : 'red'}">${(diff >= 0 ? '+' : '')}${money(diff)} ${Math.abs(diff) < 0.01 ? T('cashier.shift.matched', null, '账实相符') : T(diff > 0 ? 'cashier.shift.over' : 'cashier.shift.short', null, diff > 0 ? '长款' : '短款')}</b></div>
     `;
     $('doneMask').hidden = false;
 }
