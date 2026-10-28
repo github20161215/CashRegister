@@ -68,7 +68,7 @@ trait AuthGate
 	{
 		$res = \Yii::$app->response;
 		$res->headers->set('Access-Control-Allow-Origin', '*');
-		$res->headers->set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Machine-Code, X-Device-Code, X-Kds-Token, X-H5-Session, X-Requested-With');
+		$res->headers->set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Machine-Code, X-Device-Code, X-Kds-Token, X-H5-Session, X-Locale, X-Requested-With');
 		$res->headers->set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
 
 		if (\Yii::$app->request->method === 'OPTIONS') {

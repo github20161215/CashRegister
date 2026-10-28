@@ -70,6 +70,8 @@ function withStatus(src, statusCode, networkError) {
 function request(route, data = {}, { silent = false, auth = true } = {}) {
   return new Promise((resolve, reject) => {
     const header = { 'Content-Type': 'application/json' }
+    const locale = uni.getStorageSync('lsf_locale')
+    if (locale) header['X-Locale'] = String(locale)
     if (auth) {
       const token = storage.token.get()
       if (token) header['X-Kds-Token'] = token

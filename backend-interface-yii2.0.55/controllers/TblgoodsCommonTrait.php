@@ -4433,7 +4433,19 @@ trait TblgoodsCommonTrait
 				'skus'        => $skuList,
 			];
 		}
-		return ['success' => true, 'data' => $list, 'combos' => $this->shopComboList($shopCode)];
+		$locale = $this->requestLocale();
+		[$list, $combos] = $this->localizeMenuData(
+			$shopCode,
+			$list,
+			$this->shopComboList($shopCode),
+			$locale
+		);
+		return [
+			'success' => true,
+			'data' => $list,
+			'combos' => $combos,
+			'locale' => $locale,
+		];
 	}
 
 

@@ -77,6 +77,7 @@ export default {
         { name: '营销活动',   icon: 'star',   path: '/pages/boss/promos/promos' },
         { name: '扫码点餐',   icon: 'qr',     path: '/pages/boss/dine-setting/dine-setting' },
         { name: '加料设置',   icon: 'add-c',  path: '/pages/boss/addon/addon' },
+        { name: '多语言翻译', icon: 'book',   path: '/pages/boss/i18n/i18n' },
         { name: '交班记录',   icon: 'book',   path: '/pages/boss/shift-records/shift-records' },
         { name: '桌台管理',   icon: 'table',  path: '/pages/boss/table-manage/table-manage' },
         { name: '会员管理',   icon: 'member', path: '/pages/boss/members/members' },

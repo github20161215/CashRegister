@@ -26,6 +26,7 @@ class TblgoodsController extends \yii\web\Controller
 	use TblgoodsWaiterTrait;
 	use TblgoodsLicenseTrait;
 	use TblgoodsH5SessionTrait;
+	use TblgoodsI18nTrait;
 // 纯无状态 API（Bearer / 机器码 / KDS 自定义 header 鉴权，无 cookie/session），CSRF 不适用；决策依据见 controllers/AuthGate.php 头注
 	public $enableCsrfValidation = false;
 
@@ -148,6 +149,7 @@ class TblgoodsController extends \yii\web\Controller
 			'role-delete', 'role-save', 'level-save', 'level-reset',
 			// License administration
 			'license-import', 'license-request-code', 'license-diagnostics', 'license-rental',
+			'boss-i18n-save',
 			'license-device-enable', 'license-device-release', 'license-device-replace',
 			// 系统设置
 			'settings-save', 'settings-payment-toggle', 'settings-reset', 'service-fee-save', 'oplog-clear',
@@ -183,7 +185,7 @@ class TblgoodsController extends \yii\web\Controller
 	{
 		$res = \Yii::$app->response;
 		$res->headers->set('Access-Control-Allow-Origin', '*');
-		$res->headers->set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Machine-Code, X-Device-Code, X-Kds-Token, X-H5-Session, X-Requested-With');
+		$res->headers->set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Machine-Code, X-Device-Code, X-Kds-Token, X-H5-Session, X-Locale, X-Requested-With');
 		$res->headers->set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
 
 		if (\Yii::$app->request->method === 'OPTIONS') {

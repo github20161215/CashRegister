@@ -475,6 +475,21 @@ export const boss = {
     return post('tblgoods/license-rental', { deviceId })
   },
 
+  /** 业务数据翻译语言列表 */
+  i18nLocales() {
+    return post('tblgoods/boss-i18n-locales', {})
+  },
+
+  /** 读取菜品/规格/加料/套餐/档口的源文案与当前翻译 */
+  i18nMatrix(entityType, locale, entityIds = []) {
+    return post('tblgoods/boss-i18n-matrix', { entityType, locale, entityIds })
+  },
+
+  /** 批量保存业务翻译 */
+  i18nSave(items) {
+    return post('tblgoods/boss-i18n-save', { items })
+  },
+
   /** 生成离线安装申请信息 */
   licenseRequestCode(hardwareFingerprintComponents = {}) {
     return post('tblgoods/license-request-code', { hardwareFingerprintComponents })

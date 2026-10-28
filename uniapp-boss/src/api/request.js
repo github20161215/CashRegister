@@ -103,6 +103,8 @@ function request(options) {
       'Content-Type': 'application/json',
       ...(options.header || {})
     }
+    const locale = uni.getStorageSync('lsf_locale')
+    if (locale) header['X-Locale'] = String(locale)
     if (token && options.auth !== false) {
       header['Authorization'] = 'Bearer ' + token
     }

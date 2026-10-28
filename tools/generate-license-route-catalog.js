@@ -36,6 +36,9 @@ const actions = new Set()
 for (const group of Object.values(special)) {
   for (const action of group) actions.add(action)
 }
+for (const action of ['boss-i18n-locales', 'boss-i18n-matrix', 'boss-i18n-save']) {
+  actions.add(action)
+}
 for (const name of fs.readdirSync(controllerDir)) {
   if (!name.endsWith('.php')) continue
   const full = path.join(controllerDir, name)

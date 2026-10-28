@@ -52,6 +52,8 @@ function request(options) {
   return new Promise((resolve, reject) => {
     const config = uni.getStorageSync('app_config')
     const header = { 'Content-Type': 'application/json' }
+    const locale = uni.getStorageSync('lsf_locale')
+    if (locale) header['X-Locale'] = String(locale)
     // 机器码头：与收银机一致，用于店铺绑定识别（PAD 绑定后生效，未绑定回落默认店）
     if (config && config.machineCode) header['X-Machine-Code'] = config.machineCode
     // 登录会话令牌：后端高危接口（退款/改价/员工管理等）要求登录后才能操作

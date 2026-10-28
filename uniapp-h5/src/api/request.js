@@ -56,6 +56,8 @@ function request(options) {
   return new Promise((resolve, reject) => {
     const config = uni.getStorageSync('app_config')
     const header = { 'Content-Type': 'application/json' }
+    const locale = uni.getStorageSync('lsf_locale')
+    if (locale) header['X-Locale'] = String(locale)
     // 收银机/点餐宝的机器码头（H5 顾客端没有，保留配置能力）
     if (config && config.machineCode) header['X-Machine-Code'] = config.machineCode
     const h5SessionToken = uni.getStorageSync('lsf_h5_session')

@@ -112,6 +112,13 @@
       }
     },
     {
+      "path": "pages/boss/i18n/i18n",
+      "style": {
+        "navigationBarTitleText": "多语言翻译",
+        "navigationStyle": "custom"
+      }
+    },
+    {
       "path": "pages/boss/staff/staff",
       "style": {
         "navigationBarTitleText": "员工账号",
