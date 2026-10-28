@@ -2,14 +2,14 @@
   <view class="pe-page">
     <!-- 自定义导航 -->
     <view class="nav-bar">
-      <text class="nb-cancel" @click="goBack">取消</text>
-      <text class="nb-title">{{ id > 0 ? '编辑活动' : '新建活动' }}</text>
-      <text class="nb-save" :class="{ dis: saving }" @click="save(true)">保存</text>
+      <text class="nb-cancel" @click="goBack">{{ $t('boss.promoEdit.cancel') }}</text>
+      <text class="nb-title">{{ id > 0 ? $t('boss.promoEdit.editTitle') : $t('boss.promoEdit.addTitle') }}</text>
+      <text class="nb-save" :class="{ dis: saving }" @click="save(true)">{{ $t('boss.promoEdit.save') }}</text>
     </view>
 
     <scroll-view scroll-y class="body">
       <!-- 活动类型 -->
-      <view class="sec-label">活动类型</view>
+      <view class="sec-label">{{ $t('boss.promoEdit.typeSection') }}</view>
       <view class="type-cards">
         <view
           v-for="t in typeMeta"
@@ -19,119 +19,119 @@
           @click="pickType(t.key)"
         >
           <view class="tp-ic"><lsf-icon :name="t.icon" :size="20" /></view>
-          <text class="tp-name">{{ t.key }}</text>
+          <text class="tp-name">{{ typeLabel(t.key) }}</text>
         </view>
       </view>
-      <view v-if="id > 0" class="tp-tip">活动类型创建后不可更改</view>
+      <view v-if="id > 0" class="tp-tip">{{ $t('boss.promoEdit.typeLocked') }}</view>
 
       <!-- 活动信息 -->
-      <view class="sec-label">活动信息</view>
+      <view class="sec-label">{{ $t('boss.promoEdit.infoSection') }}</view>
       <view class="card pad0">
         <view class="f-row split">
-          <text class="f-label">活动名称<text class="req">*</text></text>
-          <input class="f-input ta-r" v-model="form.name" placeholder="如：满 200 减 20" placeholder-class="ph" />
+          <text class="f-label">{{ $t('boss.promoEdit.name') }}<text class="req">*</text></text>
+          <input class="f-input ta-r" v-model="form.name" :placeholder="$t('boss.promoEdit.namePlaceholder')" placeholder-class="ph" />
         </view>
 
         <!-- 满减 -->
         <template v-if="form.ptype === '满减'">
           <view class="f-row split">
-            <text class="f-label">优惠门槛</text>
-            <view class="f-val">满 <input class="f-input num" type="digit" v-model="form.threshold" placeholder="200" placeholder-class="ph" /> 元</view>
+            <text class="f-label">{{ $t('boss.promoEdit.threshold') }}</text>
+            <view class="f-val">{{ $t('boss.promoEdit.currencyPrefixFull') }} <input class="f-input num" type="digit" v-model="form.threshold" placeholder="200" placeholder-class="ph" /> {{ $t('boss.promoEdit.currencySuffix') }}</view>
           </view>
           <view class="f-row split">
-            <text class="f-label">优惠金额</text>
-            <view class="f-val">减 <input class="f-input num red" type="digit" v-model="form.offAmount" placeholder="20" placeholder-class="ph" /> 元</view>
+            <text class="f-label">{{ $t('boss.promoEdit.amountOff') }}</text>
+            <view class="f-val">{{ $t('boss.promoEdit.currencyPrefixOff') }} <input class="f-input num red" type="digit" v-model="form.offAmount" placeholder="20" placeholder-class="ph" /> {{ $t('boss.promoEdit.currencySuffix') }}</view>
           </view>
         </template>
 
         <!-- 折扣 -->
         <template v-if="form.ptype === '折扣'">
           <view class="f-row split">
-            <text class="f-label">折扣力度</text>
-            <view class="f-val"><input class="f-input num red" type="digit" v-model="form.discountRate" placeholder="8.8" placeholder-class="ph" /> 折</view>
+            <text class="f-label">{{ $t('boss.promoEdit.discount') }}</text>
+            <view class="f-val"><input class="f-input num red" type="digit" v-model="form.discountRate" placeholder="8.8" placeholder-class="ph" /> {{ $t('boss.promoEdit.discountSuffix') }}</view>
           </view>
           <view class="f-row">
-            <text class="f-help">填 8.8 表示 88 折收取，即让利 12%</text>
+            <text class="f-help">{{ $t('boss.promoEdit.discountHelp') }}</text>
           </view>
         </template>
 
         <!-- 优惠券 -->
         <template v-if="form.ptype === '优惠券'">
           <view class="f-row split">
-            <text class="f-label">券面金额</text>
-            <view class="f-val">减 <input class="f-input num red" type="digit" v-model="form.amount" placeholder="5" placeholder-class="ph" /> 元</view>
+            <text class="f-label">{{ $t('boss.promoEdit.couponAmount') }}</text>
+            <view class="f-val">{{ $t('boss.promoEdit.currencyPrefixOff') }} <input class="f-input num red" type="digit" v-model="form.amount" placeholder="5" placeholder-class="ph" /> {{ $t('boss.promoEdit.currencySuffix') }}</view>
           </view>
           <view class="f-row split">
-            <text class="f-label">使用门槛</text>
-            <view class="f-val">满 <input class="f-input num" type="digit" v-model="form.minConsume" placeholder="0" placeholder-class="ph" /> 元（0=无门槛）</view>
+            <text class="f-label">{{ $t('boss.promoEdit.minConsume') }}</text>
+            <view class="f-val">{{ $t('boss.promoEdit.currencyPrefixFull') }} <input class="f-input num" type="digit" v-model="form.minConsume" placeholder="0" placeholder-class="ph" /> {{ $t('boss.promoEdit.currencySuffix') }}{{ $t('boss.promoEdit.noThreshold') }}</view>
           </view>
           <view class="f-row split">
-            <text class="f-label">每人限领</text>
-            <view class="f-val"><input class="f-input num" type="number" v-model="form.perLimit" placeholder="1" placeholder-class="ph" /> 张</view>
+            <text class="f-label">{{ $t('boss.promoEdit.perLimit') }}</text>
+            <view class="f-val"><input class="f-input num" type="number" v-model="form.perLimit" placeholder="1" placeholder-class="ph" /> {{ $t('boss.promoEdit.couponUnit') }}</view>
           </view>
           <view class="f-row split">
-            <text class="f-label">领取后有效</text>
-            <view class="f-val"><input class="f-input num" type="number" v-model="form.validDays" placeholder="30" placeholder-class="ph" /> 天（0=长期）</view>
+            <text class="f-label">{{ $t('boss.promoEdit.validDays') }}</text>
+            <view class="f-val"><input class="f-input num" type="number" v-model="form.validDays" placeholder="30" placeholder-class="ph" /> {{ $t('boss.promoEdit.dayUnit') }}</view>
           </view>
         </template>
 
         <!-- 时间 -->
         <view class="f-row split">
-          <text class="f-label">开始日期</text>
+          <text class="f-label">{{ $t('boss.promoEdit.startDate') }}</text>
           <picker mode="date" :value="form.dateStart" @change="e => form.dateStart = e.detail.value">
-            <view class="f-picker">{{ form.dateStart || '今天起' }} <lsf-icon name="chev" :size="12" /></view>
+            <view class="f-picker">{{ form.dateStart || $t('boss.promoEdit.todayStart') }} <lsf-icon name="chev" :size="12" /></view>
           </picker>
         </view>
         <view class="f-row split">
-          <text class="f-label">结束日期</text>
+          <text class="f-label">{{ $t('boss.promoEdit.endDate') }}</text>
           <view class="f-val">
             <switch v-if="id === 0" :checked="form.longTerm" color="#2563EB" style="transform: scale(.7)" @change="e => form.longTerm = e.detail.value" />
-            <text v-if="form.longTerm" class="f-help">长期有效</text>
+            <text v-if="form.longTerm" class="f-help">{{ $t('boss.promoEdit.longTerm') }}</text>
             <picker v-else mode="date" :value="form.dateEnd" @change="e => form.dateEnd = e.detail.value">
-              <view class="f-picker">{{ form.dateEnd || '选择日期' }} <lsf-icon name="chev" :size="12" /></view>
+              <view class="f-picker">{{ form.dateEnd || $t('boss.promoEdit.selectDate') }} <lsf-icon name="chev" :size="12" /></view>
             </picker>
           </view>
         </view>
         <view class="f-row split">
-          <text class="f-label">每天时段</text>
+          <text class="f-label">{{ $t('boss.promoEdit.dailyTime') }}</text>
           <view class="f-val">
             <picker mode="time" :value="form.timeStart" @change="e => form.timeStart = e.detail.value">
-              <view class="f-picker">{{ form.timeStart || '开始' }}</view>
+              <view class="f-picker">{{ form.timeStart || $t('boss.promoEdit.timeStart') }}</view>
             </picker>
-            <text class="f-help">至</text>
+            <text class="f-help">{{ $t('boss.promoEdit.timeTo') }}</text>
             <picker mode="time" :value="form.timeEnd" @change="e => form.timeEnd = e.detail.value">
-              <view class="f-picker">{{ form.timeEnd || '结束' }}</view>
+              <view class="f-picker">{{ form.timeEnd || $t('boss.promoEdit.timeEnd') }}</view>
             </picker>
             <text v-if="form.timeStart || form.timeEnd" class="f-clear" @click="form.timeStart = ''; form.timeEnd = ''">×</text>
           </view>
         </view>
         <view class="f-row">
-          <text class="f-label">循环规则</text>
+          <text class="f-label">{{ $t('boss.promoEdit.cycle') }}</text>
           <view class="weeks">
-            <text class="wk all" :class="{ on: !form.weekDays.length }" @click="form.weekDays = []">每天</text>
+            <text class="wk all" :class="{ on: !form.weekDays.length }" @click="form.weekDays = []">{{ $t('boss.promoEdit.everyDay') }}</text>
             <text
               v-for="(n, i) in weekNames"
-              :key="n"
+              :key="i"
               class="wk"
               :class="{ on: form.weekDays.indexOf(i + 1) >= 0 }"
               @click="toggleWeek(i + 1)"
-            >{{ n }}</text>
+            >{{ $t('boss.promoEdit.' + n) }}</text>
           </view>
         </view>
       </view>
 
       <!-- 适用范围 -->
-      <view class="sec-label">适用范围</view>
+      <view class="sec-label">{{ $t('boss.promoEdit.scopeSection') }}</view>
       <view class="card pad0">
         <view class="f-row split">
-          <text class="f-label">适用门店</text>
-          <text class="f-text">{{ shopName || '本店' }} <lsf-icon name="chev" :size="12" /></text>
+          <text class="f-label">{{ $t('boss.promoEdit.shop') }}</text>
+          <text class="f-text">{{ shopName || $t('boss.promoEdit.thisShop') }} <lsf-icon name="chev" :size="12" /></text>
         </view>
         <view class="f-row">
-          <text class="f-label">适用菜品</text>
+          <text class="f-label">{{ $t('boss.promoEdit.dishes') }}</text>
           <view class="scope">
-            <text class="wk all" :class="{ on: form.scopeType === '全店' }" @click="form.scopeType = '全店'">全场通用</text>
-            <text class="wk" :class="{ on: form.scopeType === '分类' }" @click="form.scopeType = '分类'">按分类</text>
+            <text class="wk all" :class="{ on: form.scopeType === '全店' }" @click="form.scopeType = '全店'">{{ $t('boss.promoEdit.allStore') }}</text>
+            <text class="wk" :class="{ on: form.scopeType === '分类' }" @click="form.scopeType = '分类'">{{ $t('boss.promoEdit.byCategory') }}</text>
           </view>
         </view>
         <view v-if="form.scopeType === '分类'" class="f-row">
@@ -143,15 +143,15 @@
               :class="{ on: form.scopeValues.indexOf(c) >= 0 }"
               @click="toggleCat(c)"
             >{{ c }}</text>
-            <text v-if="!categories.length" class="f-help">分类加载中…</text>
+            <text v-if="!categories.length" class="f-help">{{ $t('boss.promoEdit.categoriesLoading') }}</text>
           </view>
         </view>
         <view class="f-row split">
-          <view class="f-label">仅会员参与</view>
+          <view class="f-label">{{ $t('boss.promoEdit.memberOnly') }}</view>
           <switch :checked="form.memberOnly" color="#2563EB" style="transform: scale(.8)" @change="e => form.memberOnly = e.detail.value" />
         </view>
         <view class="f-row split">
-          <view class="f-label">不与其他活动叠加<text class="f-help blk">勾选后本活动与其它优惠互斥</text></view>
+          <view class="f-label">{{ $t('boss.promoEdit.noStack') }}<text class="f-help blk">{{ $t('boss.promoEdit.noStackHelp') }}</text></view>
           <switch :checked="form.noStack" color="#2563EB" style="transform: scale(.8)" @change="e => form.noStack = e.detail.value" />
         </view>
       </view>
@@ -160,8 +160,8 @@
 
     <!-- 底部操作 -->
     <view class="foot">
-      <view class="btn ghost" :class="{ dis: saving }" @click="save(false)">存为草稿</view>
-      <view class="btn main" :class="{ dis: saving }" @click="save(true)">{{ id > 0 ? '保存修改' : '保存并启用' }}</view>
+      <view class="btn ghost" :class="{ dis: saving }" @click="save(false)">{{ $t('boss.promoEdit.draft') }}</view>
+      <view class="btn main" :class="{ dis: saving }" @click="save(true)">{{ id > 0 ? $t('boss.promoEdit.saveChanges') : $t('boss.promoEdit.saveEnable') }}</view>
     </view>
   </view>
 </template>
@@ -177,7 +177,7 @@ export default {
       saving: false,
       shopName: '',
       categories: [],
-      weekNames: ['一', '二', '三', '四', '五', '六', '日'],
+      weekNames: ['weekMon', 'weekTue', 'weekWed', 'weekThu', 'weekFri', 'weekSat', 'weekSun'],
       typeMeta: [
         { key: '满减',   icon: 'promo' },
         { key: '折扣',   icon: 'pay' },
@@ -204,9 +204,13 @@ export default {
     goBack() {
       goBackOr('/pages/boss/promos/promos')
     },
+    typeLabel(type) {
+      const keys = { 满减: 'typeFullReduction', 折扣: 'typeDiscount', 优惠券: 'typeCoupon' }
+      return keys[type] ? this.$t('boss.promoEdit.' + keys[type]) : type
+    },
     pickType(k) {
       if (this.id > 0) {
-        uni.showToast({ title: '活动类型不可更改', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.promoEdit.typeLockedToast'), icon: 'none' })
         return
       }
       this.form.ptype = k
@@ -232,8 +236,8 @@ export default {
         try {
           const d = await boss.promoList()
           const p = (d.list || []).find(x => x.id === this.id)
-          if (!p) { uni.showToast({ title: '活动不存在', icon: 'none' }); setTimeout(() => this.goBack(), 900); return }
-          this.shopName = '望京小腰 · 中关村店'
+          if (!p) { uni.showToast({ title: this.$t('boss.promoEdit.notFound'), icon: 'none' }); setTimeout(() => this.goBack(), 900); return }
+          this.shopName = p.shopName || ''
           this.form = {
             ptype: p.ptype,
             name: p.name,
@@ -259,27 +263,27 @@ export default {
       } else {
         try {
           const s = await boss.shopInfo()
-          this.shopName = (s.shop && s.shop.name) || '本店'
+          this.shopName = (s.shop && s.shop.name) || this.$t('boss.promoEdit.thisShop')
         } catch (e) { /* ignore */ }
       }
     },
     validate() {
       const f = this.form
-      if (!f.name.trim()) return '请填写活动名称'
+      if (!f.name.trim()) return this.$t('boss.promoEdit.nameRequired')
       if (f.ptype === '满减') {
         const t = parseFloat(f.threshold), o = parseFloat(f.offAmount)
-        if (!(t > 0)) return '请填写优惠门槛'
-        if (!(o > 0)) return '请填写优惠金额'
-        if (o >= t) return '优惠金额需小于门槛金额'
+        if (!(t > 0)) return this.$t('boss.promoEdit.thresholdRequired')
+        if (!(o > 0)) return this.$t('boss.promoEdit.amountRequired')
+        if (o >= t) return this.$t('boss.promoEdit.amountTooLarge')
       } else if (f.ptype === '折扣') {
         const r = parseFloat(f.discountRate)
-        if (!(r > 0 && r < 10)) return '折扣需在 0-10 之间（如 8.8）'
+        if (!(r > 0 && r < 10)) return this.$t('boss.promoEdit.discountInvalid')
       } else {
         const a = parseFloat(f.amount)
-        if (!(a > 0)) return '请填写券面金额'
+        if (!(a > 0)) return this.$t('boss.promoEdit.couponAmountRequired')
       }
-      if (!f.longTerm && f.dateStart && f.dateEnd && f.dateEnd < f.dateStart) return '结束日期不能早于开始日期'
-      if (f.timeStart && f.timeEnd && f.timeEnd <= f.timeStart) return '结束时间需晚于开始时间'
+      if (!f.longTerm && f.dateStart && f.dateEnd && f.dateEnd < f.dateStart) return this.$t('boss.promoEdit.dateInvalid')
+      if (f.timeStart && f.timeEnd && f.timeEnd <= f.timeStart) return this.$t('boss.promoEdit.timeInvalid')
       return ''
     },
     async save(enabled) {
@@ -311,10 +315,10 @@ export default {
           noStack: f.noStack,
           enabled
         })
-        uni.showToast({ title: enabled ? '已保存并启用' : '已存为草稿', icon: 'success' })
+        uni.showToast({ title: enabled ? this.$t('boss.promoEdit.savedEnabled') : this.$t('boss.promoEdit.savedDraft'), icon: 'success' })
         setTimeout(() => uni.navigateBack(), 800)
       } catch (e) {
-        uni.showToast({ title: e.message || '保存失败', icon: 'none' })
+        uni.showToast({ title: e.message || this.$t('boss.promoEdit.saveFailed'), icon: 'none' })
       }
       this.saving = false
     }

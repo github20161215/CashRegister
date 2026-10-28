@@ -5,7 +5,7 @@
       <view class="nb-btn" @click="goBack">
         <lsf-icon name="back" :size="22" />
       </view>
-      <text class="nb-title">优惠活动</text>
+      <text class="nb-title">{{ $t('boss.promos.title') }}</text>
       <view class="nb-btn add" @click="openEdit(0)">
         <lsf-icon name="plus" :size="20" />
       </view>
@@ -20,15 +20,15 @@
         :class="{ on: tab === t.key }"
         @click="tab = t.key"
       >
-        <text class="tab-name">{{ t.name }}</text>
+        <text class="tab-name">{{ $t('boss.promos.' + t.nameKey) }}</text>
         <text class="tab-n">{{ counts[t.key] || 0 }}</text>
       </view>
     </view>
 
     <!-- 活动卡片 -->
     <scroll-view scroll-y class="body">
-      <view v-if="loading && !list.length" class="empty">加载中…</view>
-      <view v-else-if="!filtered.length" class="empty">暂无{{ tabName }}的活动</view>
+      <view v-if="loading && !list.length" class="empty">{{ $t('boss.promos.loading') }}</view>
+      <view v-else-if="!filtered.length" class="empty">{{ $t('boss.promos.empty', { tab: tabName }) }}</view>
 
       <view
         v-for="p in filtered"
@@ -38,19 +38,19 @@
         @click="openEdit(p.id)"
       >
         <view class="c-top">
-          <text class="c-type" :class="'tg-' + typeKey(p.ptype)">{{ p.ptype }}活动</text>
+          <text class="c-type" :class="'tg-' + typeKey(p.ptype)">{{ $t('boss.promos.typeSuffix', { type: typeLabel(p.ptype) }) }}</text>
           <text class="c-status" :class="'st-' + statusKey(p)">{{ statusText(p) }}</text>
         </view>
         <text class="c-name">{{ p.name }}</text>
-        <text class="c-sub">{{ p.sub }}</text>
+        <text class="c-sub">{{ promoSub(p) }}</text>
         <view class="c-foot">
-          <text class="c-date">{{ p.dateText }}</text>
+          <text class="c-date">{{ promoDate(p) }}</text>
           <text class="c-stat">
-            <template v-if="p.ptype === '优惠券'">已发放 <text class="hl">{{ p.issued }}</text> 张</template>
-            <template v-else>已用 <text class="hl">{{ p.usedCount }}</text> 次<template v-if="p.benefitTotal > 0"> · 让利 <text class="hl money">¥{{ fmtMoney(p.benefitTotal) }}</text></template></template>
+            <template v-if="p.ptype === '优惠券'">{{ $t('boss.promos.issued', { count: p.issued }) }}</template>
+            <template v-else>{{ $t('boss.promos.used', { count: p.usedCount }) }}<template v-if="p.benefitTotal > 0">{{ $t('boss.promos.benefit', { amount: fmtMoney(p.benefitTotal) }) }}</template></template>
           </text>
         </view>
-        <view v-if="!p.enabled" class="c-draft">未启用</view>
+        <view v-if="!p.enabled" class="c-draft">{{ $t('boss.promos.notEnabled') }}</view>
       </view>
       <view class="pad-bottom"></view>
     </scroll-view>
@@ -66,9 +66,9 @@ export default {
   data() {
     return {
       tabMeta: [
-        { key: 'ongoing',  name: '进行中' },
-        { key: 'ended',    name: '已结束' },
-        { key: 'upcoming', name: '未开始' }
+        { key: 'ongoing', nameKey: 'ongoing' },
+        { key: 'ended', nameKey: 'ended' },
+        { key: 'upcoming', nameKey: 'upcoming' }
       ],
       tab: 'ongoing',
       counts: { ongoing: 0, ended: 0, upcoming: 0 },
@@ -80,7 +80,7 @@ export default {
   computed: {
     tabName() {
       const t = this.tabMeta.find(x => x.key === this.tab)
-      return t ? t.name : ''
+      return t ? this.$t('boss.promos.' + t.nameKey) : ''
     },
     filtered() {
       const want = { ongoing: '进行中', ended: '已结束', upcoming: '未开始' }[this.tab]
@@ -98,12 +98,45 @@ export default {
     typeKey(ptype) {
       return { 满减: 'mj', 折扣: 'zk', 优惠券: 'yhq' }[ptype] || 'mj'
     },
+    typeLabel(ptype) {
+      const keys = { 满减: 'typeFullReduction', 折扣: 'typeDiscount', 优惠券: 'typeCoupon' }
+      return keys[ptype] ? this.$t('boss.promoEdit.' + keys[ptype]) : ptype
+    },
     statusKey(p) {
       return { 进行中: 'on', 已结束: 'end', 未开始: 'wait' }[p.status] || 'end'
     },
     statusText(p) {
-      if (p.status === '进行中' && !p.enabled) return '已停用'
+      if (p.status === '进行中' && !p.enabled) return this.$t('boss.promos.stopped')
+      if (p.status === '进行中') return this.$t('boss.promos.ongoing')
+      if (p.status === '已结束') return this.$t('boss.promos.ended')
+      if (p.status === '未开始') return this.$t('boss.promos.upcoming')
       return p.status
+    },
+    promoSub(p) {
+      const parts = []
+      if (p.scopeType === '分类') {
+        parts.push(p.scopeValues && p.scopeValues.length
+          ? this.$t('boss.promos.scopeCategory', { values: p.scopeValues.join(' / ') })
+          : this.$t('boss.promos.scopeAll'))
+      } else {
+        parts.push(this.$t('boss.promos.scopeAll'))
+      }
+      if (p.timeStart && p.timeEnd) parts.push(`${p.timeStart}-${p.timeEnd}`)
+      if (p.weekDays && p.weekDays.length) {
+        const labels = ['weekMon', 'weekTue', 'weekWed', 'weekThu', 'weekFri', 'weekSat', 'weekSun']
+        parts.push(p.weekDays.map(d => this.$t('boss.promos.' + labels[d - 1])).join(' / '))
+      }
+      if (p.memberOnly) parts.push(this.$t('boss.promos.memberOnly'))
+      if (p.noStack) parts.push(this.$t('boss.promos.noStack'))
+      return parts.join(' · ')
+    },
+    promoDate(p) {
+      const from = p.dateStart || ''
+      const to = p.dateEnd || ''
+      if (from && to) return this.$t('boss.promos.dateRange', { from, to })
+      if (from) return this.$t('boss.promos.dateFrom', { date: from })
+      if (to) return this.$t('boss.promos.dateUntil', { date: to })
+      return this.$t('boss.promos.dateLong')
     },
     async load() {
       if (this.loading) return
