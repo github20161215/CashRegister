@@ -3,35 +3,35 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>聚合外卖</title>
+    <title data-i18n="cashier.takeout.title">聚合外卖</title>
     <link rel="stylesheet" href="takeout.css">
 </head>
 <body>
     <!-- 顶部 -->
     <header class="topbar">
         <div class="topbar-left">
-            <button class="btn-back" onclick="goBack()">←</button>
-            <span class="page-title">聚合外卖</span>
-            <span class="summary">待接单 <b id="sumPending">3</b> · 进行中 <b id="sumProgress">5</b> · 今日 <b id="sumToday">68</b> 单</span>
+            <button class="btn-back" onclick="goBack()" data-i18n-title="cashier.products.back">←</button>
+            <span class="page-title" data-i18n="cashier.takeout.title">聚合外卖</span>
+            <span class="summary" id="takeoutSummary">待接单 <b id="sumPending">3</b> · 进行中 <b id="sumProgress">5</b> · 今日 <b id="sumToday">68</b> 单</span>
         </div>
         <div class="top-actions">
-            <button class="btn-warn">🔔 新单提示音 已开启</button>
-            <button class="btn-primary" onclick="acceptAll()">一键接单</button>
+            <button class="btn-warn">🔔 <span data-i18n="cashier.takeout.soundOn">新单提示音 已开启</span></button>
+            <button class="btn-primary" onclick="acceptAll()" data-i18n="cashier.takeout.acceptAll">一键接单</button>
         </div>
     </header>
 
     <!-- 筛选栏 -->
     <div class="filter-bar">
         <div class="platform-tabs" id="platformTabs">
-            <button class="tab active" data-platform="全部">全部平台 <span id="countAll">68</span></button>
-            <button class="tab" data-platform="美团">美团 <span id="countMt">32</span></button>
-            <button class="tab" data-platform="饿了么">饿了么 <span id="countEle">18</span></button>
-            <button class="tab" data-platform="京东">京东 <span id="countJd">12</span></button>
-            <button class="tab" data-platform="抖音">抖音 <span id="countDy">6</span></button>
+            <button class="tab active" data-platform="全部"><span data-i18n="cashier.takeout.allPlatforms">全部平台</span> <span class="tab-count" id="countAll">68</span></button>
+            <button class="tab" data-platform="美团">美团 <span class="tab-count" id="countMt">32</span></button>
+            <button class="tab" data-platform="饿了么">饿了么 <span class="tab-count" id="countEle">18</span></button>
+            <button class="tab" data-platform="京东">京东 <span class="tab-count" id="countJd">12</span></button>
+            <button class="tab" data-platform="抖音">抖音 <span class="tab-count" id="countDy">6</span></button>
         </div>
         <div class="filter-right">
-            <input type="text" id="searchInput" placeholder="搜索订单号">
-            <button class="btn-ghost" onclick="refresh()">↻ 刷新</button>
+            <input type="text" id="searchInput" placeholder="搜索订单号" data-i18n-placeholder="cashier.takeout.searchPlaceholder">
+            <button class="btn-ghost" onclick="refresh()">↻ <span data-i18n="cashier.takeout.refresh">刷新</span></button>
         </div>
     </div>
 
