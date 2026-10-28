@@ -31,6 +31,27 @@
     function $(id) { return document.getElementById(id); }
     function money(n) { return (Number(n) || 0).toFixed(2); }
     function esc(s) { return App.escapeHtml(String(s == null ? '' : s)); }
+    function T(key, params, fallback) { return App.t(key, params, fallback); }
+    function statusLabel(status) {
+        var map = {
+            '在售': 'statusOnSale',
+            '临时价': 'statusTemp',
+            '即将售罄': 'statusLow',
+            '已沽清': 'statusSoldOut',
+            '已停售': 'statusOff'
+        };
+        return map[status] ? T('cashier.products.' + map[status], null, status) : status;
+    }
+    function taxNameLabel(name) {
+        var map = {
+            '免税': 'taxFree',
+            '小规模征收率': 'taxSmall',
+            '餐饮服务费': 'taxCatering',
+            '农产品销售': 'taxProduce',
+            '货物销售': 'taxGoods'
+        };
+        return map[name] ? T('cashier.products.' + map[name], null, name) : name;
+    }
 
     // ===================== 数据加载 =====================
     function load(page) {
@@ -45,7 +66,7 @@
     function onProductPageResult(d) {
         state.loading = false;
         if (!d || !d.success) {
-            App.toast((d && d.message) || '加载商品失败', 'error');
+            App.toast((d && d.message) || T('cashier.products.loadFailed', null, '加载商品失败'), 'error');
             return;
         }
         var data = d.data || {};
@@ -78,10 +99,10 @@
         var html = tabs.map(function (c) {
             var on = c.name === state.category ? ' active' : '';
             return '<button class="cat-tab' + on + '" data-cat="' + esc(c.name) + '">' +
-                esc(c.name) + ' ' + c.count + '</button>';
+                esc(c.name === '全部' ? T('cashier.products.all', null, '全部') : c.name) + ' ' + c.count + '</button>';
         }).join('');
         html += '<button class="cat-tab' + (state.category === '停售' ? ' active' : '') +
-            '" data-cat="停售">停售 ' + state.stats.offSale + '</button>';
+            '" data-cat="停售">' + T('cashier.products.offSale', null, '停售') + ' ' + state.stats.offSale + '</button>';
         $('categoryTabs').innerHTML = html;
         Array.prototype.forEach.call($('categoryTabs').querySelectorAll('.cat-tab'), function (b) {
             b.onclick = function () {
@@ -100,13 +121,14 @@
             '已沽清': 'st-out',
             '已停售': 'st-off'
         };
-        return '<span class="status-badge ' + (map[st] || 'st-on') + '">' + esc(st) + '</span>';
+        return '<span class="status-badge ' + (map[st] || 'st-on') + '">' + esc(statusLabel(st)) + '</span>';
     }
 
     function renderTable() {
         var tbody = $('productTableBody');
         if (!state.list.length) {
-            tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">暂无商品</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">' +
+                T('cashier.products.noProducts', null, '暂无商品') + '</td></tr>';
             return;
         }
         tbody.innerHTML = state.list.map(function (p) {
@@ -116,27 +138,33 @@
                 ? '<img class="p-thumb" src="' + esc(App.imgUrl(p.image)) + '" alt="">'
                 : '<span class="p-dot"></span>';
             var tag = '';
-            if (p.tag === '招牌') tag = '<span class="tag-badge tag-sign">招牌</span>';
-            else if (p.tag === '新品') tag = '<span class="tag-badge tag-new">新品</span>';
+            if (p.tag === '招牌') tag = '<span class="tag-badge tag-sign">' +
+                T('cashier.products.tagSignatureShort', null, '招牌') + '</span>';
+            else if (p.tag === '新品') tag = '<span class="tag-badge tag-new">' +
+                T('cashier.products.tagNewShort', null, '新品') + '</span>';
             else if (p.tag) tag = '<span class="tag-badge tag-new">' + esc(p.tag) + '</span>';
 
             var subBits = [];
-            if (p.code) subBits.push('编号 ' + p.code);
-            if (p.spec) subBits.push('规格：' + p.spec);
-            else if (p.status === '已沽清') subBits.push('今日已沽清');
-            else if (p.status === '已停售') subBits.push('暂停销售');
+            if (p.code) subBits.push(T('cashier.products.codeLabel', { code: p.code }, '编号 ' + p.code));
+            if (p.spec) subBits.push(T('cashier.products.specLabel', { spec: p.spec }, '规格：' + p.spec));
+            else if (p.status === '已沽清') subBits.push(T('cashier.products.soldOutToday', null, '今日已沽清'));
+            else if (p.status === '已停售') subBits.push(T('cashier.products.suspended', null, '暂停销售'));
             var sub = subBits.join(' · ');
 
             // 售价列：临时价显示现价 + 划线原价；有会员价附小字
             var priceHtml;
             if (p.status === '临时价' && p.origPrice != null) {
                 priceHtml = '<span class="price-temp">¥' + money(p.price) + '</span>' +
-                    '<span class="price-orig">原价¥' + money(p.origPrice) + '</span>';
+                    '<span class="price-orig">' +
+                    T('cashier.products.tempOrigPrice', { amount: '¥' + money(p.origPrice) }, '原价¥' + money(p.origPrice)) +
+                    '</span>';
             } else {
                 priceHtml = '<span class="price-main">¥' + money(p.price) + '</span>';
             }
             if (p.memberPrice != null) {
-                priceHtml += '<div class="price-member">会员 ¥' + money(p.memberPrice) + '</div>';
+                priceHtml += '<div class="price-member">' +
+                    T('cashier.products.memberPriceDisplay', { amount: '¥' + money(p.memberPrice) }, '会员 ¥' + money(p.memberPrice)) +
+                    '</div>';
             }
 
             // 库存列：启用库存的按预警值标红，否则 0 / ≤5 红色
@@ -146,21 +174,29 @@
                 : String(p.stockQty);
 
             // 操作列
-            var ops = '<span class="action-link" onclick="openDishForm(' + p.id + ')">详情</span>' +
-                '<span class="action-link" onclick="openPriceModal(' + p.id + ')">改价</span>';
+            var ops = '<span class="action-link" onclick="openDishForm(' + p.id + ')">' +
+                T('cashier.products.detail', null, '详情') + '</span>' +
+                '<span class="action-link" onclick="openPriceModal(' + p.id + ')">' +
+                T('cashier.products.changePrice', null, '改价') + '</span>';
             if (p.status === '已停售') {
-                ops += '<span class="action-link" onclick="toggleProduct(' + p.id + ',false)">恢复在售</span>';
+                ops += '<span class="action-link" onclick="toggleProduct(' + p.id + ',false)">' +
+                    T('cashier.products.restoreSale', null, '恢复在售') + '</span>';
             } else if (p.status === '已沽清') {
-                ops += '<span class="action-link" onclick="openStockModal(' + p.id + ')">补货</span>';
+                ops += '<span class="action-link" onclick="openStockModal(' + p.id + ')">' +
+                    T('cashier.products.restock', null, '补货') + '</span>';
             } else {
-                ops += '<span class="action-link" onclick="openStockModal(' + p.id + ')">改库存</span>';
+                ops += '<span class="action-link" onclick="openStockModal(' + p.id + ')">' +
+                    T('cashier.products.editStock', null, '改库存') + '</span>';
             }
             if (p.status === '临时价') {
-                ops += '<span class="action-link ok" onclick="confirmPrice(' + p.id + ')">转正式价</span>';
+                ops += '<span class="action-link ok" onclick="confirmPrice(' + p.id + ')">' +
+                    T('cashier.products.makePermanent', null, '转正式价') + '</span>';
             }
 
             return '<tr>' +
-                '<td class="col-name"><div class="product-name" title="点击编辑" onclick="openDishForm(' + p.id + ')">' +
+                '<td class="col-name"><div class="product-name" title="' +
+                esc(T('cashier.products.clickToEdit', null, '点击编辑')) +
+                '" onclick="openDishForm(' + p.id + ')">' +
                 thumb + esc(p.name) + tag + '</div>' +
                 (sub ? '<div class="product-spec">' + esc(sub) + '</div>' : '') + '</td>' +
                 '<td>' + esc(p.category) + '</td>' +
@@ -186,7 +222,12 @@
 
     function renderPageBar() {
         var pages = pageCount();
-        var html = '<span class="page-info">共 ' + state.total + ' 条 · 第 ' + state.page + '/' + pages + ' 页</span>' +
+        var html = '<span class="page-info">' +
+            esc(T('cashier.products.pageInfo', {
+                total: state.total,
+                page: state.page,
+                pages: pages
+            }, '共 ' + state.total + ' 条 · 第 ' + state.page + '/' + pages + ' 页')) + '</span>' +
             '<div class="page-btns">';
         html += '<button class="pg-btn"' + (state.page <= 1 ? ' disabled' : '') + ' onclick="goPage(' + (state.page - 1) + ')">‹</button>';
         var nums = pageNumbers(state.page, pages);
@@ -238,7 +279,7 @@
 
     function renderTaxOptions() {
         $('dishTax').innerHTML = TAX_PRESETS.map(function (t) {
-            return '<option value="' + t.r + '">' + t.r + '% · ' + t.n + '</option>';
+            return '<option value="' + t.r + '">' + t.r + '% · ' + esc(taxNameLabel(t.n)) + '</option>';
         }).join('');
     }
 
@@ -256,7 +297,9 @@
     function openDishForm(id) {
         state.dishId = id || 0;
         var p = id ? findRow(id) : null;
-        $('dishTitle').textContent = id ? '修改菜品' : '新建菜品';
+        $('dishTitle').textContent = id
+            ? T('cashier.products.editDishTitle', null, '修改菜品')
+            : T('cashier.products.newDishTitle', null, '新建菜品');
         renderTaxOptions();
 
         // 分类下拉
@@ -284,13 +327,18 @@
         state.dishImage = p ? (p.image || '') : '';
         state.dishImageDirty = false;
         renderDishImage();
-        $('dishTip').textContent = id ? '改价请在列表点「改价」，保留原价便于恢复。' : '';
+        $('dishTip').textContent = id
+            ? T('cashier.products.editTip', null, '改价请在列表点「改价」，保留原价便于恢复。')
+            : '';
         $('dishOverlay').hidden = false;
         setTimeout(function () { $('dishName').focus(); }, 50);
     }
 
     function closeDishForm() {
-        if (state.dishUploading) { App.toast('图片正在上传，请稍候', 'warn'); return; }
+        if (state.dishUploading) {
+            App.toast(T('cashier.products.uploadBusy', null, '图片正在上传，请稍候'), 'warn');
+            return;
+        }
         $('dishOverlay').hidden = true;
     }
 
@@ -312,7 +360,7 @@
 
     function removeDishImage() {
         if (!state.dishImage && !(state.dishId && findRow(state.dishId) && findRow(state.dishId).image)) {
-            App.toast('该菜品还没有图片', 'warn');
+            App.toast(T('cashier.products.imageMissing', null, '该菜品还没有图片'), 'warn');
             return;
         }
         state.dishImage = '';
@@ -323,18 +371,21 @@
     function onDishFileChosen(file) {
         if (!file) return;
         if (!/^image\/(jpeg|png)$/.test(file.type)) {
-            App.toast('仅支持 JPG / PNG 图片', 'warn');
+            App.toast(T('cashier.products.imageType', null, '仅支持 JPG / PNG 图片'), 'warn');
             return;
         }
         if (file.size > 2 * 1024 * 1024) {
-            App.toast('图片不能超过 2MB，请压缩后再传', 'warn');
+            App.toast(T('cashier.products.imageSize', null, '图片不能超过 2MB，请压缩后再传'), 'warn');
             return;
         }
         var reader = new FileReader();
         reader.onload = function () {
             var dataUrl = String(reader.result || '');
             var idx = dataUrl.indexOf('base64,');
-            if (idx < 0) { App.toast('图片读取失败', 'error'); return; }
+            if (idx < 0) {
+                App.toast(T('cashier.products.imageReadFailed', null, '图片读取失败'), 'error');
+                return;
+            }
             var b64 = dataUrl.substring(idx + 7);
             var ext = file.type === 'image/png' ? 'png' : 'jpg';
             state.dishUploading = true;
@@ -346,13 +397,13 @@
     function onProductImageResult(d) {
         state.dishUploading = false;
         if (!d || !d.success) {
-            App.toast((d && d.message) || '图片上传失败', 'error');
+            App.toast((d && d.message) || T('cashier.products.imageUploadFailed', null, '图片上传失败'), 'error');
             return;
         }
         state.dishImage = d.url || '';
         state.dishImageDirty = true;
         renderDishImage();
-        App.toast('图片已上传', 'success');
+        App.toast(T('cashier.products.imageUploaded', null, '图片已上传'), 'success');
     }
 
     function saveDish() {
@@ -367,16 +418,28 @@
         var taxName = '餐饮服务费';
         TAX_PRESETS.forEach(function (t) { if (t.r === taxRate) taxName = t.n; });
 
-        if (!name) { App.toast('请填写菜品名称', 'warn'); return; }
-        if (!category) { App.toast('请选择所属分类', 'warn'); return; }
-        if (isNaN(price) || price <= 0) { App.toast('请填写正确的售价', 'warn'); return; }
-        if (isNaN(stock) || stock < 0) { App.toast('请填写正确的库存', 'warn'); return; }
+        if (!name) {
+            App.toast(T('cashier.products.dishNameRequired', null, '请填写菜品名称'), 'warn');
+            return;
+        }
+        if (!category) {
+            App.toast(T('cashier.products.categoryRequiredToast', null, '请选择所属分类'), 'warn');
+            return;
+        }
+        if (isNaN(price) || price <= 0) {
+            App.toast(T('cashier.products.priceRequired', null, '请填写正确的售价'), 'warn');
+            return;
+        }
+        if (isNaN(stock) || stock < 0) {
+            App.toast(T('cashier.products.stockRequired', null, '请填写正确的库存'), 'warn');
+            return;
+        }
         if (memberPrice != null && (isNaN(memberPrice) || memberPrice < 0)) {
-            App.toast('会员价不能为负数', 'warn');
+            App.toast(T('cashier.products.memberPriceNegative', null, '会员价不能为负数'), 'warn');
             return;
         }
         if (memberPrice != null && memberPrice > price) {
-            App.toast('会员价不能高于售价', 'warn');
+            App.toast(T('cashier.products.memberPriceTooHigh', null, '会员价不能高于售价'), 'warn');
             return;
         }
 
@@ -410,10 +473,10 @@
         state.busy = false;
         $('dishSaveBtn').disabled = false;
         if (!d || !d.success) {
-            App.toast((d && d.message) || '保存失败', 'error', 3000);
+            App.toast((d && d.message) || T('cashier.products.saveFailed', null, '保存失败'), 'error', 3000);
             return;
         }
-        App.toast(d.message || '已保存', 'success');
+        App.toast(d.message || T('cashier.products.saved', null, '已保存'), 'success');
         $('dishOverlay').hidden = true;
         reload();
     }
@@ -424,8 +487,12 @@
         if (!p) return;
         state.priceId = id;
         state.priceRow = p;
-        $('priceCurInfo').innerHTML = esc(p.name) + '　当前售价 <b>¥' + money(p.price) + '</b>' +
-            (p.origPrice != null && p.status === '临时价' ? '　<span class="muted">原价 ¥' + money(p.origPrice) + '</span>' : '');
+        $('priceCurInfo').innerHTML = esc(p.name) + '　' +
+            T('cashier.products.currentPrice', null, '当前售价') + ' <b>¥' + money(p.price) + '</b>' +
+            (p.origPrice != null && p.status === '临时价'
+                ? '　<span class="muted">' + T('cashier.products.originalPrice', null, '原价') +
+                    ' ¥' + money(p.origPrice) + '</span>'
+                : '');
         $('priceInput').value = p.price;
         var isTemp = (p.origPrice != null && p.status === '临时价');
         $('priceRestoreBtn').hidden = !isTemp;
@@ -437,7 +504,10 @@
     function submitPrice() {
         if (state.busy) return;
         var price = parseFloat($('priceInput').value);
-        if (isNaN(price) || price <= 0) { App.toast('请输入正确的售价', 'warn'); return; }
+        if (isNaN(price) || price <= 0) {
+            App.toast(T('cashier.products.priceInvalid', null, '请输入正确的售价'), 'warn');
+            return;
+        }
         state.busy = true;
         App.post({
             action: 'productPrice',
@@ -460,11 +530,15 @@
         var p = findRow(pid);
         if (!p) return;
         if (p.origPrice == null || p.status !== '临时价') {
-            App.toast('该商品不是临时价', 'warn');
+            App.toast(T('cashier.products.notTempPrice', null, '该商品不是临时价'), 'warn');
             return;
         }
-        var msg = '把「' + p.name + '」的当前售价 ¥' + money(p.price) +
-            ' 转为正式价？\n原价 ¥' + money(p.origPrice) + ' 将不再保留，不能再「恢复原价」。';
+        var msg = T('cashier.products.confirmPermanent', {
+            name: p.name,
+            price: '¥' + money(p.price),
+            original: '¥' + money(p.origPrice)
+        }, '把「' + p.name + '」的当前售价 ¥' + money(p.price) +
+            ' 转为正式价？\n原价 ¥' + money(p.origPrice) + ' 将不再保留，不能再「恢复原价」。');
         if (!App.confirm(msg)) return;
         if (state.busy) return;
         state.busy = true;
@@ -477,7 +551,8 @@
         if (!p) return;
         state.stockId = id;
         state.stockRow = p;
-        $('stockCurInfo').innerHTML = esc(p.name) + '　当前库存 <b>' + p.stockQty + '</b>';
+        $('stockCurInfo').innerHTML = esc(p.name) + '　' +
+            T('cashier.products.currentStock', null, '当前库存') + ' <b>' + p.stockQty + '</b>';
         $('stockInput').value = p.stockQty;
         $('stockOverlay').hidden = false;
         setTimeout(function () { $('stockInput').select(); }, 50);
@@ -492,7 +567,10 @@
     function submitStock() {
         if (state.busy) return;
         var stock = parseFloat($('stockInput').value);
-        if (isNaN(stock) || stock < 0) { App.toast('请输入正确的库存', 'warn'); return; }
+        if (isNaN(stock) || stock < 0) {
+            App.toast(T('cashier.products.stockInvalid', null, '请输入正确的库存'), 'warn');
+            return;
+        }
         state.busy = true;
         App.post({ action: 'productStock', data: { id: state.stockId, stock: Math.round(stock * 100) / 100 } });
     }
@@ -501,7 +579,11 @@
     function toggleProduct(id, soldout) {
         var p = findRow(id);
         if (!p) return;
-        var msg = soldout ? '确定停售「' + p.name + '」吗？点餐端将立即不可点。' : '确定恢复「' + p.name + '」在售吗？';
+        var msg = soldout
+            ? T('cashier.products.confirmSuspend', { name: p.name },
+                '确定停售「' + p.name + '」吗？点餐端将立即不可点。')
+            : T('cashier.products.confirmRestore', { name: p.name },
+                '确定恢复「' + p.name + '」在售吗？');
         if (!App.confirm(msg)) return;
         if (state.busy) return;
         state.busy = true;
@@ -510,9 +592,11 @@
 
     // ===================== 批量改价 =====================
     function openBatchModal() {
-        $('batchCategory').innerHTML = '<option value="全部">全部分类（在售）</option>' +
+        $('batchCategory').innerHTML = '<option value="全部">' +
+            T('cashier.products.allCategories', null, '全部分类（在售）') + '</option>' +
             state.categories.map(function (c) {
-                return '<option value="' + esc(c.name) + '">' + esc(c.name) + '（在售）</option>';
+                return '<option value="' + esc(c.name) + '">' +
+                    esc(T('cashier.products.categoryOnSale', { category: c.name }, c.name + '（在售）')) + '</option>';
             }).join('');
         $('batchValue').value = '';
         $('batchPermanent').checked = false;
@@ -522,12 +606,29 @@
     function submitBatch() {
         if (state.busy) return;
         var value = parseFloat($('batchValue').value);
-        if (isNaN(value) || value === 0) { App.toast('请输入调整幅度（可为负数）', 'warn'); return; }
+        if (isNaN(value) || value === 0) {
+            App.toast(T('cashier.products.batchValueRequired', null, '请输入调整幅度（可为负数）'), 'warn');
+            return;
+        }
         var cat = $('batchCategory').value;
-        var unit = state.batchMode === 'percent' ? '%' : ' 元';
-        var perm = $('batchPermanent').checked ? '（直接作为正式价）' : '（记为临时价，可恢复原价）';
-        if (!App.confirm('确定把「' + cat + '」的在售商品统一' +
-            (value > 0 ? '上调 ' + value : '下调 ' + Math.abs(value)) + unit + perm + '吗？')) return;
+        var unit = state.batchMode === 'percent'
+            ? '%'
+            : T('cashier.products.currencySuffix', null, ' 元');
+        var perm = $('batchPermanent').checked
+            ? T('cashier.products.permanentMode', null, '（直接作为正式价）')
+            : T('cashier.products.temporaryMode', null, '（记为临时价，可恢复原价）');
+        var action = value > 0
+            ? T('cashier.products.increase', null, '上调')
+            : T('cashier.products.decrease', null, '下调');
+        var catLabel = cat === '全部' ? T('cashier.products.all', null, '全部') : cat;
+        if (!App.confirm(T('cashier.products.batchConfirm', {
+            category: catLabel,
+            action: action,
+            value: Math.abs(value),
+            unit: unit,
+            mode: perm
+        }, '确定把「' + catLabel + '」的在售商品统一' + (value > 0 ? '上调 ' : '下调 ') +
+            Math.abs(value) + unit + perm + '吗？'))) return;
         state.busy = true;
         App.post({
             action: 'productBatchPrice',
@@ -544,27 +645,35 @@
 
     function renderCatList() {
         if (!state.categories.length) {
-            $('catList').innerHTML = '<div class="cat-empty">暂无分类</div>';
+            $('catList').innerHTML = '<div class="cat-empty">' +
+                T('cashier.products.categoryEmpty', null, '暂无分类') + '</div>';
             return;
         }
         $('catList').innerHTML = state.categories.map(function (c) {
             return '<div class="cat-row"><span class="cat-name">' + esc(c.name) + '</span>' +
-                '<span class="cat-count">' + c.count + ' 个商品</span>' +
-                '<span class="action-link" onclick="renameCategory(\'' + esc(c.name) + '\')">重命名</span>' +
-                '<span class="action-link danger" onclick="deleteCategory(\'' + esc(c.name) + '\')">删除</span></div>';
+                '<span class="cat-count">' + esc(T('cashier.products.categoryCount', { count: c.count },
+                    c.count + ' 个商品')) + '</span>' +
+                '<span class="action-link" onclick="renameCategory(\'' + esc(c.name) + '\')">' +
+                    T('cashier.products.rename', null, '重命名') + '</span>' +
+                '<span class="action-link danger" onclick="deleteCategory(\'' + esc(c.name) + '\')">' +
+                    T('cashier.products.delete', null, '删除') + '</span></div>';
         }).join('');
     }
 
     function addCategory() {
         if (state.busy) return;
         var name = $('catNewName').value.trim();
-        if (!name) { App.toast('请填写分类名称', 'warn'); return; }
+        if (!name) {
+            App.toast(T('cashier.products.categoryNameRequired', null, '请填写分类名称'), 'warn');
+            return;
+        }
         state.busy = true;
         App.post({ action: 'categoryAdd', data: { name: name } });
     }
 
     function renameCategory(from) {
-        var to = window.prompt('将「' + from + '」重命名为：', from);
+        var to = window.prompt(T('cashier.products.renamePrompt', { from: from },
+            '将「' + from + '」重命名为：'), from);
         if (to === null) return;
         to = to.trim();
         if (!to || to === from) return;
@@ -574,7 +683,8 @@
     }
 
     function deleteCategory(name) {
-        if (!App.confirm('确定删除分类「' + name + '」吗？（仅当分类下没有商品时可删）')) return;
+        if (!App.confirm(T('cashier.products.deleteCategoryConfirm', { name: name },
+            '确定删除分类「' + name + '」吗？（仅当分类下没有商品时可删）'))) return;
         if (state.busy) return;
         state.busy = true;
         App.post({ action: 'categoryDelete', data: { name: name } });
@@ -584,10 +694,10 @@
     function onActionResult(d, op) {
         state.busy = false;
         if (!d || !d.success) {
-            App.toast((d && d.message) || '操作失败', 'error', 3000);
+            App.toast((d && d.message) || T('cashier.products.operationFailed', null, '操作失败'), 'error', 3000);
             return;
         }
-        App.toast(d.message || '操作成功', 'success');
+        App.toast(d.message || T('cashier.products.operationSuccess', null, '操作成功'), 'success');
         if (op === 'price') $('priceOverlay').hidden = true;
         if (op === 'stock') $('stockOverlay').hidden = true;
         if (op === 'batch') $('batchOverlay').hidden = true;
@@ -604,7 +714,7 @@
     // ===================== 其它 =====================
     function openCombo() { App.navTo('combo'); }
     function syncCloud() {
-        App.toast('已同步云端最新数据', 'success');
+        App.toast(T('cashier.products.synced', null, '已同步云端最新数据'), 'success');
         load(1);
     }
     function goBack() { App.back(); }
