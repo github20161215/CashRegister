@@ -17,9 +17,14 @@ namespace CashRegister
         /// </summary>
         public static PrintAgent Start(Func<ApiClient> clientProvider)
         {
+            int timeoutSeconds = 10;
+            string? configured = Environment.GetEnvironmentVariable("LSF_PRINT_TCP_TIMEOUT_SECONDS");
+            if (int.TryParse(configured, out int parsed) && parsed >= 1 && parsed <= 60) {
+                timeoutSeconds = parsed;
+            }
             var agent = new PrintAgent(
                 new ApiClientPrintApi(() => clientProvider()),
-                new TcpPrintTransport(),
+                new TcpPrintTransport(timeoutSeconds),
                 FilePrintLedgerStore.Instance);
             agent.StartTimer();
             return agent;

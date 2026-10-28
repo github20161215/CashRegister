@@ -61,12 +61,12 @@ namespace CashRegister
         public PrintPrinterMissingException(string message) : base(message) { }
     }
 
-    /// <summary>TCP RAW 9100 透传（生产实现）：连接超时 3 秒，期间失败归为连接阶段</summary>
+    /// <summary>TCP RAW 9100 透传（生产实现）：连接超时可配置，默认 10 秒</summary>
     public sealed class TcpPrintTransport : IPrintTransport
     {
         private readonly int _timeoutSeconds;
 
-        public TcpPrintTransport(int timeoutSeconds = 3)
+        public TcpPrintTransport(int timeoutSeconds = 10)
         {
             _timeoutSeconds = Math.Max(1, timeoutSeconds);
         }

@@ -1792,7 +1792,10 @@ trait TblgoodsPrinterTrait
 		$body = $this->printerTestBody($shopName, $p, $addr[0] . ':' . $addr[1]);
 		$err  = '';
 		$isCloud = $this->printModeIsCloud($shop);
-		if (!$this->dispatchNetPrint($shop, 'test', (string)$p['name'], $id, $addr[0], $addr[1], $this->buildEscPosReceipt($body), $err)) {
+		if (!$this->dispatchNetPrint(
+			$shop, 'test', (string)$p['name'], $id, $addr[0], $addr[1],
+			$this->buildEscPosReceipt($body), $err, 1, $this->machineCode()
+		)) {
 			if (!$isCloud) {
 				$db->createCommand(
 					"UPDATE tbl_printers SET status='离线', status_detail=:d, last_check_at=:n WHERE id=:i",

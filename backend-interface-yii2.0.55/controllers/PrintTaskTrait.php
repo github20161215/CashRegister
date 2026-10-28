@@ -95,7 +95,7 @@ trait PrintTaskTrait
 	 * @return bool true=入队/重置成功（不代表已出纸）
 	 */
 	private function enqueueNetPrint($shopCode, $docType, $ref, $printerId, $ip, $port, $bytes, $copies = 1,
-		$resetTaskId = 0, $lastError = '')
+		$resetTaskId = 0, $lastError = '', $targetAgentId = '')
 	{
 		try {
 			if ((int)$resetTaskId > 0) {
@@ -106,11 +106,12 @@ trait PrintTaskTrait
 					        claimed_by = '', claimed_at = NULL, lease_until = NULL,
 					        exec_state = 'none',
 					        target_ip = :ip, target_port = :port, payload = :payload, copies = :copies,
-					        last_error = :err
+					        target_agent_id = :target_agent, last_error = :err
 					      WHERE id = :id AND status NOT IN ('uncertain', 'done')",
 					[
 						':ip' => (string)$ip, ':port' => (int)$port,
 						':payload' => base64_encode($bytes), ':copies' => max(1, (int)$copies),
+						':target_agent' => mb_substr((string)$targetAgentId, 0, 64),
 						':err' => mb_substr((string)$lastError, 0, 250),
 						':id' => (int)$resetTaskId,
 					])->execute();
@@ -134,6 +135,7 @@ trait PrintTaskTrait
 				'target_ip'   => (string)$ip,
 				'target_port' => (int)$port,
 				'local_name'  => '',
+				'target_agent_id' => mb_substr((string)$targetAgentId, 0, 64),
 				'payload'     => base64_encode($bytes),
 				'copies'      => max(1, (int)$copies),
 				'status'      => 'pending',
@@ -210,7 +212,7 @@ trait PrintTaskTrait
 				          (status = 'pending'
 				           AND (next_try_at IS NULL OR next_try_at <= :n)
 				           {$excludeDirect}
-				           AND (route <> 'local' OR target_agent_id IN ('', :mc)))
+				           AND target_agent_id IN ('', :mc))
 				          OR
 				          (status = 'claimed' AND lease_until < :n
 				           AND claimed_by = :mc AND exec_state <> 'intent')
@@ -856,12 +858,16 @@ trait PrintTaskTrait
 	 * @param string $err       [out] 失败原因
 	 * @return bool direct=true=已出纸；cloud=true=已入队
 	 */
-	private function dispatchNetPrint($shopCode, $docType, $ref, $printerId, $ip, $port, $bytes, &$err = '', $copies = 1)
+	private function dispatchNetPrint($shopCode, $docType, $ref, $printerId, $ip, $port, $bytes,
+		&$err = '', $copies = 1, $targetAgentId = '')
 	{
 		$err = '';
 		$copies = max(1, min(5, (int)$copies));
 		if ($this->printModeIsCloud($shopCode)) {
-			$ok = $this->enqueueNetPrint($shopCode, $docType, $ref, $printerId, $ip, $port, $bytes, $copies);
+			$ok = $this->enqueueNetPrint(
+				$shopCode, $docType, $ref, $printerId, $ip, $port, $bytes, $copies,
+				0, '', $targetAgentId
+			);
 			if (!$ok) $err = '打印任务入队失败';
 			return $ok;
 		}
