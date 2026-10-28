@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="..\..\CashRegister\Localization.cs" Link="Localization.cs" />
     <Compile Include="..\..\CashRegister\Dtos.cs" Link="Dtos.cs" />
     <Compile Include="..\..\CashRegister\PrintLedger.cs" Link="PrintLedger.cs" />
     <Compile Include="..\..\CashRegister\PrintPayloadGuard.cs" Link="PrintPayloadGuard.cs" />
@@ -33,6 +34,18 @@
     <Compile Include="..\..\CashRegister\ApiClient.cs" Link="ApiClient.cs" />
     <!-- 生产装配层 ApiClientPrintApi（Start 只做装配，不启动计时器前无副作用） -->
     <Compile Include="..\..\CashRegister\PrintAgent.Start.cs" Link="PrintAgent.Start.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\CashRegister\UiStrings.resx"
+                      Link="UiStrings.resx"
+                      LogicalName="CashRegister.UiStrings.resources" />
+    <EmbeddedResource Include="..\..\CashRegister\UiStrings.en-US.resx"
+                      Link="UiStrings.en-US.resx"
+                      LogicalName="CashRegister.UiStrings.en-US.resources" />
+    <EmbeddedResource Include="..\..\CashRegister\UiStrings.zh-TW.resx"
+                      Link="UiStrings.zh-TW.resx"
+                      LogicalName="CashRegister.UiStrings.zh-TW.resources" />
   </ItemGroup>
 
 </Project>

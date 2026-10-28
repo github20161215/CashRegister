@@ -30,6 +30,39 @@
     const App = W.App = W.App || {};
     App.isWebView = isWebView;
 
+    // ===================== 界面语言 =====================
+    // 原生宿主在页面脚本执行前注入 __LSF_LOCALE__。浏览器调试时沿用本地选择。
+    const LOCALE_CODES = new Set([
+        'zh-CN', 'zh-TW', 'en-US', 'es-ES', 'ja-JP', 'ko-KR', 'th-TH',
+        'vi-VN', 'ms-MY', 'id-ID', 'ar-SA', 'de-DE', 'fr-FR', 'pt-BR',
+        'it-IT', 'tr-TR', 'ug-CN', 'ru-RU', 'lo-LA', 'km-KH', 'my-MM',
+        'fil-PH', 'bo-CN'
+    ]);
+    App.getLocale = function () {
+        if (W.__LSF_LOCALE__) return String(W.__LSF_LOCALE__);
+        try { return W.localStorage.getItem('lsf_locale') || 'zh-CN'; }
+        catch (e) { return 'zh-CN'; }
+    };
+    App.applyLocale = function (code) {
+        var direction = /^(ar-SA|ug-CN)$/i.test(code) ? 'rtl' : 'ltr';
+        if (W.document && W.document.documentElement) {
+            W.document.documentElement.lang = code;
+            W.document.documentElement.dir = direction;
+        }
+        return direction;
+    };
+    App.setLocale = function (code) {
+        code = String(code || '').trim();
+        if (!LOCALE_CODES.has(code)) return false;
+        W.__LSF_LOCALE__ = code;
+        try { W.localStorage.setItem('lsf_locale', code); }
+        catch (e) { /* storage may be unavailable */ }
+        App.applyLocale(code);
+        App.post({ action: 'setLocale', data: { locale: code } });
+        return true;
+    };
+    App.applyLocale(App.getLocale());
+
     // ===================== WebView2 消息通道 =====================
     /**
      * 向 C# 宿主发送消息（浏览器调试模式只打印日志，不报错）

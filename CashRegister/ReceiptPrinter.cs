@@ -35,7 +35,7 @@ namespace CashRegister
             var printers = CashDrawer.InstalledPrinters();
             string? name = CashDrawer.Resolve(printers);
             if (string.IsNullOrWhiteSpace(name))
-                throw new InvalidOperationException("未检测到小票打印机，请先安装小票机驱动并添加到系统打印机");
+                throw new InvalidOperationException(L.T("NoReceiptPrinter"));
 
             PrintTo(name!, r);
             return name!;
@@ -45,12 +45,12 @@ namespace CashRegister
         public static void PrintTo(string printerName, ReceiptDto r)
         {
             if (string.IsNullOrWhiteSpace(printerName))
-                throw new InvalidOperationException("未指定打印机");
+                throw new InvalidOperationException(L.T("NoPrinterSpecified"));
 
             using var pd = new PrintDocument();
             pd.PrinterSettings.PrinterName = printerName;
             if (!pd.PrinterSettings.IsValid)
-                throw new InvalidOperationException("打印机不可用：" + printerName);
+                throw new InvalidOperationException(L.T("PrinterUnavailable", printerName));
 
             var paper = PickReceiptPaper(pd.PrinterSettings);
             if (paper != null) pd.DefaultPageSettings.PaperSize = paper;
@@ -73,12 +73,12 @@ namespace CashRegister
         internal static void PrintContractTo(string printerName, ReceiptDto r)
         {
             if (string.IsNullOrWhiteSpace(printerName))
-                throw new PrintPrinterMissingException("未指定打印机");
+                throw new PrintPrinterMissingException(L.T("NoPrinterSpecified"));
 
             using var pd = new PrintDocument();
             pd.PrinterSettings.PrinterName = printerName;
             if (!pd.PrinterSettings.IsValid)
-                throw new PrintPrinterMissingException("打印机不可用：" + printerName);
+                throw new PrintPrinterMissingException(L.T("PrinterUnavailable", printerName));
 
             var paper = PickReceiptPaper(pd.PrinterSettings);
             if (paper != null) pd.DefaultPageSettings.PaperSize = paper;
@@ -107,7 +107,7 @@ namespace CashRegister
             g.SmoothingMode = SmoothingMode.None;
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
 
-            float L = area.Left;
+            float leftX = area.Left;
             float W = area.Width;
             float y = area.Top + 4f;
 
@@ -119,25 +119,26 @@ namespace CashRegister
 
             // ---------- 抬头：店名（本地调用方可能为空）+ 票面标题 + 副标题 ----------
             if (!string.IsNullOrWhiteSpace(r.ShopName))
-                y = Center(g, r.ShopName, fShop, L, W, y, 2f);
-            if (!string.IsNullOrWhiteSpace(r.Title))
-                y = Center(g, r.Title, fTitle, L, W, y, 2f);
+                y = Center(g, r.ShopName, fShop, leftX, W, y, 2f);
+            string contractTitle = L.DocTitle(r.Title, "DocSettle");
+            if (!string.IsNullOrWhiteSpace(contractTitle))
+                y = Center(g, contractTitle, fTitle, leftX, W, y, 2f);
             if (!string.IsNullOrWhiteSpace(r.Subtitle))
-                y = Center(g, r.Subtitle, fNorm, L, W, y, 1.5f);
-            y = Hr(g, L, W, y);
+                y = Center(g, r.Subtitle, fNorm, leftX, W, y, 1.5f);
+            y = Hr(g, leftX, W, y);
 
             // ---------- 单据键值：有值才渲染 ----------
             if (!string.IsNullOrWhiteSpace(r.PickupNo))
-                y = Center(g, "取餐号  " + r.PickupNo, fTitle, L, W, y, 1.5f);
-            if (!string.IsNullOrWhiteSpace(r.OrderNo)) y = KV(g, "单号", "#" + r.OrderNo, fNorm, L, W, y);
+                y = Center(g, L.T("PickupNo") + "  " + r.PickupNo, fTitle, leftX, W, y, 1.5f);
+            if (!string.IsNullOrWhiteSpace(r.OrderNo)) y = KV(g, L.T("OrderNoLabel"), "#" + r.OrderNo, fNorm, leftX, W, y);
             if (!string.IsNullOrWhiteSpace(r.TableNo))
             {
                 string t = r.TableNo;
                 if (!string.IsNullOrWhiteSpace(r.Area)) t += "（" + r.Area + "）";
-                y = KV(g, "桌台", t, fNorm, L, W, y);
+                y = KV(g, L.T("TableLabel"), t, fNorm, leftX, W, y);
             }
-            if (!string.IsNullOrWhiteSpace(r.Operator)) y = KV(g, "操作员", r.Operator, fNorm, L, W, y);
-            if (!string.IsNullOrWhiteSpace(r.Remark)) y = KV(g, "备注", r.Remark, fNorm, L, W, y);
+            if (!string.IsNullOrWhiteSpace(r.Operator)) y = KV(g, L.T("OperatorLabel"), r.Operator, fNorm, leftX, W, y);
+            if (!string.IsNullOrWhiteSpace(r.Remark)) y = KV(g, L.T("RemarkLabel"), r.Remark, fNorm, leftX, W, y);
 
             // ---------- meta[]：时间 / 操作员 等（契约 §9.2 label 由服务端下发） ----------
             if (r.Meta != null && r.Meta.Count > 0)
@@ -145,16 +146,16 @@ namespace CashRegister
                 foreach (var m in r.Meta)
                 {
                     if (m == null || string.IsNullOrWhiteSpace(m.Label)) continue;
-                    y = KV(g, m.Label, m.Value ?? string.Empty, fNorm, L, W, y);
+                    y = KV(g, m.Label, m.Value ?? string.Empty, fNorm, leftX, W, y);
                 }
             }
 
             // ---------- 明细：品名（规格/SKU）+ 加料/做法 + 数量/单价/金额 ----------
-            y = Hr(g, L, W, y);
-            y = HeaderRow(g, fBold, L, W, y);
+            y = Hr(g, leftX, W, y);
+            y = HeaderRow(g, fBold, leftX, W, y);
             if (r.Items == null || r.Items.Count == 0)
             {
-                y = Center(g, "（无菜品明细）", fNorm, L, W, y, 2f);
+                y = Center(g, L.T("NoItems"), fNorm, leftX, W, y, 2f);
             }
             else
             {
@@ -171,11 +172,11 @@ namespace CashRegister
                     string name = it.Name ?? string.Empty;
                     if (!string.IsNullOrWhiteSpace(it.SkuName))
                         name = string.IsNullOrWhiteSpace(name) ? it.SkuName : name + "·" + it.SkuName;
-                    y = ItemRow(g, fNorm, L, W, y, name, it.Spec ?? string.Empty, qty, it.Price, amt,
+                    y = ItemRow(g, fNorm, leftX, W, y, name, it.Spec ?? string.Empty, qty, it.Price, amt,
                         it.Addon ?? string.Empty, it.Taste ?? string.Empty);
                 }
-                y = Hr(g, L, W, y);
-                y = LR(g, "数量合计 " + Num(qtySum), Money(amtSum), fSmall, L, W, y);
+                y = Hr(g, leftX, W, y);
+                y = LR(g, L.T("QtyTotal") + " " + Num(qtySum), Money(amtSum), fSmall, leftX, W, y);
             }
 
             // ---------- summary[]：合计等（后厨类为空数组 → 不渲染） ----------
@@ -184,28 +185,28 @@ namespace CashRegister
                 foreach (var s in r.Summary)
                 {
                     if (s == null || string.IsNullOrWhiteSpace(s.Label)) continue;
-                    y = LR(g, s.Label, s.Value ?? string.Empty, fBold, L, W, y);
+                    y = LR(g, s.Label, s.Value ?? string.Empty, fBold, leftX, W, y);
                 }
             }
 
             // ---------- 页脚 ----------
-            y = Hr(g, L, W, y);
+            y = Hr(g, leftX, W, y);
             if (!string.IsNullOrWhiteSpace(r.Footer))
-                y = Center(g, r.Footer, fSmall, L, W, y, 1.5f);
+                y = Center(g, r.Footer, fSmall, leftX, W, y, 1.5f);
             if (!string.IsNullOrWhiteSpace(r.PrintedAt))
-                y = Center(g, "票面生成 " + r.PrintedAt, fSmall, L, W, y, 1.5f);
+                y = Center(g, L.T("GeneratedAt", r.PrintedAt), fSmall, leftX, W, y, 1.5f);
         }
 
         /// <summary>打印机管理「打印测试」：真实出纸，验证连接 / 走纸 / 切纸</summary>
         public static string PrintTestPage(string printerName, PrinterTestInfo info)
         {
             if (string.IsNullOrWhiteSpace(printerName))
-                throw new InvalidOperationException("未指定打印机");
+                throw new InvalidOperationException(L.T("NoPrinterSpecified"));
 
             using var pd = new PrintDocument();
             pd.PrinterSettings.PrinterName = printerName;
             if (!pd.PrinterSettings.IsValid)
-                throw new InvalidOperationException("打印机不可用：" + printerName);
+                throw new InvalidOperationException(L.T("PrinterUnavailable", printerName));
 
             var paper = PickReceiptPaper(pd.PrinterSettings);
             if (paper != null) pd.DefaultPageSettings.PaperSize = paper;
@@ -231,7 +232,7 @@ namespace CashRegister
             g.SmoothingMode = SmoothingMode.None;
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
 
-            float L = area.Left, W = area.Width, y = area.Top + 4f;
+            float leftX = area.Left, W = area.Width, y = area.Top + 4f;
 
             using var fShop = new Font("微软雅黑", 13f, FontStyle.Bold);
             using var fTitle = new Font("微软雅黑", 11f, FontStyle.Bold);
@@ -239,25 +240,25 @@ namespace CashRegister
             using var fNorm = new Font("微软雅黑", 8.5f);
             using var fSmall = new Font("微软雅黑", 7.5f);
 
-            y = Center(g, string.IsNullOrWhiteSpace(r.ShopName) ? "立收富" : r.ShopName, fShop, L, W, y, 3f);
-            y = Center(g, "打印机测试页", fTitle, L, W, y, 3f);
-            y = Hr(g, L, W, y);
+            y = Center(g, string.IsNullOrWhiteSpace(r.ShopName) ? L.T("BrandName") : r.ShopName, fShop, leftX, W, y, 3f);
+            y = Center(g, L.T("PrinterTestPage"), fTitle, leftX, W, y, 3f);
+            y = Hr(g, leftX, W, y);
 
-            y = KV(g, "设备名称", r.PrinterName, fNorm, L, W, y);
-            y = KV(g, "设备类型", r.Type, fNorm, L, W, y);
-            y = KV(g, "连接方式", r.Connection, fNorm, L, W, y);
-            y = KV(g, "通信地址", string.IsNullOrWhiteSpace(r.Address) ? "—" : r.Address, fNorm, L, W, y);
-            if (!string.IsNullOrWhiteSpace(r.PaperSpec)) y = KV(g, "纸张规格", r.PaperSpec, fNorm, L, W, y);
-            if (!string.IsNullOrWhiteSpace(r.Source)) y = KV(g, "输出通道", r.Source, fNorm, L, W, y);
-            if (!string.IsNullOrWhiteSpace(r.Operator)) y = KV(g, "操作员", r.Operator, fNorm, L, W, y);
-            y = KV(g, "打印时间", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), fSmall, L, W, y);
+            y = KV(g, L.T("DeviceName"), r.PrinterName, fNorm, leftX, W, y);
+            y = KV(g, L.T("DeviceType"), r.Type, fNorm, leftX, W, y);
+            y = KV(g, L.T("ConnectionType"), r.Connection, fNorm, leftX, W, y);
+            y = KV(g, L.T("AddressLabel"), string.IsNullOrWhiteSpace(r.Address) ? "—" : r.Address, fNorm, leftX, W, y);
+            if (!string.IsNullOrWhiteSpace(r.PaperSpec)) y = KV(g, L.T("PaperSize"), r.PaperSpec, fNorm, leftX, W, y);
+            if (!string.IsNullOrWhiteSpace(r.Source)) y = KV(g, L.T("OutputChannel"), r.Source, fNorm, leftX, W, y);
+            if (!string.IsNullOrWhiteSpace(r.Operator)) y = KV(g, L.T("OperatorLabel"), r.Operator, fNorm, leftX, W, y);
+            y = KV(g, L.T("PrintTime"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), fSmall, leftX, W, y);
 
-            y = Hr(g, L, W, y);
-            y = Center(g, "如您能看清以上内容，", fNorm, L, W, y, 1.5f);
-            y = Center(g, "说明该打印机连接、走纸均正常。", fNorm, L, W, y, 3f);
-            y = Hr(g, L, W, y);
-            y = Center(g, "立收富 · 收银系统", fBold, L, W, y, 2f);
-            y = Center(g, "* 测试页无需保留 *", fSmall, L, W, y, 2f);
+            y = Hr(g, leftX, W, y);
+            y = Center(g, L.T("TestSuccess1"), fNorm, leftX, W, y, 1.5f);
+            y = Center(g, L.T("TestSuccess2"), fNorm, leftX, W, y, 3f);
+            y = Hr(g, leftX, W, y);
+            y = Center(g, L.T("TestFooter"), fBold, leftX, W, y, 2f);
+            y = Center(g, L.T("TestNoKeep"), fSmall, leftX, W, y, 2f);
         }
 
         /// <summary>挑一张宽度最接近 80mm 的纸张（58mm / 80mm 热敏纸都兼容）；没有就返回 null</summary>
@@ -299,10 +300,10 @@ namespace CashRegister
             g.SmoothingMode = SmoothingMode.None;
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
 
-            float L = area.Left;
+            float leftX = area.Left;
             float W = area.Width;
             float y = area.Top + 4f;
-            float right = L + W;
+            float right = leftX + W;
 
             using var fShop = new Font("微软雅黑", 13f, FontStyle.Bold);
             using var fTitle = new Font("微软雅黑", 10f, FontStyle.Bold);
@@ -314,47 +315,47 @@ namespace CashRegister
             bool isGuest = string.Equals(r.DocType, "guest", StringComparison.OrdinalIgnoreCase);
 
             // ---------- 抬头 ----------
-            y = Center(g, string.IsNullOrWhiteSpace(r.ShopName) ? "收银小票" : r.ShopName, fShop, L, W, y, 3f);
-            y = Center(g, string.IsNullOrWhiteSpace(r.Title) ? "结账单" : r.Title, fTitle, L, W, y, 3f);
-            if (!string.IsNullOrWhiteSpace(r.Address)) y = Center(g, r.Address, fSmall, L, W, y, 0.5f);
-            if (!string.IsNullOrWhiteSpace(r.Phone)) y = Center(g, "电话：" + r.Phone, fSmall, L, W, y, 1f);
-            y = Hr(g, L, W, y);
+            y = Center(g, string.IsNullOrWhiteSpace(r.ShopName) ? L.T("CashierReceipt") : r.ShopName, fShop, leftX, W, y, 3f);
+            y = Center(g, L.DocTitle(r.Title, isGuest ? "DocGuest" : "DocSettle"), fTitle, leftX, W, y, 3f);
+            if (!string.IsNullOrWhiteSpace(r.Address)) y = Center(g, r.Address, fSmall, leftX, W, y, 0.5f);
+            if (!string.IsNullOrWhiteSpace(r.Phone)) y = Center(g, L.T("PhonePrefix", r.Phone), fSmall, leftX, W, y, 1f);
+            y = Hr(g, leftX, W, y);
 
             // 收银点餐：顾客小票与结账小票都打同一个取餐号，并醒目放在单据头部。
             if (!string.IsNullOrWhiteSpace(r.PickupNo))
             {
-                y = Center(g, "取餐号  " + r.PickupNo, fTitle, L, W, y, 2f);
-                y = Center(g, "请凭此号等待叫号取餐", fSmall, L, W, y, 2f);
+                y = Center(g, L.T("PickupNo") + "  " + r.PickupNo, fTitle, leftX, W, y, 2f);
+                y = Center(g, L.T("PickupWait"), fSmall, leftX, W, y, 2f);
             }
 
             // ---------- 单据信息 ----------
-            if (!string.IsNullOrWhiteSpace(r.OrderNo)) y = KV(g, "单号", "#" + r.OrderNo, fNorm, L, W, y);
+            if (!string.IsNullOrWhiteSpace(r.OrderNo)) y = KV(g, L.T("OrderNoLabel"), "#" + r.OrderNo, fNorm, leftX, W, y);
             if (!string.IsNullOrWhiteSpace(r.TableNo))
             {
                 string t = r.TableNo;
                 if (!string.IsNullOrWhiteSpace(r.Area)) t += "（" + r.Area + "）";
-                if (r.People > 0) t += "  " + r.People + " 人";
-                y = KV(g, "桌台", t, fNorm, L, W, y);
+                if (r.People > 0) t += "  " + L.T("PersonSuffix", r.People);
+                y = KV(g, L.T("TableLabel"), t, fNorm, leftX, W, y);
             }
             else if (r.People > 0)
             {
-                y = KV(g, "人数", r.People + " 人", fNorm, L, W, y);
+                y = KV(g, L.T("PersonCount"), L.T("PersonSuffix", r.People), fNorm, leftX, W, y);
             }
             if (!string.IsNullOrWhiteSpace(r.OpenTime))
-                y = KV(g, string.IsNullOrWhiteSpace(r.PickupNo) ? "开台" : "下单", r.OpenTime, fNorm, L, W, y);
-            if (!string.IsNullOrWhiteSpace(r.Waiter)) y = KV(g, "服务员", r.Waiter, fNorm, L, W, y);
-            if (!string.IsNullOrWhiteSpace(r.Operator)) y = KV(g, "收银员", r.Operator, fNorm, L, W, y);
-            y = KV(g, "打印时间", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), fSmall, L, W, y);
+                y = KV(g, L.T(string.IsNullOrWhiteSpace(r.PickupNo) ? "OpenTable" : "PlaceOrder"), r.OpenTime, fNorm, leftX, W, y);
+            if (!string.IsNullOrWhiteSpace(r.Waiter)) y = KV(g, L.T("Waiter"), r.Waiter, fNorm, leftX, W, y);
+            if (!string.IsNullOrWhiteSpace(r.Operator)) y = KV(g, L.T("Cashier"), r.Operator, fNorm, leftX, W, y);
+            y = KV(g, L.T("PrintTime"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), fSmall, leftX, W, y);
 
             // ---------- 菜品明细 ----------
-            y = Hr(g, L, W, y);
-            y = HeaderRow(g, fBold, L, W, y);
+            y = Hr(g, leftX, W, y);
+            y = HeaderRow(g, fBold, leftX, W, y);
 
             double qtySum = 0;
             double amtSum = 0;
             if (r.Items.Count == 0)
             {
-                y = Center(g, "（无菜品明细）", fNorm, L, W, y, 2f);
+                y = Center(g, L.T("NoItems"), fNorm, leftX, W, y, 2f);
             }
             else
             {
@@ -364,67 +365,67 @@ namespace CashRegister
                     double amt = Math.Round(it.Price * qty, 2);
                     qtySum += qty;
                     amtSum = Math.Round(amtSum + amt, 2);
-                    y = ItemRow(g, fNorm, L, W, y, it.Name, it.Spec, qty, it.Price, amt, it.Addon, it.Taste);
+                    y = ItemRow(g, fNorm, leftX, W, y, it.Name, it.Spec, qty, it.Price, amt, it.Addon, it.Taste);
                 }
             }
 
-            y = Hr(g, L, W, y);
-            y = LR(g, "项数 " + r.Items.Count + " 项", "数量合计 " + Num(qtySum), fSmall, L, W, y);
+            y = Hr(g, leftX, W, y);
+            y = LR(g, L.T("ItemCount", r.Items.Count), L.T("QtyTotal") + " " + Num(qtySum), fSmall, leftX, W, y);
             if (Math.Abs(amtSum - r.TotalAmount) > 0.01 && amtSum > 0)
-                y = LR(g, "菜品小计", Money(amtSum), fNorm, L, W, y);
+                y = LR(g, L.T("DishSubtotal"), Money(amtSum), fNorm, leftX, W, y);
 
             // ---------- 活动优惠 ----------
             if (r.PromoAmount > 0.005)
             {
-                string promoLabel = "优惠活动";
+                string promoLabel = L.T("Promotion");
                 if (!string.IsNullOrWhiteSpace(r.PromoName))
                 {
                     string pn = r.PromoName.Trim();
                     if (pn.Length > 12) pn = pn.Substring(0, 12);
                     promoLabel += "(" + pn + ")";
                 }
-                y = LR(g, promoLabel, "-" + Money(r.PromoAmount), fNorm, L, W, y);
+                y = LR(g, promoLabel, "-" + Money(r.PromoAmount), fNorm, leftX, W, y);
             }
 
             // ---------- 会员折扣 ----------
             if (r.MemberDiscount > 0.005)
             {
-                string mbrLabel = "会员折扣";
+                string mbrLabel = L.T("MemberDiscount");
                 if (!string.IsNullOrWhiteSpace(r.MemberLevel))
-                    mbrLabel += "(" + r.MemberLevel.Trim() + "会员)";
-                y = LR(g, mbrLabel, "-" + Money(r.MemberDiscount), fNorm, L, W, y);
+                    mbrLabel += L.T("MemberSuffix", r.MemberLevel.Trim());
+                y = LR(g, mbrLabel, "-" + Money(r.MemberDiscount), fNorm, leftX, W, y);
             }
 
             // ---------- 会员券抵扣 ----------
             if (r.CouponDiscount > 0.005)
             {
-                string cpnLabel = string.IsNullOrWhiteSpace(r.CouponName) ? "优惠券" : r.CouponName.Trim();
-                y = LR(g, cpnLabel, "-" + Money(r.CouponDiscount), fNorm, L, W, y);
+                string cpnLabel = string.IsNullOrWhiteSpace(r.CouponName) ? L.T("Coupon") : r.CouponName.Trim();
+                y = LR(g, cpnLabel, "-" + Money(r.CouponDiscount), fNorm, leftX, W, y);
             }
 
             // ---------- 服务费 / 税额 ----------
             if (r.ServiceFee > 0.005)
             {
-                string svcLabel = "服务费";
+                string svcLabel = L.T("ServiceFee");
                 if (!string.IsNullOrWhiteSpace(r.ServiceMode))
                     svcLabel += r.ServiceMode == "比例" ? "(" + r.ServiceRate.ToString("0.##") + "%)"
-                        : r.ServiceMode == "人头" ? "(¥" + r.ServiceRate.ToString("0.##") + "/人)"
-                        : "(固定)";
-                y = LR(g, svcLabel, "+" + Money(r.ServiceFee), fNorm, L, W, y);
+                        : r.ServiceMode == "人头" ? L.T("PerPerson", r.ServiceRate.ToString("0.##"))
+                        : L.T("Fixed");
+                y = LR(g, svcLabel, "+" + Money(r.ServiceFee), fNorm, leftX, W, y);
             }
             if (r.TaxAmount > 0.005)
-                y = LR(g, "其中税额（价内）", Money(r.TaxAmount), fSmall, L, W, y);
+                y = LR(g, L.T("TaxIncluded"), Money(r.TaxAmount), fSmall, leftX, W, y);
 
-            y = LR(g, "应收金额", Money(r.TotalAmount), fBold, L, W, y);
+            y = LR(g, L.T("AmountDue"), Money(r.TotalAmount), fBold, leftX, W, y);
 
             // ---------- 收款明细（客单不出这一块） ----------
             if (!isGuest)
             {
-                y = Hr(g, L, W, y);
-                y = g_Text(g, "收款明细", fBold, L, y, 2f);
+                y = Hr(g, leftX, W, y);
+                y = g_Text(g, L.T("PaymentDetails"), fBold, leftX, y, 2f);
                 if (r.Payments.Count == 0)
                 {
-                    y = g_Text(g, "  （尚未收款）", fNorm, L, y, 2f);
+                    y = g_Text(g, "  " + L.T("NotPaid"), fNorm, leftX, y, 2f);
                 }
                 else
                 {
@@ -434,36 +435,36 @@ namespace CashRegister
                         i++;
                         string left = "  " + i + ". ";
                         if (!string.IsNullOrWhiteSpace(p.PayerName)) left += p.PayerName + "  ";
-                        left += string.IsNullOrWhiteSpace(p.Method) ? "收款" : p.Method;
+                        left += string.IsNullOrWhiteSpace(p.Method) ? L.T("PaymentFallback") : p.Method;
                         double got = Math.Round(p.Amount + p.BalanceUsed, 2);
-                        y = LR(g, left, Money(got), fNorm, L, W, y);
+                        y = LR(g, left, Money(got), fNorm, leftX, W, y);
                         if (p.ChangeAmount > 0.005)
-                            y = LR(g, "     找零", "-" + Money(p.ChangeAmount), fSmall, L, W, y);
+                            y = LR(g, "     " + L.T("Change"), "-" + Money(p.ChangeAmount), fSmall, leftX, W, y);
                     }
                 }
 
-                y = Hr(g, L, W, y);
-                y = LR(g, "实收合计", Money(r.Received), fBold, L, W, y);
-                if (r.BalanceUsed > 0.005) y = LR(g, "其中会员余额抵扣", Money(r.BalanceUsed), fNorm, L, W, y);
-                y = LR(g, "找零", Money(r.Change), fNorm, L, W, y);
+                y = Hr(g, leftX, W, y);
+                y = LR(g, L.T("ReceivedTotal"), Money(r.Received), fBold, leftX, W, y);
+                if (r.BalanceUsed > 0.005) y = LR(g, L.T("BalanceUsed"), Money(r.BalanceUsed), fNorm, leftX, W, y);
+                y = LR(g, L.T("Change"), Money(r.Change), fNorm, leftX, W, y);
                 if (r.Remain > 0.005)
-                    y = LR(g, "尚未收齐，还差", Money(r.Remain), fBold, L, W, y);
-                if (!string.IsNullOrWhiteSpace(r.PayMethod)) y = KV(g, "支付方式", r.PayMethod, fNorm, L, W, y);
+                    y = LR(g, L.T("RemainDue"), Money(r.Remain), fBold, leftX, W, y);
+                if (!string.IsNullOrWhiteSpace(r.PayMethod)) y = KV(g, L.T("PaymentMethod"), r.PayMethod, fNorm, leftX, W, y);
                 if (!string.IsNullOrWhiteSpace(r.MemberName))
                 {
                     string m = r.MemberName;
                     if (!string.IsNullOrWhiteSpace(r.MemberPhone)) m += "  " + r.MemberPhone;
-                    y = KV(g, "会员", m, fNorm, L, W, y);
+                    y = KV(g, L.T("Member"), m, fNorm, leftX, W, y);
                 }
             }
-            if (!string.IsNullOrWhiteSpace(r.Remark)) y = KV(g, "备注", r.Remark, fNorm, L, W, y);
+            if (!string.IsNullOrWhiteSpace(r.Remark)) y = KV(g, L.T("RemarkLabel"), r.Remark, fNorm, leftX, W, y);
 
             // ---------- 页脚 ----------
-            y = Hr(g, L, W, y);
-            if (isGuest) y = Center(g, "本单为点餐单 · 请核对菜品", fSmall, L, W, y, 2f);
-            else y = Center(g, r.Settled ? "本单已结清" : "本单未结清", fSmall, L, W, y, 2f);
-            y = Center(g, "谢谢光临，欢迎再来！", fBold, L, W, y, 2f);
-            y = Center(g, "* 请保留此单核对账目 *", fSmall, L, W, y, 2f);
+            y = Hr(g, leftX, W, y);
+            if (isGuest) y = Center(g, L.T("GuestFooter"), fSmall, leftX, W, y, 2f);
+            else y = Center(g, L.T(r.Settled ? "SettledFooter" : "UnsettledFooter"), fSmall, leftX, W, y, 2f);
+            y = Center(g, L.T("ThankYou"), fBold, leftX, W, y, 2f);
+            y = Center(g, L.T("KeepReceipt"), fSmall, leftX, W, y, 2f);
         }
 
         /// <summary>打印交班单（真实统计 + 订单明细 + 菜品销量汇总），走收银小票机，返回实际使用的打印机名</summary>
@@ -472,12 +473,12 @@ namespace CashRegister
             var printers = CashDrawer.InstalledPrinters();
             string? name = CashDrawer.Resolve(printers);
             if (string.IsNullOrWhiteSpace(name))
-                throw new InvalidOperationException("未检测到小票打印机，请先安装小票机驱动并添加到系统打印机");
+                throw new InvalidOperationException(L.T("NoReceiptPrinter"));
 
             using var pd = new PrintDocument();
             pd.PrinterSettings.PrinterName = name;
             if (!pd.PrinterSettings.IsValid)
-                throw new InvalidOperationException("打印机不可用：" + name);
+                throw new InvalidOperationException(L.T("PrinterUnavailable", name));
 
             var paper = PickReceiptPaper(pd.PrinterSettings);
             if (paper != null) pd.DefaultPageSettings.PaperSize = paper;
@@ -503,7 +504,7 @@ namespace CashRegister
             g.SmoothingMode = SmoothingMode.None;
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
 
-            float L = area.Left;
+            float leftX = area.Left;
             float W = area.Width;
             float y = area.Top + 4f;
             float bottom = area.Bottom - 20f;   // 热敏驱动页高有限时防溢出（超出部分标注略）
@@ -514,83 +515,83 @@ namespace CashRegister
             using var fSmall = new Font("微软雅黑", 7.5f);
 
             // ---------- 抬头 ----------
-            y = Center(g, "交班单", fTitle, L, W, y, 2f);
-            y = Center(g, "统计日期 " + DateTime.Now.ToString("yyyy-MM-dd"), fNorm, L, W, y, 1f);
-            if (!string.IsNullOrWhiteSpace(r.Operator)) y = KV(g, "收银员", r.Operator, fNorm, L, W, y);
-            y = KV(g, "打印时间", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), fSmall, L, W, y);
+            y = Center(g, L.T("ShiftTitle"), fTitle, leftX, W, y, 2f);
+            y = Center(g, L.T("StatsDate", DateTime.Now.ToString("yyyy-MM-dd")), fNorm, leftX, W, y, 1f);
+            if (!string.IsNullOrWhiteSpace(r.Operator)) y = KV(g, L.T("Cashier"), r.Operator, fNorm, leftX, W, y);
+            y = KV(g, L.T("PrintTime"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), fSmall, leftX, W, y);
 
             // ---------- 收款汇总 ----------
             double P(string k) => r.Payments.TryGetValue(k, out var v) ? v : 0;
-            y = Hr(g, L, W, y);
-            y = g_Text(g, "收款汇总", fBold, L, y, 2f);
-            y = LR(g, "  扫码支付（微信/支付宝）", Money(P("scan")), fNorm, L, W, y);
-            y = LR(g, "  现金", Money(P("cash")), fNorm, L, W, y);
-            y = LR(g, "  银行卡", Money(P("card")), fNorm, L, W, y);
-            y = LR(g, "  会员余额", Money(P("member")), fNorm, L, W, y);
-            if (Math.Abs(P("group")) > 0.005) y = LR(g, "  团购券核销", Money(P("group")), fNorm, L, W, y);
-            if (Math.Abs(P("refund")) > 0.005) y = LR(g, "  退款", "-" + Money(Math.Abs(P("refund"))), fNorm, L, W, y);
+            y = Hr(g, leftX, W, y);
+            y = g_Text(g, L.T("PaymentSummary"), fBold, leftX, y, 2f);
+            y = LR(g, "  " + L.T("ScanPay"), Money(P("scan")), fNorm, leftX, W, y);
+            y = LR(g, "  " + L.T("Cash"), Money(P("cash")), fNorm, leftX, W, y);
+            y = LR(g, "  " + L.T("BankCard"), Money(P("card")), fNorm, leftX, W, y);
+            y = LR(g, "  " + L.T("MemberBalance"), Money(P("member")), fNorm, leftX, W, y);
+            if (Math.Abs(P("group")) > 0.005) y = LR(g, "  " + L.T("GroupCoupon"), Money(P("group")), fNorm, leftX, W, y);
+            if (Math.Abs(P("refund")) > 0.005) y = LR(g, "  " + L.T("Refund"), "-" + Money(Math.Abs(P("refund"))), fNorm, leftX, W, y);
             if (r.DiscountTotal > 0.005)
-                y = LR(g, "  优惠合计（活动+会员+券）", "-" + Money(r.DiscountTotal), fNorm, L, W, y);
-            y = LR(g, "本班次实收合计", Money(r.TotalAmount), fBold, L, W, y, 2f);
+                y = LR(g, "  " + L.T("DiscountTotal"), "-" + Money(r.DiscountTotal), fNorm, leftX, W, y);
+            y = LR(g, L.T("ShiftReceived"), Money(r.TotalAmount), fBold, leftX, W, y, 2f);
 
             // ---------- 订单概况 ----------
-            y = Hr(g, L, W, y);
-            string doneLine = "已完成 " + r.DoneCount + " 单 · 挂单未结 " + r.PendingCount + " 单";
-            if (r.RefundCount > 0) doneLine += " · 退款 " + r.RefundCount + " 单";
-            y = g_Text(g, doneLine, fNorm, L, y, 2f);
+            y = Hr(g, leftX, W, y);
+            string doneLine = L.T("DoneCount", r.DoneCount) + " · " + L.T("PendingCount", r.PendingCount);
+            if (r.RefundCount > 0) doneLine += " · " + L.T("RefundCount", r.RefundCount);
+            y = g_Text(g, doneLine, fNorm, leftX, y, 2f);
 
             // ---------- 现金清点 ----------
-            y = Hr(g, L, W, y);
-            y = g_Text(g, "现金清点", fBold, L, y, 2f);
-            y = LR(g, "  备用金（开班）", Money(r.OpeningCash), fNorm, L, W, y);
-            y = LR(g, "  现金收入", Money(r.CashIncome), fNorm, L, W, y);
-            if (r.CashExpense > 0.005) y = LR(g, "  现金支出", "-" + Money(r.CashExpense), fNorm, L, W, y);
-            y = LR(g, "  应有现金", Money(r.ExpectedCash), fNorm, L, W, y);
+            y = Hr(g, leftX, W, y);
+            y = g_Text(g, L.T("CashCount"), fBold, leftX, y, 2f);
+            y = LR(g, "  " + L.T("OpeningCash"), Money(r.OpeningCash), fNorm, leftX, W, y);
+            y = LR(g, "  " + L.T("CashIncome"), Money(r.CashIncome), fNorm, leftX, W, y);
+            if (r.CashExpense > 0.005) y = LR(g, "  " + L.T("CashExpense"), "-" + Money(r.CashExpense), fNorm, leftX, W, y);
+            y = LR(g, "  " + L.T("ExpectedCash"), Money(r.ExpectedCash), fNorm, leftX, W, y);
             if (r.ActualCash > 0.005)
             {
-                y = LR(g, "  实点现金", Money(r.ActualCash), fNorm, L, W, y);
+                y = LR(g, "  " + L.T("ActualCash"), Money(r.ActualCash), fNorm, leftX, W, y);
                 double diff = Math.Round(r.ActualCash - r.ExpectedCash, 2);
-                y = LR(g, "  差额", (diff >= 0 ? "+" : "") + Money(diff), fBold, L, W, y, 2f);
+                y = LR(g, "  " + L.T("Variance"), (diff >= 0 ? "+" : "") + Money(diff), fBold, leftX, W, y, 2f);
             }
 
             // ---------- 订单明细（每单一行：时间 桌台 单号尾号 方式 金额） ----------
-            y = Hr(g, L, W, y);
-            y = g_Text(g, "订单明细（" + r.Details.Count + " 笔）", fBold, L, y, 2f);
+            y = Hr(g, leftX, W, y);
+            y = g_Text(g, L.T("OrderDetailsCount", r.Details.Count), fBold, leftX, y, 2f);
             if (r.Details.Count == 0)
             {
-                y = g_Text(g, "  （本班次暂无收款）", fNorm, L, y, 2f);
+                y = g_Text(g, "  " + L.T("NoPayments"), fNorm, leftX, y, 2f);
             }
             else
             {
                 foreach (var d in r.Details)
                 {
-                    if (y > bottom) { y = g_Text(g, "  （明细较多，其余略）", fSmall, L, y, 2f); break; }
+                    if (y > bottom) { y = g_Text(g, "  " + L.T("DetailsOmitted"), fSmall, leftX, y, 2f); break; }
                     string no = d.OrderNo.Length > 6 ? d.OrderNo.Substring(d.OrderNo.Length - 6) : d.OrderNo;
                     string left = "  " + (string.IsNullOrWhiteSpace(d.Time) ? "--:--" : d.Time) + " "
                         + (string.IsNullOrWhiteSpace(d.TableNo) ? "—" : d.TableNo) + " #" + no + " "
-                        + (string.IsNullOrWhiteSpace(d.PayMethod) ? (d.Settled ? "已结" : "未结") : d.PayMethod);
-                    if (!d.Settled) left += "(未结清)";
-                    y = LR(g, left, Money(d.Amount), fNorm, L, W, y);
+                        + (string.IsNullOrWhiteSpace(d.PayMethod) ? L.T(d.Settled ? "SettledShort" : "UnsettledShort") : d.PayMethod);
+                    if (!d.Settled) left += L.T("UnsettledSuffix");
+                    y = LR(g, left, Money(d.Amount), fNorm, leftX, W, y);
                 }
             }
 
             // ---------- 菜品销量汇总 ----------
             if (r.Sold.Count > 0)
             {
-                y = Hr(g, L, W, y);
-                y = g_Text(g, "菜品销量汇总（" + r.Sold.Count + " 项）", fBold, L, y, 2f);
+                y = Hr(g, leftX, W, y);
+                y = g_Text(g, L.T("SoldSummary", r.Sold.Count), fBold, leftX, y, 2f);
                 foreach (var it in r.Sold)
                 {
-                    if (y > bottom) { y = g_Text(g, "  （菜品较多，其余略）", fSmall, L, y, 2f); break; }
+                    if (y > bottom) { y = g_Text(g, "  " + L.T("SoldOmitted"), fSmall, leftX, y, 2f); break; }
                     string nm = it.Name.Length > 10 ? it.Name.Substring(0, 10) : it.Name;
-                    y = LR(g, "  " + nm + " ×" + Num(it.Qty), Money(it.Amount), fNorm, L, W, y);
+                    y = LR(g, "  " + nm + " ×" + Num(it.Qty), Money(it.Amount), fNorm, leftX, W, y);
                 }
             }
 
             // ---------- 页脚 ----------
-            y = Hr(g, L, W, y);
-            y = Center(g, "交接双方签字确认后归档", fSmall, L, W, y, 1.5f);
-            y = Center(g, "立收富 · 收银系统", fSmall, L, W, y, 2f);
+            y = Hr(g, leftX, W, y);
+            y = Center(g, L.T("SignatureFooter"), fSmall, leftX, W, y, 1.5f);
+            y = Center(g, L.T("TestFooter"), fSmall, leftX, W, y, 2f);
         }
 
         // ---------- 基础绘制原语 ----------
@@ -598,11 +599,11 @@ namespace CashRegister
         private static string Num(double n) => n == Math.Floor(n) ? ((int)n).ToString() : n.ToString("0.##");
 
         /// <summary>居中一行</summary>
-        private static float Center(Graphics g, string text, Font f, float L, float W, float y, float gapAfter)
+        private static float Center(Graphics g, string text, Font f, float leftX, float W, float y, float gapAfter)
         {
             if (string.IsNullOrEmpty(text)) return y;
             var sz = g.MeasureString(text, f, new SizeF(W, 10000));
-            var rect = new RectangleF(L, y, W, sz.Height);
+            var rect = new RectangleF(leftX, y, W, sz.Height);
             g.DrawString(text, f, Brushes.Black, rect, Centered);
             return y + sz.Height + gapAfter;
         }
@@ -614,34 +615,34 @@ namespace CashRegister
         };
 
         /// <summary>左对齐一行（自动换行）</summary>
-        private static float g_Text(Graphics g, string text, Font f, float L, float y, float gapAfter)
+        private static float g_Text(Graphics g, string text, Font f, float leftX, float y, float gapAfter)
         {
             var sz = g.MeasureString(text, f);
-            g.DrawString(text, f, Brushes.Black, L, y);
+            g.DrawString(text, f, Brushes.Black, leftX, y);
             return y + sz.Height + gapAfter;
         }
 
         /// <summary>标签：值（值紧跟标签，过长自动换行）</summary>
-        private static float KV(Graphics g, string k, string v, Font f, float L, float W, float y, float gapAfter = 1.5f)
+        private static float KV(Graphics g, string k, string v, Font f, float leftX, float W, float y, float gapAfter = 1.5f)
         {
             string label = k + "：";
             var szk = g.MeasureString(label, f);
-            g.DrawString(label, f, Brushes.Black, L, y);
-            float vx = L + szk.Width;
-            float vw = Math.Max(10f, L + W - vx);
+            g.DrawString(label, f, Brushes.Black, leftX, y);
+            float vx = leftX + szk.Width;
+            float vw = Math.Max(10f, leftX + W - vx);
             var szv = g.MeasureString(v, f, new SizeF(vw, 10000));
             g.DrawString(v, f, Brushes.Black, new RectangleF(vx, y, vw, szv.Height));
             return y + Math.Max(szk.Height, szv.Height) + gapAfter;
         }
 
         /// <summary>左文本 + 右文本（同一行，右侧右对齐；左侧过长时自动换行）</summary>
-        private static float LR(Graphics g, string left, string right, Font f, float L, float W, float y, float gapAfter = 1.5f)
+        private static float LR(Graphics g, string left, string right, Font f, float leftX, float W, float y, float gapAfter = 1.5f)
         {
             var szr = g.MeasureString(right, f);
-            float rightX = L + W - szr.Width;
+            float rightX = leftX + W - szr.Width;
             float maxLeft = Math.Max(10f, W - szr.Width - 6f);
             var szl = g.MeasureString(left, f, new SizeF(maxLeft, 10000));
-            g.DrawString(left, f, Brushes.Black, new RectangleF(L, y, maxLeft, szl.Height));
+            g.DrawString(left, f, Brushes.Black, new RectangleF(leftX, y, maxLeft, szl.Height));
             g.DrawString(right, f, Brushes.Black, rightX, y);
             return y + Math.Max(szl.Height, szr.Height) + gapAfter;
         }
@@ -655,11 +656,11 @@ namespace CashRegister
         }
 
         /// <summary>分隔线</summary>
-        private static float Hr(Graphics g, float L, float W, float y)
+        private static float Hr(Graphics g, float leftX, float W, float y)
         {
             y += 3f;
             using var pen = new Pen(Color.Black, 1.6f);
-            g.DrawLine(pen, L, y, L + W, y);
+            g.DrawLine(pen, leftX, y, leftX + W, y);
             return y + 5f;
         }
 
@@ -670,16 +671,17 @@ namespace CashRegister
         private const float ColPrice = 0.19f;  // 单价
         // 余下 0.23 = 金额
 
-        private static float HeaderRow(Graphics g, Font f, float L, float W, float y)
+        private static float HeaderRow(Graphics g, Font f, float leftX, float W, float y)
         {
-            float x2 = L + W * ColName;
+            float x2 = leftX + W * ColName;
             float x3 = x2 + W * ColQty;
             float x4 = x3 + W * ColPrice;
-            g.DrawString("品名", f, Brushes.Black, L, y);
-            RightAt(g, "数量", f, x2 + W * ColQty, y);
-            RightAt(g, "单价", f, x3 + W * ColPrice, y);
-            RightAt(g, "金额", f, x4 + W * (1 - ColName - ColQty - ColPrice), y);
-            var sz = g.MeasureString("品名", f);
+            string name = L.T("ColumnName");
+            g.DrawString(name, f, Brushes.Black, leftX, y);
+            RightAt(g, L.T("ColumnQty"), f, x2 + W * ColQty, y);
+            RightAt(g, L.T("ColumnUnitPrice"), f, x3 + W * ColPrice, y);
+            RightAt(g, L.T("ColumnAmount"), f, x4 + W * (1 - ColName - ColQty - ColPrice), y);
+            var sz = g.MeasureString(name, f);
             return y + sz.Height + 1.5f;
         }
 
@@ -687,13 +689,13 @@ namespace CashRegister
         /// 菜品行。规格跟在菜名后面；加料与做法各起一行缩进显示 ——
         /// 客单/结账单上如果把它们塞进规格括号里，顾客和后厨都会漏看。
         /// </summary>
-        private static float ItemRow(Graphics g, Font f, float L, float W, float y,
+        private static float ItemRow(Graphics g, Font f, float leftX, float W, float y,
                                      string name, string spec, double qty, double price, double amt,
                                      string addon = "", string taste = "", Font fSub = null)
         {
-            float x1 = L;
+            float x1 = leftX;
             float w1 = W * ColName - 2f;
-            float x2 = L + W * ColName;
+            float x2 = leftX + W * ColName;
             float x3 = x2 + W * ColQty;
             float x4 = x3 + W * ColPrice;
 
@@ -713,7 +715,7 @@ namespace CashRegister
             Font fs = fSub ?? f;
             if (!string.IsNullOrWhiteSpace(addon))
             {
-                string addonLine = "＋加料：" + addon.Trim();
+                string addonLine = "＋" + L.T("AddonLabel", addon.Trim());
                 var sza = g.MeasureString(addonLine, fs, new SizeF(w1, 10000));
                 g.DrawString(addonLine, fs, Brushes.Black, new RectangleF(x1, subY, w1, sza.Height));
                 subY += sza.Height;
@@ -721,7 +723,7 @@ namespace CashRegister
             }
             if (!string.IsNullOrWhiteSpace(taste))
             {
-                string tasteLine = "　做法：" + taste.Trim();
+                string tasteLine = "　" + L.T("TasteLabel", taste.Trim());
                 var szt = g.MeasureString(tasteLine, fs, new SizeF(w1, 10000));
                 g.DrawString(tasteLine, fs, Brushes.Black, new RectangleF(x1, subY, w1, szt.Height));
                 h += szt.Height;

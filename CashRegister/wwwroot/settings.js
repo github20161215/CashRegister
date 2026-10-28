@@ -1066,7 +1066,7 @@ window.uploadQual = function (input, kind) {
     reader.onload = function () {
         fetch(App.getApiBase() + '/index.php?r=product/upload-image', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Locale': App.getLocale() },
             body: JSON.stringify({ base64: reader.result })
         }).then(r => r.json()).then(j => {
             if (!j.success) { App.toast(j.message || '上传失败', 'error'); return; }

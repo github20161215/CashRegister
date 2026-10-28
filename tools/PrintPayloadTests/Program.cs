@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Resources;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -72,6 +73,7 @@ namespace CashRegister
             }
 
             Console.WriteLine("== WP-08 载荷/台账/打印代理真实行为测试 ==");
+            TestLocalization();
             TestReceiptJsonDeserialization();
             TestTableOrderItemOrderIdRoundtrip();
             TestLocalPayloadRejectsBase64();
@@ -193,6 +195,93 @@ namespace CashRegister
         }
 
         // ==================== ① 反序列化（camelCase → PascalCase，真实值非默认） ====================
+
+        private static void TestLocalization()
+        {
+            Environment.SetEnvironmentVariable("LSF_LOCALE", "zh-CN");
+            try
+            {
+                Check("I18N-C# 简体中文资源", L.SetLocale("zh-CN") && L.T("AppTitle") == "收银系统",
+                    L.T("AppTitle"));
+                Check("I18N-C# 繁体中文资源", L.SetLocale("zh-TW") && L.T("AppTitle") == "收銀系統",
+                    L.T("AppTitle"));
+                Check("I18N-C# 英文资源", L.SetLocale("en-US") && L.T("AppTitle") == "Cashier",
+                    L.T("AppTitle"));
+
+                Check("I18N-C# 日语保留 locale 并回退英文",
+                    L.SetLocale("ja-JP") && L.Locale == "ja-JP" && L.T("AppTitle") == "Cashier",
+                    L.Locale + "/" + L.T("AppTitle"));
+                Check("I18N-C# 阿拉伯语 RTL", L.SetLocale("ar-SA") && L.Direction == "rtl",
+                    L.Locale + "/" + L.Direction);
+                Check("I18N-C# 非法 locale 拒绝并保持原值",
+                    !L.SetLocale("not-a-locale") && L.Locale == "ar-SA", L.Locale);
+
+                L.SetLocale("en-US");
+                string crash = L.T("CrashBody", "boom", "trace");
+                Check("I18N-C# 崩溃占位符与真实换行",
+                    crash.Contains("boom") && crash.Contains("trace")
+                    && crash.Contains(Environment.NewLine)
+                    && !crash.Contains("\\n"), crash.Replace(Environment.NewLine, "|"));
+                Check("I18N-C# 打印异常占位符",
+                    L.T("PrinterUnavailable", "XP-80T").Contains("XP-80T"),
+                    L.T("PrinterUnavailable", "XP-80T"));
+
+                Check("I18N-C# 中文单据标题映射",
+                    L.SetLocale("zh-TW") && L.DocTitle("结账单", "DocSettle") == "結帳單",
+                    L.DocTitle("结账单", "DocSettle"));
+
+                string[] receiptKeys =
+                {
+                    "PickupNo", "OrderNoLabel", "TableLabel", "ColumnName",
+                    "ColumnQty", "ColumnUnitPrice", "ColumnAmount", "AmountDue",
+                    "PaymentDetails", "ShiftTitle", "PaymentSummary", "ThankYou"
+                };
+                foreach (string locale in new[] { "zh-CN", "zh-TW", "en-US" })
+                {
+                    L.SetLocale(locale);
+                    Check("I18N-C# 票据关键标签非空 " + locale,
+                        receiptKeys.All(key => !string.IsNullOrWhiteSpace(L.T(key))));
+                }
+
+                var neutralKeys = ManifestResourceKeys("");
+                var englishKeys = ManifestResourceKeys("en-US");
+                var traditionalKeys = ManifestResourceKeys("zh-TW");
+                Check("I18N-C# 三份资源键集合一致",
+                    neutralKeys.SetEquals(englishKeys) && neutralKeys.SetEquals(traditionalKeys)
+                    && neutralKeys.Count > 0,
+                    $"keys={neutralKeys.Count}/{englishKeys.Count}/{traditionalKeys.Count}");
+
+                L.SetLocale("zh-TW", persist: false);
+                var api = new ApiClient("http://127.0.0.1:1/");
+                Check("I18N-C# API 默认带 X-Locale", api.LocaleHeader == "zh-TW", api.LocaleHeader);
+                api.SetLocale("en-US");
+                Check("I18N-C# API 切换后 X-Locale 更新", api.LocaleHeader == "en-US", api.LocaleHeader);
+            }
+            finally
+            {
+                L.SetLocale("zh-CN", persist: false);
+                Environment.SetEnvironmentVariable("LSF_LOCALE", null);
+            }
+        }
+
+        private static HashSet<string> ManifestResourceKeys(string culture)
+        {
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            var assembly = string.IsNullOrEmpty(culture)
+                ? typeof(L).Assembly
+                : typeof(L).Assembly.GetSatelliteAssembly(
+                    System.Globalization.CultureInfo.GetCultureInfo(culture));
+            string name = "CashRegister.UiStrings" +
+                (string.IsNullOrEmpty(culture) ? "" : "." + culture) + ".resources";
+            using Stream stream = assembly.GetManifestResourceStream(name)
+                ?? throw new InvalidOperationException("Missing resource: " + name);
+            using var reader = new ResourceReader(stream);
+            foreach (System.Collections.DictionaryEntry item in reader)
+            {
+                if (item.Key is string key) keys.Add(key);
+            }
+            return keys;
+        }
 
         private static void TestReceiptJsonDeserialization()
         {

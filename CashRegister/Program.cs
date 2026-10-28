@@ -20,8 +20,8 @@ namespace CashRegister
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"程序崩溃了：\n{ex.Message}\n\n{ex.StackTrace}",
-                                "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(L.T("CrashBody", ex.Message, ex.StackTrace),
+                                L.T("CrashTitle"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
     }

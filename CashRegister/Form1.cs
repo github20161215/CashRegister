@@ -63,7 +63,7 @@ namespace CashRegister
             // 启动即全屏（无边框铺满整个屏幕，配合触摸收银；页面右上角有「关闭软件」按钮）
             this.FormBorderStyle = FormBorderStyle.None;
             this.WindowState = FormWindowState.Maximized;
-            this.Text = "收银系统";                                // 任务栏显示文字
+            this.Text = L.T("AppTitle");                           // 任务栏显示文字
             this.KeyPreview = true;                                // F11 在 全屏 ↔ 1366x768 窗口 之间切换（调试用）
             this.KeyDown += (s, e) => { if (e.KeyCode == Keys.F11) ToggleFullscreen(); };
 
@@ -124,7 +124,7 @@ namespace CashRegister
             catch (Exception ex)
             {
                 Log("WebView2 初始化失败: " + ex.Message);
-                MessageBox.Show("WebView2 初始化失败：" + ex.Message, "错误",
+                MessageBox.Show(L.T("WebViewInitFailed", ex.Message), L.T("ErrorTitle"),
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
@@ -143,11 +143,12 @@ namespace CashRegister
             try
             {
                 await webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
-                    "window.__LSF_API_BASE__ = " + JsonSerializer.Serialize(api.BaseUrl) + ";");
+                    "window.__LSF_API_BASE__ = " + JsonSerializer.Serialize(api.BaseUrl) + ";" +
+                    "window.__LSF_LOCALE__ = " + JsonSerializer.Serialize(L.Locale) + ";");
             }
             catch (Exception exScript)
             {
-                Log("注入后端基址失败（页面将回落 localhost:8081）：" + exScript.Message);
+                Log("注入宿主环境失败（页面将回落默认配置）：" + exScript.Message);
             }
 
             // 加载失败时给出提示，并写入日志便于排查
@@ -703,6 +704,9 @@ namespace CashRegister
         // ===== 自动升级（设置 → 系统升级）=====
         private bool _updating;
 
+        private static string SvcFail(Exception ex)
+            => L.T("ServiceConnectionFailed") + ex.Message;
+
         /// <summary>
         /// 下载并安装最新增量包。成功后由 upgrade.ps1 关掉本程序、覆盖文件并重新启动，
         /// 所以这里只负责「检查 → 下载 → 校验 md5 → 拉起安装脚本 → 退出」。
@@ -715,7 +719,7 @@ namespace CashRegister
 
             try
             {
-                Send("updateResult", new { success = true, message = "正在检查更新…", phase = "check" });
+                Send("updateResult", new { success = true, message = L.T("CheckingUpdates"), phase = "check" });
                 var info = await UpdateService.CheckAsync(api.BaseUrl, 10);
                 if (!info.Ok)
                 {
@@ -724,16 +728,16 @@ namespace CashRegister
                 }
                 if (!info.HasUpdate)
                 {
-                    Send("updateResult", new { success = false, message = "当前已是最新版本（" + info.Current + "）", phase = "check" });
+                    Send("updateResult", new { success = false, message = L.T("LatestVersion", info.Current), phase = "check" });
                     return;
                 }
                 if (!info.CanApply || string.IsNullOrWhiteSpace(info.Url))
                 {
-                    Send("updateResult", new { success = false, message = info.BlockReason.Length > 0 ? info.BlockReason : "没有可用的增量包", phase = "check" });
+                    Send("updateResult", new { success = false, message = info.BlockReason.Length > 0 ? info.BlockReason : L.T("NoIncrementalPackage"), phase = "check" });
                     return;
                 }
 
-                Send("updateResult", new { success = true, message = "正在下载 " + info.Latest + "…", phase = "download" });
+                Send("updateResult", new { success = true, message = L.T("DownloadingVersion", info.Latest), phase = "download" });
                 var last = 0;
                 var progress = new Progress<(long got, long total)>(p =>
                 {
@@ -750,7 +754,7 @@ namespace CashRegister
                     if (real != info.Size)
                     {
                         try { File.Delete(zip); } catch { }
-                        Send("updateResult", new { success = false, message = $"安装包大小不符（应为 {info.Size} 字节，实际 {real}），请重试", phase = "verify" });
+                        Send("updateResult", new { success = false, message = L.T("PackageSizeMismatch", info.Size, real), phase = "verify" });
                         return;
                     }
                 }
@@ -760,12 +764,12 @@ namespace CashRegister
                     if (!string.Equals(realMd5, info.Md5, StringComparison.OrdinalIgnoreCase))
                     {
                         try { File.Delete(zip); } catch { }
-                        Send("updateResult", new { success = false, message = "安装包校验失败（md5 不一致），已删除，请重试", phase = "verify" });
+                        Send("updateResult", new { success = false, message = L.T("PackageChecksumFailed"), phase = "verify" });
                         return;
                     }
                 }
 
-                Send("updateResult", new { success = true, message = "正在安装，程序会自动重启…", phase = "install" });
+                Send("updateResult", new { success = true, message = L.T("InstallingRestart"), phase = "install" });
                 UpdateService.StartInstaller(zip, force: true);
                 Log("自动升级：已拉起 upgrade.ps1，包 " + zip);
 
@@ -778,7 +782,7 @@ namespace CashRegister
             catch (Exception ex)
             {
                 Log("自动升级失败: " + ex.Message);
-                Send("updateResult", new { success = false, message = "升级失败：" + ex.Message, phase = "error" });
+                Send("updateResult", new { success = false, message = L.T("UpdateFailed", ex.Message), phase = "error" });
             }
             finally
             {
@@ -803,7 +807,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ProductPageResponseDto res;
                     try { res = await api.GetProductPageAsync(req); }
-                    catch (Exception ex) { res = new ProductPageResponseDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ProductPageResponseDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "productPageResult", data = res }, JsonOpts));
                     break;
@@ -814,7 +818,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ProductActionResultDto res;
                     try { res = await api.ProductSaveAsync(req); }
-                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "productSaveResult", data = res }, JsonOpts));
                     break;
@@ -825,7 +829,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     PromoListResponseDto res;
                     try { res = await api.GetPromoListAsync(req); }
-                    catch (Exception ex) { res = new PromoListResponseDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new PromoListResponseDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "promoListResult", data = res }, JsonOpts));
                     break;
@@ -836,7 +840,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     PromoActionResultDto res;
                     try { res = await api.PromoSaveAsync(req); }
-                    catch (Exception ex) { res = new PromoActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new PromoActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "promoSaveResult", data = res }, JsonOpts));
                     break;
@@ -847,7 +851,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     PromoActionResultDto res;
                     try { res = await api.PromoToggleAsync(req); }
-                    catch (Exception ex) { res = new PromoActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new PromoActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "promoToggleResult", data = res }, JsonOpts));
                     break;
@@ -858,7 +862,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     PromoActionResultDto res;
                     try { res = await api.PromoCopyAsync(req); }
-                    catch (Exception ex) { res = new PromoActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new PromoActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "promoCopyResult", data = res }, JsonOpts));
                     break;
@@ -869,7 +873,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     PromoMatchResponseDto res;
                     try { res = await api.PosPromoMatchAsync(req); }
-                    catch (Exception ex) { res = new PromoMatchResponseDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new PromoMatchResponseDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "posPromoMatchResult", data = res }, JsonOpts));
                     break;
@@ -880,7 +884,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ComboListResponseDto res;
                     try { res = await api.GetComboListAsync(req); }
-                    catch (Exception ex) { res = new ComboListResponseDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ComboListResponseDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "comboListResult", data = res }, JsonOpts));
                     break;
@@ -891,7 +895,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ComboDetailResponseDto res;
                     try { res = await api.GetComboDetailAsync(req); }
-                    catch (Exception ex) { res = new ComboDetailResponseDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ComboDetailResponseDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "comboDetailResult", data = res }, JsonOpts));
                     break;
@@ -902,7 +906,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ComboActionResultDto res;
                     try { res = await api.ComboSaveAsync(req); }
-                    catch (Exception ex) { res = new ComboActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ComboActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "comboSaveResult", data = res }, JsonOpts));
                     break;
@@ -913,7 +917,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ComboActionResultDto res;
                     try { res = await api.ComboToggleAsync(req); }
-                    catch (Exception ex) { res = new ComboActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ComboActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "comboToggleResult", data = res }, JsonOpts));
                     break;
@@ -924,7 +928,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ComboActionResultDto res;
                     try { res = await api.ComboDeleteAsync(req); }
-                    catch (Exception ex) { res = new ComboActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ComboActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "comboDeleteResult", data = res }, JsonOpts));
                     break;
@@ -935,7 +939,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ProductActionResultDto res;
                     try { res = await api.ProductPriceAsync(req); }
-                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "productActionResult", op = "price", data = res }, JsonOpts));
                     break;
@@ -946,7 +950,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ProductActionResultDto res;
                     try { res = await api.ProductStockAsync(req); }
-                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "productActionResult", op = "stock", data = res }, JsonOpts));
                     break;
@@ -957,7 +961,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ProductActionResultDto res;
                     try { res = await api.ProductToggleAsync(req); }
-                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "productActionResult", op = "toggle", data = res }, JsonOpts));
                     break;
@@ -968,7 +972,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ProductActionResultDto res;
                     try { res = await api.ProductBatchPriceAsync(req); }
-                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "productActionResult", op = "batch", data = res }, JsonOpts));
                     break;
@@ -979,7 +983,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ProductActionResultDto res;
                     try { res = await api.CategoryAddAsync(req); }
-                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "productActionResult", op = "categoryAdd", data = res }, JsonOpts));
                     break;
@@ -990,7 +994,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ProductActionResultDto res;
                     try { res = await api.CategoryRenameAsync(req); }
-                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "productActionResult", op = "categoryRename", data = res }, JsonOpts));
                     break;
@@ -1001,7 +1005,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ProductActionResultDto res;
                     try { res = await api.CategoryDeleteAsync(req); }
-                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ProductActionResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "productActionResult", op = "categoryDelete", data = res }, JsonOpts));
                     break;
@@ -1014,7 +1018,7 @@ namespace CashRegister
                         root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
                     ProductImageResultDto res;
                     try { res = await api.UploadProductImageAsync(req); }
-                    catch (Exception ex) { res = new ProductImageResultDto { Success = false, Message = "服务连接失败：" + ex.Message }; }
+                    catch (Exception ex) { res = new ProductImageResultDto { Success = false, Message = SvcFail(ex) }; }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "productImageResult", data = res }, JsonOpts));
                     break;
@@ -1075,7 +1079,7 @@ namespace CashRegister
                     var dtReq = JsonSerializer.Deserialize<Dictionary<string, object>>(
                         root.GetProperty("data").GetRawText())!;
                     bool dtOk = false;
-                    string dtMsg = "网络异常，请检查收银服务";
+                    string dtMsg = L.T("NetworkError");
                     string dtJson = "null";
                     try
                     {
@@ -1175,7 +1179,7 @@ namespace CashRegister
                         // 网络异常合成回执（带 networkError=true），前端保留幂等键原样重试；
                         // 不再让 async void 异常逃逸（崩溃风险），也不再靠"丢回执"偶然保键
                         Log("催菜/等叫/起菜失败: " + ex.Message);
-                        kdsFlagResult = new SaveResultDto { Message = "网络异常，请检查收银服务" };
+                        kdsFlagResult = new SaveResultDto { Message = L.T("NetworkError") };
                         kdsNetworkError = true;
                     }
                     await PostTableResult(kdsFlagResult, kdsHttpStatus, kdsNetworkError, actionKind: "rush-kds");
@@ -1199,7 +1203,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("打印事件提交失败: " + ex.Message);
-                        printEventResult = new SaveResultDto { Message = "网络异常，请检查收银服务" };
+                        printEventResult = new SaveResultDto { Message = L.T("NetworkError") };
                         printEventNetworkError = true;
                     }
                     await PostTableResult(printEventResult, printEventHttpStatus, printEventNetworkError,
@@ -1231,7 +1235,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("加载桌台订单明细失败: " + ex.Message);
-                        detailRes = new TableOrderDetailResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        detailRes = new TableOrderDetailResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "renderTableOrder", data = detailRes }, JsonOpts));
@@ -1244,7 +1248,7 @@ namespace CashRegister
                     var orderReq = JsonSerializer.Deserialize<Dictionary<string, object>>(
                         root.GetProperty("data").GetRawText())!;
                     bool orderOk = false;
-                    string orderMsg = "网络异常，请检查收银服务";
+                    string orderMsg = L.T("NetworkError");
                     string stockTip = "";
                     string orderMode = "";
                     string pickupNo = "";
@@ -1321,7 +1325,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("加载收款进度失败: " + ex.Message);
-                        piRes = new OrderPayInfoResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        piRes = new OrderPayInfoResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "renderOrderPayInfo", data = piRes }, JsonOpts));
@@ -1338,7 +1342,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("收款失败: " + ex.Message);
-                        opRes = new OrderPayResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        opRes = new OrderPayResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "orderPayResult", data = opRes }, JsonOpts));
@@ -1353,7 +1357,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("读取服务费配置失败: " + ex.Message);
-                        sfRes = new ServiceFeeConfigResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        sfRes = new ServiceFeeConfigResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "serviceFeeGetResult", data = sfRes }, JsonOpts));
@@ -1370,7 +1374,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("保存服务费配置失败: " + ex.Message);
-                        sfSave = new ActionResultResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        sfSave = new ActionResultResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "serviceFeeSaveResult", data = sfSave }, JsonOpts));
@@ -1387,7 +1391,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("会员查询失败: " + ex.Message);
-                        mkRes = new PosMemberLookupResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        mkRes = new PosMemberLookupResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new
@@ -1610,7 +1614,7 @@ namespace CashRegister
                         catch (Exception ex)
                         {
                             Log("导出 CSV 失败：" + ex.Message);
-                            ReplyExportCsv(false, "导出失败：" + ex.Message);
+                            ReplyExportCsv(false, L.T("ExportFailed", ex.Message));
                         }
                     }
                     break;
@@ -1634,7 +1638,7 @@ namespace CashRegister
                         catch (Exception ex)
                         {
                             Log("导出 Excel 失败：" + ex.Message);
-                            ReplyExportXlsx(false, "导出失败：" + ex.Message);
+                            ReplyExportXlsx(false, L.T("ExportFailed", ex.Message));
                         }
                     }
                     break;
@@ -1652,7 +1656,7 @@ namespace CashRegister
                         }
                         catch (Exception ex)
                         {
-                            MessageBox.Show("打印交班单失败：" + ex.Message);
+                            MessageBox.Show(L.T("PrintShiftFailed", ex.Message));
                         }
                     }
                     break;
@@ -1746,7 +1750,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("等级列表获取失败: " + ex.Message);
-                        mlRes = new MemberLevelListResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        mlRes = new MemberLevelListResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new
@@ -1771,7 +1775,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("等级保存失败: " + ex.Message);
-                        lsRes = new ActionResultResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        lsRes = new ActionResultResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "memberLevelSaveResult", data = new { success = lsRes.Success, message = lsRes.Message } }, JsonOpts));
@@ -1787,7 +1791,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("等级重置失败: " + ex.Message);
-                        lrRes = new ActionResultResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        lrRes = new ActionResultResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "memberLevelResetResult", data = new { success = lrRes.Success, message = lrRes.Message } }, JsonOpts));
@@ -1803,7 +1807,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("开卡失败: " + ex.Message);
-                        mcRes = new MemberCreateResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        mcRes = new MemberCreateResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new
@@ -1823,7 +1827,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("退卡失败: " + ex.Message);
-                        rfRes = new MemberRefundCardResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        rfRes = new MemberRefundCardResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new
@@ -1841,7 +1845,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("储值档位获取失败: " + ex.Message);
-                        rpRes = new RechargePlansResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        rpRes = new RechargePlansResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new
@@ -1866,7 +1870,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("会员储值失败: " + ex.Message);
-                        rcRes = new MemberRechargeResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        rcRes = new MemberRechargeResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new
@@ -1883,7 +1887,7 @@ namespace CashRegister
                 }
 
                 case "recharge":
-                    MessageBox.Show("储值充值功能开发中");
+                    MessageBox.Show(L.T("FeatureRecharge"));
                     break;
 
                 case "memberCouponRules":
@@ -1893,7 +1897,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("券规则获取失败: " + ex.Message);
-                        crRes = new CouponRulesResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        crRes = new CouponRulesResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new
@@ -1919,7 +1923,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("持券列表获取失败: " + ex.Message);
-                        clRes = new MemberCouponListResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        clRes = new MemberCouponListResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new
@@ -1944,7 +1948,7 @@ namespace CashRegister
                     catch (Exception ex)
                     {
                         Log("发券失败: " + ex.Message);
-                        ciRes = new CouponIssueResponseDto { Success = false, Message = "网络异常，请检查收银服务" };
+                        ciRes = new CouponIssueResponseDto { Success = false, Message = L.T("NetworkError") };
                     }
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
                         new { action = "memberCouponIssueResult", data = new { success = ciRes.Success, message = ciRes.Message, ciRes.Data } }, JsonOpts));
@@ -1952,23 +1956,23 @@ namespace CashRegister
                 }
 
                 case "deduct":
-                    MessageBox.Show("余额扣款功能开发中");
+                    MessageBox.Show(L.T("FeatureBalanceDeduct"));
                     break;
 
                 case "pointsExchange":
-                    MessageBox.Show("积分兑换功能开发中");
+                    MessageBox.Show(L.T("FeaturePointsExchange"));
                     break;
 
                 case "sendSms":
-                    MessageBox.Show("发送短信功能开发中");
+                    MessageBox.Show(L.T("FeatureSendSms"));
                     break;
 
                 case "sendCoupon":
-                    MessageBox.Show("发券功能开发中");
+                    MessageBox.Show(L.T("FeatureSendCoupon"));
                     break;
 
                 case "quickCard":
-                    MessageBox.Show("快速开卡功能开发中");
+                    MessageBox.Show(L.T("FeatureQuickCard"));
                     break;
                 // 统计
                 case "loadReport":
@@ -2200,7 +2204,7 @@ namespace CashRegister
                     }
 
                 case "addDeposit":
-                    MessageBox.Show("新增订金功能开发中");
+                    MessageBox.Show(L.T("FeatureDeposit"));
                     break;
                 // 叫号
                 case "loadCallQueue":
@@ -2342,19 +2346,19 @@ namespace CashRegister
                 case "cloudQuickAction":
                     {
                         var type = root.GetProperty("data").GetProperty("type").GetString();
-                        MessageBox.Show($"快捷操作：{type}（开发中）");
+                        MessageBox.Show(L.T("QuickActionDev", type));
                         break;
                     }
 
                 case "openOnlineOrder":
                     {
                         var id = root.GetProperty("data").GetProperty("id").GetInt32();
-                        MessageBox.Show($"打开线上订单 #{id}（开发中）");
+                        MessageBox.Show(L.T("OnlineOrderDev", id));
                         break;
                     }
 
                 case "openOnlineShop":
-                    MessageBox.Show("打开线上店铺（开发中）");
+                    MessageBox.Show(L.T("OnlineShopDev"));
                     break;
                 // 系统设置（settings-* 走 RelayPosApi；deviceInfo 为本机实时信息）
                 case "loadAllSettings":
@@ -2410,7 +2414,7 @@ namespace CashRegister
                     }
 
                 case "switchShop":
-                    MessageBox.Show("切换门店功能开发中");
+                    MessageBox.Show(L.T("SwitchShopDev"));
                     break;
 
                 // 网络状态：页面主动请求检测一次（页面加载、点击指示灯重测时调用）
@@ -2422,18 +2426,18 @@ namespace CashRegister
                     }
 
                 case "loginByCard":
-                    MessageBox.Show("刷员工卡登录功能开发中");
+                    MessageBox.Show(L.T("CardLoginDev"));
                     break;
 
                 case "loginByScan":
-                    MessageBox.Show("扫码登录功能开发中");
+                    MessageBox.Show(L.T("ScanLoginDev"));
                     break;
 
                 // 前端脚本异常上报（WebView2 无 DevTools，错误写入 webview.log 便于排查）
                 case "pageError":
                     {
                         string errMsg = root.TryGetProperty("data", out var dErr) && dErr.TryGetProperty("message", out var mErr)
-                            ? mErr.GetString() : "(未提供错误详情)";
+                            ? mErr.GetString() : L.T("PageErrorNoDetail");
                         Log("前端脚本异常: " + errMsg);
                         break;
                     }
@@ -2627,7 +2631,7 @@ namespace CashRegister
                 // 员工账号只允许「停用」，不允许删除（业务规则 2026-10-04）
                 case "deleteStaff":
                     {
-                        var msgDel = new { action = "staffDeleteResult", data = new { success = false, message = "员工账号仅支持停用，不允许删除，请使用「停用」操作" } };
+                        var msgDel = new { action = "staffDeleteResult", data = new { success = false, message = L.T("StaffDeleteDisabled") } };
                         webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(msgDel, JsonOpts));
                         break;
                     }
@@ -2694,6 +2698,49 @@ namespace CashRegister
                         new { action = "apiBaseResult", data = new { baseUrl = api.BaseUrl } }, JsonOpts));
                     break;
 
+                case "getLocale":
+                    webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
+                        new
+                        {
+                            action = "localeResult",
+                            data = new { locale = L.Locale, direction = L.Direction }
+                        }, JsonOpts));
+                    break;
+
+                case "setLocale":
+                    {
+                        string requested = root.TryGetProperty("data", out var localeData)
+                            && localeData.TryGetProperty("locale", out var localeElement)
+                            ? (localeElement.GetString() ?? "") : "";
+                        bool changed = L.SetLocale(requested);
+                        if (changed)
+                        {
+                            api.SetLocale(L.Locale);
+                            try
+                            {
+                                await webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+                                    "window.__LSF_LOCALE__ = " + JsonSerializer.Serialize(L.Locale) + ";");
+                            }
+                            catch (Exception exLocale)
+                            {
+                                Log("注入界面语言失败：" + exLocale.Message);
+                            }
+                        }
+                        webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
+                            new
+                            {
+                                action = "setLocaleResult",
+                                data = new
+                                {
+                                    success = changed,
+                                    locale = L.Locale,
+                                    direction = L.Direction,
+                                    message = changed ? L.T("LocaleSaved") : L.T("LocaleInvalid")
+                                }
+                            }, JsonOpts));
+                        break;
+                    }
+
                 // ===== 服务器地址自愈（应急改址）=====
                 // 弹窗数据：当前地址 / 候选簿（二维码与文案都用当前基址，见 common.js）
                 case "apiBaseInfo":
@@ -2757,7 +2804,7 @@ namespace CashRegister
                             }
 
                             await ApplyApiBaseAsync(aUrl, loggedIn ? token : null);
-                            ok = true; message = "服务器地址已更新";
+                            ok = true; message = L.T("ServerAddressUpdated");
                         }
                         catch (Exception ex) { ok = false; message = ex.Message; }
 
@@ -2787,9 +2834,9 @@ namespace CashRegister
                                 var pr = await ProbeAsync(u, 2000);
                                 if (!pr.ok) continue;
                                 await ApplyApiBaseAsync(u, null);
-                                url = u; ok = true; message = "已恢复到 " + u; break;
+                                url = u; ok = true; message = L.T("RestoredTo", u); break;
                             }
-                            if (!ok) message = "候选地址均不可达，请手动填写";
+                            if (!ok) message = L.T("NoCandidateAddresses");
                         }
                         catch (Exception ex) { message = ex.Message; }
                         webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
@@ -2831,9 +2878,9 @@ namespace CashRegister
                 if (printers.Count == 0)
                 {
                     MessageBox.Show(
-                        "系统里没有安装任何打印机。\n\n钱箱是通过小票机（热敏票据打印机）的 RJ11 口打开的，\n请先安装小票机驱动并添加到系统打印机后再试。",
-                        "无法打开钱箱", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    ReplyCashDrawer(false, "系统未安装打印机，请先安装小票机驱动");
+                        L.T("NoPrinterInstalledBody"),
+                        L.T("NoPrinterInstalledTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    ReplyCashDrawer(false, L.T("NoPrinterInstalledReply"));
                     return;
                 }
 
@@ -2842,18 +2889,18 @@ namespace CashRegister
                 {
                     // 没自动找到小票机 → 让收银员手动指定
                     name = CashDrawer.PromptSelect(this, printers, name);
-                    if (string.IsNullOrWhiteSpace(name)) { ReplyCashDrawer(false, "已取消开钱箱"); return; }
+                    if (string.IsNullOrWhiteSpace(name)) { ReplyCashDrawer(false, L.T("CashDrawerCancelled")); return; }
                     CashDrawer.SaveChoice(name!);
                 }
 
                 CashDrawer.Open(name!);
                 Log("打开钱箱：" + name);
-                ReplyCashDrawer(true, "钱箱已打开", name!);
+                ReplyCashDrawer(true, L.T("CashDrawerOpened"), name!);
             }
             catch (Exception ex)
             {
                 Log("打开钱箱失败：" + ex.Message);
-                ReplyCashDrawer(false, "打开钱箱失败：" + ex.Message);
+                ReplyCashDrawer(false, L.T("CashDrawerOpenFailed", ex.Message));
             }
         }
 
@@ -3034,7 +3081,7 @@ namespace CashRegister
                         receiptEffective = "",
                         printMode = "direct",
                         checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                        message = "加载打印机失败：" + ex.Message,
+                        message = L.T("LoadPrinterFailed", ex.Message),
                         ok = false,
                     }
                 };

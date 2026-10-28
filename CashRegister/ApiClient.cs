@@ -15,6 +15,7 @@ namespace CashRegister
             _httpClient = new HttpClient { BaseAddress = new Uri(baseUrl) };
             // 每个请求都带上本机机器码，后端据此确定当前绑定的店铺（数据隔离依据）
             _httpClient.DefaultRequestHeaders.Add("X-Machine-Code", MachineCode.Get());
+            _httpClient.DefaultRequestHeaders.Add("X-Locale", L.Locale);
         }
 
         /// <summary>
@@ -30,6 +31,19 @@ namespace CashRegister
                 return u == null ? "" : u.ToString().TrimEnd('/');
             }
         }
+
+        /// <summary>切换后续请求使用的界面语言，供业务翻译与服务端提示保持一致。</summary>
+        public void SetLocale(string locale)
+        {
+            _httpClient.DefaultRequestHeaders.Remove("X-Locale");
+            _httpClient.DefaultRequestHeaders.Add("X-Locale",
+                string.IsNullOrWhiteSpace(locale) ? "en-US" : locale);
+        }
+
+        internal string LocaleHeader
+            => _httpClient.DefaultRequestHeaders.TryGetValues("X-Locale", out var values)
+                ? string.Join(",", values)
+                : "";
 
         // 获取商品列表
         public async Task<List<ProductDto>> GetProductsAsync()
