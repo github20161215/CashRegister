@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>结账</title>
+    <title data-i18n="cashier.pay.title">结账</title>
     <link rel="stylesheet" href="pay.css">
 </head>
 <body>
@@ -12,17 +12,17 @@
         <header class="topbar">
             <button class="btn-back" onclick="goBack()">←</button>
             <div class="title-box">
-                <span class="title">结账</span>
+                <span class="title" data-i18n="cashier.pay.title">结账</span>
                 <span class="sub" id="orderSub">—</span>
             </div>
             <div class="top-actions">
-                <button class="btn-ghost" onclick="goHome()"><span class="ic">⌂</span> 返回桌面</button>
-                <button class="btn-ghost" onclick="openCashDrawer()"><span class="ic">💰</span> 钱箱</button>
-                <button class="btn-ghost" onclick="printReceipt()"><span class="ic">🖨</span> 打印小票</button>
-                <button class="btn-ghost" onclick="openPromoModal()"><span class="ic">🎯</span> 优惠</button>
-                <button class="btn-ghost" onclick="openServiceModal()"><span class="ic">⊕</span> 服务费</button>
-                <button class="btn-ghost" onclick="openAa()"><span class="ic">⚖</span> AA制账</button>
-                <button class="btn-ghost" onclick="openHold()"><span class="ic">⋯</span> 挂单</button>
+                <button class="btn-ghost" onclick="goHome()"><span class="ic">⌂</span> <span data-i18n="cashier.pay.home">返回桌面</span></button>
+                <button class="btn-ghost" onclick="openCashDrawer()"><span class="ic">💰</span> <span data-i18n="cashier.pay.cashDrawer">钱箱</span></button>
+                <button class="btn-ghost" onclick="printReceipt()"><span class="ic">🖨</span> <span data-i18n="cashier.pay.printReceipt">打印小票</span></button>
+                <button class="btn-ghost" onclick="openPromoModal()"><span class="ic">🎯</span> <span data-i18n="cashier.pay.promotion">优惠</span></button>
+                <button class="btn-ghost" onclick="openServiceModal()"><span class="ic">⊕</span> <span data-i18n="cashier.pay.serviceFee">服务费</span></button>
+                <button class="btn-ghost" onclick="openAa()"><span class="ic">⚖</span> <span data-i18n="cashier.pay.aaSplit">AA制账</span></button>
+                <button class="btn-ghost" onclick="openHold()"><span class="ic">⋯</span> <span data-i18n="cashier.pay.hold">挂单</span></button>
             </div>
         </header>
 
@@ -31,59 +31,59 @@
             <div class="left">
                 <!-- 快捷收款（收银快单 0000：无菜品，收银员直接输金额收款；仅此类订单显示） -->
                 <div class="due-card" id="quickBox" hidden style="margin-bottom:12px">
-                    <div class="due-label">快捷收款 · 输入实收金额</div>
+                    <div class="due-label" data-i18n="cashier.pay.quickPayTitle">快捷收款 · 输入实收金额</div>
                     <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
-                        <input type="number" id="quickAmount" min="0.01" max="100000" step="0.01" placeholder="0.00"
+                        <input type="number" id="quickAmount" min="0.01" max="100000" step="0.01" placeholder="0.00" data-i18n-placeholder="cashier.pay.quickPlaceholder"
                                style="flex:1;height:46px;font-size:22px;border:1px solid #d1d5db;border-radius:8px;padding:0 12px;text-align:center;outline:none"
                                onkeydown="if(event.key==='Enter'){event.preventDefault();quickPay();}">
                         <button id="quickPayBtn" onclick="quickPay()"
-                                style="height:46px;padding:0 28px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-size:16px;cursor:pointer">收款</button>
+                                style="height:46px;padding:0 28px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-size:16px;cursor:pointer" data-i18n="cashier.pay.receive">收款</button>
                     </div>
-                    <div style="margin-top:8px;font-size:12px;color:#6b7280">收银快单（桌号 0000）：输入金额 → 下方选择支付方式 → 点「收款」即结账。</div>
+                    <div style="margin-top:8px;font-size:12px;color:#6b7280" data-i18n="cashier.pay.quickHelp">输入金额 → 下方选择支付方式 → 点「收款」即结账。</div>
                 </div>
 
                 <div class="due-card">
-                    <div class="due-label">本单应收</div>
+                    <div class="due-label" data-i18n="cashier.pay.amountDue">本单应收</div>
                     <div class="due-amount"><span class="rmb">¥</span><span id="dueAmount">0.00</span></div>
                     <div class="due-break">
-                        <div class="bk"><i>菜品小计</i><b id="bkSubtotal">¥0.00</b></div>
+                        <div class="bk"><i data-i18n="cashier.pay.subtotal">菜品小计</i><b id="bkSubtotal">¥0.00</b></div>
                         <div class="bk" id="bkPromoRow" onclick="openPromoModal()" style="cursor:pointer" title="点击查看/切换本单可用活动">
-                            <i>优惠活动 <u style="font-size:11px;color:#9ca3af;text-decoration:none" id="bkPromoTag">查看</u></i>
+                            <i><span data-i18n="cashier.pay.promotionLabel">优惠活动</span> <u style="font-size:11px;color:#9ca3af;text-decoration:none" id="bkPromoTag">查看</u></i>
                             <b id="bkPromo" class="green">-¥0.00</b>
                         </div>
-                        <div class="bk" id="bkDiscountRow" hidden><i>会员折扣</i><b id="bkDiscount" class="green">-¥0.00</b></div>
+                        <div class="bk" id="bkDiscountRow" hidden><i data-i18n="cashier.pay.memberDiscount">会员折扣</i><b id="bkDiscount" class="green">-¥0.00</b></div>
                         <div class="bk" id="bkCouponRow" onclick="openCouponModal()" hidden style="cursor:pointer" title="点击选择本单使用的会员券">
-                            <i>会员券 <u style="font-size:11px;color:#9ca3af;text-decoration:none" id="bkCouponTag">选择</u></i>
+                            <i><span data-i18n="cashier.pay.coupon">会员券</span> <u style="font-size:11px;color:#9ca3af;text-decoration:none" id="bkCouponTag">选择</u></i>
                             <b id="bkCoupon" class="green">¥0.00</b>
                         </div>
                         <div class="bk" onclick="openServiceModal()" style="cursor:pointer" title="点击调整本单服务费">
-                            <i>服务费 <u style="font-size:11px;color:#9ca3af;text-decoration:none">调整</u></i>
+                            <i><span data-i18n="cashier.pay.serviceFeeShort">服务费</span> <u style="font-size:11px;color:#9ca3af;text-decoration:none">调整</u></i>
                             <b id="bkService" class="orange">+¥0.00</b>
                         </div>
-                        <div class="bk" id="bkTaxExtraRow" hidden><i>价外加税</i><b id="bkTaxExtra" class="orange">+¥0.00</b></div>
-                        <div class="bk" id="bkTaxRow" hidden><i style="color:#9ca3af">其中税额（价内）</i><b id="bkTax" style="color:#9ca3af">¥0.00</b></div>
-                        <div class="bk" id="bkBalanceWrap" hidden><i>会员余额抵扣</i><b id="bkBalance" class="green">-¥0.00</b></div>
-                        <div class="bk"><i>已收</i><b id="bkPaid">¥0.00</b></div>
+                        <div class="bk" id="bkTaxExtraRow" hidden><i data-i18n="cashier.pay.extraTax">价外加税</i><b id="bkTaxExtra" class="orange">+¥0.00</b></div>
+                        <div class="bk" id="bkTaxRow" hidden><i style="color:#9ca3af" data-i18n="cashier.pay.taxIncluded">其中税额（价内）</i><b id="bkTax" style="color:#9ca3af">¥0.00</b></div>
+                        <div class="bk" id="bkBalanceWrap" hidden><i data-i18n="cashier.pay.balanceDeduction">会员余额抵扣</i><b id="bkBalance" class="green">-¥0.00</b></div>
+                        <div class="bk"><i data-i18n="cashier.pay.paid">已收</i><b id="bkPaid">¥0.00</b></div>
                     </div>
                 </div>
 
                 <div class="pay-grid" id="payGrid"></div>
 
                 <div class="info-card">
-                    <div class="info-title">本单信息</div>
+                    <div class="info-title" data-i18n="cashier.pay.orderInfo">本单信息</div>
 
                     <!-- 会员 -->
                     <div class="member-box" id="memberBox">
                         <div class="mb-head">
-                            <span class="mb-k">会员</span>
-                            <span class="mb-status" id="memberStatus">未选择 · 输入手机号查询</span>
+                            <span class="mb-k" data-i18n="cashier.pay.member">会员</span>
+                            <span class="mb-status" id="memberStatus" data-i18n="cashier.pay.memberNotSelected">未选择 · 输入手机号查询</span>
                         </div>
 
                         <div class="mb-search" id="memberSearch">
                             <input id="memberPhone" class="mb-input" type="tel" maxlength="13" autocomplete="off"
-                                   placeholder="会员手机号 / 后 4 位"
+                                   placeholder="会员手机号 / 后 4 位" data-i18n-placeholder="cashier.pay.memberPlaceholder"
                                    onkeydown="if(event.key==='Enter'){event.preventDefault();lookupMember();}">
-                            <button class="mb-btn" id="memberSearchBtn" onclick="lookupMember()">确认</button>
+                            <button class="mb-btn" id="memberSearchBtn" onclick="lookupMember()" data-i18n="cashier.pay.confirm">确认</button>
                         </div>
 
                         <div class="mb-cands" id="memberCands" hidden></div>
@@ -95,26 +95,26 @@
                                 <div class="mb-phone" id="memberPhoneText">—</div>
                             </div>
                             <div class="mb-balance">
-                                <i>余额</i>
+                                <i data-i18n="cashier.pay.balance">余额</i>
                                 <b id="memberBalance">¥0.00</b>
                             </div>
-                            <button class="mb-clear" onclick="clearMember()" title="移除会员">×</button>
+                            <button class="mb-clear" onclick="clearMember()" title="移除会员" data-i18n-title="cashier.pay.removeMember">×</button>
                         </div>
 
                         <label class="mb-use" id="memberUseRow" hidden>
                             <input type="checkbox" id="useBalanceChk" onchange="onUseBalanceChange()">
-                            <span class="mb-use-txt">使用会员余额抵扣本单</span>
+                            <span class="mb-use-txt" data-i18n="cashier.pay.useMemberBalance">使用会员余额抵扣本单</span>
                             <b class="mb-avail" id="memberAvail">可用 ¥0.00</b>
                         </label>
                         <div class="mb-tip" id="memberTip" hidden></div>
                         <div class="dep-tip" id="depositTip" hidden></div>
                     </div>
 
-                    <div class="info-row"><span class="k">已享优惠</span><span class="v"><b class="minus" id="inDiscount">-¥0.00</b> <i class="tag" id="inDiscountTag">会员折扣 · 未用券</i></span></div>
-                    <div class="info-row"><span class="k">服务费</span><span class="v"><b class="orange" id="inService">+¥0.00</b> <i class="tag" id="inServiceTag">未收服务费</i></span></div>
-                    <div class="info-row"><span class="k">税额</span><span class="v" id="inTax">其中税额 ¥0.00</span></div>
-                    <div class="info-row"><span class="k">桌台备注</span><span class="v" id="inRemark">无</span></div>
-                    <div class="info-row"><span class="k">开台信息</span><span class="v" id="inOpen">—</span></div>
+                    <div class="info-row"><span class="k" data-i18n="cashier.pay.discountUsed">已享优惠</span><span class="v"><b class="minus" id="inDiscount">-¥0.00</b> <i class="tag" id="inDiscountTag">会员折扣 · 未用券</i></span></div>
+                    <div class="info-row"><span class="k" data-i18n="cashier.pay.serviceFeeShort">服务费</span><span class="v"><b class="orange" id="inService">+¥0.00</b> <i class="tag" id="inServiceTag">未收服务费</i></span></div>
+                    <div class="info-row"><span class="k" data-i18n="cashier.pay.tax">税额</span><span class="v" id="inTax">其中税额 ¥0.00</span></div>
+                    <div class="info-row"><span class="k" data-i18n="cashier.pay.remark">桌台备注</span><span class="v" id="inRemark">无</span></div>
+                    <div class="info-row"><span class="k" data-i18n="cashier.pay.openInfo">开台信息</span><span class="v" id="inOpen">—</span></div>
                 </div>
             </div>
 
@@ -122,12 +122,12 @@
             <aside class="right">
                 <div class="recv-head">
                     <div class="recv-left">
-                        <label>现金实收金额（收银员输入）</label>
+                        <label data-i18n="cashier.pay.cashReceived">现金实收金额（收银员输入）</label>
                         <div class="recv-amount">¥<span id="paidAmount">0.00</span></div>
                         <div class="recv-sub" id="recvSub">待收 ¥0.00</div>
                     </div>
                     <div class="recv-right">
-                        <label id="changeLabel">应找零</label>
+                        <label id="changeLabel" data-i18n="cashier.pay.change">应找零</label>
                         <div class="recv-change" id="changeAmount">¥0.00</div>
                     </div>
                 </div>
@@ -148,10 +148,10 @@
                     <button class="key" data-k="0">0</button>
                     <button class="key gray" onclick="backspace()">⌫</button>
                 </div>
-                <button class="key-wide" onclick="clearAmount()">清空重输</button>
-                <div class="recv-hint">⌫ 退格 · 清空重输 · 点快捷键后再输入，会整体覆盖</div>
+                <button class="key-wide" onclick="clearAmount()" data-i18n="cashier.pay.clearAmount">清空重输</button>
+                <div class="recv-hint" data-i18n="cashier.pay.keypadHint">⌫ 退格 · 清空重输 · 点快捷键后再输入，会整体覆盖</div>
 
-                <button class="btn-confirm" onclick="confirmPay()">确认收款</button>
+                <button class="btn-confirm" onclick="confirmPay()" data-i18n="cashier.pay.confirmPay">确认收款</button>
                 <div class="calc-line" id="calcLine">现金实收 ¥0.00 - 待收 ¥0.00 = 找零 ¥0.00</div>
             </aside>
         </div>

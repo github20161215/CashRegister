@@ -30,8 +30,8 @@
     // 本页客显由金额内容接管（应收/待收/找零），不用 common.js 的闲置时钟
     window.CD_NO_IDLE = true;
     var METHODS = [
-        { key: '扫码支付', name: '扫码支付', desc: '微信 / 支付宝 扫码收款', icon: '📱', color: '#2563eb' },
-        { key: '银行卡',   name: '银行卡',   desc: 'POS 刷卡收单',          icon: '💳', color: '#10b981' }
+        { key: '扫码支付', nameKey: 'payScan', descKey: 'scanDesc', icon: '📱', color: '#2563eb' },
+        { key: '银行卡',   nameKey: 'payCard', descKey: 'cardDesc', icon: '💳', color: '#10b981' }
     ];
     // 结账方式配置（老板端「结账方式设置」：启用/顺序/自定义显示名）
     var payCfg = { loaded: false };
@@ -109,6 +109,7 @@
     };
 
     function $(id) { return document.getElementById(id); }
+    function T(key, params, fallback) { return App.t(key, params, fallback); }
     function money(n) { return '¥' + (Math.round(n * 100) / 100).toFixed(2); }
     function round2(n) { return Math.round(n * 100) / 100; }
     function esc(s) { return (App.escapeHtml ? App.escapeHtml(String(s)) : String(s)); }
@@ -549,8 +550,8 @@
                 onOrderPayInfo(msg.data || {});
             } else if (msg.action === 'checkoutResult') {
                 var c = msg.data || {};
-                if (c.Success) onPaySuccess(state.successMsg || ('收款成功！单号：' + c.SaleId));
-                else { state.done = false; App.toast('收款失败：' + (c.Message || '未知错误'), 'error'); }
+        if (c.Success) onPaySuccess(state.successMsg || (T('cashier.pay.paySuccess', null, '收款成功') + ' #' + c.SaleId));
+                else { state.done = false; App.toast(T('cashier.pay.payFailed', null, '收款失败') + '：' + (c.Message || T('cashier.pay.unknownError', null, '未知错误')), 'error'); }
             } else if (msg.action === 'memberLookupResult') {
                 if (state.lookupFor === 'sheet') onSheetMemberLookup(msg.data || {});
                 else onMemberLookup(msg.data || {});
@@ -588,10 +589,10 @@
                 if (holdBtn) holdBtn.disabled = false;
                 if (hd.success) {
                     closeHold();
-                    App.toast(hd.message || '已挂单，可在订单查询·待结账取回', 'success', 3000);
+                    App.toast(hd.message || T('cashier.pay.hold', null, '挂单'), 'success', 3000);
                     setTimeout(function () { App.navTo('main'); }, 900);
                 } else {
-                    App.toast(hd.message || '挂单失败', 'error', 3000);
+                    App.toast(hd.message || T('cashier.pay.payFailed', null, '挂单失败'), 'error', 3000);
                 }
             }
         });
@@ -618,7 +619,7 @@
             !(state.data.items || []).length && !(Number(state.data.totalAmount) > 0));
 
         if (!state.data || (!(state.data.totalAmount > 0) && !state.quick)) {
-            App.toast('缺少订单数据，请从点餐页或订单页进入', 'warn');
+            App.toast(T('cashier.pay.missingOrder', null, '缺少订单数据，请从点餐页或订单页进入'), 'warn');
             renderMethods();
             renderQuick();
             renderCalc();
@@ -640,7 +641,7 @@
         if (!state.data.orderId) {
             $('memberPhone').disabled = true;
             $('memberSearchBtn').disabled = true;
-            $('memberStatus').textContent = '非桌台订单暂不支持会员余额';
+            $('memberStatus').textContent = T('cashier.pay.memberUnsupported', null, '非桌台订单暂不支持会员余额');
         }
 
         // 快捷收款面板（收银快单 0000）：输金额 → 实时改本单应收，选支付方式点「收款」结账
@@ -666,7 +667,7 @@
             // 快捷收款无菜品可折扣，会员余额/折扣不适用 → 禁用会员入口
             $('memberPhone').disabled = true;
             $('memberSearchBtn').disabled = true;
-            $('memberStatus').textContent = '快捷收款 · 直接输实收金额';
+            $('memberStatus').textContent = T('cashier.pay.quickMember', null, '快捷收款 · 直接输实收金额');
         }
 
         renderHead();
@@ -705,17 +706,17 @@
         var list = (res && res.data && res.data.list) || [];
         if (!list.length) return;
         var descMap = {
-            '现金':   { desc: '现金收款 · 右侧填实收算找零', icon: '💵', color: '#f59e0b' },
-            '扫码':   { desc: '微信 / 支付宝 扫码收款',      icon: '📱', color: '#2563eb' },
-            '银行卡': { desc: 'POS 刷卡收单',                icon: '💳', color: '#10b981' },
-            '会员':   { desc: '会员储值余额抵扣',            icon: '👤', color: '#8b5cf6' },
-            '团购券': { desc: '团购券 / 代金券核销',          icon: '🎟️', color: '#ec4899' },
-            '挂账':   { desc: '记应收账款，后续结算',          icon: '📝', color: '#64748b' }
+            '现金':   { descKey: 'cashDesc', icon: '💵', color: '#f59e0b' },
+            '扫码':   { descKey: 'scanDesc', icon: '📱', color: '#2563eb' },
+            '银行卡': { descKey: 'cardDesc', icon: '💳', color: '#10b981' },
+            '会员':   { descKey: 'memberDesc', icon: '👤', color: '#8b5cf6' },
+            '团购券': { descKey: 'voucherDesc', icon: '🎟️', color: '#ec4899' },
+            '挂账':   { descKey: 'creditDesc', icon: '📝', color: '#64748b' }
         };
-        var fallback = { desc: '自定义结账方式', icon: '💰', color: '#0ea5e9' };
+        var fallback = { descKey: 'customMethod', icon: '💰', color: '#0ea5e9' };
         METHODS = list.map(function (m) {
             var d = descMap[m.type] || fallback;
-            return { key: m.key, name: m.label || m.key, desc: d.desc, icon: d.icon, color: d.color };
+            return { key: m.key, name: m.label || m.key, descKey: d.descKey, icon: d.icon, color: d.color };
         });
         // 当前选中方式被改名/停用时回落到第一个
         if (!METHODS.some(function (m) { return m.key === state.payMethod; })) {
@@ -730,12 +731,12 @@
     function renderHead() {
         var d = state.data;
         var sub = [];
-        if (d.pickupNo) sub.push('取餐号 ' + d.pickupNo);
-        if (d.orderMode === 'quick') sub.push('收银点餐');
+        if (d.pickupNo) sub.push(T('cashier.pay.pickup', { number: d.pickupNo }, '取餐号 ' + d.pickupNo));
+        if (d.orderMode === 'quick') sub.push(T('cashier.pay.cashierOrder', null, '收银点餐'));
         else if (d.tableNo) sub.push(d.tableNo);
-        if (d.orderMode !== 'quick') sub.push('堂食');
-        if (d.people) sub.push(d.people + '人');
-        if (d.orderNo) sub.push('单号 #' + d.orderNo);
+        if (d.orderMode !== 'quick') sub.push(T('cashier.pay.dineIn', null, '堂食'));
+        if (d.people) sub.push(T('cashier.pay.people', { count: d.people }, d.people + '人'));
+        if (d.orderNo) sub.push(T('cashier.pay.orderNo', { number: d.orderNo }, '单号 #' + d.orderNo));
         $('orderSub').textContent = sub.join(' · ');
     }
 
@@ -790,18 +791,19 @@
             : (pa > 0 ? (promoName() + ' · 自动选用')
                 : (promo.matched.length ? '本单未使用活动' : '本单无可用活动'));
         if (md > 0.005) {
-            inTag += (state.memberDiscLocked > 0.001 ? ' · ' + (state.member.level || '') + '会员折扣已生效'
-                : ' · ' + (state.member ? state.member.level : '') + '会员折扣');
+            inTag += ' · ' + T('cashier.pay.memberDiscount', null, '会员折扣') +
+                (state.member && state.member.level ? ' · ' + state.member.level : '');
         }
         if (cd > 0.005) {
-            inTag += ' · ' + (couponNameText() || '优惠券') + (state.couponLocked > 0.001 ? '已核销' : '');
+            inTag += ' · ' + (couponNameText() || T('cashier.pay.coupon', null, '优惠券'));
         }
         $('inDiscountTag').textContent = inTag;
         $('inService').textContent = feeTxt;
         $('inServiceTag').textContent = svc.mode
-            ? (svc.mode === '比例' ? '按比例 ' + svc.rate + '%' : svc.mode === '人头' ? '茶位费 ¥' + svc.rate + '/人' : '固定金额') + (svc.manual ? ' · 已调整' : '')
-            : '未收服务费';
-        $('inTax').textContent = '其中税额 ' + money(tax) + (extra > 0.005 ? ' · 另加税费 ' + money(extra) : '');
+            ? (svc.mode === '比例' ? svc.rate + '%' : svc.mode === '人头' ? '¥' + svc.rate + '/人' : money(svc.fee))
+            : '';
+        $('inTax').textContent = T('cashier.pay.taxIncluded', null, '其中税额') + ' ' + money(tax) +
+            (extra > 0.005 ? ' · +' + money(extra) : '');
 
         var wrap = $('bkBalanceWrap');
         if (used > 0) {
@@ -814,21 +816,25 @@
 
     function renderInfo() {
         var d = state.data;
-        $('inRemark').textContent = d.remark || '无';
+        $('inRemark').textContent = d.remark || T('cashier.pay.no', null, '无');
         var open = [];
         if (d.orderMode === 'quick') {
-            if (d.pickupNo) open.push('取餐号 ' + d.pickupNo);
-            open.push('收银点餐 · 快餐自取');
+            if (d.pickupNo) open.push(T('cashier.pay.pickup', { number: d.pickupNo }, '取餐号 ' + d.pickupNo));
+            open.push(T('cashier.pay.quickPickup', null, '收银点餐 · 快餐自取'));
         } else {
             if (d.tableNo) open.push(d.tableNo);
-            open.push('堂食 ' + (d.people || 0) + ' 人');
+            open.push(T('cashier.pay.dineInPeople', { count: d.people || 0 }, '堂食 ' + (d.people || 0) + ' 人'));
         }
         if (d.durationMin) {
-            open.push('已用餐 ' + (d.durationMin < 60
-                ? d.durationMin + ' 分钟'
-                : Math.floor(d.durationMin / 60) + ' 小时 ' + (d.durationMin % 60) + ' 分钟'));
+            open.push(T('cashier.pay.seated', { duration: d.durationMin < 60
+                ? T('cashier.pay.minutes', { count: d.durationMin }, d.durationMin + ' 分钟')
+                : T('cashier.pay.hoursMinutes', { hours: Math.floor(d.durationMin / 60), minutes: d.durationMin % 60 },
+                    Math.floor(d.durationMin / 60) + ' 小时 ' + (d.durationMin % 60) + ' 分钟') },
+                '已用餐 ' + (d.durationMin < 60 ? d.durationMin + ' 分钟' : Math.floor(d.durationMin / 60) + ' 小时 ' + (d.durationMin % 60) + ' 分钟')));
         } else if (d.openTime) {
-            open.push(d.openTime + (d.orderMode === 'quick' ? ' 下单' : ' 开台'));
+            open.push(d.orderMode === 'quick'
+                ? T('cashier.pay.ordered', { time: d.openTime }, d.openTime + ' 下单')
+                : T('cashier.pay.opened', { time: d.openTime }, d.openTime + ' 开台'));
         }
         $('inOpen').textContent = open.join(' · ');
     }
@@ -838,8 +844,8 @@
             return '<div class="pm' + (m.key === state.payMethod ? ' on' : '') + '" data-key="' + m.key + '">' +
                 '<span class="check">✓</span>' +
                 '<div class="pm-ic" style="background:' + m.color + '1a">' + m.icon + '</div>' +
-                '<div class="pm-name">' + m.name + '</div>' +
-                '<div class="pm-desc">' + m.desc + '</div>' +
+                '<div class="pm-name">' + esc(m.name || T('cashier.pay.' + m.nameKey, null, m.key)) + '</div>' +
+                '<div class="pm-desc">' + esc(T('cashier.pay.' + m.descKey, null, m.desc || '')) + '</div>' +
             '</div>';
         }).join('');
         $('payGrid').querySelectorAll('.pm').forEach(function (el) {
@@ -847,13 +853,13 @@
                 // 会员余额收款必须先选会员且余额可用（后端同步硬校验，2026-10-21）
                 if (el.dataset.key === '会员余额') {
                     if (!state.member) {
-                        App.toast('会员余额收款需先在左侧输入手机号选择会员', 'warn');
+                        App.toast(T('cashier.pay.noMemberBalance', null, '会员余额收款需先在左侧输入手机号选择会员'), 'warn');
                         var ph = $('memberPhone');
                         if (ph && !ph.disabled) ph.focus();
                         return;
                     }
                     if (!(Number(state.member.balance) > 0)) {
-                        App.toast('该会员余额不足，无法使用会员余额收款', 'warn');
+                        App.toast(T('cashier.pay.insufficientBalance', null, '该会员余额不足，无法使用会员余额收款'), 'warn');
                         return;
                     }
                     // 选「会员余额」即视为使用余额抵扣，自动勾上
@@ -874,8 +880,8 @@
     function renderQuick() {
         var t = remain();
         var chips = [
-            { label: t > 0 ? '待收 ' + t.toFixed(2) : '无待收', val: String(t) },
-            { label: '整数', val: String(Math.ceil(t)) },
+            { label: t > 0 ? T('cashier.pay.amountLeft', { amount: t.toFixed(2) }, '待收 ' + t.toFixed(2)) : T('cashier.pay.allPaid', null, '无待收'), val: String(t) },
+            { label: T('cashier.pay.roundUp', null, '整数'), val: String(Math.ceil(t)) },
             { label: '+50', val: String(round2(t + 50)) },
             { label: '+100', val: String(round2(t + 100)) }
         ];
@@ -929,23 +935,23 @@
         $('paidAmount').textContent = paid.toFixed(2);
 
         var subs = [];
-        if (got > 0) subs.push('整单已收 ' + money(got));
-        subs.push('待收 ' + money(rm));
-        if (used > 0) subs.push('本次余额抵扣 ' + money(used));
+        if (got > 0) subs.push(T('cashier.pay.totalPaid', { amount: money(got) }, '整单已收 ' + money(got)));
+        subs.push(T('cashier.pay.remaining', { amount: money(rm) }, '待收 ' + money(rm)));
+        if (used > 0) subs.push(T('cashier.pay.balanceApplied', { amount: money(used) }, '本次余额抵扣 ' + money(used)));
         $('recvSub').textContent = subs.join(' · ');
 
         var changeEl = $('changeAmount');
         var label = $('changeLabel');
         if (rm <= 0) {
-            label.textContent = '应找零';
+            label.textContent = T('cashier.pay.change', null, '应找零');
             changeEl.textContent = '¥0.00';
             changeEl.classList.remove('bad');
         } else if (diff >= 0) {
-            label.textContent = '应找零';
+            label.textContent = T('cashier.pay.change', null, '应找零');
             changeEl.textContent = '¥' + diff.toFixed(2);
             changeEl.classList.remove('bad');
         } else {
-            label.textContent = '还需支付';
+            label.textContent = T('cashier.pay.payMore', null, '还需支付');
             changeEl.textContent = '¥' + Math.abs(diff).toFixed(2);
             changeEl.classList.add('bad');
         }
@@ -953,15 +959,16 @@
         var line = $('calcLine');
         if (rm <= 0) {
             line.innerHTML = used > 0
-                ? ('会员余额抵扣 <span class="green">' + money(used) + '</span>，本单已收齐，可直接确认收款')
-                : '本单已收齐，可直接确认收款';
+                ? T('cashier.pay.balanceReady', { amount: money(used) }, '本单已收齐，可直接确认收款')
+                : T('cashier.pay.readyToConfirm', null, '本单已收齐，可直接确认收款');
         } else if (diff >= 0) {
-            line.innerHTML = '现金实收 <span class="green">' + money(paid) + '</span> - 待收 ' +
-                money(rm) + ' = 找零 <span class="green">' + money(diff) + '</span>' +
-                (used > 0 ? '（会员余额另抵 ' + money(used) + '）' : '');
+            line.innerHTML = T('cashier.pay.cashCalc', {
+                paid: money(paid), remaining: money(rm), change: money(diff)
+            }, '现金实收 ' + money(paid) + ' - 待收 ' + money(rm) + ' = 找零 ' + money(diff));
         } else {
-            line.innerHTML = '<span class="bad">还差 ' + money(Math.abs(diff)) +
-                '，请用「' + state.payMethod + '」收取</span>';
+            line.innerHTML = '<span class="bad">' + T('cashier.pay.stillDue', {
+                amount: money(Math.abs(diff)), method: state.payMethod
+            }, '还差 ' + money(Math.abs(diff)) + '，请用「' + state.payMethod + '」收取') + '</span>';
         }
 
         cdUpdate();   // 客显：待收 / 找零 实时刷新
@@ -974,12 +981,12 @@
         var rm = remain();
         var paid = paidAmount();
         var l2;
-        if (rm <= 0.005) l2 = '已收齐 0.00';
-        else if (paid > 0) l2 = '待收 ' + Math.max(0, round2(rm - paid)).toFixed(2);
-        else l2 = '待收 ' + rm.toFixed(2);
+        if (rm <= 0.005) l2 = T('cashier.pay.displayCollected', null, '已收齐 0.00');
+        else if (paid > 0) l2 = T('cashier.pay.displayDue', { amount: Math.max(0, round2(rm - paid)).toFixed(2) }, '待收 ' + Math.max(0, round2(rm - paid)).toFixed(2));
+        else l2 = T('cashier.pay.displayDue', { amount: rm.toFixed(2) }, '待收 ' + rm.toFixed(2));
         App.post({
             action: 'customerDisplayShow',
-            data: { line1: '合计 ' + (state.total || 0).toFixed(2), line2: l2 }
+            data: { line1: T('cashier.pay.displayTotal', { amount: (state.total || 0).toFixed(2) }, '合计 ' + (state.total || 0).toFixed(2)), line2: l2 }
         });
     }
 
@@ -988,31 +995,31 @@
 
     // ===================== 会员（主面板） =====================
     function lookupMember() {
-        if (!state.data || !state.data.orderId) { App.toast('当前订单不支持会员余额', 'warn'); return; }
+        if (!state.data || !state.data.orderId) { App.toast(T('cashier.pay.memberUnsupported', null, '当前订单不支持会员余额'), 'warn'); return; }
         var phone = ($('memberPhone').value || '').trim();
-        if (!phone) { App.toast('请输入会员手机号', 'warn'); return; }
+        if (!phone) { App.toast(T('cashier.pay.enterMemberPhone', null, '请输入会员手机号'), 'warn'); return; }
         state.lookupFor = 'main';
-        $('memberStatus').textContent = '查询中…';
+        $('memberStatus').textContent = T('cashier.pay.searching', null, '查询中…');
         App.post({ action: 'memberLookup', data: { phone: phone, operatorNo: App.operatorNo() } });
     }
 
     function onMemberLookup(res) {
         if (!res.success) {
             resetMemberUI();
-            $('memberStatus').textContent = res.message || '未找到会员';
-            App.toast(res.message || '未找到会员', 'warn');
+            $('memberStatus').textContent = res.message || T('cashier.pay.memberNotFound', null, '未找到会员');
+            App.toast(res.message || T('cashier.pay.memberNotFound', null, '未找到会员'), 'warn');
             return;
         }
         var list = res.members || [];
         if (list.length === 0) {
             resetMemberUI();
-            $('memberStatus').textContent = '未找到会员';
+            $('memberStatus').textContent = T('cashier.pay.memberNotFound', null, '未找到会员');
             return;
         }
         if (list.length === 1) { selectMember(list[0]); return; }
 
         state.candidates = list;
-        $('memberStatus').textContent = '匹配到 ' + list.length + ' 位会员，请选择';
+        $('memberStatus').textContent = T('cashier.pay.memberMatches', { count: list.length }, '匹配到 ' + list.length + ' 位会员，请选择');
         var box = $('memberCands');
         box.hidden = false;
         box.innerHTML = list.map(function (m, i) {
@@ -1020,7 +1027,7 @@
                 '<span class="c-name">' + esc(m.name) + '</span>' +
                 '<span class="c-phone">' + esc(m.phone) + '</span>' +
                 '<span class="c-lv">' + esc(m.level) + '</span>' +
-                '<span class="c-bal">余额 ' + money(m.balance) + '</span>' +
+                '<span class="c-bal">' + T('cashier.pay.memberBalanceLabel', { amount: money(m.balance) }, '余额 ' + money(m.balance)) + '</span>' +
             '</div>';
         }).join('');
         box.querySelectorAll('.mb-cand').forEach(function (el) {
@@ -1054,15 +1061,15 @@
         $('memberChosen').hidden = false;
         $('memberAvatar').textContent = String(m.name || '会').slice(0, 1);
         $('memberName').textContent = m.name || '—';
-        $('memberLevel').textContent = m.level || '普通';
+        $('memberLevel').textContent = m.level || T('cashier.pay.ordinaryMember', null, '普通');
         $('memberPhoneText').textContent = (m.phone || '') + (m.cardNo ? ' · ' + m.cardNo : '');
         $('memberBalance').textContent = money(m.balance);
-        $('memberStatus').textContent = '已选择会员';
+        $('memberStatus').textContent = T('cashier.pay.memberSelected', null, '已选择会员');
 
         var chk = $('useBalanceChk');
         var row = $('memberUseRow');
         row.hidden = false;
-        $('memberAvail').textContent = '可用 ' + money(m.balance);
+        $('memberAvail').textContent = T('cashier.pay.available', { amount: money(m.balance) }, '可用 ' + money(m.balance));
         if (membershipBalanceUsable()) {
             chk.disabled = false;
             chk.checked = false;
@@ -1097,7 +1104,7 @@
         $('memberTip').hidden = true;
         $('memberSearch').hidden = false;
         $('memberPhone').value = '';
-        $('memberStatus').textContent = '未选择 · 输入手机号查询';
+        $('memberStatus').textContent = T('cashier.pay.memberNotSelected', null, '未选择 · 输入手机号查询');
         $('useBalanceChk').checked = false;
         resetMemberUI();
         renderDue();
@@ -1122,7 +1129,7 @@
         if (!membershipBalanceUsable()) {
             tip.hidden = false;
             tip.className = 'mb-tip warn';
-            tip.textContent = '该会员余额为 ¥0.00，无法抵扣，请用扫码支付 / 银行卡收款。';
+            tip.textContent = T('cashier.pay.zeroBalance', null, '该会员余额为 ¥0.00，无法抵扣，请用扫码支付 / 银行卡收款。');
             return;
         }
         if (!state.useBalance) { tip.hidden = true; return; }
@@ -1132,12 +1139,14 @@
         tip.hidden = false;
         if (rm <= 0) {
             tip.className = 'mb-tip ok';
-            tip.textContent = '会员余额 ' + money(state.member.balance) + ' 可全额抵扣待收 ' +
-                money(pendingRemain()) + '，无需再收款。';
+            tip.textContent = T('cashier.pay.balanceCovers', {
+                balance: money(state.member.balance), due: money(pendingRemain())
+            }, '会员余额 ' + money(state.member.balance) + ' 可全额抵扣待收 ' + money(pendingRemain()) + '，无需再收款。');
         } else {
             tip.className = 'mb-tip warn';
-            tip.textContent = '余额抵扣 ' + money(used) + ' 后仍差 ' + money(rm) +
-                '，请在右侧填实收金额并用「' + state.payMethod + '」收取。';
+            tip.textContent = T('cashier.pay.balancePartial', {
+                used: money(used), remaining: money(rm), method: state.payMethod
+            }, '余额抵扣 ' + money(used) + ' 后仍差 ' + money(rm) + '，请在右侧填实收金额并用「' + state.payMethod + '」收取。');
         }
     }
 
@@ -1146,14 +1155,14 @@
         if (state.done || state.paying) return;
         // 快捷收款模式（含 2026.10.21.5 起的未建单上下文）：统一走 quickPay，避免落到遗留 checkout 链路
         if (state.quick) { quickPay(); return; }
-        if (!state.data || !(state.total > 0)) { App.toast('缺少订单数据，请从点餐页进入', 'warn'); return; }
+        if (!state.data || !(state.total > 0)) { App.toast(T('cashier.pay.missingOrder', null, '缺少订单数据，请从点餐页进入'), 'warn'); return; }
 
         var rm = remain();
         var paid = paidAmount();
         var used = balanceUsed();
 
         if (pendingRemain() <= 0.001) {
-            App.toast('本单已收齐（已收 ' + money(aaPaidTotal()) + '），无需重复收款', 'warn');
+            App.toast(T('cashier.pay.alreadySettled', { amount: money(aaPaidTotal()) }, '本单已收齐（已收 ' + money(aaPaidTotal()) + '），无需重复收款'), 'warn');
             return;
         }
 
@@ -1166,12 +1175,14 @@
 
         // 会员余额收款兜底：必须已选会员且真实发生余额抵扣（与后端硬校验对应，2026-10-21）
         if (state.payMethod === '会员余额' && (!state.member || used <= 0.001)) {
-            App.toast('会员余额收款需先选择会员并勾选「使用会员余额」', 'warn');
+            App.toast(T('cashier.pay.memberUseRequired', null, '会员余额收款需先选择会员并勾选「使用会员余额」'), 'warn');
             return;
         }
 
         if (rm > 0.001 && paid + 0.001 < rm) {
-            App.toast('还差 ¥' + (rm - paid).toFixed(2) + ' 未收齐，请用「' + state.payMethod + '」收取后确认', 'warn');
+            App.toast(T('cashier.pay.insufficientPayment', {
+                amount: '¥' + (rm - paid).toFixed(2), method: state.payMethod
+            }, '还差 ¥' + (rm - paid).toFixed(2) + ' 未收齐，请用「' + state.payMethod + '」收取后确认'), 'warn');
             return;
         }
 
@@ -1184,11 +1195,11 @@
         state.aa.fromAa = false;
 
         var parts = [];
-        if (used > 0) parts.push(state.member.name + ' 余额抵扣 ' + money(used));
+        if (used > 0) parts.push(state.member.name + ' ' + T('cashier.pay.balanceDeduction', null, '余额抵扣') + ' ' + money(used));
         if (thisPay > 0) parts.push(state.payMethod + ' ' + money(thisPay));
-        if (change > 0) parts.push('找零 ' + money(change));
-        state.successMsg = '收款成功' + (parts.length ? '｜' + parts.join(' · ') : '')
-            + (state.data.orderMode === 'quick' ? '' : '，桌台已置为待清台');
+        if (change > 0) parts.push(T('cashier.pay.change', null, '找零') + ' ' + money(change));
+        state.successMsg = T('cashier.pay.paySuccess', null, '收款成功') + (parts.length ? '｜' + parts.join(' · ') : '')
+            + (state.data.orderMode === 'quick' ? '' : T('cashier.pay.tablePendingClear', null, '，桌台已置为待清台'));
 
         var pp = promoPayload();
         var mp = memberPayload();
