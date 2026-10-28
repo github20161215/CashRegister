@@ -2484,6 +2484,592 @@ try {
     }
     }
 
+    /* ---------- G13 M4 通道侧：poll / intent / ack / resolve / list（WP-06 + WP-05 互斥） ---------- */
+    section('G13 M4 通道侧：poll / intent / ack / resolve / list（WP-06 + WP-05 互斥）');
+    // 独立门店 + 两台临时绑定机器：不触碰 SH-1027 的存量任务（76 条 legacy pending）
+    // 与真实绑定；G13 结束后按 shop/machine 精确清理。
+    $g13Ready = is_file(__DIR__ . '/../print/DirectDispatcher.php')
+        && is_file(__DIR__ . '/../print/PrintPlanConsumer.php')
+        && (bool)db()->query("SHOW COLUMNS FROM tbl_print_tasks LIKE 'exec_state'")->fetchColumn();
+    if (!$g13Ready) {
+        echo "  [SKIP] G13：M4 代码或任务表 M1 列不齐，跳过\n";
+    } else {
+    $uid13  = 'm4' . mt_rand(100000, 999999);
+    $shop13 = 'G13S' . substr($uid13, 2);
+    $mc13   = 'G13MC' . substr($uid13, 2);   // A 机（原机）
+    $mc13b  = 'G13MB' . substr($uid13, 2);   // B 机（抢单方）
+    $h13    = ['X-Machine-Code' => $mc13];
+    $h13b   = ['X-Machine-Code' => $mc13b];
+    $g13Hb  = 'smoke13-' . $uid13;
+    try {
+        // 绑定两台机到临时门店（L1 设备级鉴权 + currentShopCode 都依赖绑定）
+        foreach ([$mc13, $mc13b] as $m13) {
+            db()->prepare("INSERT INTO tbl_device_binds
+                (machine_code, shop_code, terminal_no, bind_code, device_name, bound_at, status, created_at)
+                VALUES (?, ?, '99', '', 'G13探针', NOW(), '正常', NOW())")
+                ->execute([$m13, $shop13]);
+        }
+        // 临时门店 print_mode=cloud（poll 接管；direct 首轨互斥在 G13-11 单独切换）
+        db()->prepare("INSERT INTO tbl_shop_settings (shop_code, skey, svalue, updated_at)
+            VALUES (?, 'print_mode', 'cloud', NOW())")->execute([$shop13]);
+        // 新鲜 worker 心跳：阻止 poll 兜底消费触发全局规划（G13 不需要，避免副作用）
+        db()->prepare("INSERT INTO tbl_print_worker_heartbeat
+            (shop_code, worker_id, last_beat_at, last_batch_no, processed_total, version)
+            VALUES ('_global_', ?, NOW(), 0, 0, 'smoke-g13')")->execute([$g13Hb]);
+
+        $one13 = function (string $sql, array $b = []) {
+            $st = db()->prepare($sql); $st->execute($b); return $st->fetch(PDO::FETCH_ASSOC) ?: [];
+        };
+        $cnt13 = function (string $sql, array $b = []) {
+            $st = db()->prepare($sql); $st->execute($b); return (int)$st->fetchColumn();
+        };
+        /** 造任务（默认 net/pending/attempts=0，escpos_raw） */
+        $mkTask13 = function (string $tag, string $route = 'net', int $attempts = 0,
+                              string $status = 'pending', string $payload = '',
+                              string $targetAgent = '') use ($shop13, $uid13) {
+            $eid = $uid13 . '_' . $tag;
+            $fmt = $route === 'local' ? 'receipt_json' : 'escpos_raw';
+            $pl  = $route === 'local'
+                ? $payload
+                : base64_encode("\x1b@G13-" . $tag . "\x1bd\x03");
+            db()->prepare('INSERT INTO tbl_print_tasks
+                (shop_code, doc_type, ref, event_id, target_key, ticket_type, split_bucket, route,
+                 printer_id, target_ip, target_port, local_name, target_agent_id, payload,
+                 payload_format, payload_version, exec_state, copies, status, attempts, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 1, \'none\', 1, ?, ?, NOW())')
+                ->execute([$shop13, 'make', 'G13-' . $tag, $eid, 'stall:1', 'make', 'all', $route,
+                    $route === 'net' ? '127.0.0.1' : '', 1,
+                    $route === 'local' ? 'G13-LOCAL-' . $tag : '', $targetAgent, $pl, $fmt, $status, $attempts]);
+            return ['id' => (int)db()->lastInsertId(), 'eventId' => $eid];
+        };
+        $poll13 = function (array $h) {
+            return req('tblgoods/print-task-poll', ['max' => 10], $h);
+        };
+        $findTask = function (array $r, int $id): ?array {
+            foreach ((array)($r['body']['data']['tasks'] ?? []) as $t) {
+                if ((int)($t['id'] ?? 0) === $id) return $t;
+            }
+            return null;
+        };
+        $ack13 = function (array $h, array $items) {
+            return req('tblgoods/print-task-ack', ['device' => 'G13', 'results' => $items, 'probe' => []], $h);
+        };
+
+        /* --- 13-1 poll 认领 + payloadFormat/Version 下发（R-5.4/C38-04） --- */
+        $t1 = $mkTask13('t1');
+        $p1 = $poll13($h13);
+        $it1 = $findTask($p1, $t1['id']);
+        chk('G13 poll 返回本店待打印任务', $p1['status'] === 200 && $it1 !== null,
+            json_encode($p1['body']['data']['tasks'] ?? [], JSON_UNESCAPED_UNICODE));
+        chk('G13 poll 下发 payloadFormat/payloadVersion（C38-04）',
+            $it1 !== null && ($it1['payloadFormat'] ?? '') === 'escpos_raw'
+            && (int)($it1['payloadVersion'] ?? 0) === 1,
+            json_encode($it1, JSON_UNESCAPED_UNICODE));
+        $r13 = $one13('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t1['id']]);
+        chk('G13 认领写 claimed_by/attempts=1',
+            $r13['status'] === 'claimed' && $r13['claimed_by'] === $mc13 && (int)$r13['attempts'] === 1,
+            "status={$r13['status']} by={$r13['claimed_by']} attempts={$r13['attempts']}");
+
+        /* --- 13-2 双机抢单：B 抢不到；租约过期只允许原机恢复（T-37/R-5.3） --- */
+        $pb = $poll13($h13b);
+        chk('G13 双机抢单：B 机抢不到 A 已认领任务', $findTask($pb, $t1['id']) === null);
+        db()->prepare('UPDATE tbl_print_tasks SET lease_until = DATE_SUB(NOW(), INTERVAL 5 SECOND) WHERE id = ?')
+            ->execute([$t1['id']]);
+        $pb2 = $poll13($h13b);
+        chk('G13 租约过期：B 机仍抢不到（限原机恢复）', $findTask($pb2, $t1['id']) === null);
+        $pa2 = $poll13($h13);
+        chk('G13 租约过期：原机 A 可恢复认领', $findTask($pa2, $t1['id']) !== null);
+        $r13 = $one13('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t1['id']]);
+        chk('G13 恢复认领 attempts 递增且仍归 A 机',
+            $r13['claimed_by'] === $mc13 && (int)$r13['attempts'] === 2,
+            "attempts={$r13['attempts']} by={$r13['claimed_by']}");
+
+        /* --- 13-3 intent：非认领机 400 E_NOT_OWNER；认领机写 exec_state=intent（T-45/C28-01） --- */
+        $ri = req('tblgoods/print-task-intent', ['taskId' => $t1['id']], $h13b);
+        chk('G13 非认领机 intent → HTTP 400 E_NOT_OWNER',
+            $ri['status'] === 400 && ($ri['body']['code'] ?? '') === 'E_NOT_OWNER',
+            json_encode($ri['body'], JSON_UNESCAPED_UNICODE));
+        $r13 = $one13('SELECT exec_state FROM tbl_print_tasks WHERE id = ?', [$t1['id']]);
+        chk('G13 非认领机 intent 不改任务状态', $r13['exec_state'] === 'none', $r13['exec_state'] ?? '');
+        $ri2 = req('tblgoods/print-task-intent', ['taskId' => $t1['id']], $h13);
+        $r13 = $one13('SELECT exec_state FROM tbl_print_tasks WHERE id = ?', [$t1['id']]);
+        chk('G13 认领机 intent 成功且 exec_state=intent',
+            $ri2['body']['success'] === true && $r13['exec_state'] === 'intent',
+            json_encode($ri2['body'], JSON_UNESCAPED_UNICODE));
+
+        /* --- 13-4 intent 行不参与重认领（已上报意图 = 可能已出纸，禁止自动重打） --- */
+        db()->prepare('UPDATE tbl_print_tasks SET lease_until = DATE_SUB(NOW(), INTERVAL 5 SECOND) WHERE id = ?')
+            ->execute([$t1['id']]);
+        $pa3 = $poll13($h13);
+        chk('G13 exec_state=intent 的过期认领不被重新下发（T-33 防重打）',
+            $findTask($pa3, $t1['id']) === null);
+
+        /* --- 13-5 ack(done) + 幂等 --- */
+        $ak1 = $ack13($h13, [['id' => $t1['id'], 'ok' => true, 'execState' => 'done', 'error' => '']]);
+        $r13 = $one13('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t1['id']]);
+        chk('G13 ack(done) → done + exec_state=done + done_at',
+            $ak1['body']['success'] === true && $r13['status'] === 'done'
+            && $r13['exec_state'] === 'done' && !empty($r13['done_at']),
+            "status={$r13['status']} exec={$r13['exec_state']}");
+        $ak2 = $ack13($h13, [['id' => $t1['id'], 'ok' => true, 'execState' => 'done', 'error' => '']]);
+        $r13 = $one13('SELECT status FROM tbl_print_tasks WHERE id = ?', [$t1['id']]);
+        chk('G13 重复 ack 幂等（accepted 且状态不变）',
+            ($ak2['body']['data']['accepted'] ?? 0) === 1 && $r13['status'] === 'done');
+
+        /* --- 13-6 ack(uncertain)：终态 + 不参与认领 + list/counts（C27-02/§8.4） --- */
+        $t2 = $mkTask13('t2');
+        $poll13($h13);
+        req('tblgoods/print-task-intent', ['taskId' => $t2['id']], $h13);
+        $ak3 = $ack13($h13, [['id' => $t2['id'], 'ok' => false, 'execState' => 'uncertain',
+            'errorCode' => 'E_AGENT_WRITE_UNCERTAIN', 'error' => '写超时']]);
+        $r13 = $one13('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t2['id']]);
+        chk('G13 ack(uncertain) → 终态 uncertain + exec_state=uncertain',
+            $ak3['body']['success'] === true && $r13['status'] === 'uncertain'
+            && $r13['exec_state'] === 'uncertain',
+            "status={$r13['status']} exec={$r13['exec_state']}");
+        chk('G13 uncertain 的 last_error 带 error_code 前缀',
+            strpos((string)$r13['last_error'], 'error_code:E_AGENT_WRITE_UNCERTAIN|') === 0,
+            (string)$r13['last_error']);
+        $pa4 = $poll13($h13);
+        chk('G13 uncertain 不参与认领', $findTask($pa4, $t2['id']) === null);
+        $ls1 = req('tblgoods/print-task-list', ['filter' => 'uncertain', 'page' => 1, 'pageSize' => 50], $h13);
+        $ids13 = array_map(function ($x) { return (int)$x['id']; }, (array)($ls1['body']['data']['tasks'] ?? []));
+        chk('G13 list(filter=uncertain) 含该任务且 counts.uncertain≥1',
+            in_array($t2['id'], $ids13, true) && (int)($ls1['body']['data']['counts']['uncertain'] ?? 0) >= 1,
+            json_encode($ls1['body']['data']['counts'] ?? [], JSON_UNESCAPED_UNICODE));
+
+        /* --- 13-7 resolve printed（审计三列 + 幂等 + 改判拦截，C29-02/T-43） --- */
+        $rv1 = req('tblgoods/print-task-resolve', ['taskId' => $t2['id'], 'action' => 'printed'], $h13);
+        $r13 = $one13('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t2['id']]);
+        chk('G13 resolve(printed) → done + resolution/resolved_by/resolved_at',
+            $rv1['body']['success'] === true && $r13['status'] === 'done'
+            && $r13['resolution'] === 'printed' && $r13['resolved_by'] === $mc13 && !empty($r13['resolved_at']),
+            "status={$r13['status']} res={$r13['resolution']}");
+        $rv2 = req('tblgoods/print-task-resolve', ['taskId' => $t2['id'], 'action' => 'printed'], $h13);
+        chk('G13 resolve 同方向重复处置幂等', $rv2['body']['success'] === true);
+        $rv3 = req('tblgoods/print-task-resolve', ['taskId' => $t2['id'], 'action' => 'not_printed'], $h13);
+        chk('G13 已处置任务改判 → HTTP 400 E_ALREADY_RESOLVED',
+            $rv3['status'] === 400 && ($rv3['body']['code'] ?? '') === 'E_ALREADY_RESOLVED',
+            json_encode($rv3['body'], JSON_UNESCAPED_UNICODE));
+
+        /* --- 13-8 resolve not_printed：failed + reprintOf 补打事件（§8.4.3） --- */
+        $t4 = $mkTask13('t4');
+        $pl4 = json_encode([
+            'requestId' => $t4['eventId'], 'shopCode' => $shop13, 'eventType' => 'make',
+            'sourceCode' => 'kds', 'device' => 'G13探针',
+            'bizRef' => ['bizType' => 'order', 'bizNo' => 'G13-T4', 'orderId' => 0, 'tableNo' => 'A09'],
+            'lines' => [['productId' => 90013, 'name' => 'G13菜', 'qty' => 1, 'price' => 8.0]],
+            'operatorName' => 'G13', 'occurredAt' => date('Y-m-d H:i:s'),
+        ], JSON_UNESCAPED_UNICODE);
+        db()->prepare('INSERT INTO tbl_print_events
+            (shop_code, request_id, event_id, event_type, source_code, device, biz_type, biz_no,
+             order_id, payload, payload_hash, plan_status, plan_attempts, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, NOW())')
+            ->execute([$shop13, $t4['eventId'], $t4['eventId'], 'make', 'kds', 'G13探针',
+                'order', 'G13-T4', $pl4, hash('sha256', $pl4), 'planned']);
+        $poll13($h13);
+        req('tblgoods/print-task-intent', ['taskId' => $t4['id']], $h13);
+        $ack13($h13, [['id' => $t4['id'], 'ok' => false, 'execState' => 'uncertain',
+            'errorCode' => 'E_INTENT_NO_DONE', 'error' => 'ack 丢失']]);
+        $rv4 = req('tblgoods/print-task-resolve', ['taskId' => $t4['id'], 'action' => 'not_printed'], $h13);
+        $r13 = $one13('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t4['id']]);
+        chk('G13 resolve(not_printed) → failed + resolution=not_printed（脱离待处置集）',
+            $rv4['body']['success'] === true && $r13['status'] === 'failed'
+            && $r13['resolution'] === 'not_printed',
+            "status={$r13['status']} res={$r13['resolution']}");
+        $rp13 = $one13('SELECT * FROM tbl_print_events WHERE shop_code = ? AND request_id = ?',
+            [$shop13, 'rp_' . $t4['id']]);
+        chk('G13 not_printed 生成 reprintOf 补打事件（rp_<taskId> 幂等键）',
+            !empty($rp13) && $rp13['event_type'] === 'make' && $rp13['plan_status'] === 'pending',
+            json_encode($rp13, JSON_UNESCAPED_UNICODE));
+        $rpPayload = json_decode((string)($rp13['payload'] ?? ''), true) ?: [];
+        chk('G13 补打事件 payload 记录 reprintOf=原任务ID',
+            (int)($rpPayload['reprintOf'] ?? 0) === $t4['id'], json_encode($rpPayload, JSON_UNESCAPED_UNICODE));
+        chk('G13 not_printed 原任务仍 1 行（不变式）',
+            $cnt13('SELECT COUNT(*) FROM tbl_print_tasks WHERE event_id = ?', [$t4['eventId']]) === 1);
+
+        /* --- 13-9 ack(failed)：退避 next_try_at，到期前不再下发（§74） --- */
+        $t3 = $mkTask13('t3');
+        $poll13($h13);
+        $ack13($h13, [['id' => $t3['id'], 'ok' => false, 'execState' => 'failed',
+            'errorCode' => 'E_PRINT_FAILED', 'error' => '驱动报错']]);
+        $r13 = $one13('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t3['id']]);
+        chk('G13 ack(failed) 未超限 → pending + claimed_by 清空 + next_try_at 退避',
+            $r13['status'] === 'pending' && $r13['claimed_by'] === ''
+            && !empty($r13['next_try_at']) && strtotime($r13['next_try_at']) > time(),
+            "status={$r13['status']} next={$r13['next_try_at']}");
+        $pa5 = $poll13($h13);
+        chk('G13 next_try_at 未到期前不再下发', $findTask($pa5, $t3['id']) === null);
+
+        /* --- 13-10 list 口径 / 分页 / counts 同 WHERE（C33-09） --- */
+        $t5 = $mkTask13('t5', 'local', 0, 'pending', json_encode([
+            'schemaVersion' => 1, 'docType' => 'make', 'title' => '制作单', 'orderNo' => 'G13-T5',
+            'meta' => [['label' => '时间', 'value' => date('Y-m-d H:i:s')]],
+            'items' => [['name' => 'G13本机菜', 'qty' => 1, 'price' => 6.0, 'amount' => 6.0]],
+            'summary' => [], 'printedAt' => date('Y-m-d H:i:s'),
+        ], JSON_UNESCAPED_UNICODE));
+        $lsp = req('tblgoods/print-task-list', ['filter' => 'local_pending', 'page' => 1, 'pageSize' => 50], $h13);
+        $idsLp = array_map(function ($x) { return (int)$x['id']; }, (array)($lsp['body']['data']['tasks'] ?? []));
+        $cntLp = $lsp['body']['data']['counts'] ?? [];
+        chk('G13 list(local_pending) 含本机任务且 counts.pending 口径含 local_pending',
+            in_array($t5['id'], $idsLp, true)
+            && (int)($cntLp['local_pending'] ?? 0) >= 1
+            && (int)($cntLp['pending'] ?? 0) >= (int)($cntLp['local_pending'] ?? 0),
+            json_encode($cntLp, JSON_UNESCAPED_UNICODE));
+        $lsa = req('tblgoods/print-task-list', ['filter' => 'all', 'page' => 1, 'pageSize' => 50], $h13);
+        $idsAll = array_map(function ($x) { return (int)$x['id']; }, (array)($lsa['body']['data']['tasks'] ?? []));
+        chk('G13 list(all) 仅未终态（含 pending/failed，不含 done）',
+            in_array($t5['id'], $idsAll, true) && in_array($t4['id'], $idsAll, true)
+            && !in_array($t1['id'], $idsAll, true) && !in_array($t2['id'], $idsAll, true),
+            json_encode(array_slice($idsAll, 0, 8)));
+        chk('G13 list 按 id 倒序', count($idsAll) < 2 || $idsAll[0] > $idsAll[count($idsAll) - 1]);
+        $lsb = req('tblgoods/print-task-list', ['filter' => 'all', 'page' => 1, 'pageSize' => 100], $h13);
+        chk('G13 pageSize 上限夹到 50', (int)($lsb['body']['data']['pageSize'] ?? 0) === 50,
+            'pageSize=' . ($lsb['body']['data']['pageSize'] ?? 'null'));
+        $lsi = req('tblgoods/print-task-list', ['filter' => 'bogus'], $h13);
+        chk('G13 非法 filter → HTTP 400', $lsi['status'] === 400, json_encode($lsi['body'], JSON_UNESCAPED_UNICODE));
+
+        /* --- 13-11 direct 首轨与 poll 严格互补（R-5.4/R-5.3） --- */
+        db()->prepare("UPDATE tbl_shop_settings SET svalue = 'direct' WHERE shop_code = ? AND skey = 'print_mode'")
+            ->execute([$shop13]);
+        $t6 = $mkTask13('t6');
+        $pa6 = $poll13($h13);
+        chk('G13 direct 门店：net+pending+attempts=0 不被 poll 认领（归 worker 首轨）',
+            $findTask($pa6, $t6['id']) === null);
+        db()->prepare('UPDATE tbl_print_tasks SET attempts = 1 WHERE id = ?')->execute([$t6['id']]);
+        $pa7 = $poll13($h13);
+        chk('G13 direct 门店：attempts=1（已转 cloud）归 poll 认领（并集完备）',
+            $findTask($pa7, $t6['id']) !== null);
+    } catch (Throwable $eG13) {
+        chk('G13 通道侧探针可用', false, $eG13->getMessage());
+    } finally {
+        db()->prepare('DELETE FROM tbl_print_tasks WHERE shop_code = ?')->execute([$shop13]);
+        db()->prepare('DELETE FROM tbl_print_plan_items WHERE shop_code = ?')->execute([$shop13]);
+        db()->prepare('DELETE FROM tbl_print_events WHERE shop_code = ?')->execute([$shop13]);
+        db()->prepare('DELETE FROM tbl_shop_settings WHERE shop_code = ? AND skey IN (?, ?, ?)')
+            ->execute([$shop13, 'print_mode', 'print_agent_heartbeat', 'print_poll_fallback_at']);
+        db()->prepare('DELETE FROM tbl_device_binds WHERE machine_code IN (?, ?)')->execute([$mc13, $mc13b]);
+        db()->prepare('DELETE FROM tbl_print_agent_heartbeat WHERE shop_code = ?')->execute([$shop13]);
+        db()->prepare("DELETE FROM tbl_print_worker_heartbeat WHERE shop_code = '_global_' AND worker_id = ?")
+            ->execute([$g13Hb]);
+    }
+    }
+
+    /* ---------- G14 M4 加固：ack 错误状态机（C44-02 / C44-03 / C44-06 心跳源） ---------- */
+    section('G14 M4 加固：ack 错误状态机（可重试退避 / 不可重试终态 / 非法 execState）');
+    $uid14  = 'g14' . mt_rand(100000, 999999);
+    $shop14 = 'G14S' . substr($uid14, 2);
+    $mc14   = 'G14MC' . substr($uid14, 2);
+    $h14    = ['X-Machine-Code' => $mc14];
+    $g14Hb  = 'smoke14-' . $uid14;
+    try {
+        db()->prepare("INSERT INTO tbl_device_binds
+            (machine_code, shop_code, terminal_no, bind_code, device_name, bound_at, status, created_at)
+            VALUES (?, ?, '98', '', 'G14探针', NOW(), '正常', NOW())")->execute([$mc14, $shop14]);
+        db()->prepare("INSERT INTO tbl_shop_settings (shop_code, skey, svalue, updated_at)
+            VALUES (?, 'print_mode', 'cloud', NOW())")->execute([$shop14]);
+        // 新鲜 worker 心跳：避免 poll 兜底规划（G14 只验证 ack 状态机）
+        db()->prepare("INSERT INTO tbl_print_worker_heartbeat
+            (shop_code, worker_id, last_beat_at, last_batch_no, processed_total, version)
+            VALUES ('_global_', ?, NOW(), 0, 0, 'smoke-g14')")->execute([$g14Hb]);
+
+        $one14 = function (string $sql, array $b = []) {
+            $st = db()->prepare($sql); $st->execute($b); return $st->fetch(PDO::FETCH_ASSOC) ?: [];
+        };
+        $mk14 = function (string $tag) use ($shop14, $uid14) {
+            $eid = $uid14 . '_g14' . $tag;
+            db()->prepare('INSERT INTO tbl_print_tasks
+                (shop_code, doc_type, ref, event_id, target_key, ticket_type, split_bucket, route,
+                 printer_id, target_ip, target_port, local_name, target_agent_id, payload,
+                 payload_format, payload_version, exec_state, copies, status, attempts, created_at)
+                VALUES (?, \'make\', ?, ?, \'stall:1\', \'make\', \'all\', \'net\',
+                        0, \'127.0.0.1\', 9100, \'\', \'\', ?, \'escpos_raw\', 1, \'none\', 1, \'pending\', 0, NOW())')
+                ->execute([$shop14, 'G14-' . $tag, $eid, base64_encode("\x1b@G14\x1bd\x03")]);
+            return (int)db()->lastInsertId();
+        };
+        $poll14 = function () use ($h14) {
+            return req('tblgoods/print-task-poll', ['max' => 10], $h14);
+        };
+        $ack14 = function (array $items) use ($h14) {
+            return req('tblgoods/print-task-ack', ['device' => 'G14', 'results' => $items, 'probe' => []], $h14);
+        };
+        $find14 = function (array $r, int $id): ?array {
+            foreach ((array)($r['body']['data']['tasks'] ?? []) as $t) {
+                if ((int)($t['id'] ?? 0) === $id) return $t;
+            }
+            return null;
+        };
+
+        /* --- 14-1 poll 写逐机心跳（C44-06 数据源） --- */
+        $t14a = $mk14('a');
+        $poll14();
+        $hb14 = $one14('SELECT * FROM tbl_print_agent_heartbeat WHERE shop_code = ? AND machine_code = ?',
+            [$shop14, $mc14]);
+        chk('G14 poll 写逐机心跳（C44-06 离线判定数据源）',
+            !empty($hb14) && strtotime((string)$hb14['last_beat_at']) > time() - 10,
+            json_encode($hb14, JSON_UNESCAPED_UNICODE));
+
+        /* --- 14-2 可重试失败：pending + exec_state 复位 none + next_try_at 退避（C44-02） --- */
+        $ak14a = $ack14([['id' => $t14a, 'ok' => false, 'execState' => 'failed',
+            'errorCode' => 'E_NET_UNREACHABLE', 'error' => '连接被拒绝（零字节）']]);
+        $r14a = $one14('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t14a]);
+        chk('G14 可重试失败 → pending + exec_state=none（C44-02 复位）',
+            $ak14a['body']['success'] === true && $r14a['status'] === 'pending'
+            && $r14a['exec_state'] === 'none' && $r14a['claimed_by'] === '',
+            "status={$r14a['status']} exec={$r14a['exec_state']}");
+        chk('G14 可重试失败写 next_try_at 退避（10/30/90s）',
+            !empty($r14a['next_try_at']) && strtotime((string)$r14a['next_try_at']) > time(),
+            (string)$r14a['next_try_at']);
+
+        /* --- 14-3 退避到期重新下发（attempts 递增） --- */
+        db()->prepare('UPDATE tbl_print_tasks SET next_try_at = DATE_SUB(NOW(), INTERVAL 1 SECOND) WHERE id = ?')
+            ->execute([$t14a]);
+        $p14b = $poll14();
+        $it14b = $find14($p14b, $t14a);
+        chk('G14 退避到期后重新下发且 attempts=2',
+            $it14b !== null && (int)($one14('SELECT attempts FROM tbl_print_tasks WHERE id = ?', [$t14a])['attempts']) === 2,
+            json_encode($it14b, JSON_UNESCAPED_UNICODE));
+
+        /* --- 14-4 端到端：确定失败 → 重试 → 成功出纸 --- */
+        $ak14b = $ack14([['id' => $t14a, 'ok' => true, 'execState' => 'done', 'error' => '']]);
+        $r14b = $one14('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t14a]);
+        chk('G14 重试后成功 → done + exec_state=done（端到端闭环）',
+            $ak14b['body']['success'] === true && $r14b['status'] === 'done'
+            && $r14b['exec_state'] === 'done' && !empty($r14b['done_at']),
+            "status={$r14b['status']} exec={$r14b['exec_state']}");
+
+        /* --- 14-5 不可重试错误码：直接 failed 终态，不写 next_try_at（C44-03） --- */
+        $t14c = $mk14('c');
+        $poll14();
+        $ack14([['id' => $t14c, 'ok' => false, 'execState' => 'failed',
+            'errorCode' => 'E_PAYLOAD_VERSION', 'error' => 'payloadVersion=2 不支持']]);
+        $r14c = $one14('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t14c]);
+        chk('G14 E_PAYLOAD_VERSION → 直接 failed（不进入 10/30/90 退避）',
+            $r14c['status'] === 'failed' && $r14c['exec_state'] === 'failed'
+            && $r14c['next_try_at'] === null && (int)$r14c['attempts'] === 1,
+            "status={$r14c['status']} attempts={$r14c['attempts']} next={$r14c['next_try_at']}");
+
+        /* --- 14-6 不可重试码大小写不敏感（printer_missing / E_LOCAL_NO_PRINTER） --- */
+        $t14d = $mk14('d');
+        $poll14();
+        $ack14([['id' => $t14d, 'ok' => false, 'execState' => 'failed',
+            'errorCode' => 'printer_missing', 'error' => '打印机不可用']]);
+        $r14d = $one14('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t14d]);
+        chk('G14 printer_missing（小写）同样直接 failed',
+            $r14d['status'] === 'failed' && $r14d['next_try_at'] === null,
+            "status={$r14d['status']} next={$r14d['next_try_at']}");
+        $t14e = $mk14('e');
+        $poll14();
+        $ack14([['id' => $t14e, 'ok' => false, 'execState' => 'failed',
+            'errorCode' => 'E_LOCAL_NO_PRINTER', 'error' => '缺 localName']]);
+        $r14e = $one14('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t14e]);
+        chk('G14 E_LOCAL_NO_PRINTER 直接 failed', $r14e['status'] === 'failed', $r14e['status']);
+
+        /* --- 14-7 非法 execState：HTTP 400 且整批不落库（状态不变） --- */
+        $t14f = $mk14('f');
+        $t14g = $mk14('g');
+        $poll14();
+        $bad = $ack14([
+            ['id' => $t14f, 'ok' => true, 'execState' => 'done', 'error' => ''],
+            ['id' => $t14g, 'ok' => false, 'execState' => 'printing', 'error' => '非法状态'],
+        ]);
+        $r14f = $one14('SELECT status FROM tbl_print_tasks WHERE id = ?', [$t14f]);
+        $r14g = $one14('SELECT status FROM tbl_print_tasks WHERE id = ?', [$t14g]);
+        chk('G14 非法 execState → HTTP 400 E_PARAM_INVALID',
+            $bad['status'] === 400 && ($bad['body']['code'] ?? '') === 'E_PARAM_INVALID',
+            json_encode($bad['body'], JSON_UNESCAPED_UNICODE));
+        chk('G14 非法 execState 整批不落库（同批合法项也未生效）',
+            $r14f['status'] === 'claimed' && $r14g['status'] === 'claimed',
+            "f={$r14f['status']} g={$r14g['status']}");
+    } catch (Throwable $eG14) {
+        chk('G14 ack 状态机探针可用', false, $eG14->getMessage());
+    } finally {
+        db()->prepare('DELETE FROM tbl_print_tasks WHERE shop_code = ?')->execute([$shop14]);
+        db()->prepare('DELETE FROM tbl_print_plan_items WHERE shop_code = ?')->execute([$shop14]);
+        db()->prepare('DELETE FROM tbl_print_events WHERE shop_code = ?')->execute([$shop14]);
+        db()->prepare('DELETE FROM tbl_shop_settings WHERE shop_code = ?')->execute([$shop14]);
+        db()->prepare('DELETE FROM tbl_device_binds WHERE machine_code = ?')->execute([$mc14]);
+        db()->prepare('DELETE FROM tbl_print_agent_heartbeat WHERE shop_code = ?')->execute([$shop14]);
+        db()->prepare("DELETE FROM tbl_print_worker_heartbeat WHERE shop_code = '_global_' AND worker_id = ?")
+            ->execute([$g14Hb]);
+    }
+
+
+    /* ---------- G15 M4 通道侧：heartbeat-only 与领取解耦（C47-02） ---------- */
+    section('G15 heartbeat-only 心跳解耦（C47-02）与离线回收边界');
+    $g15Ready = is_file(__DIR__ . '/../print/OfflineTaskRecovery.php')
+        && (bool)db()->query("SHOW COLUMNS FROM tbl_print_tasks LIKE 'exec_state'")->fetchColumn();
+    if (!$g15Ready) {
+        echo "  [SKIP] G15：离线回收组件或任务表 M1 列不齐，跳过\n";
+    } else {
+    require_once __DIR__ . '/../print/OfflineTaskRecovery.php';
+    $uid15  = 'g15' . mt_rand(100000, 999999);
+    $shop15 = 'G15S' . substr($uid15, 3);
+    $mc15   = 'G15MC' . substr($uid15, 3);
+    $h15    = ['X-Machine-Code' => $mc15];
+    $g15Hb  = 'smoke15-' . $uid15;
+    try {
+        db()->prepare("INSERT INTO tbl_device_binds
+            (machine_code, shop_code, terminal_no, bind_code, device_name, bound_at, status, created_at)
+            VALUES (?, ?, '97', '', 'G15探针', NOW(), '正常', NOW())")->execute([$mc15, $shop15]);
+        db()->prepare("INSERT INTO tbl_shop_settings (shop_code, skey, svalue, updated_at)
+            VALUES (?, 'print_mode', 'cloud', NOW())")->execute([$shop15]);
+        // 新鲜 worker 心跳：让 poll 的兜底消费不触发（本组只验证心跳与离线判定）
+        db()->prepare("INSERT INTO tbl_print_worker_heartbeat
+            (shop_code, worker_id, last_beat_at, last_batch_no, processed_total, version)
+            VALUES ('_global_', ?, NOW(), 0, 0, 'smoke-g15')")->execute([$g15Hb]);
+
+        $one15 = function (string $sql, array $b = []) {
+            $st = db()->prepare($sql); $st->execute($b); return $st->fetch(PDO::FETCH_ASSOC) ?: [];
+        };
+        $cnt15 = function (string $sql, array $b = []) {
+            $st = db()->prepare($sql); $st->execute($b); return (int)$st->fetchColumn();
+        };
+        /** 造任务；$claimMinAgo>0 时直接造「已认领 N 分钟前」的 intent 行 */
+        $mk15 = function (string $tag, int $claimMinAgo = 0) use ($shop15, $uid15, $mc15) {
+            $eid = $uid15 . '_' . $tag;
+            $claimed = $claimMinAgo > 0;
+            db()->prepare('INSERT INTO tbl_print_tasks
+                (shop_code, doc_type, ref, event_id, target_key, ticket_type, split_bucket, route,
+                 printer_id, target_ip, target_port, local_name, target_agent_id, payload,
+                 payload_format, payload_version, exec_state, copies, status, attempts,
+                 claimed_by, claimed_at, created_at)
+                VALUES (?, \'make\', ?, ?, \'stall:1\', \'make\', \'all\', \'net\',
+                        0, \'127.0.0.1\', 9100, \'\', \'\', ?, \'escpos_raw\', 1,
+                        ?, 1, ?, ?, ?, ?, NOW())')
+                ->execute([$shop15, 'G15-' . $tag, $eid,
+                    base64_encode("\x1b@G15-" . $tag . "\x1bd\x03"),
+                    $claimed ? 'intent' : 'none',
+                    $claimed ? 'claimed' : 'pending',
+                    $claimed ? 1 : 0,
+                    $claimed ? $mc15 : '',
+                    $claimed ? date('Y-m-d H:i:s', time() - $claimMinAgo * 60) : null]);
+            return (int)db()->lastInsertId();
+        };
+        $hb15 = function () use ($shop15, $mc15, $h15) {
+            return req('tblgoods/print-task-heartbeat', ['device' => $mc15], $h15);
+        };
+
+        // 先清一次历史遗留的「超 1h 未 ack」claimed 行，避免它们干扰后续统计
+        try { (new \app\print\OfflineTaskRecovery())->recover(db(), 500); } catch (Throwable $eSkip) { }
+
+        /* --- 15-1 heartbeat-only：只刷心跳，不认领任务 --- */
+        $t15p = $mk15('p');
+        $r15hb = $hb15();
+        chk('G15 heartbeat 接口返回 success + serverTime',
+            $r15hb['status'] === 200 && ($r15hb['body']['success'] ?? false) === true
+            && !empty($r15hb['body']['data']['serverTime']),
+            json_encode($r15hb['body'], JSON_UNESCAPED_UNICODE));
+        $hb15row = $one15('SELECT * FROM tbl_print_agent_heartbeat WHERE shop_code = ? AND machine_code = ?',
+            [$shop15, $mc15]);
+        chk('G15 heartbeat 写入逐机心跳（离线判定数据源）',
+            !empty($hb15row) && strtotime((string)$hb15row['last_beat_at']) > time() - 10,
+            json_encode($hb15row, JSON_UNESCAPED_UNICODE));
+        $rowP15 = $one15('SELECT status, attempts, claimed_by FROM tbl_print_tasks WHERE id = ?', [$t15p]);
+        chk('G15 heartbeat 不认领任务（仍 pending、attempts=0、claimed_by 空）',
+            $rowP15['status'] === 'pending' && (int)$rowP15['attempts'] === 0
+            && (string)$rowP15['claimed_by'] === '',
+            json_encode($rowP15, JSON_UNESCAPED_UNICODE));
+        chk('G15 heartbeat 不触发规划（本店没有 print_plan_items）',
+            $cnt15('SELECT COUNT(*) FROM tbl_print_plan_items WHERE shop_code = ?', [$shop15]) === 0);
+        chk('G15 heartbeat 只写逐机表（不写门店级单值 print_agent_heartbeat）',
+            $cnt15("SELECT COUNT(*) FROM tbl_shop_settings WHERE shop_code = ? AND skey = 'print_agent_heartbeat'",
+                [$shop15]) === 0);
+
+        /* --- 15-2 暂停领取 >1h：心跳保鲜 → 不触发 E_AGENT_OFFLINE；恢复后 done ack 正常落库 --- */
+        $t15long = $mk15('l', 120);   // 已认领 2 小时、exec_state=intent（模拟「已出纸但 ack 未上送」）
+        $hb15();
+        $rec15 = (new \app\print\OfflineTaskRecovery())->recover(db(), 500);
+        $rowL15 = $one15('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t15long]);
+        chk('G15 暂停 >1h 但心跳保鲜 → 不被判 E_AGENT_OFFLINE（任务仍 claimed/intent）',
+            $rowL15['status'] === 'claimed' && $rowL15['exec_state'] === 'intent'
+            && (string)$rowL15['last_error'] === '',
+            json_encode(['status' => $rowL15['status'], 'exec' => $rowL15['exec_state'],
+                'err' => $rowL15['last_error'], 'recovered' => $rec15['recovered'] ?? -1], JSON_UNESCAPED_UNICODE));
+        $ak15 = req('tblgoods/print-task-ack',
+            ['device' => $mc15, 'results' => [['id' => $t15long, 'ok' => true, 'execState' => 'done', 'error' => '']],
+             'probe' => []], $h15);
+        $rowL15b = $one15('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t15long]);
+        chk('G15 恢复后 done ack 正常落库（status=done + exec_state=done）',
+            $ak15['body']['success'] === true && $rowL15b['status'] === 'done'
+            && $rowL15b['exec_state'] === 'done' && !empty($rowL15b['done_at']),
+            json_encode(['status' => $rowL15b['status'], 'exec' => $rowL15b['exec_state']], JSON_UNESCAPED_UNICODE));
+
+        /* --- 15-3 反证：心跳缺失 >10min 且认领 >1h 才回收（证明 15-2 不是因为条件不成立） --- */
+        $t15dead = $mk15('d', 120);
+        db()->prepare('DELETE FROM tbl_print_agent_heartbeat WHERE shop_code = ? AND machine_code = ?')
+            ->execute([$shop15, $mc15]);
+        $rec15b = (new \app\print\OfflineTaskRecovery())->recover(db(), 500);
+        $rowD15 = $one15('SELECT * FROM tbl_print_tasks WHERE id = ?', [$t15dead]);
+        chk('G15 反证：心跳缺失 >10min + 认领 >1h → 才判 uncertain（E_AGENT_OFFLINE）',
+            $rowD15['status'] === 'uncertain'
+            && strpos((string)$rowD15['last_error'], 'error_code:E_AGENT_OFFLINE|') === 0,
+            json_encode(['status' => $rowD15['status'], 'err' => $rowD15['last_error'],
+                'recovered' => $rec15b['recovered'] ?? -1], JSON_UNESCAPED_UNICODE));
+        /* --- 15-4 poll → 兜底改走受控子进程（C47-03 端到端：Web 请求里也能 spawn/kill） --- */
+        // 造一条本店事件 + 一台网口打印机（否则规划会 skipped）
+        db()->prepare("INSERT INTO tbl_printers
+            (shop_code, name, type, connection, address, local_name, enabled, status, created_at)
+            VALUES (?, ?, '厨打机', '网口', '127.0.0.1:9100', '', 1, '在线', NOW())")
+            ->execute([$shop15, 'G15-PRN-' . $uid15]);
+        $ev15 = $uid15 . '_ev';
+        $payload15 = json_encode([
+            'requestId' => $ev15, 'shopCode' => $shop15, 'eventType' => 'make',
+            'sourceCode' => 'kds', 'device' => 'G15探针',
+            'bizRef' => ['bizType' => 'order', 'bizNo' => 'G15-' . $ev15, 'orderId' => 0, 'tableNo' => 'T01'],
+            'lines' => [['productId' => 90001, 'name' => 'G15菜', 'qty' => 1, 'price' => 5.0]],
+            'operatorName' => 'G15', 'occurredAt' => date('Y-m-d H:i:s'),
+        ], JSON_UNESCAPED_UNICODE);
+        db()->prepare('INSERT INTO tbl_print_events
+            (shop_code, request_id, event_id, event_type, source_code, device, biz_type, biz_no,
+             order_id, payload, payload_hash, plan_status, plan_attempts, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, \'pending\', 0, NOW())')
+            ->execute([$shop15, $ev15, $ev15, 'make', 'kds', 'G15探针', 'order', 'G15-' . $ev15,
+                $payload15, hash('sha256', $payload15)]);
+
+        // 让 worker 心跳过期（兜底触发条件），poll 一次 → 应 spawn 子进程规划并在 ≤2s 返回
+        // （C48-05：慢阻塞注入（PRINT_FALLBACK_TEST_PHP_SLEEP_MS）时断言语义切换：
+        //   「准时返回 + 子进程被终止（无新任务）」，不强迫慢进程完成规划——§75.3.5）
+        $slowInjected = getenv('PRINT_FALLBACK_TEST_PHP_SLEEP_MS') !== false;
+        db()->exec("DELETE FROM tbl_print_worker_heartbeat WHERE shop_code = '_global_'");
+        $tPoll15 = microtime(true);
+        $poll15 = req('tblgoods/print-task-poll', ['max' => 10], $h15);
+        $poll15Ms = (int)round((microtime(true) - $tPoll15) * 1000);
+        echo "  [INFO] G15-4 完整 HTTP 慢路径实测 wall={$poll15Ms}ms（注入=" . ($slowInjected ? 'on' : 'off') . "）\n";
+        chk('G15 poll 兜底端到端 ≤ 2000ms（完整 HTTP 慢路径，受控子进程 + 到点 kill）',
+            $poll15['status'] === 200 && $poll15Ms <= 2000, $poll15Ms . 'ms');
+        if ($slowInjected) {
+            chk('G15 poll 兜底（慢注入 3s）：准时返回且子进程被终止（本店无新任务）',
+                $cnt15('SELECT COUNT(*) FROM tbl_print_tasks WHERE shop_code = ? AND event_id = ?',
+                    [$shop15, $ev15]) === 0,
+                'tasks=' . $cnt15('SELECT COUNT(*) FROM tbl_print_tasks WHERE shop_code = ? AND event_id = ?',
+                    [$shop15, $ev15]));
+        } else {
+            chk('G15 poll 兜底真的规划了本店事件（子进程确实干活）',
+                $cnt15('SELECT COUNT(*) FROM tbl_print_tasks WHERE shop_code = ? AND event_id = ?',
+                    [$shop15, $ev15]) >= 1,
+                'tasks=' . $cnt15('SELECT COUNT(*) FROM tbl_print_tasks WHERE shop_code = ? AND event_id = ?',
+                    [$shop15, $ev15]));
+        }
+        // 恢复 worker 心跳（后续组依赖它判健康）
+        db()->prepare("INSERT INTO tbl_print_worker_heartbeat
+            (shop_code, worker_id, last_beat_at, last_batch_no, processed_total, version)
+            VALUES ('_global_', ?, NOW(), 0, 0, 'smoke-g15')")->execute([$g15Hb]);
+
+    } catch (Throwable $eG15) {
+        chk('G15 heartbeat 解耦探针可用', false, $eG15->getMessage());
+    } finally {
+        db()->prepare('DELETE FROM tbl_print_tasks WHERE shop_code = ?')->execute([$shop15]);
+        db()->prepare('DELETE FROM tbl_print_plan_items WHERE shop_code = ?')->execute([$shop15]);
+        db()->prepare('DELETE FROM tbl_print_events WHERE shop_code = ?')->execute([$shop15]);
+        db()->prepare('DELETE FROM tbl_shop_settings WHERE shop_code = ?')->execute([$shop15]);
+        db()->prepare('DELETE FROM tbl_device_binds WHERE machine_code = ?')->execute([$mc15]);
+        db()->prepare('DELETE FROM tbl_print_agent_heartbeat WHERE shop_code = ?')->execute([$shop15]);
+        db()->prepare("DELETE FROM tbl_print_worker_heartbeat WHERE shop_code = '_global_' AND worker_id = ?")
+            ->execute([$g15Hb]);
+    }
+    }
+
 } catch (Throwable $e) {
     $FAIL++;
     $FAILNAMES[] = '脚本异常';

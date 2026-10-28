@@ -21,8 +21,11 @@ namespace app\print;
  * （PrintWorkerController）每轮调用 beat()。
  *
  * 本类使用 PDO 直连，与 PrintPlanner 一致（console / smoke 共用）。
+ *
+ * 可继承（C45-03）：非 final，仅为让兜底路径的「单事件超时」可被测试替换
+ * （子类覆写 processEvent 构造慢查询）；生产装配不变。
  */
-final class PrintPlanConsumer
+class PrintPlanConsumer
 {
     /** 规划租约（秒）：claimed 且过期可被重新认领 */
     public const LEASE_SECONDS = 30;
@@ -61,24 +64,28 @@ final class PrintPlanConsumer
 
     /**
      * 认领一批待规划事件（SKIP LOCKED；批内逐行置 claimed + 30s 租约）。
+     *
+     * @param string|null $shopCode 只认领指定门店的事件（C44-05：poll 兜底必须按门店消费）；
+     *                              null = 全门店（worker 全局行为，保持 §57 语义不变）
      * @return array 认领的事件行（含 id/shop_code/event_id/payload/event_type）
      */
-    public function claimBatch(\PDO $pdo, int $limit): array
+    public function claimBatch(\PDO $pdo, int $limit, ?string $shopCode = null): array
     {
         $limit = max(1, min(100, $limit));
         $claimed = [];
+        $shopFilter = ($shopCode !== null && $shopCode !== '') ? ' AND shop_code = :shop' : '';
         $pdo->beginTransaction();
         try {
             $st = $pdo->prepare(
                 "SELECT id, shop_code, event_id, event_type, payload, plan_attempts
                    FROM tbl_print_events
-                  WHERE plan_status = 'pending'
+                  WHERE (plan_status = 'pending'
                      OR (plan_status = 'claimed' AND plan_lease_until IS NOT NULL
-                         AND plan_lease_until <= NOW())
+                         AND plan_lease_until <= NOW())){$shopFilter}
                   ORDER BY id ASC
                   LIMIT {$limit}
                   FOR UPDATE SKIP LOCKED");
-            $st->execute();
+            $st->execute($shopFilter !== '' ? [':shop' => $shopCode] : []);
             $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
             $upd = $pdo->prepare(
                 "UPDATE tbl_print_events
@@ -156,13 +163,14 @@ final class PrintPlanConsumer
 
     /**
      * 跑一批：认领 + 逐个规划。
+     * @param string|null $shopCode 仅处理指定门店（C44-05；null=全门店，worker 行为不变）
      * @return array ['claimed'=>n, 'planned'=>n, 'skipped'=>n, 'backoff'=>n, 'failed'=>n, 'ms'=>耗时]
      */
-    public function runBatch(\PDO $pdo, int $batch): array
+    public function runBatch(\PDO $pdo, int $batch, ?string $shopCode = null): array
     {
         $t0 = microtime(true);
         $r = ['claimed' => 0, 'planned' => 0, 'skipped' => 0, 'backoff' => 0, 'failed' => 0, 'ms' => 0];
-        $rows = $this->claimBatch($pdo, $batch);
+        $rows = $this->claimBatch($pdo, $batch, $shopCode);
         $r['claimed'] = count($rows);
         foreach ($rows as $row) {
             $res = $this->processEvent($pdo, $row);

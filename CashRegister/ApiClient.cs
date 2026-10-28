@@ -848,8 +848,14 @@ namespace CashRegister
             return await resp.Content.ReadFromJsonAsync<PrintTaskPollResponse>();
         }
 
-        /// <summary>回传打印结果 + 探测结果</summary>
-        public async Task PrintTaskAckAsync(List<object> results, List<object> probe)
+        /// <summary>
+        /// 回传打印结果 + 探测结果（C44-07：results 定型为 PrintAckResult，wire 字段不变）。
+        ///
+        /// C46-01：必须确认**服务端已受理**才返回，否则 PrintAgent 会把待发 outbox 里
+        /// 已出纸的结局删掉（服务端仍停在 claimed/intent → 永久无人认领）。
+        /// 判定规则见 <see cref="PrintApiHttp"/>：非 2xx / 非 JSON / success!==true 一律抛异常。
+        /// </summary>
+        public async Task PrintTaskAckAsync(List<PrintAckResult> results, List<object> probe)
         {
             var body = new
             {
@@ -857,8 +863,41 @@ namespace CashRegister
                 results,
                 probe,
             };
-            await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/print-task-ack", body);
+            await PrintApiHttp.PostAsync(_httpClient, "index.php?r=tblgoods/print-task-ack", body)
+                              .ConfigureAwait(false);
         }
+
+        /// <summary>
+        /// 打印前上报执行意图（WP-06，C28-01）：必须在调用驱动 / 写 9100 **之前**调用，
+        /// 服务端记 exec_state='intent'，与本地台账 intent 双写（§8.4.2）。
+        ///
+        /// C46-01：同样校验 HTTP 状态与业务成功（E_NOT_OWNER / E_TASK_NOT_FOUND 等
+        /// 4xx 必须让调用方可见，而不是静默当作已上报）。
+        /// </summary>
+        public async Task PrintTaskIntentAsync(long taskId)
+        {
+            await PrintApiHttp.PostAsync(_httpClient, "index.php?r=tblgoods/print-task-intent",
+                    new { taskId, machineCode = MachineCode.Get() })
+                              .ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// heartbeat-only 心跳（C47-02）：只刷新「本机在线」的事实（门店级 + 逐机心跳），
+        /// **不领取任务、不改写任何打印任务**。用于 ack 积压/持久化降级导致暂停领取的期间，
+        /// 避免在线机器因心跳超过 10 分钟被离线回收批量判 uncertain。
+        /// </summary>
+        public async Task PrintTaskHeartbeatAsync()
+        {
+            await PrintApiHttp.PostAsync(_httpClient, "index.php?r=tblgoods/print-task-heartbeat",
+                    new { device = MachineCode.Get() })
+                              .ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// 底层 HttpClient（契约测试/诊断用）：测试需要设置 Timeout 或替换 handler
+        /// 来覆盖「真实 HTTP 语义」（C46-05），生产代码不得依赖此成员。
+        /// </summary>
+        internal HttpClient Http => _httpClient;
 
     }//
 }

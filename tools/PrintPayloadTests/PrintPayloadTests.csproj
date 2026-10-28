@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>PrintPayloadTests</AssemblyName>
+    <RootNamespace>CashRegister</RootNamespace>
+    <!-- 只编译本工程 Program.cs + 链接收银端源码（不复制、不修改原件） -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CS8602;CS8603;CS8604;CS8625;CS0618</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="..\..\CashRegister\Dtos.cs" Link="Dtos.cs" />
+    <Compile Include="..\..\CashRegister\PrintLedger.cs" Link="PrintLedger.cs" />
+    <Compile Include="..\..\CashRegister\PrintPayloadGuard.cs" Link="PrintPayloadGuard.cs" />
+    <Compile Include="..\..\CashRegister\ReceiptPrinter.cs" Link="ReceiptPrinter.cs" />
+    <Compile Include="..\..\CashRegister\CashDrawer.cs" Link="CashDrawer.cs" />
+    <!-- C44-07：PrintAgent 与其可替换依赖（IPrintAgentApi/IPrintTransport/IPrintLedgerStore）
+         必须真实编译执行——上一轮仅测纯函数，导致执行顺序与失败后台账完全未覆盖 -->
+    <Compile Include="..\..\CashRegister\PrintAgent.cs" Link="PrintAgent.cs" />
+    <Compile Include="..\..\CashRegister\PrintAgentDeps.cs" Link="PrintAgentDeps.cs" />
+    <!-- C47-01：intent 结局分类（明确拒绝 vs 无法判定）必须与生产共用同一份判定 -->
+    <Compile Include="..\..\CashRegister\PrintIntentPolicy.cs" Link="PrintIntentPolicy.cs" />
+    <Compile Include="..\..\CashRegister\MachineCode.cs" Link="MachineCode.cs" />
+    <!-- C46-01/C46-05：生产 HTTP 适配层（ApiClient + PrintApiHttp）必须真实编译执行，
+         否则 ack 的 4xx/5xx 语义永远测不到（上一轮用 FakeApi 直接 throw 掩盖了该缺陷） -->
+    <Compile Include="..\..\CashRegister\PrintApiHttp.cs" Link="PrintApiHttp.cs" />
+    <Compile Include="..\..\CashRegister\ApiClient.cs" Link="ApiClient.cs" />
+    <!-- 生产装配层 ApiClientPrintApi（Start 只做装配，不启动计时器前无副作用） -->
+    <Compile Include="..\..\CashRegister\PrintAgent.Start.cs" Link="PrintAgent.Start.cs" />
+  </ItemGroup>
+
+</Project>

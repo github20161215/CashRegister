@@ -1295,6 +1295,22 @@ namespace CashRegister
         public string Taste { get; set; } = string.Empty;
         public double Price { get; set; }
         public double Qty { get; set; }
+        /// <summary>行金额 = round(price × qty, 2)（契约 §6.3 items[].amount；旧本地调用方不填，默认 0）</summary>
+        public double Amount { get; set; }
+    }
+
+    /// <summary>票面信息行（契约 §6.3 meta[]；禁止裸 JsonElement 透传到渲染层，R-8.7）</summary>
+    public class ReceiptMetaDto
+    {
+        public string Label { get; set; } = string.Empty;
+        public string Value { get; set; } = string.Empty;
+    }
+
+    /// <summary>票面合计行（契约 §6.3 summary[]；后厨类为空数组）</summary>
+    public class ReceiptSummaryDto
+    {
+        public string Label { get; set; } = string.Empty;
+        public string Value { get; set; } = string.Empty;
     }
 
     public class ReceiptPaymentDto
@@ -1309,6 +1325,10 @@ namespace CashRegister
     /// <summary>结账小票的全部内容（由前端结账页组装，宿主只负责排版打印）</summary>
     public class ReceiptDto
     {
+        /// <summary>载荷结构版本（契约 §6.3 schemaVersion；须与任务列 payload_version 一致。旧本地调用方不填=0）</summary>
+        public int SchemaVersion { get; set; }
+        /// <summary>副标题（契约 §6.3 subtitle，可选）</summary>
+        public string Subtitle { get; set; } = string.Empty;
         /// <summary>单据类型："settle" 结账单 / "prebill" 预结单 / "guest" 客单（点餐单，不显示收款区块）</summary>
         public string DocType { get; set; } = string.Empty;
         public string ShopName { get; set; } = string.Empty;
@@ -1328,6 +1348,14 @@ namespace CashRegister
 
         public List<ReceiptItemDto> Items { get; set; } = new();
         public List<ReceiptPaymentDto> Payments { get; set; } = new();
+        /// <summary>票面信息行（契约 receipt_json meta[]：时间/操作员 等，有值才渲染）</summary>
+        public List<ReceiptMetaDto> Meta { get; set; } = new();
+        /// <summary>票面合计行（契约 receipt_json summary[]：后厨类为空）</summary>
+        public List<ReceiptSummaryDto> Summary { get; set; } = new();
+        /// <summary>页脚（契约 §6.3 footer，可选）</summary>
+        public string Footer { get; set; } = string.Empty;
+        /// <summary>服务端票面生成时间（契约 §6.3 printedAt）</summary>
+        public string PrintedAt { get; set; } = string.Empty;
 
         public double TotalAmount { get; set; }
         public double Received { get; set; }

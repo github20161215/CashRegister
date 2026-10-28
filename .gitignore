@@ -74,3 +74,7 @@ Desktop.ini
 # AI 工具工作区数据（计划/记忆，不入库）
 .codebuddy/
 .workbuddy/
+
+# 测试工程构建产物（tools/PrintPayloadTests 等）
+tools/**/bin/
+tools/**/obj/

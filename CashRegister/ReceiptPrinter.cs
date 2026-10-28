@@ -65,6 +65,137 @@ namespace CashRegister
             pd.Print();
         }
 
+        /// <summary>
+        /// 打印契约 receipt_json 票面到指定系统打印机（WP-08，R-8.7）。
+        /// 入口：PrintAgent 的 local 路由（USB/蓝牙，系统驱动）——载荷由服务端 Planner
+        /// 以 schemaVersion=1 生成（ReceiptJsonBuilder），此处不做任何取值/计价逻辑。
+        /// </summary>
+        internal static void PrintContractTo(string printerName, ReceiptDto r)
+        {
+            if (string.IsNullOrWhiteSpace(printerName))
+                throw new PrintPrinterMissingException("未指定打印机");
+
+            using var pd = new PrintDocument();
+            pd.PrinterSettings.PrinterName = printerName;
+            if (!pd.PrinterSettings.IsValid)
+                throw new PrintPrinterMissingException("打印机不可用：" + printerName);
+
+            var paper = PickReceiptPaper(pd.PrinterSettings);
+            if (paper != null) pd.DefaultPageSettings.PaperSize = paper;
+            pd.DefaultPageSettings.Margins = new Margins(3, 3, 3, 3);
+            pd.PrintController = new StandardPrintController();
+
+            pd.PrintPage += (s, e) =>
+            {
+                if (e.Graphics == null) return;
+                var b = e.MarginBounds;
+                if (b.Width < 100) b = e.PageBounds;
+                RenderContract(e.Graphics, new RectangleF(b.Left, b.Top, b.Width, b.Height), r);
+            };
+
+            pd.Print();
+        }
+
+        /// <summary>
+        /// 契约 receipt_json 排版（契约 §6.3；R-8.7「有值才渲染」）：
+        /// title/subtitle/orderNo/tableNo/pickupNo/meta[]/items[]/summary[]/footer/printedAt
+        /// 任一缺失留空不报错（向后兼容：现有本地 printReceipt 调用方新字段为空）。
+        /// </summary>
+        internal static void RenderContract(Graphics g, RectangleF area, ReceiptDto r)
+        {
+            g.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;
+            g.SmoothingMode = SmoothingMode.None;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+
+            float L = area.Left;
+            float W = area.Width;
+            float y = area.Top + 4f;
+
+            using var fShop = new Font("微软雅黑", 13f, FontStyle.Bold);
+            using var fTitle = new Font("微软雅黑", 11f, FontStyle.Bold);
+            using var fBold = new Font("微软雅黑", 9f, FontStyle.Bold);
+            using var fNorm = new Font("微软雅黑", 8.5f);
+            using var fSmall = new Font("微软雅黑", 7.5f);
+
+            // ---------- 抬头：店名（本地调用方可能为空）+ 票面标题 + 副标题 ----------
+            if (!string.IsNullOrWhiteSpace(r.ShopName))
+                y = Center(g, r.ShopName, fShop, L, W, y, 2f);
+            if (!string.IsNullOrWhiteSpace(r.Title))
+                y = Center(g, r.Title, fTitle, L, W, y, 2f);
+            if (!string.IsNullOrWhiteSpace(r.Subtitle))
+                y = Center(g, r.Subtitle, fNorm, L, W, y, 1.5f);
+            y = Hr(g, L, W, y);
+
+            // ---------- 单据键值：有值才渲染 ----------
+            if (!string.IsNullOrWhiteSpace(r.PickupNo))
+                y = Center(g, "取餐号  " + r.PickupNo, fTitle, L, W, y, 1.5f);
+            if (!string.IsNullOrWhiteSpace(r.OrderNo)) y = KV(g, "单号", "#" + r.OrderNo, fNorm, L, W, y);
+            if (!string.IsNullOrWhiteSpace(r.TableNo))
+            {
+                string t = r.TableNo;
+                if (!string.IsNullOrWhiteSpace(r.Area)) t += "（" + r.Area + "）";
+                y = KV(g, "桌台", t, fNorm, L, W, y);
+            }
+            if (!string.IsNullOrWhiteSpace(r.Operator)) y = KV(g, "操作员", r.Operator, fNorm, L, W, y);
+            if (!string.IsNullOrWhiteSpace(r.Remark)) y = KV(g, "备注", r.Remark, fNorm, L, W, y);
+
+            // ---------- meta[]：时间 / 操作员 等（契约 §9.2 label 由服务端下发） ----------
+            if (r.Meta != null && r.Meta.Count > 0)
+            {
+                foreach (var m in r.Meta)
+                {
+                    if (m == null || string.IsNullOrWhiteSpace(m.Label)) continue;
+                    y = KV(g, m.Label, m.Value ?? string.Empty, fNorm, L, W, y);
+                }
+            }
+
+            // ---------- 明细：品名（规格/SKU）+ 加料/做法 + 数量/单价/金额 ----------
+            y = Hr(g, L, W, y);
+            y = HeaderRow(g, fBold, L, W, y);
+            if (r.Items == null || r.Items.Count == 0)
+            {
+                y = Center(g, "（无菜品明细）", fNorm, L, W, y, 2f);
+            }
+            else
+            {
+                double qtySum = 0;
+                double amtSum = 0;
+                foreach (var it in r.Items)
+                {
+                    if (it == null) continue;
+                    double qty = it.Qty;
+                    // amount 取服务端下发值；缺失（旧调用方/0）时按等式回算
+                    double amt = it.Amount > 0.005 ? it.Amount : Math.Round(it.Price * qty, 2);
+                    qtySum += qty;
+                    amtSum = Math.Round(amtSum + amt, 2);
+                    string name = it.Name ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(it.SkuName))
+                        name = string.IsNullOrWhiteSpace(name) ? it.SkuName : name + "·" + it.SkuName;
+                    y = ItemRow(g, fNorm, L, W, y, name, it.Spec ?? string.Empty, qty, it.Price, amt,
+                        it.Addon ?? string.Empty, it.Taste ?? string.Empty);
+                }
+                y = Hr(g, L, W, y);
+                y = LR(g, "数量合计 " + Num(qtySum), Money(amtSum), fSmall, L, W, y);
+            }
+
+            // ---------- summary[]：合计等（后厨类为空数组 → 不渲染） ----------
+            if (r.Summary != null && r.Summary.Count > 0)
+            {
+                foreach (var s in r.Summary)
+                {
+                    if (s == null || string.IsNullOrWhiteSpace(s.Label)) continue;
+                    y = LR(g, s.Label, s.Value ?? string.Empty, fBold, L, W, y);
+                }
+            }
+
+            // ---------- 页脚 ----------
+            y = Hr(g, L, W, y);
+            if (!string.IsNullOrWhiteSpace(r.Footer))
+                y = Center(g, r.Footer, fSmall, L, W, y, 1.5f);
+            if (!string.IsNullOrWhiteSpace(r.PrintedAt))
+                y = Center(g, "票面生成 " + r.PrintedAt, fSmall, L, W, y, 1.5f);
+        }
+
         /// <summary>打印机管理「打印测试」：真实出纸，验证连接 / 走纸 / 切纸</summary>
         public static string PrintTestPage(string printerName, PrinterTestInfo info)
         {

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace app\console\controllers;
 
+use app\print\DirectDispatcher;
+use app\print\OfflineTaskRecovery;
 use app\print\PrintPlanConsumer;
 use yii\console\Controller;
 use yii\console\ExitCode;
@@ -35,6 +37,12 @@ use yii\console\ExitCode;
  */
 final class PrintWorkerController extends Controller
 {
+    /** 兜底子进程的目标门店（FallbackSupervisor 传入） */
+    public $shop = '';
+
+    /** 结果 JSON 输出路径（父进程读取；被杀时可能不存在或不完整） */
+    public $result = '';
+
     /** 每批最多规划的事件数（≤100，契约单批总上限） */
     public $batch = 20;
 
@@ -64,6 +72,10 @@ final class PrintWorkerController extends Controller
 
     public function options($actionID): array
     {
+        // C47-03：fallback 是「兜底子进程」入口，只接受 --shop/--result
+        if ($actionID === 'fallback') {
+            return ['shop', 'result'];
+        }
         return ['batch', 'interval', 'once'];
     }
 
@@ -75,8 +87,10 @@ final class PrintWorkerController extends Controller
         // 规划回写都是写操作，必须显式主库。Planner/Consumer 均以 $pdo 注入，随之主库。
         $pdo = \Yii::$app->db->getMasterPdo();
         $consumer = new PrintPlanConsumer();
+        $dispatcher = new DirectDispatcher();
+        $recovery = new OfflineTaskRecovery();
         $workerId = (gethostname() ?: 'host') . ':' . getmypid();
-        $version = 'm3-wp04';
+        $version = 'm4-wp05';
 
         // ---- §57.4-2：优雅停机——注册 SIGTERM/SIGINT（pcntl 可用时） ----
         $pcntl = function_exists('pcntl_signal');
@@ -110,6 +124,12 @@ final class PrintWorkerController extends Controller
             echo json_encode(['ts' => date('c'), 'event' => 'lease_recovered', 'count' => $recovered],
                 JSON_UNESCAPED_UNICODE), "\n";
         }
+        // 启动回收 direct 首轨 worker 认领（WP-05：intent 残留 → uncertain；零字节 → 转 cloud）
+        $directRecovered = $dispatcher->recoverExpired($pdo);
+        if ($directRecovered['recovered_uncertain'] + $directRecovered['recovered_cloud'] > 0) {
+            echo json_encode(['ts' => date('c'), 'event' => 'direct_lease_recovered'] + $directRecovered,
+                JSON_UNESCAPED_UNICODE), "\n";
+        }
 
         $batchNo = 0;
         $total = 0;
@@ -136,17 +156,53 @@ final class PrintWorkerController extends Controller
                 $err = mb_substr($e->getMessage(), 0, 200);
             }
             $total += $r['claimed'];
+
+            // ---- WP-05：direct 首轨执行（本批规划产生的 net 任务，attempts=0 者本类独占） ----
+            // 与规划共用同一批大小与主库 PDO；失败不中断 worker（下一轮重试）。
+            // 停机语义不变：批前检查（循环顶部）覆盖本段——信号在批内到达时，
+            // direct 执行与规划一样完成当前批再退。
+            $direct = ['claimed' => 0, 'done' => 0, 'cloud' => 0, 'uncertain' => 0, 'lost' => 0, 'ms' => 0];
+            $directErr = '';
+            if (!self::$stopRequested) {
+                try {
+                    $direct = $dispatcher->runBatch($pdo, $this->batch,
+                        DirectDispatcher::CLAIM_PREFIX . $workerId);
+                } catch (\Throwable $e) {
+                    $directErr = mb_substr($e->getMessage(), 0, 200);
+                }
+            }
             // 心跳：每个循环都写，空批也写（C37-02）
+            // 口径保持 M3（total_claimed / processed_total = 事件规划认领数）：direct 首轨计数
+            // 走每批日志的 direct 字段与 direct_lease_recovered 事件，不改动 §57/§59 已验收口径。
             try {
                 $consumer->beat($pdo, $workerId, $batchNo, $r['claimed'], $version);
             } catch (\Throwable $e) {
                 $err = trim($err . ' | beat: ' . $e->getMessage(), ' |');
             }
+
+            // ---- C44-06：原认领机长期离线回收（claimed>1h 且该机心跳缺失>10min → uncertain） ----
+            // 不转派其他机器（可能已出纸），只进人工处置列表；worker 每轮顺带做，
+            // 也可由 crontab 调 `php yii print-worker/recover` 独立执行。
+            $offline = ['scanned' => 0, 'recovered' => 0];
+            try {
+                $offline = $recovery->recover($pdo, 50);
+                if ($offline['recovered'] > 0) {
+                    echo json_encode([
+                        'ts' => date('c'), 'event' => 'agent_offline_recovered',
+                        'count' => $offline['recovered'], 'ids' => $offline['ids'],
+                    ], JSON_UNESCAPED_UNICODE), "\n";
+                }
+            } catch (\Throwable $e) {
+                $err = trim($err . ' | offline_recover: ' . $e->getMessage(), ' |');
+            }
+
             // stdout 单行 JSON 日志（C27-04：容器统一收集，禁止仅落本地文件）
             echo json_encode([
                 'ts' => date('c'), 'batch' => $batchNo,
                 'claimed' => $r['claimed'], 'planned' => $r['planned'], 'skipped' => $r['skipped'],
                 'backoff' => $r['backoff'], 'failed' => $r['failed'], 'ms' => $r['ms'],
+                'direct' => $direct, 'directErr' => $directErr,
+                'offline' => ['scanned' => $offline['scanned'], 'recovered' => $offline['recovered']],
                 'err' => $err,
             ], JSON_UNESCAPED_UNICODE), "\n";
 
@@ -183,5 +239,60 @@ final class PrintWorkerController extends Controller
             'batches' => $batchNo, 'total_claimed' => $total, 'pcntl' => $pcntl,
         ], JSON_UNESCAPED_UNICODE), "\n";
         return ExitCode::OK;
+    }
+
+    /**
+     * 原认领机长期离线回收（C44-06，T-37）。
+     *
+     * 用法：php yii print-worker/recover        # 单次执行（crontab 可每小时跑）
+     * 说明：worker 常驻时每轮也会顺带执行；本命令供「worker 未部署/需手工核查」场景。
+     * 只把 claimed > 1h 且原机心跳缺失 > 10min 的任务置 uncertain，**不转派**。
+     */
+    public function actionRecover(): int
+    {
+        $pdo = \Yii::$app->db->getMasterPdo();
+        $r = (new OfflineTaskRecovery())->recover($pdo);
+        echo json_encode([
+            'ts' => date('c'), 'event' => 'agent_offline_recovered',
+            'scanned' => $r['scanned'], 'recovered' => $r['recovered'], 'ids' => $r['ids'],
+        ], JSON_UNESCAPED_UNICODE), "\n";
+        return ExitCode::OK;
+    }
+
+    /**
+     * 兜底规划子进程入口（C47-03）。
+     *
+     * 用法：php yii print-worker/fallback --shop=SH-1027 --result=/tmp/x.json
+     *
+     * 只给 {@see \app\print\FallbackSupervisor} 调用：父请求（poll）按墙钟 2s 监控，
+     * 超时直接 kill 本进程（连同进程树）。因此本命令**不做**自己的时限承诺，
+     * 内部仍用 PollFallback 的协作式 deadline，尽量在被杀之前自然结束。
+     *
+     * 被 kill 时：已认领的事件保持 claimed（exec_state 不变），30s 租约到期后
+     * 由 worker/poll 各自回收；MySQL 会回滚未提交事务，不会留下半成品计划。
+     */
+    public function actionFallback(): int
+    {
+        $shop = trim((string)$this->shop);
+        $out = ['ok' => 0, 'error' => 'missing --shop'];
+
+        if ($shop !== '') {
+            $t0 = microtime(true);
+
+            try {
+                $fallback = new \app\print\PollFallback();
+                $out = ['ok' => 1] + $fallback->run(\Yii::$app->db->getMasterPdo(), $shop);
+            } catch (\Throwable $e) {
+                $out = ['ok' => 0, 'error' => mb_substr($e->getMessage(), 0, 200)];
+            }
+            $out['child_ms'] = (int)round((microtime(true) - $t0) * 1000);
+        }
+
+        $json = (string)json_encode($out, JSON_UNESCAPED_UNICODE);
+        if ((string)$this->result !== '') {
+            @file_put_contents((string)$this->result, $json, LOCK_EX);
+        }
+        $this->stdout($json . "\n");
+        return !empty($out['ok']) ? ExitCode::OK : ExitCode::UNSPECIFIED_ERROR;
     }
 }

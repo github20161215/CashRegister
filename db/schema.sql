@@ -934,6 +934,18 @@ CREATE TABLE IF NOT EXISTS `tbl_print_worker_heartbeat` (
   KEY `idx_beat` (`last_beat_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Outbox worker 心跳（全局一行 + 可选每店一行）';
 
+-- ---------------------------- tbl_print_agent_heartbeat（收银端代理逐机心跳，20261027_04，C44-06） ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_print_agent_heartbeat` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(32) NOT NULL DEFAULT '',
+  `machine_code` varchar(64) NOT NULL DEFAULT '' COMMENT '收银机机器码（= tbl_print_tasks.claimed_by）',
+  `last_beat_at` datetime NOT NULL COMMENT '最近一次 poll 时间',
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_shop_machine` (`shop_code`,`machine_code`),
+  KEY `idx_beat` (`last_beat_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='收银端打印代理逐机心跳（C44-06 离线回收依据）';
+
 -- ---------------------------- tbl_client_actions（客户端动作业务幂等，20261027_03，C33-01/C37-04） ----------------------------
 CREATE TABLE IF NOT EXISTS `tbl_client_actions` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
