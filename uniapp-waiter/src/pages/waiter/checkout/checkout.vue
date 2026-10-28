@@ -6,12 +6,12 @@
     <view class="topbar">
       <view class="back" @click="goBack">‹</view>
       <view class="col">
-        <text class="title">{{ tableNo }} 桌 · 结账单</text>
-        <text class="sub">{{ order.openTime }} 开台 · 就餐 {{ order.durationMin || 0 }} 分钟 · {{ order.people || 0 }} 人</text>
+        <text class="title">{{ $t('waiter.checkout.title', { table: tableNo }) }}</text>
+        <text class="sub">{{ $t('waiter.checkout.summary', { time: order.openTime, minutes: order.durationMin || 0, people: order.people || 0 }) }}</text>
       </view>
       <view class="row right">
-        <text class="link" @click="goTransfer">转台</text>
-        <text class="link" @click="printBill">打印账单</text>
+        <text class="link" @click="goTransfer">{{ $t('waiter.checkout.transfer') }}</text>
+        <text class="link" @click="printBill">{{ $t('waiter.checkout.printBill') }}</text>
       </view>
     </view>
 
@@ -19,13 +19,13 @@
       <!-- 左：消费明细 -->
       <view class="left-col">
         <view class="row lh-head">
-          <text class="lh-title">消费明细</text>
-          <text class="lh-sub">共 {{ items.length }} 项<text v-if="returnedCount"> · 退 {{ returnedCount }}</text></text>
+          <text class="lh-title">{{ $t('waiter.checkout.details') }}</text>
+          <text class="lh-sub">{{ $t('waiter.checkout.itemCount', { count: items.length }) }}<text v-if="returnedCount">{{ $t('waiter.checkout.returnedSuffix', { count: returnedCount }) }}</text></text>
         </view>
         <scroll-view scroll-y class="lh-list">
           <view v-for="it in items" :key="it.id" class="li-row" :class="{ returned: it.effQty <= 0 }">
             <text class="li-name" :class="{ red: it.effQty <= 0 }">
-              {{ it.effQty <= 0 ? '已退 · ' : '' }}{{ it.name }}
+              {{ it.effQty <= 0 ? $t('waiter.checkout.returnedPrefix') : '' }}{{ it.name }}
             </text>
             <text class="li-qty">× {{ it.effQty }}</text>
             <text class="li-amount" :class="{ red: it.effQty <= 0 }">
@@ -33,7 +33,7 @@
             </text>
           </view>
           <view class="li-total">
-            <text class="lt-label">菜品合计</text>
+            <text class="lt-label">{{ $t('waiter.checkout.dishTotal') }}</text>
             <text class="lt-num">¥{{ money(subtotal) }}</text>
           </view>
         </scroll-view>
@@ -42,40 +42,40 @@
       <!-- 右：费用汇总 + 快捷操作 -->
       <view class="right-col">
         <view class="panel">
-          <text class="p-title">费用汇总</text>
-          <view class="p-row"><text class="p-label">菜品合计</text><text class="p-val">¥{{ money(subtotal) }}</text></view>
+          <text class="p-title">{{ $t('waiter.checkout.summaryTitle') }}</text>
+          <view class="p-row"><text class="p-label">{{ $t('waiter.checkout.dishTotal') }}</text><text class="p-val">¥{{ money(subtotal) }}</text></view>
           <view class="p-row" v-if="promoAmount > 0">
             <text class="p-label">{{ promoName }}</text>
             <text class="p-val green">- ¥{{ money(promoAmount) }}</text>
           </view>
           <view class="p-row">
-            <text class="p-label">会员折扣</text>
-            <text class="p-val">{{ member ? (memberDiscount > 0 ? '- ¥' + money(memberDiscount) : '无折扣') : '未使用' }}</text>
+            <text class="p-label">{{ $t('waiter.checkout.memberDiscount') }}</text>
+            <text class="p-val">{{ member ? (memberDiscount > 0 ? '- ¥' + money(memberDiscount) : $t('waiter.checkout.noDiscount')) : $t('waiter.checkout.notUsed') }}</text>
           </view>
           <view class="p-row">
-            <text class="p-label">餐具费</text>
+            <text class="p-label">{{ $t('waiter.checkout.serviceFee') }}</text>
             <text class="p-val">¥{{ money(serviceFee) }}</text>
           </view>
           <view class="payable">
-            <text class="pay-label">应收金额</text>
+            <text class="pay-label">{{ $t('waiter.checkout.payable') }}</text>
             <text class="pay-num">¥{{ money(payable) }}</text>
           </view>
         </view>
 
         <view class="panel">
-          <text class="p-title">快捷操作</text>
+          <text class="p-title">{{ $t('waiter.checkout.quickActions') }}</text>
           <view class="quick-grid">
             <view class="quick" @click="openPromo">
-              <text class="q-ico">🏷️</text><text class="q-name">加优惠</text>
+              <text class="q-ico">🏷️</text><text class="q-name">{{ $t('waiter.checkout.addPromo') }}</text>
             </view>
             <view class="quick" @click="goMember">
-              <text class="q-ico">👤</text><text class="q-name">选会员</text>
+              <text class="q-ico">👤</text><text class="q-name">{{ $t('waiter.checkout.selectMember') }}</text>
             </view>
             <view class="quick" @click="holdBill">
-              <text class="q-ico">📖</text><text class="q-name">挂账</text>
+              <text class="q-ico">📖</text><text class="q-name">{{ $t('waiter.checkout.hold') }}</text>
             </view>
             <view class="quick" @click="editRemark">
-              <text class="q-ico">✏️</text><text class="q-name">备注</text>
+              <text class="q-ico">✏️</text><text class="q-name">{{ $t('waiter.checkout.remark') }}</text>
             </view>
           </view>
         </view>
@@ -85,12 +85,12 @@
     <!-- 底部 -->
     <view class="footer">
       <view class="col">
-        <text class="f-label">应收金额</text>
+        <text class="f-label">{{ $t('waiter.checkout.payable') }}</text>
         <text class="f-amount">¥{{ money(payable) }}</text>
       </view>
       <view class="row" style="gap: 14px;">
-        <view class="btn-ghost f-btn" @click="goBack"><text>暂不结账</text></view>
-        <view class="btn-primary f-btn" @click="goSettle"><text>去结算</text></view>
+        <view class="btn-ghost f-btn" @click="goBack"><text>{{ $t('waiter.checkout.notCheckout') }}</text></view>
+        <view class="btn-primary f-btn" @click="goSettle"><text>{{ $t('waiter.checkout.goSettle') }}</text></view>
       </view>
     </view>
   </view>
@@ -169,12 +169,14 @@ export default {
     },
     openPromo() {
       if (!this.promos.length) {
-        uni.showToast({ title: '当前没有可用的优惠活动', icon: 'none' })
+        uni.showToast({ title: this.$t('waiter.checkout.noPromo'), icon: 'none' })
         return
       }
-      const names = this.promos.map((p, i) => `${i + 1}. ${p.name}（-¥${p.discount}）`).join('\n')
+      const names = this.promos.map((p, i) => this.$t('waiter.checkout.promoItem', {
+        index: i + 1, name: p.name, discount: p.discount
+      })).join('\n')
       uni.showModal({
-        title: '选择优惠',
+        title: this.$t('waiter.checkout.choosePromo'),
         content: names,
         showCancel: true,
         success: (res) => {
@@ -183,7 +185,7 @@ export default {
           const sorted = [...this.promos].sort((a, b) => (b.discount || 0) - (a.discount || 0))
           if (sorted[0]) {
             this.promoId = sorted[0].id; this.promoName = sorted[0].name; this.promoAmount = sorted[0].discount
-            uni.showToast({ title: '已应用：' + sorted[0].name, icon: 'success' })
+            uni.showToast({ title: this.$t('waiter.checkout.promoApplied', { name: sorted[0].name }), icon: 'success' })
           }
         }
       })
@@ -194,19 +196,19 @@ export default {
       })
     },
     holdBill() {
-      uni.showToast({ title: '挂账请使用「现金」档口登记或到收银机操作', icon: 'none' })
+      uni.showToast({ title: this.$t('waiter.checkout.holdToast'), icon: 'none' })
     },
     editRemark() {
       uni.showModal({
-        title: '结账备注',
+        title: this.$t('waiter.checkout.remarkTitle'),
         editable: true,
         content: this.remark,
-        placeholderText: '顾客要求开电子发票…',
+        placeholderText: this.$t('waiter.checkout.remarkPlaceholder'),
         success: (res) => { if (res.confirm) this.remark = res.content || '' }
       })
     },
     printBill() {
-      uni.showToast({ title: '账单已发送打印', icon: 'success' })
+      uni.showToast({ title: this.$t('waiter.checkout.billSent'), icon: 'success' })
     },
     goTransfer() {
       uni.navigateTo({

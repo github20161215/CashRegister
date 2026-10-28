@@ -5,18 +5,18 @@
     <!-- #endif -->
     <view class="topbar">
       <view class="back" @click="goBack">‹</view>
-      <text class="title">会员结账</text>
+      <text class="title">{{ $t('waiter.memberPay.title') }}</text>
       <view class="search-wrap">
         <text class="s-ico">🔍</text>
-        <input class="s-input" v-model="phone" placeholder="手机号 / 会员卡号 / 姓名" @confirm="doLookup" />
-        <view class="s-btn" @click="doLookup"><text>搜索</text></view>
+        <input class="s-input" v-model="phone" :placeholder="$t('waiter.memberPay.searchPlaceholder')" @confirm="doLookup" />
+        <view class="s-btn" @click="doLookup"><text>{{ $t('waiter.memberPay.search') }}</text></view>
       </view>
     </view>
 
     <view class="main">
       <!-- 左：会员匹配 -->
       <view class="left-col">
-        <text class="sec-title">匹配到的会员</text>
+        <text class="sec-title">{{ $t('waiter.memberPay.matched') }}</text>
         <scroll-view scroll-y class="member-list">
           <view v-for="m in members" :key="m.id"
                 class="m-card" :class="{ chosen: selected && selected.id === m.id }"
@@ -29,30 +29,30 @@
                     <text class="m-name">{{ m.name }}</text>
                     <view class="tag" :style="{ background: (m.levelColor || '#2563EB') + '22', color: m.levelColor || '#2563EB' }">{{ m.level }}</view>
                   </view>
-                  <text class="m-phone">{{ m.phone }} · {{ m.consumeCount || 0 }} 次消费</text>
+                  <text class="m-phone">{{ m.phone }} · {{ $t('waiter.memberPay.consumeCount', { count: m.consumeCount || 0 }) }}</text>
                 </view>
               </view>
               <view class="tag" :class="selected && selected.id === m.id ? 'tag-blue' : 'tag-gray'">
-                {{ selected && selected.id === m.id ? '已选' : '选择' }}
+                {{ selected && selected.id === m.id ? $t('waiter.memberPay.selected') : $t('waiter.memberPay.select') }}
               </view>
             </view>
             <view class="m-stats">
               <view class="m-stat">
                 <text class="ms-num">{{ money(m.balance) }}</text>
-                <text class="ms-label">储值余额</text>
+                <text class="ms-label">{{ $t('waiter.memberPay.balance') }}</text>
               </view>
               <view class="m-stat">
                 <text class="ms-num orange">{{ m.points || 0 }}</text>
-                <text class="ms-label">可用积分</text>
+                <text class="ms-label">{{ $t('waiter.memberPay.points') }}</text>
               </view>
               <view class="m-stat">
                 <text class="ms-num">{{ money(m.totalConsume) }}</text>
-                <text class="ms-label">累计消费</text>
+                <text class="ms-label">{{ $t('waiter.memberPay.totalSpend') }}</text>
               </view>
             </view>
           </view>
           <view v-if="!members.length" class="empty">
-            <text>{{ searched ? '未找到该手机号对应的会员' : '输入手机号查询会员' }}</text>
+            <text>{{ searched ? $t('waiter.memberPay.notFoundList') : $t('waiter.memberPay.lookupPrompt') }}</text>
           </view>
         </scroll-view>
       </view>
@@ -60,55 +60,55 @@
       <!-- 右：结算明细 -->
       <view class="right-col">
         <view class="panel">
-          <text class="p-title">结算明细</text>
-          <view class="p-row"><text class="p-label">应收金额</text><text class="p-val strong">¥{{ money(payable) }}</text></view>
+          <text class="p-title">{{ $t('waiter.memberPay.checkoutDetails') }}</text>
+          <view class="p-row"><text class="p-label">{{ $t('waiter.memberPay.due') }}</text><text class="p-val strong">¥{{ money(payable) }}</text></view>
           <view class="p-row">
-            <text class="p-label">会员等级折扣</text>
+            <text class="p-label">{{ $t('waiter.memberPay.levelDiscount') }}</text>
             <text class="p-val" :class="{ green: levelDiscount > 0 }">
-              {{ levelDiscount > 0 ? '- ¥' + money(levelDiscount) : '无折扣' }}
+              {{ levelDiscount > 0 ? '- ¥' + money(levelDiscount) : $t('waiter.memberPay.noDiscount') }}
             </text>
           </view>
           <view class="p-row">
-            <text class="p-label">积分抵扣</text>
-            <text class="p-val muted">未使用（{{ selected ? selected.points || 0 : 0 }} 分）</text>
+            <text class="p-label">{{ $t('waiter.memberPay.pointsDeduction') }}</text>
+            <text class="p-val muted">{{ $t('waiter.memberPay.unusedPoints', { count: selected ? selected.points || 0 : 0 }) }}</text>
           </view>
         </view>
 
         <view class="panel" v-if="selected">
           <view class="switch-row">
             <view class="col">
-              <text class="sw-name">使用余额抵扣</text>
-              <text class="sw-sub">余额 ¥{{ money(selected.balance) }}，可全额抵扣</text>
+              <text class="sw-name">{{ $t('waiter.memberPay.useBalance') }}</text>
+              <text class="sw-sub">{{ $t('waiter.memberPay.balanceHelp', { balance: money(selected.balance) }) }}</text>
             </view>
             <switch :checked="useBalance" @change="e => useBalance = e.detail.value" color="#2563EB" />
           </view>
           <view class="member-pay-box">
-            <text class="mp-label">会员应付</text>
+            <text class="mp-label">{{ $t('waiter.memberPay.memberPayable') }}</text>
             <text class="mp-num">¥{{ money(memberPayable) }}</text>
-            <text class="mp-sub" v-if="useBalance">余额剩余 ¥{{ money(balanceLeft) }}</text>
+            <text class="mp-sub" v-if="useBalance">{{ $t('waiter.memberPay.balanceLeft', { balance: money(balanceLeft) }) }}</text>
           </view>
         </view>
 
         <view class="panel">
-          <text class="p-title">打印</text>
+          <text class="p-title">{{ $t('waiter.memberPay.print') }}</text>
           <view class="switch-row">
             <view class="col">
-              <text class="sw-name">打印前台小票</text>
-              <text class="sw-sub">同步到主收银前台打印机</text>
+              <text class="sw-name">{{ $t('waiter.memberPay.frontReceipt') }}</text>
+              <text class="sw-sub">{{ $t('waiter.memberPay.frontReceiptHelp') }}</text>
             </view>
             <switch :checked="printFront" @change="e => printFront = e.detail.value" color="#2563EB" />
           </view>
           <view class="switch-row">
             <view class="col">
-              <text class="sw-name">短信通知会员</text>
-              <text class="sw-sub">发送消费与余额变动提醒</text>
+              <text class="sw-name">{{ $t('waiter.memberPay.sms') }}</text>
+              <text class="sw-sub">{{ $t('waiter.memberPay.smsHelp') }}</text>
             </view>
             <switch :checked="notifySms" @change="e => notifySms = e.detail.value" color="#2563EB" />
           </view>
         </view>
 
         <view class="btn-primary confirm-btn" :class="{ disabled: !selected || submitting }" @click="confirmMemberPay">
-          <text>{{ submitting ? '结账中…' : '确认会员结账' }}</text>
+          <text>{{ submitting ? $t('waiter.memberPay.settling') : $t('waiter.memberPay.confirm') }}</text>
         </view>
       </view>
     </view>
@@ -164,7 +164,7 @@ export default {
     money: formatMoney,
     async doLookup() {
       if (!this.phone.trim()) {
-        uni.showToast({ title: '请输入手机号/卡号/姓名', icon: 'none' })
+        uni.showToast({ title: this.$t('waiter.memberPay.enterLookup'), icon: 'none' })
         return
       }
       try {
@@ -172,11 +172,11 @@ export default {
         this.searched = true
         if (res && res.success) {
           this.members = (res.data && res.data.members) || []
-          if (!this.members.length) uni.showToast({ title: '未找到对应会员', icon: 'none' })
+          if (!this.members.length) uni.showToast({ title: this.$t('waiter.memberPay.notFound'), icon: 'none' })
           else if (!this.selected) this.selected = this.members[0]
         } else {
           this.members = []
-          uni.showToast({ title: (res && res.message) || '查询失败', icon: 'none' })
+          uni.showToast({ title: (res && res.message) || this.$t('waiter.memberPay.lookupFailed'), icon: 'none' })
         }
       } catch (e) { /* toast 已由请求层提示 */ }
     },
@@ -196,7 +196,7 @@ export default {
             orderId: this.orderId, method: '会员余额', amount: balanceUsed,
             memberId: this.selected.id, balanceUsed,
             promoId: this.promoId, promoName: this.promoName, promoAmount: this.promoAmount,
-            remark: `会员${this.selected.name}余额抵扣`
+            remark: this.$t('waiter.memberPay.balanceRemark', { name: this.selected.name })
           }))
         }
         if (cashPart > 0) {
@@ -215,17 +215,17 @@ export default {
           if (last.success && d.settled) {
             uni.redirectTo({
               url: `/pages/waiter/pay-success/pay-success?tableId=${this.tableId}&tableNo=${this.tableNo}&orderId=${this.orderId}`
-                + `&payable=${d.total || this.payable}&received=${d.received}&method=${encodeURIComponent('会员结账')}`
+                + `&payable=${d.total || this.payable}&received=${d.received}&method=${encodeURIComponent(this.$t('waiter.memberPay.checkoutMethod'))}`
                 + `&memberName=${encodeURIComponent(this.selected.name)}&balanceUsed=${d.balanceUsed || balanceUsed}&change=0`
             })
           } else if (last.success) {
-            uni.showToast({ title: last.message || '已收一笔，还有剩余', icon: 'none' })
+            uni.showToast({ title: last.message || this.$t('waiter.memberPay.receivedOneRemain'), icon: 'none' })
           } else {
-            uni.showToast({ title: last.message || '结账失败', icon: 'none' })
+            uni.showToast({ title: last.message || this.$t('waiter.memberPay.checkoutFailed'), icon: 'none' })
           }
         }).catch(e => {
           this.submitting = false
-          uni.showToast({ title: '结账中途失败，请到收银机核对收款进度', icon: 'none' })
+          uni.showToast({ title: this.$t('waiter.memberPay.checkoutMidFailed'), icon: 'none' })
         })
       }
 
@@ -234,8 +234,11 @@ export default {
       } else {
         // 余额不够：剩余部分用微信收款
         uni.showModal({
-          title: '余额不足部分',
-          content: `余额抵扣 ¥${balanceUsed.toFixed(2)}，剩余 ¥${cashNeed.toFixed(2)} 将用微信收款，确定吗？`,
+          title: this.$t('waiter.memberPay.insufficientTitle'),
+          content: this.$t('waiter.memberPay.insufficientConfirm', {
+            balance: balanceUsed.toFixed(2),
+            remain: cashNeed.toFixed(2)
+          }),
           success: (res) => { if (res.confirm) doPay(cashNeed, '扫码支付') }
         })
       }

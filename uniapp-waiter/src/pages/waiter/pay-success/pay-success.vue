@@ -4,8 +4,8 @@
     <fullscreen-btn />
     <!-- #endif -->
     <view class="topbar">
-      <text class="title">结账完成</text>
-      <view class="sync-tag"><view class="sync-dot"></view><text>已同步主收银</text></view>
+      <text class="title">{{ $t('waiter.paySuccess.title') }}</text>
+      <view class="sync-tag"><view class="sync-dot"></view><text>{{ $t('waiter.paySuccess.syncedCashier') }}</text></view>
     </view>
 
     <view class="main">
@@ -14,55 +14,55 @@
         <view class="success-row">
           <view class="ok-ball"><text class="ok-check">✓</text></view>
           <view class="col" style="margin-left: 16px;">
-            <text class="ok-title">结账成功</text>
-            <text class="ok-sub">{{ tableNo }} 桌 · {{ doneTime }} · 服务员 {{ user.name }} {{ user.employeeNo }}</text>
+            <text class="ok-title">{{ $t('waiter.paySuccess.success') }}</text>
+            <text class="ok-sub">{{ $t('waiter.paySuccess.summary', { table: tableNo, time: doneTime, name: user.name, employeeNo: user.employeeNo }) }}</text>
           </view>
         </view>
 
         <view class="amount-row">
           <view class="amt-card">
-            <text class="amt-label">应收金额</text>
+            <text class="amt-label">{{ $t('waiter.paySuccess.due') }}</text>
             <text class="amt-num">¥{{ money(payable) }}</text>
           </view>
           <view class="amt-card">
-            <text class="amt-label">实收金额</text>
+            <text class="amt-label">{{ $t('waiter.paySuccess.received') }}</text>
             <text class="amt-num green">¥{{ money(received) }}</text>
           </view>
           <view class="amt-card">
-            <text class="amt-label">找零</text>
+            <text class="amt-label">{{ $t('waiter.paySuccess.change') }}</text>
             <text class="amt-num muted">¥{{ money(change) }}</text>
           </view>
         </view>
 
-        <text class="sec-title">打印与同步结果</text>
+        <text class="sec-title">{{ $t('waiter.paySuccess.printSync') }}</text>
         <view class="result-panel">
           <view class="r-row">
             <view class="r-ico ok"><text>✓</text></view>
             <view class="col" style="flex:1;">
-              <text class="r-name">账单已写入主收银</text>
-              <text class="r-sub">收银台订单 #{{ orderId }} · 桌台状态更新为待清台</text>
+              <text class="r-name">{{ $t('waiter.paySuccess.written') }}</text>
+              <text class="r-sub">{{ $t('waiter.paySuccess.writtenHelp', { orderId }) }}</text>
             </view>
           </view>
           <view class="r-row">
             <view class="r-ico ok"><text>✓</text></view>
             <view class="col" style="flex:1;">
-              <text class="r-name">前台小票已打印</text>
-              <text class="r-sub">80mm 小票 · {{ doneTime }}</text>
+              <text class="r-name">{{ $t('waiter.paySuccess.frontPrinted') }}</text>
+              <text class="r-sub">{{ $t('waiter.paySuccess.frontPrintedHelp', { time: doneTime }) }}</text>
             </view>
           </view>
           <view class="r-row">
             <view class="r-ico wait"><text>⏱</text></view>
             <view class="col" style="flex:1;">
-              <text class="r-name">后厨结账单</text>
-              <text class="r-sub">已加入队列，等待后厨打印机空闲</text>
+              <text class="r-name">{{ $t('waiter.paySuccess.kitchenTicket') }}</text>
+              <text class="r-sub">{{ $t('waiter.paySuccess.kitchenQueuedHelp') }}</text>
             </view>
-            <view class="tag tag-orange">队列中</view>
+            <view class="tag tag-orange">{{ $t('waiter.paySuccess.queued') }}</view>
           </view>
           <view class="r-row" v-if="memberName">
             <view class="r-ico ok"><text>✓</text></view>
             <view class="col" style="flex:1;">
-              <text class="r-name">会员余额已扣减</text>
-              <text class="r-sub">{{ memberName }} · 余额变动 -¥{{ money(balanceUsed) }}</text>
+              <text class="r-name">{{ $t('waiter.paySuccess.memberDeducted') }}</text>
+              <text class="r-sub">{{ $t('waiter.paySuccess.memberDeductedHelp', { name: memberName, amount: money(balanceUsed) }) }}</text>
             </view>
           </view>
         </view>
@@ -70,30 +70,30 @@
 
       <!-- 右：小票预览 -->
       <view class="right-col">
-        <text class="sec-title">小票预览</text>
+        <text class="sec-title">{{ $t('waiter.paySuccess.preview') }}</text>
         <view class="receipt">
           <text class="rc-shop">{{ shopName }}</text>
-          <text class="rc-type">消费账单</text>
+          <text class="rc-type">{{ $t('waiter.paySuccess.billType') }}</text>
           <view class="rc-line"></view>
-          <view class="rc-row"><text>桌号：{{ tableNo }}</text><text>人数：{{ people }}</text></view>
-          <view class="rc-row"><text>时间：{{ doneTime }}</text></view>
+          <view class="rc-row"><text>{{ $t('waiter.paySuccess.table', { table: tableNo }) }}</text><text>{{ $t('waiter.paySuccess.people', { count: people }) }}</text></view>
+          <view class="rc-row"><text>{{ $t('waiter.paySuccess.time', { time: doneTime }) }}</text></view>
           <view class="rc-line"></view>
           <view class="rc-row" v-for="(it, i) in items" :key="i">
-            <text class="ellipsis" style="flex:1;">{{ it.name }}<text v-if="it.returnQty">（退{{ it.returnQty }}）</text></text>
+            <text class="ellipsis" style="flex:1;">{{ it.name }}<text v-if="it.returnQty">{{ $t('waiter.paySuccess.returnedSuffix', { count: it.returnQty }) }}</text></text>
             <text>{{ it.effQty }}  {{ money(it.amount) }}</text>
           </view>
           <view class="rc-line"></view>
-          <view class="rc-row"><text>合计</text><text>{{ money(subtotal) }}</text></view>
-          <view class="rc-row" v-if="promoAmount > 0"><text>优惠</text><text>-{{ money(promoAmount) }}</text></view>
-          <view class="rc-row strong"><text>应收</text><text>{{ money(payable) }}</text></view>
-          <view class="rc-row"><text>{{ method || '微信支付' }}</text><text>{{ money(received) }}</text></view>
+          <view class="rc-row"><text>{{ $t('waiter.paySuccess.total') }}</text><text>{{ money(subtotal) }}</text></view>
+          <view class="rc-row" v-if="promoAmount > 0"><text>{{ $t('waiter.paySuccess.discount') }}</text><text>-{{ money(promoAmount) }}</text></view>
+          <view class="rc-row strong"><text>{{ $t('waiter.paySuccess.dueShort') }}</text><text>{{ money(payable) }}</text></view>
+          <view class="rc-row"><text>{{ methodLabel }}</text><text>{{ money(received) }}</text></view>
           <view class="rc-line"></view>
-          <text class="rc-footer">谢谢光临，欢迎下次再来</text>
+          <text class="rc-footer">{{ $t('waiter.paySuccess.thanks') }}</text>
         </view>
 
         <view class="row" style="gap: 14px; margin-top: 16px;">
-          <view class="btn-ghost reprint" @click="reprint"><text>重打小票</text></view>
-          <view class="btn-primary reprint" @click="backToTables"><text>返回桌台</text></view>
+          <view class="btn-ghost reprint" @click="reprint"><text>{{ $t('waiter.paySuccess.reprint') }}</text></view>
+          <view class="btn-primary reprint" @click="backToTables"><text>{{ $t('waiter.paySuccess.backTables') }}</text></view>
         </view>
       </view>
     </view>
@@ -118,7 +118,19 @@ export default {
   },
   computed: {
     user() { return storage.user.get() || {} },
-    shopName() { return uni.getStorageSync('shop_name') || '望京小腰 · 中关村店' }
+    shopName() { return uni.getStorageSync('shop_name') || this.$t('waiter.common.shop') },
+    methodLabel() {
+      const keys = {
+        微信支付: 'waiter.settle.wechat',
+        微信: 'waiter.settle.wechat',
+        支付宝: 'waiter.settle.alipay',
+        现金: 'waiter.settle.cash',
+        银行卡: 'waiter.settle.bank',
+        会员结账: 'waiter.memberPay.checkoutMethod',
+        扫码支付: 'waiter.settle.scanPay'
+      }
+      return this.method ? (keys[this.method] ? this.$t(keys[this.method]) : this.method) : this.$t('waiter.paySuccess.defaultMethod')
+    }
   },
   onLoad(options) {
     this.tableId = parseInt(options.tableId) || 0
@@ -150,7 +162,7 @@ export default {
       } catch (e) { console.error(e) }
     },
     reprint() {
-      uni.showToast({ title: '已重新发送打印', icon: 'success' })
+      uni.showToast({ title: this.$t('waiter.paySuccess.reprintSent'), icon: 'success' })
     },
     backToTables() {
       uni.reLaunch({ url: '/pages/waiter/table-overview/table-overview' })

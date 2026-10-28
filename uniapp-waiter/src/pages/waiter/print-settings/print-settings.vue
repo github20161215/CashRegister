@@ -5,35 +5,35 @@
     <!-- #endif -->
     <view class="topbar">
       <view class="back" @click="goBack">‹</view>
-      <text class="title">打印设置</text>
+      <text class="title">{{ $t('waiter.printSettings.title') }}</text>
       <view class="row right">
-        <view class="sync-tag"><view class="sync-dot"></view><text>与主收银已同步</text></view>
-        <text class="link" @click="load">刷新</text>
+        <view class="sync-tag"><view class="sync-dot"></view><text>{{ $t('waiter.printSettings.synced') }}</text></view>
+        <text class="link" @click="load">{{ $t('waiter.printSettings.refresh') }}</text>
       </view>
     </view>
 
     <view class="main">
       <!-- 左：打印机与开关 -->
       <view class="left-col">
-        <text class="sec-title">打印机状态（来自主收银）</text>
+        <text class="sec-title">{{ $t('waiter.printSettings.printerStatus') }}</text>
         <view class="panel">
           <view class="pr-row" v-for="(p, i) in printers" :key="i">
             <view class="pr-ico" :class="{ warn: p.queue > 0 }">🖨</view>
             <view class="col" style="flex:1; margin-left: 12px;">
               <text class="pr-name">{{ p.name }}</text>
-              <text class="pr-sub">{{ p.type }} {{ p.address }} · {{ p.online ? '在线' : '离线' }}<text v-if="p.queue > 0"> · 队列中 {{ p.queue }} 张</text></text>
+              <text class="pr-sub">{{ printerTypeLabel(p.type) }} {{ p.address }} · {{ p.online ? $t('waiter.printSettings.online') : $t('waiter.printSettings.offline') }}<text v-if="p.queue > 0">{{ $t('waiter.printSettings.queueCount', { count: p.queue }) }}</text></text>
             </view>
             <switch :checked="p.enabled" @change="e => togglePrinter(i, e)" color="#2563EB" />
           </view>
-          <view v-if="!printers.length" class="empty"><text>暂未获取到打印机（请确认主收银在线）</text></view>
+          <view v-if="!printers.length" class="empty"><text>{{ $t('waiter.printSettings.noPrinters') }}</text></view>
         </view>
 
-        <text class="sec-title">打印内容</text>
+        <text class="sec-title">{{ $t('waiter.printSettings.printContent') }}</text>
         <view class="panel">
           <view class="sw-row" v-for="(s, i) in switches" :key="i">
             <view class="col" style="flex:1;">
-              <text class="sw-name">{{ s.name }}</text>
-              <text class="sw-sub">{{ s.sub }}</text>
+              <text class="sw-name">{{ $t('waiter.printSettings.' + s.nameKey) }}</text>
+              <text class="sw-sub">{{ $t('waiter.printSettings.' + s.subKey) }}</text>
             </view>
             <switch :checked="s.on" @change="e => s.on = e.detail.value" color="#2563EB" />
           </view>
@@ -41,32 +41,32 @@
 
         <view class="notice">
           <text class="notice-ico">⚠️</text>
-          <text class="notice-text">打印机由主收银统一管理（USB 前台 / 网口后厨、票据样式、档口打印页）。点餐宝只做开关控制与状态查看，改硬件配置请到收银机的「打印机管理」。</text>
+          <text class="notice-text">{{ $t('waiter.printSettings.notice') }}</text>
         </view>
       </view>
 
       <!-- 右：后厨小票预览 -->
       <view class="right-col">
-        <text class="sec-title">后厨单样式预览</text>
+        <text class="sec-title">{{ $t('waiter.printSettings.preview') }}</text>
         <view class="kds-receipt">
           <view class="kr-head">
             <text class="kr-table">{{ demoTable }}</text>
             <text class="kr-time">19:42</text>
           </view>
-          <text class="kr-meta">锅底档口 · 单号 #H5-1842</text>
+          <text class="kr-meta">{{ $t('waiter.printSettings.stationSoup') }} · {{ $t('waiter.printSettings.stationOrder', { orderNo: 'H5-1842' }) }}</text>
           <view class="kr-line"></view>
           <view class="kr-item" v-for="(it, i) in demoItems" :key="i">
-            <text class="kr-name">{{ it.name }} <text class="kr-qty">×{{ it.qty }}</text></text>
-            <text class="kr-spec" v-if="it.spec">· {{ it.spec }}</text>
+            <text class="kr-name">{{ $t('waiter.printSettings.' + it.nameKey) }} <text class="kr-qty">×{{ it.qty }}</text></text>
+            <text class="kr-spec" v-if="it.specKey">· {{ $t('waiter.printSettings.' + it.specKey) }}</text>
           </view>
           <view class="kr-line"></view>
-          <text class="kr-meta">下单人：{{ user.name }} {{ user.employeeNo }}</text>
-          <text class="kr-meta">备注：先上凉菜，热菜一起上</text>
+          <text class="kr-meta">{{ $t('waiter.printSettings.operator', { name: user.name, employeeNo: user.employeeNo }) }}</text>
+          <text class="kr-meta">{{ $t('waiter.printSettings.demoRemark') }}</text>
         </view>
 
         <view class="row" style="gap: 14px; margin-top: 18px;">
-          <view class="btn-ghost act" @click="printTest"><text>打印测试页</text></view>
-          <view class="btn-primary act" @click="save"><text>保存设置</text></view>
+          <view class="btn-ghost act" @click="printTest"><text>{{ $t('waiter.printSettings.printTest') }}</text></view>
+          <view class="btn-primary act" @click="save"><text>{{ $t('waiter.printSettings.save') }}</text></view>
         </view>
       </view>
     </view>
@@ -82,15 +82,15 @@ export default {
     return {
       printers: [],
       switches: [
-        { key: 'autoKitchen', name: '下单后自动打后厨单', sub: '点餐宝下单即触发，无需收银员再操作', on: true },
-        { key: 'autoFront', name: '结账后自动打前台小票', sub: '由主收银的前台打印机出票', on: true },
-        { key: 'addition', name: '加菜单独立打小票', sub: '加菜不重打整单，只补菜量', on: true },
-        { key: 'return', name: '退菜打退菜单', sub: '后厨据此停止制作', on: true }
+        { key: 'autoKitchen', nameKey: 'autoKitchen', subKey: 'autoKitchenHelp', on: true },
+        { key: 'autoFront', nameKey: 'autoFront', subKey: 'autoFrontHelp', on: true },
+        { key: 'addition', nameKey: 'addition', subKey: 'additionHelp', on: true },
+        { key: 'return', nameKey: 'return', subKey: 'returnHelp', on: true }
       ],
       demoTable: 'A06',
       demoItems: [
-        { name: '招牌烤鱼（微辣）', qty: 1, spec: '标准 · 加土豆片、宽粉 · 不要香菜，少油' },
-        { name: '鸳鸯锅底', qty: 1, spec: '' }
+        { nameKey: 'demoFish', qty: 1, specKey: 'demoFishSpec' },
+        { nameKey: 'demoPot', qty: 1, specKey: '' }
       ]
     }
   },
@@ -106,9 +106,9 @@ export default {
         const res = await printer.list()
         const list = (res && res.data && res.data.list) || (res && res.data) || []
         this.printers = (Array.isArray(list) ? list : []).map((p, i) => ({
-          name: p.name || p.PrinterName || `打印机 ${i + 1}`,
+          name: p.name || p.PrinterName || this.$t('waiter.printSettings.printerFallback', { index: i + 1 }),
           type: (p.address || p.Address || '').indexOf(':') > -1 ? '网口' : 'USB',
-          address: p.address || p.Address || '直连主收银',
+          address: p.address || p.Address || this.$t('waiter.printSettings.directCashier'),
           online: true,
           queue: 0,
           enabled: i < 2
@@ -118,15 +118,20 @@ export default {
     togglePrinter(i, e) {
       this.printers[i].enabled = e.detail.value
     },
+    printerTypeLabel(type) {
+      if (type === '网口') return this.$t('waiter.printSettings.typeNetwork')
+      if (type === 'USB') return this.$t('waiter.printSettings.typeUsb')
+      return type
+    },
     printTest() {
-      uni.showToast({ title: '测试页已发送', icon: 'success' })
+      uni.showToast({ title: this.$t('waiter.printSettings.testSent'), icon: 'success' })
     },
     save() {
       uni.setStorageSync('print_settings', {
         printers: this.printers.map(p => ({ name: p.name, enabled: p.enabled })),
         switches: this.switches
       })
-      uni.showToast({ title: '已保存', icon: 'success' })
+      uni.showToast({ title: this.$t('waiter.printSettings.saved'), icon: 'success' })
     },
     goBack() { uni.navigateBack() }
   }

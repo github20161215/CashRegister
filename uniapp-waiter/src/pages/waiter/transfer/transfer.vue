@@ -5,48 +5,48 @@
     <!-- #endif -->
     <view class="topbar">
       <view class="back" @click="goBack">‹</view>
-      <text class="title">换台 / 并台</text>
-      <text class="right-hint" @click="toggleMode">{{ mode === 'move' ? '并台 →' : '换台 →' }}</text>
+      <text class="title">{{ $t('waiter.transfer.title') }}</text>
+      <text class="right-hint" @click="toggleMode">{{ mode === 'move' ? $t('waiter.transfer.toMerge') : $t('waiter.transfer.toMove') }}</text>
     </view>
 
     <view class="main">
       <!-- 左：当前桌台 -->
       <view class="left-col">
-        <text class="sec-title">当前桌台</text>
+        <text class="sec-title">{{ $t('waiter.transfer.currentTable') }}</text>
         <view class="cur-card">
           <view class="row" style="justify-content: space-between;">
             <text class="cur-no">{{ tableNo }}</text>
-            <view class="tag tag-blue">就餐中</view>
+            <view class="tag tag-blue">{{ $t('waiter.transfer.dining') }}</view>
           </view>
-          <text class="cur-sub">{{ area }} · {{ people }} 人桌 · {{ people }} 人就餐</text>
-          <view class="cur-row"><text class="cl">已点金额</text><text class="cv">¥{{ money(amount) }}</text></view>
-          <view class="cur-row"><text class="cl">就餐时长</text><text class="cv">{{ duration }} 分钟</text></view>
+          <text class="cur-sub">{{ $t('waiter.transfer.currentMeta', { area, people }) }}</text>
+          <view class="cur-row"><text class="cl">{{ $t('waiter.transfer.orderedAmount') }}</text><text class="cv">¥{{ money(amount) }}</text></view>
+          <view class="cur-row"><text class="cl">{{ $t('waiter.transfer.duration') }}</text><text class="cv">{{ $t('waiter.common.minutes', { count: duration }) }}</text></view>
         </view>
 
-        <text class="sec-title">操作说明</text>
+        <text class="sec-title">{{ $t('waiter.transfer.instructions') }}</text>
         <view class="tip-card">
-          <text class="tip-blue">⚠ 换台：把整桌移到另一张空桌，已点菜品一起过去。</text>
-          <text class="tip-blue strong">并台：把两张桌的账合并成一张，适合拼桌。</text>
+          <text class="tip-blue">{{ $t('waiter.transfer.moveTip') }}</text>
+          <text class="tip-blue strong">{{ $t('waiter.transfer.mergeTip') }}</text>
         </view>
 
-        <text class="sec-title">目标桌台</text>
+        <text class="sec-title">{{ $t('waiter.transfer.targetTable') }}</text>
         <view class="target-card" :class="{ none: !target }">
           <template v-if="target">
             <view class="row" style="justify-content: space-between;">
-              <text class="tg-no">{{ target.tableNo }} · {{ target.people }} 人桌</text>
-              <view class="tag tag-green">空闲</view>
+              <text class="tg-no">{{ $t('waiter.transfer.targetMeta', { table: target.tableNo, people: target.people }) }}</text>
+              <view class="tag tag-green">{{ $t('waiter.transfer.free') }}</view>
             </view>
-            <text class="tg-sub">{{ target.area }} · 可坐 {{ target.people }} 人</text>
+            <text class="tg-sub">{{ $t('waiter.transfer.capacity', { area: target.area, people: target.people }) }}</text>
           </template>
-          <text v-else class="tg-none">在右侧选择目标桌台</text>
+          <text v-else class="tg-none">{{ $t('waiter.transfer.chooseTarget') }}</text>
         </view>
       </view>
 
       <!-- 右：可选桌台 -->
       <view class="right-col">
         <view class="row" style="justify-content: space-between;">
-          <text class="sec-title">可选桌台</text>
-          <text class="hint">仅显示空闲桌台，就餐中与已预订不可选</text>
+          <text class="sec-title">{{ $t('waiter.transfer.availableTables') }}</text>
+          <text class="hint">{{ $t('waiter.transfer.availableHint') }}</text>
         </view>
         <scroll-view scroll-y class="grid">
           <view class="grid-inner">
@@ -54,21 +54,21 @@
                   class="cell" :class="{ chosen: target && target.id === t.id }"
                   @click="choose(t)">
               <text class="cell-no">{{ t.tableNo }}</text>
-              <text class="cell-sub">{{ t.people }} 人 · 空闲</text>
+              <text class="cell-sub">{{ $t('waiter.transfer.cellMeta', { people: t.people }) }}</text>
             </view>
           </view>
-          <view v-if="!freeTables.length" class="empty"><text>暂无空闲桌台</text></view>
+          <view v-if="!freeTables.length" class="empty"><text>{{ $t('waiter.transfer.none') }}</text></view>
         </scroll-view>
       </view>
     </view>
 
     <!-- 底部 -->
     <view class="footer">
-      <text class="flow">{{ tableNo }} → {{ target ? target.tableNo + ' · ' + (mode === 'move' ? '整桌转移，菜品与金额不变' : '两账合并') : '未选择目标桌台' }}</text>
+      <text class="flow">{{ target ? $t(mode === 'move' ? 'waiter.transfer.flowMove' : 'waiter.transfer.flowMerge', { from: tableNo, to: target.tableNo }) : $t('waiter.transfer.flowNone', { from: tableNo }) }}</text>
       <view class="row" style="gap: 14px;">
-        <view class="btn-ghost f-btn" @click="toggleMode"><text>{{ mode === 'move' ? '并台' : '换台' }}</text></view>
+        <view class="btn-ghost f-btn" @click="toggleMode"><text>{{ mode === 'move' ? $t('waiter.transfer.merge') : $t('waiter.transfer.move') }}</text></view>
         <view class="btn-primary f-btn" :class="{ disabled: !target || submitting }" @click="confirm">
-          <text>{{ submitting ? '处理中…' : (mode === 'move' ? '确认换台' : '确认并台') }}</text>
+          <text>{{ submitting ? $t('waiter.transfer.processing') : (mode === 'move' ? $t('waiter.transfer.confirmMove') : $t('waiter.transfer.confirmMerge')) }}</text>
         </view>
       </view>
     </view>
@@ -121,10 +121,10 @@ export default {
     goBack() { uni.navigateBack() },
     confirm() {
       if (!this.target || this.submitting) return
-      const verb = this.mode === 'move' ? '换台' : '并台'
+      const verb = this.mode === 'move' ? this.$t('waiter.transfer.move') : this.$t('waiter.transfer.merge')
       uni.showModal({
         title: verb,
-        content: `确定把 ${this.tableNo} ${verb}到 ${this.target.tableNo} 吗？`,
+        content: this.$t('waiter.transfer.confirmContent', { from: this.tableNo, action: verb, to: this.target.tableNo }),
         success: async (res) => {
           if (!res.confirm) return
           this.submitting = true
@@ -133,10 +133,10 @@ export default {
             const r = await api({ fromId: this.tableId, toId: this.target.id })
             this.submitting = false
             if (r.success) {
-              uni.showToast({ title: r.message || verb + '成功', icon: 'success' })
+              uni.showToast({ title: r.message || this.$t('waiter.transfer.success', { action: verb }), icon: 'success' })
               setTimeout(() => uni.navigateBack({ delta: 2 }), 900)
             } else {
-              uni.showToast({ title: r.message || verb + '失败', icon: 'none' })
+              uni.showToast({ title: r.message || this.$t('waiter.transfer.failed', { action: verb }), icon: 'none' })
             }
           } catch (e) { this.submitting = false }
         }

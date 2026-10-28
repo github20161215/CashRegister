@@ -5,20 +5,20 @@
     <!-- #endif -->
     <view class="topbar">
       <view class="back" @click="goBack">‹</view>
-      <text class="title">结算 · {{ tableNo }} 桌</text>
-      <text class="right-hint" @click="goMember">转会员结账</text>
+      <text class="title">{{ $t('waiter.settle.title', { table: tableNo }) }}</text>
+      <text class="right-hint" @click="goMember">{{ $t('waiter.settle.memberCheckout') }}</text>
     </view>
 
     <view class="main">
       <!-- 左：应收与金额 -->
       <view class="left-col">
         <view class="hero-card">
-          <text class="hc-label">应收金额（元）</text>
+          <text class="hc-label">{{ $t('waiter.settle.due') }}</text>
           <text class="hc-num">{{ money(payable) }}</text>
-          <text class="hc-sub">菜品 ¥{{ money(subtotal) }}<text v-if="promoAmount > 0"> · 优惠 -¥{{ money(promoAmount) }}</text><text v-if="memberDiscount > 0"> · 会员 -¥{{ money(memberDiscount) }}</text></text>
+          <text class="hc-sub">{{ $t('waiter.settle.dishAmount', { amount: money(subtotal) }) }}<text v-if="promoAmount > 0">{{ $t('waiter.settle.promoPart', { amount: money(promoAmount) }) }}</text><text v-if="memberDiscount > 0">{{ $t('waiter.settle.memberPart', { amount: money(memberDiscount) }) }}</text></text>
         </view>
 
-        <text class="sec-title">快捷金额</text>
+        <text class="sec-title">{{ $t('waiter.settle.quickAmount') }}</text>
         <view class="quick-row">
           <view class="quick-amt" v-for="(q, i) in quickAmounts" :key="i"
                 :class="{ on: received === q }" @click="received = q">
@@ -26,60 +26,60 @@
           </view>
         </view>
 
-        <text class="sec-title">实收金额</text>
+        <text class="sec-title">{{ $t('waiter.settle.received') }}</text>
         <view class="recv-box">
           <text class="recv-ico">💰</text>
           <input class="recv-input" type="digit" v-model="receivedText" placeholder="0.00" />
-          <text class="recv-clear" @click="receivedText = ''">清空</text>
+          <text class="recv-clear" @click="receivedText = ''">{{ $t('waiter.settle.clear') }}</text>
         </view>
 
         <view class="combo-tip" v-if="payParts.length > 1">
           <text class="ct-ico">⚠️</text>
-          <text class="ct-text">支持组合支付：已添加 {{ payParts.length }} 笔，剩余 ¥{{ money(remainAfterParts) }} 待收。</text>
+          <text class="ct-text">{{ $t('waiter.settle.comboTip', { count: payParts.length, remain: money(remainAfterParts) }) }}</text>
         </view>
 
-        <text class="sec-title">结账备注</text>
-        <input class="remark-input" v-model="remark" placeholder="顾客要求开电子发票" />
+        <text class="sec-title">{{ $t('waiter.settle.remark') }}</text>
+        <input class="remark-input" v-model="remark" :placeholder="$t('waiter.settle.remarkPlaceholder')" />
       </view>
 
       <!-- 右：支付方式 -->
       <view class="right-col">
-        <text class="sec-title">选择支付方式</text>
+        <text class="sec-title">{{ $t('waiter.settle.chooseMethod') }}</text>
         <view class="pay-grid">
           <view v-for="m in methods" :key="m.key"
                 class="pay-cell" :class="{ on: currentMethod === m.key, disabled: m.disabled }"
                 @click="selectMethod(m)">
             <text class="pm-ico">{{ m.icon }}</text>
-            <text class="pm-name">{{ m.name }}</text>
+            <text class="pm-name">{{ methodName(m) }}</text>
           </view>
         </view>
 
         <view class="panel">
-          <text class="p-title">本单支付明细</text>
+          <text class="p-title">{{ $t('waiter.settle.paymentDetails') }}</text>
           <view class="p-row" v-for="(p, i) in payParts" :key="i">
-            <text class="p-label">{{ p.label }}</text>
+            <text class="p-label">{{ paymentMethodLabel(p.label || p.method) }}</text>
             <text class="p-val">¥{{ money(p.amount) }}</text>
           </view>
           <view class="p-row" style="border-top: 1px solid #F1F4F9; margin-top: 4px; padding-top: 12px;">
-            <text class="p-label strong">待收合计</text>
+            <text class="p-label strong">{{ $t('waiter.settle.pendingTotal') }}</text>
             <text class="p-val strong blue">¥{{ money(payable - remainAfterParts) }}</text>
           </view>
         </view>
 
         <view class="panel qrcode-panel" v-if="currentMethod === 'wechat' || currentMethod === 'alipay'">
-          <text class="p-title">收款码</text>
-          <view class="qrcode"><text class="qr-tip">请顾客出示付款码\n或扫门店台卡收款码</text></view>
+          <text class="p-title">{{ $t('waiter.settle.qrcode') }}</text>
+          <view class="qrcode"><text class="qr-tip">{{ $t('waiter.settle.qrTip') }}</text></view>
         </view>
       </view>
     </view>
 
     <!-- 底部 -->
     <view class="footer">
-      <text class="f-info">已选 {{ currentMethodName }} · 实收 ¥{{ money(currentAmount) }} · 找零 ¥{{ money(changeAmount) }}</text>
+      <text class="f-info">{{ $t('waiter.settle.footerInfo', { method: currentMethodName, received: money(currentAmount), change: money(changeAmount) }) }}</text>
       <view class="row" style="gap: 14px;">
-        <view class="btn-ghost f-btn" @click="goBack"><text>取消</text></view>
+        <view class="btn-ghost f-btn" @click="goBack"><text>{{ $t('waiter.settle.cancel') }}</text></view>
         <view class="btn-primary f-btn" :class="{ disabled: submitting }" @click="confirmPay">
-          <text>{{ submitting ? '收款中…' : (remainAfterParts <= 0.001 ? '确认收款并结账' : '记一笔收款') }}</text>
+          <text>{{ submitting ? $t('waiter.settle.receiving') : (remainAfterParts <= 0.001 ? $t('waiter.settle.confirmCheckout') : $t('waiter.settle.recordPayment')) }}</text>
         </view>
       </view>
     </view>
@@ -103,14 +103,14 @@ export default {
       currentMethod: 'wechat',
       // 服务端仅支持：现金 / 扫码支付 / 银行卡 / 会员余额
       methods: [
-        { key: 'wechat', name: '微信', icon: '💬', server: '扫码支付' },
-        { key: 'alipay', name: '支付宝', icon: '🅰️', server: '扫码支付' },
-        { key: 'member', name: '会员余额', icon: '👤', server: '会员余额' },
-        { key: 'cash', name: '现金', icon: '💵', server: '现金' },
-        { key: 'bank', name: '银行卡', icon: '💳', server: '银行卡' },
-        { key: 'hold', name: '挂账', icon: '📖', disabled: true },
-        { key: 'combo', name: '组合支付', icon: '⊕' },
-        { key: 'custom', name: '自定义', icon: '＋', disabled: true }
+        { key: 'wechat', nameKey: 'wechat', icon: '💬', server: '扫码支付' },
+        { key: 'alipay', nameKey: 'alipay', icon: '🅰️', server: '扫码支付' },
+        { key: 'member', nameKey: 'memberBalance', icon: '👤', server: '会员余额' },
+        { key: 'cash', nameKey: 'cash', icon: '💵', server: '现金' },
+        { key: 'bank', nameKey: 'bank', icon: '💳', server: '银行卡' },
+        { key: 'hold', nameKey: 'hold', icon: '📖', disabled: true },
+        { key: 'combo', nameKey: 'split', icon: '⊕' },
+        { key: 'custom', nameKey: 'custom', icon: '＋', disabled: true }
       ],
       payParts: [],
       submitting: false
@@ -120,7 +120,7 @@ export default {
     user() { return storage.user.get() || {} },
     received() { return parseFloat(this.receivedText) || 0 },
     currentMethodObj() { return this.methods.find(m => m.key === this.currentMethod) || {} },
-    currentMethodName() { return this.currentMethodObj.name || '' },
+    currentMethodName() { return this.methodName(this.currentMethodObj) },
     currentAmount() {
       if (this.currentMethod === 'combo') return this.received
       return this.received || this.payable
@@ -160,9 +160,22 @@ export default {
   },
   methods: {
     money: formatMoney,
+    methodName(method) {
+      return method && method.nameKey ? this.$t('waiter.settle.' + method.nameKey) : ''
+    },
+    paymentMethodLabel(label) {
+      const keys = {
+        扫码支付: 'scanPay',
+        会员余额: 'memberBalance',
+        现金: 'cash',
+        银行卡: 'bank',
+        挂账: 'hold'
+      }
+      return keys[label] ? this.$t('waiter.settle.' + keys[label]) : label
+    },
     selectMethod(m) {
       if (m.disabled) {
-        uni.showToast({ title: '该方式暂不可用，请到收银机操作', icon: 'none' })
+        uni.showToast({ title: this.$t('waiter.settle.methodUnavailable'), icon: 'none' })
         return
       }
       if (m.key === 'member') { this.goMember(); return }
@@ -173,7 +186,7 @@ export default {
       if (this.currentAmount <= 0) return false
       const remain = this.remainAfterParts
       if (this.currentMethod !== 'cash' && this.currentAmount > remain + 0.001) {
-        uni.showToast({ title: '本笔金额超过剩余应收 ¥' + remain.toFixed(2), icon: 'none' })
+        uni.showToast({ title: this.$t('waiter.settle.amountExceedsRemain', { remain: remain.toFixed(2) }), icon: 'none' })
         return false
       }
       this.payParts.push({
@@ -205,7 +218,7 @@ export default {
       if (this.currentMethod === 'combo') {
         // 组合支付：先记一笔，再提示继续
         if (this.currentAmount <= 0) {
-          uni.showToast({ title: '请输入本笔收款金额', icon: 'none' })
+          uni.showToast({ title: this.$t('waiter.settle.enterPartAmount'), icon: 'none' })
           return
         }
         const amount = Math.min(this.currentAmount, remain)
@@ -217,7 +230,7 @@ export default {
         ? Math.min(this.currentAmount, remain)
         : (this.currentMethod === 'cash' ? this.currentAmount : this.payable)
       if (amount <= 0) {
-        uni.showToast({ title: '请输入收款金额', icon: 'none' })
+        uni.showToast({ title: this.$t('waiter.settle.enterReceived'), icon: 'none' })
         return
       }
       const change = this.changeAmount
@@ -242,12 +255,12 @@ export default {
                 + `&memberName=${encodeURIComponent(d.memberName || '')}&balanceUsed=${d.balanceUsed || 0}&change=${d.changeAmount || 0}`
             })
           } else {
-            uni.showToast({ title: '已收一笔，剩余 ¥' + (d.remain || 0), icon: 'success' })
-            this.payParts.push({ label: d.payMethod || '收款', amount })
+            uni.showToast({ title: this.$t('waiter.settle.receivedOne', { remain: d.remain || 0 }), icon: 'success' })
+            this.payParts.push({ label: d.payMethod || this.$t('waiter.settle.paymentReceived'), amount })
             this.receivedText = String(d.remain || '')
           }
         } else {
-          uni.showToast({ title: res.message || '收款失败', icon: 'none' })
+          uni.showToast({ title: res.message || this.$t('waiter.settle.paymentFailed'), icon: 'none' })
         }
       }).catch(() => { this.submitting = false })
     },
