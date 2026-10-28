@@ -5,17 +5,17 @@
       <view class="nav-back" @click="goBack">
         <lsf-icon name="back" :size="18" />
       </view>
-      <text class="nav-title">结账方式</text>
-      <text class="nav-save" :class="{ off: saving }" @click="save">保存</text>
+      <text class="nav-title">{{ $t('boss.payMethods.title') }}</text>
+      <text class="nav-save" :class="{ off: saving }" @click="save">{{ $t('boss.payMethods.save') }}</text>
     </view>
 
     <!-- 提示条 -->
     <view class="tip-bar">
       <lsf-icon name="warn" :size="14" color="#2563EB" />
-      <text class="tip-text">长按拖动可调整收银台里的显示顺序，越靠前在收银时越好点。</text>
+      <text class="tip-text">{{ $t('boss.payMethods.tip') }}</text>
     </view>
 
-    <text class="sec-label">已启用</text>
+    <text class="sec-label">{{ $t('boss.payMethods.enabled') }}</text>
 
     <!-- 方式列表 -->
     <view class="pay-list">
@@ -40,8 +40,8 @@
           <lsf-icon :name="iconOf(p).name" :size="18" :color="iconOf(p).color" />
         </view>
         <view class="pay-info">
-          <text class="pay-name">{{ p.displayName || p.name }}</text>
-          <text class="pay-desc">{{ p.desc }}</text>
+          <text class="pay-name">{{ methodName(p) }}</text>
+          <text class="pay-desc">{{ methodDesc(p) }}</text>
         </view>
         <switch
           :checked="p.enabled"
@@ -55,8 +55,8 @@
     <!-- 名称自定义入口 -->
     <view class="rename-cell" @click="openRename">
       <view class="rc-info">
-        <text class="rc-title">支付方式名称自定义</text>
-        <text class="rc-sub">仅影响收银台显示文案</text>
+        <text class="rc-title">{{ $t('boss.payMethods.renameTitle') }}</text>
+        <text class="rc-sub">{{ $t('boss.payMethods.renameSub') }}</text>
       </view>
       <lsf-icon name="chev" :size="13" color="#C7CFDE" />
     </view>
@@ -64,15 +64,15 @@
     <!-- 名称自定义弹窗 -->
     <view class="mask" v-if="showRename" @click="showRename = false">
       <view class="modal" @click.stop>
-        <text class="modal-title">支付方式名称自定义</text>
-        <text class="modal-sub">留空则显示默认名称，只改收银台上的文案</text>
+        <text class="modal-title">{{ $t('boss.payMethods.renameTitle') }}</text>
+        <text class="modal-sub">{{ $t('boss.payMethods.renameHelp') }}</text>
         <view class="rn-row" v-for="p in list" :key="'rn' + p.id">
-          <text class="rn-label">{{ p.name }}</text>
-          <input class="rn-ipt" v-model="renameForm[p.id]" :placeholder="p.name" placeholder-class="ph" maxlength="10" />
+          <text class="rn-label">{{ defaultMethodName(p) }}</text>
+          <input class="rn-ipt" v-model="renameForm[p.id]" :placeholder="defaultMethodName(p)" placeholder-class="ph" maxlength="10" />
         </view>
         <view class="modal-acts">
-          <view class="m-btn ghost" @click="showRename = false">取消</view>
-          <view class="m-btn primary" @click="confirmRename">确定</view>
+          <view class="m-btn ghost" @click="showRename = false">{{ $t('boss.payMethods.cancel') }}</view>
+          <view class="m-btn primary" @click="confirmRename">{{ $t('boss.payMethods.confirm') }}</view>
         </view>
       </view>
     </view>
@@ -122,12 +122,31 @@ export default {
           this.list = res.list || []
           this.syncRenameForm()
         })
-        .catch(() => uni.showToast({ title: '加载失败', icon: 'none' }))
+        .catch(() => uni.showToast({ title: this.$t('boss.payMethods.loadFailed'), icon: 'none' }))
     },
     syncRenameForm() {
       const f = {}
       this.list.forEach((p) => { f[p.id] = p.displayName || '' })
       this.renameForm = f
+    },
+    methodName(p) {
+      if (p.displayName && String(p.displayName).trim()) return p.displayName
+      return this.defaultMethodName(p)
+    },
+    defaultMethodName(p) {
+      const keys = { 扫码: 'scan', 现金: 'cash', 银行卡: 'card', 会员: 'member', 团购券: 'group', 挂账: 'credit' }
+      return keys[p.type] ? this.$t('boss.payMethods.' + keys[p.type]) : (p.name || p.type || '')
+    },
+    methodDesc(p) {
+      const keys = {
+        扫码: 'scanDesc',
+        现金: 'cashDesc',
+        银行卡: 'cardDesc',
+        会员: 'memberDesc',
+        团购券: 'groupDesc',
+        挂账: 'creditDesc'
+      }
+      return keys[p.type] ? this.$t('boss.payMethods.' + keys[p.type]) : p.desc
     },
     iconOf(p) {
       const map = {
@@ -214,8 +233,8 @@ export default {
         displayName: String(p.displayName || '').trim()
       }))
       boss.paySave(items)
-        .then(() => uni.showToast({ title: '已保存，收银台结账页即时生效', icon: 'none' }))
-        .catch((e) => uni.showToast({ title: (e && e.message) || '保存失败', icon: 'none' }))
+        .then(() => uni.showToast({ title: this.$t('boss.payMethods.saved'), icon: 'none' }))
+        .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.payMethods.saveFailed'), icon: 'none' }))
         .finally(() => { this.saving = false })
     }
   }

@@ -18,23 +18,23 @@
 
     <!-- ============ 管理入口 ============ -->
     <view class="group">
-      <text class="group-title">店铺管理</text>
+      <text class="group-title">{{ $t('boss.settings.shopManagement') }}</text>
       <view class="cell" v-for="m in shopMenus" :key="m.path" @click="nav(m.path)">
         <view class="cell-icon">
           <lsf-icon :name="m.icon" :size="19" />
         </view>
-        <text class="cell-name">{{ m.name }}</text>
+        <text class="cell-name">{{ $t('boss.settings.' + m.nameKey) }}</text>
         <lsf-icon name="chev" :size="13" class="cell-chev" />
       </view>
     </view>
 
     <view class="group">
-      <text class="group-title">运营工具</text>
+      <text class="group-title">{{ $t('boss.settings.operations') }}</text>
       <view class="cell" v-for="m in opMenus" :key="m.path" @click="nav(m.path)">
         <view class="cell-icon c2">
           <lsf-icon :name="m.icon" :size="19" />
         </view>
-        <text class="cell-name">{{ m.name }}</text>
+        <text class="cell-name">{{ $t('boss.settings.' + m.nameKey) }}</text>
         <lsf-icon name="chev" :size="13" class="cell-chev" />
       </view>
     </view>
@@ -42,11 +42,11 @@
     <!-- ============ 退出登录 ============ -->
     <view class="logout-btn" @click="doLogout">
       <lsf-icon name="exit" :size="18" />
-      <text>退出登录</text>
+      <text>{{ $t('boss.settings.logout') }}</text>
     </view>
 
     <view class="copyright">
-      <text>立收富 · 老板助手 v1.0</text>
+      <text>{{ $t('boss.settings.copyright') }}</text>
     </view>
 
     <view class="tab-space"></view>
@@ -62,26 +62,26 @@ export default {
   components: { LocalePicker },
   data() {
     return {
-      userName: '老板',
+      userName: '',
       userRole: '',
       userPhone: '',
       shopMenus: [
-        { name: '员工管理',   icon: 'staff',  path: '/pages/boss/staff/staff' },
-        { name: '门店管理',   icon: 'store',  path: '/pages/boss/store/store' },
-        { name: '门店列表',   icon: 'shop',   path: '/pages/boss/shops/shops' },
-        { name: '授权中心',   icon: 'shield', path: '/pages/boss/license/license' },
-        { name: '结账方式',   icon: 'pay',    path: '/pages/boss/pay-methods/pay-methods' },
-        { name: '老板账号',   icon: 'user',   path: '/pages/boss/accounts/accounts' }
+        { nameKey: 'staffManagement', icon: 'staff',  path: '/pages/boss/staff/staff' },
+        { nameKey: 'storeManagement', icon: 'store',  path: '/pages/boss/store/store' },
+        { nameKey: 'storeList', icon: 'shop',   path: '/pages/boss/shops/shops' },
+        { nameKey: 'licenseCenter', icon: 'shield', path: '/pages/boss/license/license' },
+        { nameKey: 'paymentMethods', icon: 'pay',    path: '/pages/boss/pay-methods/pay-methods' },
+        { nameKey: 'bossAccounts', icon: 'user',   path: '/pages/boss/accounts/accounts' }
       ],
       opMenus: [
-        { name: '营销活动',   icon: 'star',   path: '/pages/boss/promos/promos' },
-        { name: '扫码点餐',   icon: 'qr',     path: '/pages/boss/dine-setting/dine-setting' },
-        { name: '加料设置',   icon: 'add-c',  path: '/pages/boss/addon/addon' },
-        { name: '多语言翻译', icon: 'book',   path: '/pages/boss/i18n/i18n' },
-        { name: '交班记录',   icon: 'book',   path: '/pages/boss/shift-records/shift-records' },
-        { name: '桌台管理',   icon: 'table',  path: '/pages/boss/table-manage/table-manage' },
-        { name: '会员管理',   icon: 'member', path: '/pages/boss/members/members' },
-        { name: '操作日志',   icon: 'log',    path: '/pages/boss/logs/logs' }
+        { nameKey: 'marketing', icon: 'star',   path: '/pages/boss/promos/promos' },
+        { nameKey: 'scanOrdering', icon: 'qr',     path: '/pages/boss/dine-setting/dine-setting' },
+        { nameKey: 'addonSettings', icon: 'add-c',  path: '/pages/boss/addon/addon' },
+        { nameKey: 'i18n', icon: 'book',   path: '/pages/boss/i18n/i18n' },
+        { nameKey: 'shiftRecords', icon: 'book',   path: '/pages/boss/shift-records/shift-records' },
+        { nameKey: 'tableManagement', icon: 'table',  path: '/pages/boss/table-manage/table-manage' },
+        { nameKey: 'members', icon: 'member', path: '/pages/boss/members/members' },
+        { nameKey: 'logs', icon: 'log',    path: '/pages/boss/logs/logs' }
       ]
     }
   },
@@ -92,7 +92,7 @@ export default {
     }
     const user = storage.user.get()
     if (user) {
-      this.userName = user.name || '老板'
+      this.userName = user.name || this.$t('boss.settings.ownerFallback')
       this.userRole = user.role || ''
       this.userPhone = user.phone || ''
     }
@@ -100,7 +100,7 @@ export default {
   methods: {
     nav(path) {
       if (!path) {
-        uni.showToast({ title: '功能开发中', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.settings.featurePending'), icon: 'none' })
         return
       }
       uni.navigateTo({ url: path })
@@ -108,8 +108,8 @@ export default {
     /** 退出登录（与 store.vue 同口径：接口失败也本地清理） */
     doLogout() {
       uni.showModal({
-        title: '退出登录',
-        content: '确定要退出当前账号吗？',
+        title: this.$t('boss.settings.logout'),
+        content: this.$t('boss.settings.logoutConfirm'),
         confirmColor: '#2563EB',
         success: async ({ confirm }) => {
           if (!confirm) return

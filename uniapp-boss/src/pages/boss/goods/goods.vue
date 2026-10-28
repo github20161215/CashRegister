@@ -5,7 +5,7 @@
       <view class="nav-back" @click="goBack">
         <lsf-icon name="back" :size="18" />
       </view>
-      <text class="nav-title">菜品管理</text>
+      <text class="nav-title">{{ $t('boss.goods.title') }}</text>
       <view class="nav-plus" @click="addGoods">
         <lsf-icon name="plus" :size="20" color="#1F2430" />
       </view>
@@ -17,7 +17,7 @@
       <input
         class="search-ipt"
         v-model="keyword"
-        placeholder="搜索菜品名称 / 拼音首字母"
+        :placeholder="$t('boss.goods.searchPlaceholder')"
         placeholder-class="ph"
         confirm-type="search"
         @confirm="load"
@@ -34,21 +34,21 @@
         :class="{ active: currentCat === tab.name }"
         @click="selectCat(tab.name)"
       >
-        <text class="cat-name">{{ tab.name }}</text>
+        <text class="cat-name">{{ categoryName(tab.name) }}</text>
         <text class="cat-n">{{ tab.count }}</text>
       </view>
     </scroll-view>
 
     <!-- 统计行 -->
     <view class="stat-row">
-      <text class="stat-text">共 {{ stats.total }} 个菜品 · 已上架 {{ stats.onShelf }}</text>
+      <text class="stat-text">{{ $t('boss.goods.stats', { total: stats.total, onShelf: stats.onShelf }) }}</text>
       <view class="stat-actions">
         <view class="batch-link" @click="openSpecManage">
-          <text>规格管理</text>
+          <text>{{ $t('boss.goods.specManagement') }}</text>
           <lsf-icon name="arrow-right" :size="12" color="#2563EB" />
         </view>
         <view class="batch-link" @click="toggleBatchMode">
-          <text>{{ batchMode ? '完成' : '批量管理' }}</text>
+          <text>{{ batchMode ? $t('boss.goods.finish') : $t('boss.goods.batchManagement') }}</text>
           <lsf-icon v-if="!batchMode" name="arrow-right" :size="12" color="#2563EB" />
         </view>
       </view>
@@ -77,9 +77,9 @@
           <view class="g-name-row">
             <text class="g-name">{{ g.name }}</text>
             <text class="g-tag" v-if="g.tag">{{ g.tag }}</text>
-            <text class="g-tag gray" v-else-if="g.soldout === 1">已沽清</text>
+            <text class="g-tag gray" v-else-if="g.soldout === 1">{{ $t('boss.goods.soldOut') }}</text>
           </view>
-          <text class="g-meta">{{ g.category }} · 月售 {{ g.sales }} 份</text>
+          <text class="g-meta">{{ $t('boss.goods.monthlySold', { category: g.category, count: g.sales }) }}</text>
           <view class="g-price-row">
             <text class="g-price">¥{{ fmt(g.price) }}</text>
             <text class="g-orig" v-if="g.origPrice">¥{{ fmt(g.origPrice) }}</text>
@@ -96,18 +96,18 @@
 
       <view class="empty" v-if="!loading && list.length === 0">
         <text class="empty-icon">🍜</text>
-        <text class="empty-text">暂无菜品，点右上角 + 新增</text>
+        <text class="empty-text">{{ $t('boss.goods.empty') }}</text>
       </view>
       <view class="bottom-pad" />
     </scroll-view>
 
     <!-- 批量操作条 -->
     <view class="batch-bar" v-if="batchMode">
-      <text class="batch-n">已选 {{ checked.length }} 项</text>
+      <text class="batch-n">{{ $t('boss.goods.selectedCount', { count: checked.length }) }}</text>
       <view class="batch-acts">
-        <view class="b-act" @click="batchOp('on')">上架</view>
-        <view class="b-act" @click="batchOp('off')">下架</view>
-        <view class="b-act danger" @click="batchOp('delete')">删除</view>
+        <view class="b-act" @click="batchOp('on')">{{ $t('boss.goods.onShelf') }}</view>
+        <view class="b-act" @click="batchOp('off')">{{ $t('boss.goods.offShelf') }}</view>
+        <view class="b-act danger" @click="batchOp('delete')">{{ $t('boss.goods.delete') }}</view>
       </view>
     </view>
   </view>
@@ -148,6 +148,9 @@ export default {
       const n = Number(v || 0)
       return n % 1 === 0 ? String(n) : n.toFixed(2).replace(/0$/, '')
     },
+    categoryName(name) {
+      return name === '全部' ? this.$t('boss.orders.all') : name
+    },
     imgUrl(p) {
       // 后端只回相对路径（uploads/products/...），统一交给公共方法补后端基址
       return resolveImgUrl(p)
@@ -171,7 +174,7 @@ export default {
           this.tabs = res.tabs || []
           this.stats = res.stats || { total: 0, onShelf: 0 }
         })
-        .catch(() => uni.showToast({ title: '加载失败', icon: 'none' }))
+        .catch(() => uni.showToast({ title: this.$t('boss.goods.loadFailed'), icon: 'none' }))
         .finally(() => {
           this.loading = false
           if (done) done()
@@ -191,21 +194,21 @@ export default {
       boss.goodsSave({ action: 'toggle', id: g.id, on })
         .then(() => {
           g.soldout = on ? 0 : 1
-          uni.showToast({ title: on ? '已上架' : '已下架', icon: 'none' })
+          uni.showToast({ title: on ? this.$t('boss.goods.listed') : this.$t('boss.goods.unlisted'), icon: 'none' })
         })
         .catch(() => {
           g.soldout = on ? 1 : 0
-          uni.showToast({ title: '操作失败', icon: 'none' })
+          uni.showToast({ title: this.$t('boss.goods.operationFailed'), icon: 'none' })
         })
     },
     batchOp(op) {
       if (!this.checked.length) {
-        return uni.showToast({ title: '请先勾选菜品', icon: 'none' })
+        return uni.showToast({ title: this.$t('boss.goods.selectDishes'), icon: 'none' })
       }
       if (op === 'delete') {
         uni.showModal({
-          title: '删除菜品',
-          content: `确定删除选中的 ${this.checked.length} 个菜品吗？删除后不可恢复`,
+          title: this.$t('boss.goods.deleteTitle'),
+          content: this.$t('boss.goods.deleteConfirm', { count: this.checked.length }),
           confirmColor: '#E5484D',
           success: (r) => {
             if (r.confirm) this.doBatch(op)
@@ -221,10 +224,10 @@ export default {
         ? Promise.all(ids.map((id) => boss.goodsSave({ action: 'delete', id })))
         : boss.goodsSave({ action: 'batch', ids, op })
       req.then(() => {
-        uni.showToast({ title: '操作成功', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.goods.operationSuccess'), icon: 'none' })
         this.checked = []
         this.load()
-      }).catch(() => uni.showToast({ title: '操作失败', icon: 'none' }))
+      }).catch(() => uni.showToast({ title: this.$t('boss.goods.operationFailed'), icon: 'none' }))
     },
     openEdit(g) {
       if (this.batchMode) {

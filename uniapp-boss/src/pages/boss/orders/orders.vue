@@ -5,7 +5,7 @@
       <view class="nav-back" @click="goBack">
         <lsf-icon name="back" :size="18" />
       </view>
-      <text class="nav-title">订单</text>
+      <text class="nav-title">{{ $t('boss.orders.title') }}</text>
       <view class="nav-right">
         <view class="nav-ico" @click="onSearchTap"><lsf-icon name="search" :size="19" /></view>
       </view>
@@ -18,7 +18,7 @@
         <input
           class="search-ipt"
           v-model="keyword"
-          placeholder="搜索单号 / 桌号 / 会员"
+          :placeholder="$t('boss.orders.searchPlaceholder')"
           confirm-type="search"
           @confirm="reload"
         />
@@ -34,7 +34,7 @@
           class="t-item" :class="{ active: tab === t.key }"
           @click="switchTab(t.key)"
         >
-          <text>{{ t.name }} {{ counts[t.key] || 0 }}</text>
+          <text>{{ $t('boss.orders.' + t.nameKey) }} {{ counts[t.key] || 0 }}</text>
         </view>
       </view>
     </scroll-view>
@@ -48,24 +48,24 @@
           class="date-chip"
           :class="{ active: datePreset === p.key }"
           @click="setDatePreset(p.key)"
-        >{{ p.name }}</text>
+        >{{ $t('boss.orders.' + p.nameKey) }}</text>
       </view>
       <view class="date-pickers">
         <picker mode="date" :value="dateFrom" @change="changeDate('from', $event)">
-          <view class="date-pick">{{ dateFrom || '不限' }}</view>
+          <view class="date-pick">{{ dateFrom || $t('boss.orders.unlimited') }}</view>
         </picker>
-        <text class="date-sep">至</text>
+        <text class="date-sep">{{ $t('boss.orders.to') }}</text>
         <picker mode="date" :value="dateTo" @change="changeDate('to', $event)">
-          <view class="date-pick">{{ dateTo || '不限' }}</view>
+          <view class="date-pick">{{ dateTo || $t('boss.orders.unlimited') }}</view>
         </picker>
       </view>
     </view>
 
     <!-- 合计行 -->
     <view class="sum-row">
-      <text class="sum-date">{{ summaryText }}</text>
+      <text class="sum-date">{{ summaryLabel }}</text>
       <view class="sum-right">
-        <text class="sum-label">合计</text>
+        <text class="sum-label">{{ $t('boss.orders.total') }}</text>
         <text class="sum-val">¥{{ fmt(sum) }}</text>
       </view>
     </view>
@@ -76,23 +76,23 @@
         <view class="oc-head">
           <view class="oc-left">
             <text class="oc-no">#{{ shortNo(o.orderNo) }}</text>
-            <text class="oc-src">· {{ o.source }} {{ o.tableNo ? o.tableNo : '' }}</text>
+            <text class="oc-src">· {{ sourceLabel(o.source) }} {{ o.tableNo ? o.tableNo : '' }}</text>
           </view>
           <view class="oc-status" :class="statusCls(o.status)">{{ statusText(o.status) }}</view>
         </view>
         <text class="oc-summary">{{ o.summary || '—' }}</text>
         <view class="oc-foot">
-          <text class="oc-time">{{ shortTime(o.time) }} 下单<template v-if="o.paidAt"> · {{ shortTime(o.paidAt) }} 结账</template><template v-if="o.payMethod"> · {{ o.payMethod }}</template><template v-if="o.memberName"> · {{ o.memberName }}</template></text>
+          <text class="oc-time">{{ $t('boss.orders.orderedAt', { time: shortTime(o.time) }) }}<template v-if="o.paidAt"> · {{ $t('boss.orders.paidAt', { time: shortTime(o.paidAt) }) }}</template><template v-if="o.payMethod"> · {{ payMethodLabel(o.payMethod) }}</template><template v-if="o.memberName"> · {{ o.memberName }}</template></text>
           <text class="oc-amount" :class="{ refunded: o.status === '已退单', void: o.status === '已作废' || o.status === '已取消' }">¥{{ fmt(o.amount) }}</text>
         </view>
       </view>
 
       <view class="empty" v-if="!loading && list.length === 0">
         <lsf-icon name="doc" :size="42" />
-        <text class="empty-text">暂无订单</text>
+        <text class="empty-text">{{ $t('boss.orders.empty') }}</text>
       </view>
-      <view class="load-more" v-if="loading"><text>加载中…</text></view>
-      <view class="load-more" v-else-if="!hasMore && list.length > 0"><text>没有更多了</text></view>
+      <view class="load-more" v-if="loading"><text>{{ $t('boss.orders.loading') }}</text></view>
+      <view class="load-more" v-else-if="!hasMore && list.length > 0"><text>{{ $t('boss.orders.noMore') }}</text></view>
       <view class="bottom-pad"></view>
     </scroll-view>
   </view>
@@ -107,10 +107,10 @@ export default {
     return {
       tab: 'all',
       tabs: [
-        { key: 'all', name: '全部' },
-        { key: 'dine', name: '堂食' },
-        { key: 'scan', name: '扫码' },
-        { key: 'takeout', name: '外卖' }
+        { key: 'all', nameKey: 'all' },
+        { key: 'dine', nameKey: 'dine' },
+        { key: 'scan', nameKey: 'scan' },
+        { key: 'takeout', nameKey: 'takeout' }
       ],
       counts: {},
       keyword: '',
@@ -118,10 +118,10 @@ export default {
       dateFrom: '',
       dateTo: '',
       datePresets: [
-        { key: 'today', name: '今天' },
-        { key: 'yesterday', name: '昨天' },
-        { key: 'week', name: '近7天' },
-        { key: 'all', name: '全部' }
+        { key: 'today', nameKey: 'today' },
+        { key: 'yesterday', nameKey: 'yesterday' },
+        { key: 'week', nameKey: 'last7' },
+        { key: 'all', nameKey: 'all' }
       ],
       showSearch: false,
       list: [],
@@ -131,6 +131,15 @@ export default {
       pages: 1,
       hasMore: false,
       loading: false
+    }
+  },
+  computed: {
+    summaryLabel() {
+      if (!this.dateFrom && !this.dateTo) return this.$t('boss.orders.summaryAll')
+      if (this.dateFrom && this.dateTo && this.dateFrom === this.dateTo) {
+        return this.$t('boss.orders.summaryOnDate', { date: this.dateFrom })
+      }
+      return `${this.dateFrom || this.$t('boss.orders.unlimited')} ${this.$t('boss.orders.to')} ${this.dateTo || this.$t('boss.orders.unlimited')}`
     }
   },
   onLoad() {
@@ -197,10 +206,10 @@ export default {
       this.reload()
     },
     statusText(s) {
-      if (s === '已结账') return '已结账'
-      if (s === '已退单') return '已退款'
-      if (s === '已作废' || s === '已取消') return '已作废'
-      return '进行中'
+      if (s === '已结账') return this.$t('boss.orders.statusPaid')
+      if (s === '已退单') return this.$t('boss.orders.statusRefunded')
+      if (s === '已作废' || s === '已取消') return this.$t('boss.orders.statusVoid')
+      return this.$t('boss.orders.statusDoing')
     },
     statusCls(s) {
       if (s === '已结账') return 'done'
@@ -216,8 +225,16 @@ export default {
       const s = String(t || '')
       return s.length >= 16 ? s.slice(11, 16) : s
     },
+    sourceLabel(source) {
+      const keys = { 堂食: 'sourceDine', 扫码: 'sourceScan', 扫码点餐: 'sourceScan', 外卖: 'sourceTakeout', 收银点单: 'sourceCashier' }
+      return keys[source] ? this.$t('boss.orders.' + keys[source]) : source
+    },
+    payMethodLabel(method) {
+      const keys = { 现金: 'cash', 扫码支付: 'scan', 微信: 'scan', 支付宝: 'scan', 会员余额: 'member', 银行卡: 'card' }
+      return keys[method] ? this.$t('boss.reports.' + keys[method]) : method
+    },
     fmt(n) {
-      return Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      return Number(n || 0).toLocaleString(this.$i18n.locale || 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     },
     async reload() {
       this.page = 1

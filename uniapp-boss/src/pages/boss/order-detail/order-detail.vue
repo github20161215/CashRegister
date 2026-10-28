@@ -5,7 +5,7 @@
       <view class="nav-back" @click="goBack">
         <lsf-icon name="back" :size="18" />
       </view>
-      <text class="nav-title">订单详情</text>
+      <text class="nav-title">{{ $t('boss.orderDetail.title') }}</text>
       <view class="nav-right"></view>
     </view>
 
@@ -13,11 +13,11 @@
       <!-- 深色实收卡 -->
       <view class="hero" v-if="o.id">
         <view class="hero-glow"></view>
-        <text class="hero-label">实收金额（元）</text>
+        <text class="hero-label">{{ $t('boss.orderDetail.received') }}</text>
         <view class="hero-amount">¥{{ fmt(received) }}</view>
         <view class="hero-sub">
-          <text class="hero-order">订单号 #{{ shortNo(o.orderNo) }}</text>
-          <text class="hero-table">· {{ o.source }} {{ o.tableNo }}</text>
+          <text class="hero-order">{{ $t('boss.orderDetail.orderNo', { orderNo: shortNo(o.orderNo) }) }}</text>
+          <text class="hero-table">· {{ sourceLabel(o.source) }} {{ o.tableNo }}</text>
         </view>
         <view class="hero-status" :class="statusCls(o.status)">{{ statusText(o.status) }}</view>
       </view>
@@ -25,8 +25,8 @@
       <!-- 菜品明细 -->
       <view class="card" v-if="o.id">
         <view class="card-head">
-          <text class="card-title">菜品明细</text>
-          <text class="card-extra">共 {{ o.dishes.length }} 项</text>
+          <text class="card-title">{{ $t('boss.orderDetail.dishes') }}</text>
+          <text class="card-extra">{{ $t('boss.orderDetail.itemCount', { count: o.dishes.length }) }}</text>
         </view>
         <view class="dish-row" v-for="(d, i) in o.dishes" :key="i">
           <text class="d-name">{{ d.name }}<template v-if="d.spec">（{{ d.spec }}）</template></text>
@@ -34,7 +34,7 @@
           <text class="d-amount">¥{{ fmt(d.price * d.qty) }}</text>
         </view>
         <view class="dish-row svc" v-if="o.serviceFee > 0">
-          <text class="d-name">服务费</text>
+          <text class="d-name">{{ $t('boss.orderDetail.serviceFee') }}</text>
           <text class="d-qty"></text>
           <text class="d-amount">¥{{ fmt(o.serviceFee) }}</text>
         </view>
@@ -44,23 +44,23 @@
           <text class="d-amount minus">− ¥{{ fmt(d.amount) }}</text>
         </view>
         <view class="dish-total">
-          <text>应收合计</text>
+          <text>{{ $t('boss.orderDetail.totalDue') }}</text>
           <text class="total-val">¥{{ fmt(totalDue) }}</text>
         </view>
       </view>
 
       <!-- 支付信息 -->
       <view class="card" v-if="o.id">
-        <text class="card-title">支付信息</text>
+        <text class="card-title">{{ $t('boss.orderDetail.payments') }}</text>
         <view class="kv" v-for="(p, i) in o.payments" :key="'p' + i">
-          <text class="k">{{ p.method }}<template v-if="p.balanceUsed > 0">（余额抵扣 ¥{{ fmt(p.balanceUsed) }}）</template></text>
+          <text class="k">{{ payMethodLabel(p.method) }}<template v-if="p.balanceUsed > 0">{{ $t('boss.orderDetail.balancePart', { amount: fmt(p.balanceUsed) }) }}</template></text>
           <text class="v">¥{{ fmt(p.amount + p.balanceUsed) }}</text>
         </view>
-        <view class="kv" v-if="lastPaidAt"><text class="k">支付时间</text><text class="v">{{ lastPaidAt }}</text></view>
-        <view class="kv"><text class="k">下单时间</text><text class="v">{{ o.time }}</text></view>
-        <view class="kv"><text class="k">收银员</text><text class="v">{{ o.cashier || '扫码点餐' }}</text></view>
-        <view class="kv" v-if="o.memberName"><text class="k">会员</text><text class="v">{{ o.memberName }}</text></view>
-        <view class="kv" v-if="o.remark"><text class="k">备注</text><text class="v">{{ o.remark }}</text></view>
+        <view class="kv" v-if="lastPaidAt"><text class="k">{{ $t('boss.orderDetail.paidAt') }}</text><text class="v">{{ lastPaidAt }}</text></view>
+        <view class="kv"><text class="k">{{ $t('boss.orderDetail.orderedAt') }}</text><text class="v">{{ o.time }}</text></view>
+        <view class="kv"><text class="k">{{ $t('boss.orderDetail.cashier') }}</text><text class="v">{{ o.cashier || $t('boss.orderDetail.scanOrdering') }}</text></view>
+        <view class="kv" v-if="o.memberName"><text class="k">{{ $t('boss.orderDetail.member') }}</text><text class="v">{{ o.memberName }}</text></view>
+        <view class="kv" v-if="o.remark"><text class="k">{{ $t('boss.orderDetail.remark') }}</text><text class="v">{{ o.remark }}</text></view>
       </view>
 
       <view class="bottom-pad"></view>
@@ -114,10 +114,10 @@ export default {
   methods: {
     goBack() { goBackOr('/pages/boss/orders/orders') },
     statusText(s) {
-      if (s === '已结账') return '已结账'
-      if (s === '已退单') return '已退款'
-      if (s === '已作废' || s === '已取消') return '已作废'
-      return '进行中'
+      if (s === '已结账') return this.$t('boss.orders.statusPaid')
+      if (s === '已退单') return this.$t('boss.orders.statusRefunded')
+      if (s === '已作废' || s === '已取消') return this.$t('boss.orders.statusVoid')
+      return this.$t('boss.orders.statusDoing')
     },
     statusCls(s) {
       if (s === '已结账') return 'done'
@@ -129,8 +129,16 @@ export default {
       const s = String(no || '')
       return s.length > 8 ? s.slice(-6) : s
     },
+    sourceLabel(source) {
+      const keys = { 堂食: 'sourceDine', 扫码: 'sourceScan', 扫码点餐: 'sourceScan', 外卖: 'sourceTakeout', 收银点单: 'sourceCashier' }
+      return keys[source] ? this.$t('boss.orders.' + keys[source]) : source
+    },
+    payMethodLabel(method) {
+      const keys = { 现金: 'cash', 扫码支付: 'scan', 微信: 'scan', 支付宝: 'scan', 会员余额: 'member', 银行卡: 'card' }
+      return keys[method] ? this.$t('boss.reports.' + keys[method]) : method
+    },
     fmt(n) {
-      return Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      return Number(n || 0).toLocaleString(this.$i18n.locale || 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     },
     async loadData() {
       try {

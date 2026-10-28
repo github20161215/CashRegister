@@ -9,7 +9,7 @@
         :class="{ active: currentRange === range.key }"
         @click="switchRange(range.key)"
       >
-        <text>{{ range.name }}</text>
+        <text>{{ $t('boss.reports.' + range.nameKey) }}</text>
       </view>
     </view>
 
@@ -17,39 +17,39 @@
     <view class="metrics-card">
       <view class="metric-item">
         <text class="metric-value">¥{{ formatMoney(stats.revenue) }}</text>
-        <text class="metric-label">营业额</text>
+        <text class="metric-label">{{ $t('boss.reports.revenue') }}</text>
       </view>
       <view class="metric-item">
         <text class="metric-value">{{ stats.orders }}</text>
-        <text class="metric-label">订单数</text>
+        <text class="metric-label">{{ $t('boss.reports.orders') }}</text>
       </view>
       <view class="metric-item">
         <text class="metric-value">¥{{ formatMoney(stats.avgPrice) }}</text>
-        <text class="metric-label">客单价</text>
+        <text class="metric-label">{{ $t('boss.reports.avgPrice') }}</text>
       </view>
     </view>
 
     <!-- 营业额趋势 -->
     <view class="card">
       <view class="card-header">
-        <text class="card-title">营业额趋势</text>
+        <text class="card-title">{{ $t('boss.reports.trend') }}</text>
       </view>
       <view class="chart-placeholder">
         <text class="chart-icon">📈</text>
-        <text class="chart-text">趋势图表</text>
+        <text class="chart-text">{{ $t('boss.reports.chart') }}</text>
       </view>
     </view>
 
     <!-- 支付方式占比 -->
     <view class="card">
       <view class="card-header">
-        <text class="card-title">支付方式</text>
+        <text class="card-title">{{ $t('boss.reports.payments') }}</text>
       </view>
       <view class="pay-list">
         <view class="pay-item" v-for="(val, key) in payments" :key="key">
           <view class="pay-left">
             <view class="pay-dot" :class="key"></view>
-            <text class="pay-name">{{ payNameMap[key] || key }}</text>
+            <text class="pay-name">{{ payNameMap[key] ? $t('boss.reports.' + payNameMap[key]) : key }}</text>
           </view>
           <view class="pay-right">
             <text class="pay-amount">¥{{ formatMoney(val) }}</text>
@@ -62,14 +62,14 @@
     <!-- 菜品销量排行 -->
     <view class="card">
       <view class="card-header">
-        <text class="card-title">销量排行</text>
+        <text class="card-title">{{ $t('boss.reports.salesRank') }}</text>
       </view>
       <view class="rank-list">
         <view class="rank-item" v-for="(item, index) in topGoods" :key="index">
           <view class="rank-num" :class="'rank-' + (index + 1)">{{ index + 1 }}</view>
           <text class="rank-name">{{ item.name }}</text>
           <view class="rank-right">
-            <text class="rank-qty">{{ item.qty }}份</text>
+            <text class="rank-qty">{{ $t('boss.reports.portion', { count: item.qty }) }}</text>
             <text class="rank-amount">¥{{ formatMoney(item.amount) }}</text>
           </view>
         </view>
@@ -88,18 +88,18 @@ export default {
     return {
       currentRange: 'today',
       timeRanges: [
-        { key: 'today', name: '今日' },
-        { key: 'yesterday', name: '昨日' },
-        { key: 'week', name: '本周' },
-        { key: 'month', name: '本月' }
+        { key: 'today', nameKey: 'today' },
+        { key: 'yesterday', nameKey: 'yesterday' },
+        { key: 'week', nameKey: 'week' },
+        { key: 'month', nameKey: 'month' }
       ],
       stats: { revenue: 0, orders: 0, avgPrice: 0 },
       payments: {},
       payNameMap: {
-        cash: '现金',
-        scan: '扫码支付',
-        member: '会员余额',
-        card: '银行卡'
+        cash: 'cash',
+        scan: 'scan',
+        member: 'member',
+        card: 'card'
       },
       topGoods: []
     }
