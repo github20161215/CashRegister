@@ -5,6 +5,11 @@
  */
 (function () {
     var TABLE_TYPES = ['方桌', '圆桌', '卡座', '包间'];
+    function T(key, params, fallback) { return App.t(key, params, fallback); }
+    function typeName(type) {
+        var keys = { '方桌': 'square', '圆桌': 'round', '卡座': 'booth', '包间': 'room' };
+        return keys[type] ? T('cashier.tables.' + keys[type], null, type) : type;
+    }
 
     var state = {
         areas: [],            // 后端已有区域
@@ -30,7 +35,8 @@
             if (msg.action === 'renderTables') applyData(msg.data || {});
             else if (msg.action === 'tableActionResult') {
                 var d = msg.data || {};
-                App.toast(d.message || (d.success ? '操作成功' : '操作失败'),
+                App.toast(d.message || (d.success ? T('cashier.tables.operationSuccess', null, '操作成功')
+                    : T('cashier.tables.operationFailed', null, '操作失败')),
                     d.success ? 'success' : 'error');
             }
         });
@@ -38,7 +44,7 @@
         document.getElementById('areaSeg').addEventListener('click', function (e) {
             var b = e.target.closest('button');
             if (!b) return;
-            if (busyLock()) { App.toast('桌台使用中不能修改区域', 'warn'); return; }
+            if (busyLock()) { App.toast(T('cashier.tables.busyAreaLock', null, '桌台使用中不能修改区域'), 'warn'); return; }
             state.form.area = b.dataset.area;
             renderForm();
         });
@@ -93,7 +99,8 @@
         var box = document.getElementById('areaTabs');
         box.innerHTML = tabs.map(function (a) {
             return '<button class="area-tab' + (a === state.activeArea ? ' on' : '') +
-                '" data-area="' + App.escapeHtml(a) + '">' + App.escapeHtml(a) + '</button>';
+                '" data-area="' + App.escapeHtml(a) + '">' + (a === '全部'
+                    ? T('cashier.tables.all', null, '全部') : App.escapeHtml(a)) + '</button>';
         }).join('');
         box.querySelectorAll('.area-tab').forEach(function (b) {
             b.onclick = function () {
@@ -113,10 +120,13 @@
         }).length;
         var idle = list.filter(function (t) { return t.state === 'idle'; }).length;
         var visible = state.list.filter(function (t) { return t.state !== 'disabled'; }).length;
-        document.getElementById('pageSub').textContent =
-            state.activeArea + ' · 共 ' + visible + ' 桌 · 使用中 ' + busy + ' · 空闲 ' + idle;
-        document.getElementById('plCount').innerHTML =
-            '本区 <b>' + list.length + '</b> / 共 ' + state.list.length + ' 桌';
+        document.getElementById('pageSub').textContent = T('cashier.tables.pageSummary', {
+            area: state.activeArea === '全部' ? T('cashier.tables.all', null, '全部') : state.activeArea,
+            total: visible, busy: busy, idle: idle
+        }, state.activeArea + ' · 共 ' + visible + ' 桌 · 使用中 ' + busy + ' · 空闲 ' + idle);
+        document.getElementById('plCount').innerHTML = T('cashier.tables.areaCount', {
+            count: list.length, total: state.list.length
+        }, '本区 ' + list.length + ' / 共 ' + state.list.length + ' 桌');
     }
 
     function renderGrid() {
@@ -147,12 +157,13 @@
     }
 
     function cardInfo(t) {
-        if (t.state === 'disabled') return t.people + ' 人桌 · ' + (t.tableType || '方桌') + ' · 已停用';
-        if (t.state === 'reserved') return t.people + ' 人桌 · 已预订 ' + (t.reservedTime || '');
-        if (t.state === 'dining') return t.people + ' 人桌' + (t.waiter ? ' · ' + t.waiter : '') + ' · 用餐中';
-        if (t.state === 'cleaning') return t.people + ' 人桌 · 待清台';
-        var s = t.people + ' 人桌 · ' + (t.tableType || '方桌') + ' · 空闲';
-        if (t.bookable === false) s += ' · 不可预订';
+        var people = T('cashier.tables.peopleTable', { count: t.people }, t.people + ' 人桌');
+        if (t.state === 'disabled') return people + ' · ' + typeName(t.tableType || '方桌') + ' · ' + T('cashier.tables.disabledTable', null, '已停用');
+        if (t.state === 'reserved') return people + ' · ' + T('cashier.tables.reservedAt', { time: t.reservedTime || '' }, '已预订 ' + (t.reservedTime || ''));
+        if (t.state === 'dining') return people + (t.waiter ? ' · ' + t.waiter : '') + ' · ' + T('cashier.tables.diningState', null, '用餐中');
+        if (t.state === 'cleaning') return people + ' · ' + T('cashier.tables.cleaningState', null, '待清台');
+        var s = people + ' · ' + typeName(t.tableType || '方桌') + ' · ' + T('cashier.tables.idle', null, '空闲');
+        if (t.bookable === false) s += ' · ' + T('cashier.tables.notBookableShort', null, '不可预订');
         return s;
     }
 
@@ -160,7 +171,8 @@
     function renderForm() {
         var f = state.form;
         document.getElementById('formTitle').textContent =
-            f.id ? '桌台设置 - ' + f.tableNo : '新增桌台';
+            f.id ? T('cashier.tables.editTitle', { table: f.tableNo }, '桌台设置 - ' + f.tableNo)
+                : T('cashier.tables.newTableTitle', null, '新增桌台');
 
         // 区域按钮
         var areas = allAreas();
@@ -173,12 +185,12 @@
         // 桌型
         document.getElementById('typeSeg').innerHTML = TABLE_TYPES.map(function (tp) {
             return '<button class="' + (tp === f.tableType ? 'on' : '') + '" data-type="' +
-                tp + '">' + tp + '</button>';
+                tp + '">' + typeName(tp) + '</button>';
         }).join('');
 
         // 服务员下拉
         var sel = document.getElementById('fWaiter');
-        var opts = ['<option value="">默认开台人（开台时登录账号）</option>'];
+        var opts = ['<option value="">' + T('cashier.tables.defaultWaiter', null, '默认开台人（开台时登录账号）') + '</option>'];
         state.staff.forEach(function (s) {
             opts.push('<option value="' + App.escapeHtml(s.employeeNo) + '">' +
                 App.escapeHtml(s.name + ' ' + s.employeeNo) + '</option>');
@@ -253,9 +265,9 @@
 
     function saveTable() {
         var f = collect();
-        if (!f.area) { App.toast('请选择所属区域', 'warn'); return; }
-        if (!f.tableNo) { App.toast('请填写桌号/台号', 'warn'); return; }
-        if (!(f.people >= 1 && f.people <= 99)) { App.toast('容纳人数需为 1-99', 'warn'); return; }
+        if (!f.area) { App.toast(T('cashier.tables.areaRequired', null, '请选择所属区域'), 'warn'); return; }
+        if (!f.tableNo) { App.toast(T('cashier.tables.tableNoRequired', null, '请填写桌号/台号'), 'warn'); return; }
+        if (!(f.people >= 1 && f.people <= 99)) { App.toast(T('cashier.tables.capacityRange', null, '容纳人数需为 1-99'), 'warn'); return; }
 
         var payload = {
             id: f.id, tableNo: f.tableNo, area: f.area, people: f.people,
@@ -273,7 +285,8 @@
     function disableTable() {
         var f = collect();
         if (!f.id) return;
-        if (!App.confirm('确定停用「' + f.area + ' - ' + f.tableNo + '」吗？停用后全端隐藏，可随时重新启用。')) return;
+        if (!App.confirm(T('cashier.tables.disableConfirm', { area: f.area, table: f.tableNo },
+            '确定停用「' + f.area + ' - ' + f.tableNo + '」吗？'))) return;
         pendingSelect = { id: f.id, area: f.area, tableNo: f.tableNo, keepDisabled: true };
         App.post({
             action: 'saveTable',

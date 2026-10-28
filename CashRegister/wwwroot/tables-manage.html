@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>桌台管理</title>
+    <title data-i18n="cashier.tables.manageTitle">桌台管理</title>
     <link rel="stylesheet" href="tables-manage.css">
 </head>
 <body>
@@ -11,20 +11,20 @@
     <header class="topbar">
         <div class="topbar-left">
             <button class="btn-back" onclick="goBack()">‹</button>
-            <h1 class="page-title">桌台管理</h1>
+            <h1 class="page-title" data-i18n="cashier.tables.manageTitle">桌台管理</h1>
             <span class="page-sub" id="pageSub">--</span>
         </div>
         <div class="topbar-right">
-            <button class="btn-outline" onclick="backToMap()">▦ 返回桌台图</button>
-            <button class="btn-primary" onclick="startAdd()">＋ 添加桌台</button>
+            <button class="btn-outline" onclick="backToMap()">▦ <span data-i18n="cashier.tables.backMap">返回桌台图</span></button>
+            <button class="btn-primary" onclick="startAdd()">＋ <span data-i18n="cashier.tables.add">添加桌台</span></button>
         </div>
     </header>
 
     <div class="panes">
         <!-- ============ 左栏：选择区域 + 桌台网格 ============ -->
         <section class="pane pane-left">
-            <h2 class="pl-title">选择区域</h2>
-            <p class="pl-hint">按区域管理桌台，状态与「桌台图」实时一致，前台可见</p>
+            <h2 class="pl-title" data-i18n="cashier.tables.selectArea">选择区域</h2>
+            <p class="pl-hint" data-i18n="cashier.tables.manageHint">按区域管理桌台，状态与桌台图实时一致</p>
 
             <div class="pl-tabs">
                 <div class="area-tabs" id="areaTabs"></div>
@@ -41,25 +41,25 @@
                     <div class="sk-block"></div>
                 </div>
                 <div class="tgrid" id="tgrid" hidden></div>
-                <div class="pl-empty" id="plEmpty" hidden>该区域暂无桌台，点击右上角「添加桌台」创建</div>
+                <div class="pl-empty" id="plEmpty" hidden data-i18n="cashier.tables.emptyManage">该区域暂无桌台，点击右上角添加桌台创建</div>
             </div>
         </section>
 
         <!-- ============ 右栏：桌台设置 ============ -->
         <section class="pane pane-right">
-            <h2 class="pr-title" id="formTitle">桌台设置</h2>
-            <p class="pr-hint">保存后立即同步桌台图，扫码点餐与预订选桌</p>
+            <h2 class="pr-title" id="formTitle" data-i18n="cashier.tables.tableSettings">桌台设置</h2>
+            <p class="pr-hint" data-i18n="cashier.tables.settingsHint">保存后立即同步桌台图、扫码点餐与预订选桌</p>
 
             <div class="pr-body">
                 <!-- 所属区域 -->
                 <div class="frow">
                     <div class="flabel">
-                        <span class="ft">所属区域</span>
-                        <span class="fh">改后自动归区</span>
+                        <span class="ft" data-i18n="cashier.tables.area">所属区域</span>
+                        <span class="fh" data-i18n="cashier.tables.areaMove">改后自动归区</span>
                     </div>
                     <div class="fctrl">
                         <div class="seg" id="areaSeg"></div>
-                        <input type="text" class="area-new" id="newArea" placeholder="新区域名称" hidden>
+                        <input type="text" class="area-new" id="newArea" placeholder="新区域名称" data-i18n-placeholder="cashier.tables.newAreaPlaceholder" hidden>
                         <button class="btn-outline" style="margin-left:6px;height:38px" onclick="toggleNewArea()">＋</button>
                     </div>
                 </div>
@@ -67,8 +67,8 @@
                 <!-- 桌号 -->
                 <div class="frow">
                     <div class="flabel">
-                        <span class="ft">桌号 / 台号</span>
-                        <span class="fh">同区域不可重复</span>
+                        <span class="ft" data-i18n="cashier.tables.tableNo">桌号 / 台号</span>
+                        <span class="fh" data-i18n="cashier.tables.tableNoUnique">同区域不可重复</span>
                     </div>
                     <div class="fctrl input-w">
                         <input type="text" class="finput" id="fTableNo" placeholder="如 A06">
@@ -77,16 +77,16 @@
 
                 <!-- 容纳人数 -->
                 <div class="frow">
-                    <div class="flabel"><span class="ft">容纳人数</span></div>
+                    <div class="flabel"><span class="ft" data-i18n="cashier.tables.capacity">容纳人数</span></div>
                     <div class="fctrl input-w">
                         <input type="number" class="finput" id="fPeople" min="1" max="99" value="4">
-                        <span class="unit">人</span>
+                        <span class="unit" data-i18n="cashier.tables.capacityUnit">人</span>
                     </div>
                 </div>
 
                 <!-- 桌型 -->
                 <div class="frow">
-                    <div class="flabel"><span class="ft">桌型</span></div>
+                    <div class="flabel"><span class="ft" data-i18n="cashier.tables.tableType">桌型</span></div>
                     <div class="fctrl">
                         <div class="seg" id="typeSeg"></div>
                     </div>
@@ -95,8 +95,8 @@
                 <!-- 开台服务员 -->
                 <div class="frow">
                     <div class="flabel">
-                        <span class="ft">开台服务员</span>
-                        <span class="fh">保留 · 计入班组提成</span>
+                        <span class="ft" data-i18n="cashier.tables.waiter">开台服务员</span>
+                        <span class="fh" data-i18n="cashier.tables.waiterHint">保留 · 计入班组提成</span>
                     </div>
                     <div class="fctrl input-w">
                         <select class="finput" id="fWaiter" style="text-align:left"></select>
@@ -106,8 +106,8 @@
                 <!-- 可被预订 -->
                 <div class="frow">
                     <div class="flabel">
-                        <span class="ft">可被预订</span>
-                        <span class="fh">关闭后不进行预订选桌</span>
+                        <span class="ft" data-i18n="cashier.tables.bookable">可被预订</span>
+                        <span class="fh" data-i18n="cashier.tables.bookableHint">关闭后不进行预订选桌</span>
                     </div>
                     <div class="fctrl">
                         <label class="sw">
@@ -120,8 +120,8 @@
                 <!-- 启用状态 -->
                 <div class="frow">
                     <div class="flabel">
-                        <span class="ft">启用状态</span>
-                        <span class="fh">停用后全端隐藏</span>
+                        <span class="ft" data-i18n="cashier.tables.enabled">启用状态</span>
+                        <span class="fh" data-i18n="cashier.tables.enabledHint">停用后全端隐藏</span>
                     </div>
                     <div class="fctrl">
                         <label class="sw">
@@ -134,13 +134,13 @@
                 <!-- 押金说明 -->
                 <div class="notice">
                     <div class="ic">✓</div>
-                    <div class="txt">按需求已去掉「桌台押金」：设置桌台不需要押金，开台时也不再收——包间最低消费仍可在「添加桌台」弹窗选择。</div>
+                    <div class="txt" data-i18n="cashier.tables.depositRemoved">按需求已去掉桌台押金：设置桌台不需要押金，开台时也不再收。</div>
                 </div>
             </div>
 
             <div class="pr-foot">
-                <button class="btn-danger" id="btnDisable" onclick="disableTable()" hidden>停用桌台</button>
-                <button class="btn-save" onclick="saveTable()">✓ 保存设置</button>
+                <button class="btn-danger" id="btnDisable" onclick="disableTable()" hidden data-i18n="cashier.tables.disableTable">停用桌台</button>
+                <button class="btn-save" onclick="saveTable()">✓ <span data-i18n="cashier.tables.saveSettings">保存设置</span></button>
             </div>
         </section>
     </div>
