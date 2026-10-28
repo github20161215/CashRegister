@@ -476,56 +476,71 @@ function renderDisplay() {
     const d = pos().display || {};
     const sizeScale = { '大': 1.15, '中': 1, '小': 0.85 }[d.cardSize || '中'];
     const fontScale = { '大': 1.15, '中': 1, '小': 0.85 }[d.fontSize || '中'];
+    const sizeLabel = v => ({
+        '大': T('cashier.settings.sizeLarge', null, '大'),
+        '中': T('cashier.settings.sizeMedium', null, '中'),
+        '小': T('cashier.settings.sizeSmall', null, '小')
+    }[v] || v);
+    const layoutLabel = v => ({
+        imgTop: T('cashier.settings.layoutImageTop', null, '图片在上'),
+        imgLeft: T('cashier.settings.layoutImageLeft', null, '图片在左'),
+        textOnly: T('cashier.settings.layoutTextOnly', null, '无图纯文字')
+    }[v] || v);
     const cards = SAMPLE_DISHES.map(it => {
         let inner = '';
         if (d.cardLayout === 'imgTop') {
-            inner = `<div class="pv-img" style="background:${it.color};height:${52 * sizeScale}px"></div><div class="pv-name" style="font-size:${13 * fontScale}px">${it.name}</div><div class="pv-price" style="font-size:${13 * fontScale}px">¥${it.price}</div>${d.showMonthSales ? `<div class="pv-sub" style="font-size:${10 * fontScale}px">月售 ${it.month}</div>` : ''}${d.showStock ? `<div class="pv-sub" style="font-size:${10 * fontScale}px">库存 ${it.stock}</div>` : ''}`;
+            inner = `<div class="pv-img" style="background:${it.color};height:${52 * sizeScale}px"></div><div class="pv-name" style="font-size:${13 * fontScale}px">${it.name}</div><div class="pv-price" style="font-size:${13 * fontScale}px">¥${it.price}</div>${d.showMonthSales ? `<div class="pv-sub" style="font-size:${10 * fontScale}px">${T('cashier.settings.monthSales', { count: it.month }, '月售 ' + it.month)}</div>` : ''}${d.showStock ? `<div class="pv-sub" style="font-size:${10 * fontScale}px">${T('cashier.settings.stockQty', { count: it.stock }, '库存 ' + it.stock)}</div>` : ''}`;
         } else if (d.cardLayout === 'imgLeft') {
-            inner = `<div class="pv-row"><div class="pv-img" style="background:${it.color};width:${38 * sizeScale}px;height:${38 * sizeScale}px;flex-shrink:0"></div><div><div class="pv-name" style="font-size:${13 * fontScale}px">${it.name}</div><div class="pv-price" style="font-size:${13 * fontScale}px">¥${it.price}</div>${d.showMonthSales ? `<div class="pv-sub" style="font-size:${10 * fontScale}px">月售 ${it.month}</div>` : ''}${d.showStock ? `<div class="pv-sub" style="font-size:${10 * fontScale}px">库存 ${it.stock}</div>` : ''}</div></div>`;
+            inner = `<div class="pv-row"><div class="pv-img" style="background:${it.color};width:${38 * sizeScale}px;height:${38 * sizeScale}px;flex-shrink:0"></div><div><div class="pv-name" style="font-size:${13 * fontScale}px">${it.name}</div><div class="pv-price" style="font-size:${13 * fontScale}px">¥${it.price}</div>${d.showMonthSales ? `<div class="pv-sub" style="font-size:${10 * fontScale}px">${T('cashier.settings.monthSales', { count: it.month }, '月售 ' + it.month)}</div>` : ''}${d.showStock ? `<div class="pv-sub" style="font-size:${10 * fontScale}px">${T('cashier.settings.stockQty', { count: it.stock }, '库存 ' + it.stock)}</div>` : ''}</div></div>`;
         } else {
-            inner = `<div class="pv-name" style="font-size:${13 * fontScale}px">${it.name}</div><div class="pv-price" style="font-size:${13 * fontScale}px">¥${it.price}</div>${d.showMonthSales ? `<div class="pv-sub" style="font-size:${10 * fontScale}px">月售 ${it.month}</div>` : ''}${d.showStock ? `<div class="pv-sub" style="font-size:${10 * fontScale}px">库存 ${it.stock}</div>` : ''}`;
+            inner = `<div class="pv-name" style="font-size:${13 * fontScale}px">${it.name}</div><div class="pv-price" style="font-size:${13 * fontScale}px">¥${it.price}</div>${d.showMonthSales ? `<div class="pv-sub" style="font-size:${10 * fontScale}px">${T('cashier.settings.monthSales', { count: it.month }, '月售 ' + it.month)}</div>` : ''}${d.showStock ? `<div class="pv-sub" style="font-size:${10 * fontScale}px">${T('cashier.settings.stockQty', { count: it.stock }, '库存 ' + it.stock)}</div>` : ''}`;
         }
         return `<div class="pv-card ${d.cardLayout}" style="padding:${8 * sizeScale}px">${inner}</div>`;
     }).join('');
     return `
         <div style="display:flex;gap:20px;align-items:flex-start;">
             <div style="flex:1;">
-                <div class="module-title">卡片样式</div>
-                <div class="module-sub">只改显示，不改菜品数据；快餐建议「图在左」一屏放更多菜</div>
+                <div class="module-title">${T('cashier.settings.displayStyle', null, '卡片样式')}</div>
+                <div class="module-sub">${T('cashier.settings.displayStyleHint', null, '只改显示，不改菜品数据；快餐建议「图在左」一屏放更多菜')}</div>
                 <div class="form-row-item">
-                    <div class="form-label-block"><div class="form-label">卡片布局</div><div class="form-desc"></div></div>
+                    <div class="form-label-block"><div class="form-label">${T('cashier.settings.cardLayout', null, '卡片布局')}</div><div class="form-desc"></div></div>
                     <div class="form-control"><div class="segment" id="dpLayout">
-                        <button data-v="imgTop" class="${d.cardLayout === 'imgTop' ? 'active' : ''}" onclick="segPick(this)">图片在上</button>
-                        <button data-v="imgLeft" class="${d.cardLayout === 'imgLeft' ? 'active' : ''}" onclick="segPick(this)">图片在左</button>
-                        <button data-v="textOnly" class="${d.cardLayout === 'textOnly' ? 'active' : ''}" onclick="segPick(this)">无图纯文字</button>
+                        <button data-v="imgTop" class="${d.cardLayout === 'imgTop' ? 'active' : ''}" onclick="segPick(this)">${T('cashier.settings.layoutImageTop', null, '图片在上')}</button>
+                        <button data-v="imgLeft" class="${d.cardLayout === 'imgLeft' ? 'active' : ''}" onclick="segPick(this)">${T('cashier.settings.layoutImageLeft', null, '图片在左')}</button>
+                        <button data-v="textOnly" class="${d.cardLayout === 'textOnly' ? 'active' : ''}" onclick="segPick(this)">${T('cashier.settings.layoutTextOnly', null, '无图纯文字')}</button>
                     </div></div>
                 </div>
                 <div class="form-row-item">
-                    <div class="form-label-block"><div class="form-label">每行卡片数</div><div class="form-desc">菜多的店 5~6 个，一屏看得全</div></div>
+                    <div class="form-label-block"><div class="form-label">${T('cashier.settings.perRow', null, '每行卡片数')}</div><div class="form-desc">${T('cashier.settings.perRowHint', null, '菜多的店 5~6 个，一屏看得全')}</div></div>
                     <div class="form-control"><div class="segment" id="dpPerRow">${[3, 4, 5, 6].map(n => `<button data-v="${n}" class="${Number(d.perRow) === n ? 'active' : ''}" onclick="segPick(this)">${n}</button>`).join('')}</div></div>
                 </div>
                 <div class="form-row-item">
-                    <div class="form-label-block"><div class="form-label">卡片大小</div><div class="form-desc">大卡片适合立屏远距离操作</div></div>
-                    <div class="form-control"><div class="segment" id="dpSize">${['大', '中', '小'].map(v => `<button data-v="${v}" class="${d.cardSize === v ? 'active' : ''}" onclick="segPick(this)">${v}</button>`).join('')}</div></div>
+                    <div class="form-label-block"><div class="form-label">${T('cashier.settings.cardSize', null, '卡片大小')}</div><div class="form-desc">${T('cashier.settings.cardSizeHint', null, '大卡片适合立屏远距离操作')}</div></div>
+                    <div class="form-control"><div class="segment" id="dpSize">${['大', '中', '小'].map(v => `<button data-v="${v}" class="${d.cardSize === v ? 'active' : ''}" onclick="segPick(this)">${sizeLabel(v)}</button>`).join('')}</div></div>
                 </div>
                 <div class="form-row-item">
-                    <div class="form-label-block"><div class="form-label">字体大小</div><div class="form-desc">菜名与价格字号同步缩放</div></div>
-                    <div class="form-control"><div class="segment" id="dpFont">${['大', '中', '小'].map(v => `<button data-v="${v}" class="${d.fontSize === v ? 'active' : ''}" onclick="segPick(this)">${v}</button>`).join('')}</div></div>
+                    <div class="form-label-block"><div class="form-label">${T('cashier.settings.fontSize', null, '字体大小')}</div><div class="form-desc">${T('cashier.settings.fontSizeHint', null, '菜名与价格字号同步缩放')}</div></div>
+                    <div class="form-control"><div class="segment" id="dpFont">${['大', '中', '小'].map(v => `<button data-v="${v}" class="${d.fontSize === v ? 'active' : ''}" onclick="segPick(this)">${sizeLabel(v)}</button>`).join('')}</div></div>
                 </div>
                 <div class="form-row-item">
-                    <div class="form-label-block"><div class="form-label">显示月售</div><div class="form-desc">卡片角落显示「月售 326」</div></div>
+                    <div class="form-label-block"><div class="form-label">${T('cashier.settings.showMonthSales', null, '显示月售')}</div><div class="form-desc">${T('cashier.settings.showMonthSalesHint', null, '卡片角落显示「月售 326」')}</div></div>
                     <div class="form-control"><label class="switch"><input type="checkbox" id="dpMonth" ${d.showMonthSales ? 'checked' : ''} onchange="previewDisplayChange()"><span class="slider"></span></label></div>
                 </div>
                 <div class="form-row-item">
-                    <div class="form-label-block"><div class="form-label">显示库存余量</div><div class="form-desc">图片标角「剩 12」，沽清的菜自动置灰</div></div>
+                    <div class="form-label-block"><div class="form-label">${T('cashier.settings.showStock', null, '显示库存余量')}</div><div class="form-desc">${T('cashier.settings.showStockHint', null, '图片标角「剩 12」，沽清的菜自动置灰')}</div></div>
                     <div class="form-control"><label class="switch"><input type="checkbox" id="dpStock" ${d.showStock ? 'checked' : ''} onchange="previewDisplayChange()"><span class="slider"></span></label></div>
                 </div>
             </div>
             <div style="width:420px;">
-                <div class="module-title">实时预览</div>
-                <div class="module-sub">当前：${{ imgTop: '图片在上', imgLeft: '图片在左', textOnly: '无图纯文字' }[d.cardLayout || 'imgTop']} · 每行 ${d.perRow || 4} · ${d.cardSize || '中'}卡片 · ${d.fontSize || '中'}字体</div>
+                <div class="module-title">${T('cashier.settings.livePreview', null, '实时预览')}</div>
+                <div class="module-sub">${T('cashier.settings.previewCurrent', {
+                    layout: layoutLabel(d.cardLayout || 'imgTop'),
+                    perRow: d.perRow || 4,
+                    size: sizeLabel(d.cardSize || '中'),
+                    font: sizeLabel(d.fontSize || '中')
+                }, '当前预览')}</div>
                 <div class="pv-screen">
-                    <div class="pv-head">点单 <span>A08 · 堂食 · 4 人</span></div>
+                    <div class="pv-head">${T('cashier.settings.previewOrder', null, '点单')} <span>${T('cashier.settings.previewTable', null, 'A08 · 堂食 · 4 人')}</span></div>
                     <div class="pv-grid" style="grid-template-columns:repeat(${d.perRow || 4},1fr)">${cards}</div>
                 </div>
             </div>
@@ -571,35 +586,41 @@ function renderHomeCards() {
         const locked = (App.CARD_LOCKED || []).indexOf(m.page) >= 0;
         const on = !dis && homeCardsSel.indexOf(m.page) >= 0;
         const cls = dis ? 'disabled' : (on ? 'on' : '');
-        const tag = dis ? '已禁用' : (on ? '已固定' : '');
+        const tag = dis ? T('cashier.settings.disabled', null, '已禁用')
+            : (on ? T('cashier.settings.pinned', null, '已固定') : '');
         return `<div class="hc-chip ${cls}" onclick="hcToggle('${m.page}')">
                 <span class="hc-ico">${m.icon}</span>
                 <span class="hc-name">${App.moduleTitle(m)}</span>
                 ${tag ? `<span class="hc-tag">${tag}</span>` : ''}
                 ${locked
-                    ? '<span class="hc-lock">系统必需</span>'
-                    : `<button class="hc-dis-btn" onclick="event.stopPropagation();hcToggleDisable('${m.page}')">${dis ? '启用' : '禁用'}</button>`}
+                    ? '<span class="hc-lock">' + T('cashier.settings.systemRequired', null, '系统必需') + '</span>'
+                    : `<button class="hc-dis-btn" onclick="event.stopPropagation();hcToggleDisable('${m.page}')">${dis
+                        ? T('cashier.settings.enable', null, '启用')
+                        : T('cashier.settings.disable', null, '禁用')}</button>`}
             </div>`;
     }).join('');
     const selCount = homeCardsSel.filter(p => homeCardsDis.indexOf(p) < 0).length;
     $('settingsPanel').innerHTML = `
         <div class="panel-header">
-            <div class="panel-title">卡片管理</div>
-            <div class="panel-sub">点击卡片可固定 / 取消固定到首页（最多 5 个）；点「禁用」可把整张卡片关掉，<b>禁用后不再出现在首页和「更多」里，点「启用」即可恢复</b>。收银点单、桌台管理、更多功能始终显示，不在此列。</div>
+            <div class="panel-title">${T('cashier.settings.homeCardTitle', null, '卡片管理')}</div>
+            <div class="panel-sub">${T('cashier.settings.homeCardHint', null, '点击卡片可固定 / 取消固定到首页（最多 5 个）；禁用后不再出现，随时可恢复。')}</div>
         </div>
-        <div class="hc-count">首页已固定 <b id="hcCount">${selCount}</b> / 5 &nbsp;·&nbsp; 已禁用 <b>${homeCardsDis.length}</b> 个</div>
+        <div class="hc-count">${T('cashier.settings.homeCardPinnedCount', {
+            pinned: '<b id="hcCount">' + selCount + '</b>',
+            disabled: '<b>' + homeCardsDis.length + '</b>'
+        }, '首页已固定 ' + selCount + ' / 5 · 已禁用 ' + homeCardsDis.length + ' 个')}</div>
         <div class="hc-grid">${chips}</div>
-        <div class="hc-actions"><button class="btn-primary" onclick="hcSave()">保 存</button></div>`;
+        <div class="hc-actions"><button class="btn-primary" onclick="hcSave()">${T('cashier.settings.homeCardSave', null, '保存')}</button></div>`;
 }
 window.hcToggle = function (page) {
     if (homeCardsDis.indexOf(page) >= 0) {
-        App.toast('该卡片已禁用，请先点「启用」再固定到首页', 'error');
+        App.toast(T('cashier.settings.cardDisabledSelect', null, '该卡片已禁用，请先点「启用」再固定到首页'), 'error');
         return;
     }
     const i = homeCardsSel.indexOf(page);
     if (i >= 0) homeCardsSel.splice(i, 1);
     else {
-        if (homeCardsSel.length >= 5) { App.toast('最多选择 5 个功能，请先取消一个再选', 'error'); return; }
+        if (homeCardsSel.length >= 5) { App.toast(T('cashier.settings.homeCardMax', null, '最多选择 5 个功能，请先取消一个再选'), 'error'); return; }
         homeCardsSel.push(page);
     }
     renderHomeCards();
@@ -607,59 +628,70 @@ window.hcToggle = function (page) {
 // 禁用 / 启用整张卡片（立即生效）
 window.hcToggleDisable = function (page) {
     const m = (window.APP_MODULES || []).find(x => x.page === page);
-    const name = m ? m.title : page;
+    const name = m ? App.moduleTitle(m) : page;
     const i = homeCardsDis.indexOf(page);
     if (i >= 0) {
         // 启用：回到「更多」页（如需上首页再点一下卡片）
         homeCardsDis.splice(i, 1);
         App.setDisabledCards(homeCardsDis);
         renderHomeCards();
-        App.toast(`已启用「${name}」，已回到「更多」页面`, 'success');
+        App.toast(T('cashier.settings.cardEnabled', { name: name }, '已启用「' + name + '」，已回到「更多」页面'), 'success');
     } else {
-        if (!confirm(`确定禁用「${name}」吗？禁用后该卡片不再出现在首页和「更多」里，随时可以再启用。`)) return;
+        if (!confirm(T('cashier.settings.cardDisableConfirm', { name: name },
+            '确定禁用「' + name + '」吗？禁用后该卡片不再出现在首页和「更多」里，随时可以再启用。'))) return;
         const wasPinned = homeCardsSel.indexOf(page) >= 0;
         homeCardsDis.push(page);
         if (wasPinned) homeCardsSel.splice(homeCardsSel.indexOf(page), 1); // 同时取消首页固定，避免计数与上限错乱
         App.setDisabledCards(homeCardsDis);
         App.setHomeCards(homeCardsSel);
         renderHomeCards();
-        App.toast(`已禁用「${name}」${wasPinned ? '，并已从首页移除' : ''}，可随时点「启用」恢复`, 'success');
+        App.toast(T('cashier.settings.cardDisabled', {
+            name: name,
+            pinned: wasPinned ? T('cashier.settings.removedFromHome', null, '，并已从首页移除') : ''
+        }, '已禁用「' + name + '」' + (wasPinned ? '，并已从首页移除' : '') + '，可随时点「启用」恢复'), 'success');
     }
 };
 window.hcSave = function () {
     App.setHomeCards(homeCardsSel);
     App.setDisabledCards(homeCardsDis);
-    App.toast('已保存，回到首页即可看到新卡片', 'success');
+    App.toast(T('cashier.settings.homeCardSaved', null, '已保存，回到首页即可看到新卡片'), 'success');
 };
 
 function renderPayment() {
     const list = data.payments || [];
     return `
-        <div class="module-title">支付方式自定义</div>
-        <div class="module-sub">共 ${list.length} 种 · 对顾客开放 ${list.filter(p => p.openToCustomer).length} 种 · 启用后出现在结账页</div>
+        <div class="module-title">${T('cashier.settings.paymentTitle', null, '支付方式自定义')}</div>
+        <div class="module-sub">${T('cashier.settings.paymentHint', {
+            total: list.length,
+            open: list.filter(p => p.openToCustomer).length
+        }, '共 ' + list.length + ' 种 · 对顾客开放 ' + list.filter(p => p.openToCustomer).length + ' 种 · 启用后出现在结账页')}</div>
         <div class="card-block">
             ${list.map(p => `
                 <div class="pay-row">
                     <div class="pay-info">
-                        <div class="pay-name">${esc(p.name)}${p.isCustom ? '<span class="custom-tag">自定义</span>' : ''}</div>
+                        <div class="pay-name">${esc(p.name)}${p.isCustom ? '<span class="custom-tag">' + T('cashier.settings.custom', null, '自定义') + '</span>' : ''}</div>
                         <div class="pay-desc">${esc(p.remark || p.type)}</div>
                     </div>
-                    <div class="pay-col ${p.countInCash ? 'green' : ''}">${p.countInCash ? '计入交班现金' : '不参与对账'}</div>
+                    <div class="pay-col ${p.countInCash ? 'green' : ''}">${p.countInCash
+                        ? T('cashier.settings.countCash', null, '计入交班现金')
+                        : T('cashier.settings.noReconcile', null, '不参与对账')}</div>
                     <div class="pay-col">
-                        <span class="status-tag ${p.openToCustomer ? 'opened' : 'front'}">${p.openToCustomer ? '对顾客开放' : '仅前台'}</span>
+                        <span class="status-tag ${p.openToCustomer ? 'opened' : 'front'}">${p.openToCustomer
+                            ? T('cashier.settings.openCustomer', null, '对顾客开放')
+                            : T('cashier.settings.frontOnly', null, '仅前台')}</span>
                     </div>
                     <div class="pay-col" style="width:150px;display:flex;align-items:center;gap:6px;">
-                        <span style="font-size:12px;color:#999;">启用</span>
+                        <span style="font-size:12px;color:#999;">${T('cashier.settings.enable', null, '启用')}</span>
                         <label class="switch"><input type="checkbox" ${p.enabled ? 'checked' : ''} onchange="togglePayment(${p.id},'enabled',this.checked)"><span class="slider"></span></label>
                     </div>
                     <div class="pay-col" style="width:170px;display:flex;align-items:center;gap:6px;">
-                        <span style="font-size:12px;color:#999;">对顾客开放</span>
+                        <span style="font-size:12px;color:#999;">${T('cashier.settings.openCustomer', null, '对顾客开放')}</span>
                         <label class="switch"><input type="checkbox" ${p.openToCustomer ? 'checked' : ''} onchange="togglePayment(${p.id},'openToCustomer',this.checked)"><span class="slider"></span></label>
                     </div>
                 </div>
             `).join('')}
         </div>
-        <div class="bottom-tip">两个字别填错：「计入交班现金」只勾现金类（影响收银员对账差异）；「对顾客开放」决定这个方式会不会出现在扫码点餐里——内部结算类一律不开放。</div>
+        <div class="bottom-tip">${T('cashier.settings.paymentBottomTip', null, '「计入交班现金」只勾现金类；「对顾客开放」决定是否出现在扫码点餐里。')}</div>
     `;
 }
 
@@ -681,40 +713,46 @@ function renderServiceFee() {
         App.post({ action: 'serviceFeeGet', data: {} });
     }
     if (!serviceFeeCfg) {
-        panel.innerHTML = '<div class="module-title">服务费</div><div class="module-sub">正在读取本店服务费配置…</div>';
+        panel.innerHTML = '<div class="module-title">' + T('cashier.settings.servicefee', null, '服务费') +
+            '</div><div class="module-sub">' + T('cashier.settings.serviceLoading', null, '正在读取本店服务费配置…') + '</div>';
         return;
     }
     const c = serviceFeeCfg;
     const segBtn = (m, label) => `<button data-m="${m}" class="${c.mode === m ? 'active' : ''}" onclick="sfSetMode('${m}')">${label}</button>`;
     panel.innerHTML = `
-        <div class="module-title">服务费</div>
-        <div class="module-sub">结账时在「菜品小计 − 优惠」基础上自动加收，收银员结账页可临时改金额或免收（留操作日志）</div>
+        <div class="module-title">${T('cashier.settings.servicefee', null, '服务费')}</div>
+        <div class="module-sub">${T('cashier.settings.serviceSubtitle', null, '结账时在「菜品小计 − 优惠」基础上自动加收，收银员可临时调整或免收')}</div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">计费方式</div><div class="form-desc">按比例：小计 × 费率；按人头：茶位费 × 就餐人数；固定：每单加收固定金额</div></div>
-            <div class="form-control"><div class="segment">${segBtn('不收', '不收')}${segBtn('比例', '按比例')}${segBtn('人头', '按人头')}${segBtn('固定', '固定金额')}</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.serviceMode', null, '计费方式')}</div><div class="form-desc">${T('cashier.settings.serviceModeHint', null, '按比例、按人头或每单固定金额')}</div></div>
+            <div class="form-control"><div class="segment">
+                ${segBtn('不收', T('cashier.settings.serviceNoCharge', null, '不收'))}
+                ${segBtn('比例', T('cashier.settings.serviceRateMode', null, '按比例'))}
+                ${segBtn('人头', T('cashier.settings.servicePerMode', null, '按人头'))}
+                ${segBtn('固定', T('cashier.settings.serviceFixedMode', null, '固定金额'))}
+            </div></div>
         </div>
         <div class="form-row-item" id="sfRateRow" ${c.mode === '比例' ? '' : 'hidden'}>
-            <div class="form-label-block"><div class="form-label">服务费率</div><div class="form-desc">按菜品小计的百分比加收，常见 10%</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.serviceRate', null, '服务费率')}</div><div class="form-desc">${T('cashier.settings.serviceRateHint', null, '按菜品小计的百分比加收，常见 10%')}</div></div>
             <div class="form-control"><input type="number" id="sfRate" min="0" max="100" step="0.5" value="${c.ratePercent}"> %</div>
         </div>
         <div class="form-row-item" id="sfPerRow" ${c.mode === '人头' ? '' : 'hidden'}>
-            <div class="form-label-block"><div class="form-label">每位茶位费</div><div class="form-desc">按就餐人数收取，如 ¥2/位</div></div>
-            <div class="form-control"><input type="number" id="sfPer" min="0" step="0.5" value="${c.perPerson}"> 元/人</div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.servicePerPerson', null, '每位茶位费')}</div><div class="form-desc">${T('cashier.settings.servicePerPersonHint', null, '按就餐人数收取，如 ¥2/位')}</div></div>
+            <div class="form-control"><input type="number" id="sfPer" min="0" step="0.5" value="${c.perPerson}"> ${T('cashier.settings.perPersonUnit', null, '元/人')}</div>
         </div>
         <div class="form-row-item" id="sfFixedRow" ${c.mode === '固定' ? '' : 'hidden'}>
-            <div class="form-label-block"><div class="form-label">每单固定服务费</div><div class="form-desc">不论人数与金额，每单加收固定金额</div></div>
-            <div class="form-control"><input type="number" id="sfFixed" min="0" step="0.5" value="${c.fixedAmount}"> 元/单</div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.serviceFixed', null, '每单固定服务费')}</div><div class="form-desc">${T('cashier.settings.serviceFixedHint', null, '不论人数与金额，每单加收固定金额')}</div></div>
+            <div class="form-control"><input type="number" id="sfFixed" min="0" step="0.5" value="${c.fixedAmount}"> ${T('cashier.settings.perOrderUnit', null, '元/单')}</div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">最低消费门槛</div><div class="form-desc">菜品小计达到该金额才收服务费，0 = 不限</div></div>
-            <div class="form-control"><input type="number" id="sfMin" min="0" step="1" value="${c.minConsume}"> 元</div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.serviceMin', null, '最低消费门槛')}</div><div class="form-desc">${T('cashier.settings.serviceMinHint', null, '菜品小计达到该金额才收服务费，0 = 不限')}</div></div>
+            <div class="form-control"><input type="number" id="sfMin" min="0" step="1" value="${c.minConsume}"> ${T('cashier.settings.currencyUnit', null, '元')}</div>
         </div>
         <div class="form-row-item">
-            <div class="form-label-block"><div class="form-label">结账自动加收</div><div class="form-desc">关闭后结账页服务费默认为 0，收银员可手动添加</div></div>
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.serviceAuto', null, '结账自动加收')}</div><div class="form-desc">${T('cashier.settings.serviceAutoHint', null, '关闭后结账页服务费默认为 0，收银员可手动添加')}</div></div>
             <div class="form-control"><label class="switch"><input type="checkbox" id="sfAuto" ${c.autoEnabled ? 'checked' : ''}><span class="slider"></span></label></div>
         </div>
         <div class="form-actions" style="margin-top:16px">
-            <button class="btn-primary" onclick="saveServiceFee()">✓ 保存服务费设置</button>
+            <button class="btn-primary" onclick="saveServiceFee()">✓ ${T('cashier.settings.saveService', null, '保存服务费设置')}</button>
         </div>`;
 }
 function sfSetMode(m) {
@@ -741,13 +779,13 @@ function onServiceFeeConfig(d) {
         serviceFeeCfg = d.data;
     } else {
         serviceFeeCfg = { mode: '不收', ratePercent: 10, perPerson: 0, fixedAmount: 0, minConsume: 0, autoEnabled: true };
-        if (currentSection === 'servicefee') App.toast((d && d.message) || '读取服务费配置失败，已显示默认值', 'warn');
+        if (currentSection === 'servicefee') App.toast((d && d.message) || T('cashier.settings.serviceLoadFailed', null, '读取服务费配置失败，已显示默认值'), 'warn');
     }
     if (currentSection === 'servicefee') renderServiceFee();
 }
 function onServiceFeeSaved(d) {
-    if (d && d.success) App.toast(d.message || '服务费设置已保存', 'success');
-    else App.toast((d && d.message) || '保存失败', 'error');
+    if (d && d.success) App.toast(d.message || T('cashier.settings.serviceSaved', null, '服务费设置已保存'), 'success');
+    else App.toast((d && d.message) || T('cashier.settings.saveFailed', null, '保存失败'), 'error');
 }
 
 // ============ 打印设置 / 账号与权限：跳转真实页 ============
