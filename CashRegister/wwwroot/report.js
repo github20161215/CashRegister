@@ -36,21 +36,22 @@ App.onMessage((event) => {
     switch (msg.action) {
         case 'renderReport':
             if (ok) renderReport(data);
-            else App.toast(message || '报表加载失败', 'error');
+            else App.toast(message || T('cashier.report.loadFailed', null, '报表加载失败'), 'error');
             break;
         case 'reportExportResult':
             if (ok) exportCsv(data);
-            else App.toast(message || '导出失败', 'error');
+            else App.toast(message || T('cashier.report.exportFailed', null, '导出失败'), 'error');
             break;
         case 'exportCsvResult':
-            if (ok) App.toast('已导出，文件位置见弹出的文件夹', 'success', 4000);
-            else App.toast(message || '导出失败', 'error', 3000);
+            if (ok) App.toast(T('cashier.report.exported', null, '已导出，文件位置见弹出的文件夹'), 'success', 4000);
+            else App.toast(message || T('cashier.report.exportFailed', null, '导出失败'), 'error', 3000);
             break;
     }
 });
 
 // ===================== 渲染 =====================
-function money(v) { return (v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function T(key, params, fallback) { return App.t(key, params, fallback); }
+function money(v) { return (v || 0).toLocaleString(App.getLocale ? App.getLocale() : 'zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function esc(s) { return App.escapeHtml ? App.escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s); }
 
 function renderReport(data) {
@@ -66,14 +67,25 @@ function renderReport(data) {
     const totalRevenue = tableRevenue + quickRevenue > 0.001
         ? tableRevenue + quickRevenue
         : Number(st.Revenue || 0);
+    const activeRangeLabel = {
+        today: T('cashier.report.today', null, '今日'),
+        week: T('cashier.report.week', null, '本周'),
+        month: T('cashier.report.month', null, '本月'),
+        lastmonth: T('cashier.report.lastMonth', null, '上月'),
+        custom: T('cashier.report.customRange', null, '自定义')
+    }[currentRange] || range.Label || T('cashier.report.today', null, '今日');
 
     // 顶部区间
-    document.getElementById('dateInfo').textContent = (range.Label || '') + '  ' + (range.Start || '') + ' 至 ' + (range.End || '');
-    document.getElementById('topRangeBtn').textContent = range.Label || '今日';
-    document.getElementById('granBtn').textContent = isToday ? '按小时' : '按日';
+    document.getElementById('dateInfo').textContent = activeRangeLabel + '  ' + (range.Start || '') + ' ' +
+        T('cashier.report.to', null, '至') + ' ' + (range.End || '');
+    document.getElementById('topRangeBtn').textContent = activeRangeLabel;
+    document.getElementById('granBtn').textContent = isToday
+        ? T('cashier.report.hourly', null, '按小时')
+        : T('cashier.report.daily', null, '按日');
     document.getElementById('trendSub').textContent = isToday
-        ? '今日 08:00 起每小时实收金额'
-        : (range.Label || '') + ' 按日实收金额';
+        ? T('cashier.report.trendToday', null, '今日 08:00 起每小时实收金额')
+        : T('cashier.report.trendRange', { range: activeRangeLabel },
+            activeRangeLabel + ' 按日实收金额');
 
     // ---- KPI：营业额 ----
     document.getElementById('statRevenue').textContent = money(totalRevenue);
@@ -81,26 +93,36 @@ function renderReport(data) {
     const revWeek = st.RevPrevWeek;
     let revSub = '';
     if (isToday) {
-        revSub = '较昨日 ' + cmpHtml(totalRevenue, revPrev, '%') + ' · 较上周同日 ' + cmpHtml(totalRevenue, revWeek || 0, '%');
+        revSub = T('cashier.report.yesterday', null, '较昨日') + ' ' + cmpHtml(totalRevenue, revPrev, '%') +
+            ' · ' + T('cashier.report.lastWeekday', null, '较上周同日') + ' ' +
+            cmpHtml(totalRevenue, revWeek || 0, '%');
     } else {
-        revSub = '较上周期 ' + cmpHtml(totalRevenue, revPrev, '%');
+        revSub = T('cashier.report.prevPeriod', null, '较上周期') + ' ' + cmpHtml(totalRevenue, revPrev, '%');
     }
-    revSub += '<br>桌台 ¥' + money(tableRevenue) + ' · 收银点餐 ¥' + money(quickRevenue);
+    revSub += '<br>' + T('cashier.report.tableRevenue', { amount: '¥' + money(tableRevenue) },
+        '桌台 ¥' + money(tableRevenue)) + ' · ' +
+        T('cashier.report.quickRevenue', { amount: '¥' + money(quickRevenue) },
+            '收银点餐 ¥' + money(quickRevenue));
     document.getElementById('statRevenueSub').innerHTML = revSub;
 
     // ---- KPI：订单数 ----
     document.getElementById('statOrders').textContent = totalOrders || st.Orders || 0;
-    document.getElementById('statOrdersSub').innerHTML = '桌台点餐 <b>' + tableOrders +
-        '</b> 单 · 收银点餐 <b>' + quickOrders + '</b> 单';
+    document.getElementById('statOrdersSub').innerHTML =
+        T('cashier.report.tableOrders', { count: '<b>' + tableOrders + '</b>' },
+            '桌台点餐 <b>' + tableOrders + '</b> 单') + ' · ' +
+        T('cashier.report.quickOrders', { count: '<b>' + quickOrders + '</b>' },
+            '收银点餐 <b>' + quickOrders + '</b> 单');
 
     // ---- KPI：客单价 ----
     document.getElementById('statAvg').textContent = (st.AvgPrice || 0).toFixed(2);
-    document.getElementById('statAvgSub').innerHTML = '较上周期 ' + cmpAbsHtml(st.AvgPrice, st.AvgPrev || 0, '¥');
+    document.getElementById('statAvgSub').innerHTML = T('cashier.report.prevPeriod', null, '较上周期') + ' ' +
+        cmpAbsHtml(st.AvgPrice, st.AvgPrev || 0, '¥');
 
     // ---- KPI：翻台率 ----
     document.getElementById('statTurnover').textContent = (st.Turnover || 0).toFixed(1);
-    let toSub = '较上周期 ' + cmpAbsHtml(st.Turnover, st.TurnoverPrev || 0, '');
-    if (isToday) toSub += ' · 午市 <b>' + (st.LunchTurnover || 0).toFixed(1) + '</b>';
+    let toSub = T('cashier.report.prevPeriod', null, '较上周期') + ' ' +
+        cmpAbsHtml(st.Turnover, st.TurnoverPrev || 0, '');
+    if (isToday) toSub += ' · <b>' + (st.LunchTurnover || 0).toFixed(1) + '</b>';
     document.getElementById('statTurnoverSub').innerHTML = toSub;
 
     // ---- 趋势图 ----
@@ -133,7 +155,7 @@ function cmpHtml(cur, prev, unit) {
 /** 差值涨跌 html（¥ / 次） */
 function cmpAbsHtml(cur, prev, unit) {
     const d = (cur || 0) - (prev || 0);
-    if (Math.abs(d) < 0.005) return '<b class="flat">持平</b>';
+    if (Math.abs(d) < 0.005) return '<b class="flat">' + T('cashier.report.flat', null, '持平') + '</b>';
     const cls = d >= 0 ? 'up' : 'down';
     const arrow = d >= 0 ? '↑' : '↓';
     const val = unit === '¥' ? unit + Math.abs(d).toFixed(2) : Math.abs(d).toFixed(1);
@@ -187,7 +209,7 @@ function renderRevenueChart(hourly, isToday) {
                 ])
             },
             markPoint: {
-                data: [{ type: 'max', name: '最高' }],
+                data: [{ type: 'max', name: T('cashier.report.max', null, '最高') }],
                 symbol: 'circle',
                 symbolSize: 12,
                 itemStyle: { color: '#ff7a00' },
@@ -211,10 +233,10 @@ function renderPaymentChart(payments) {
     paymentChart = echarts.init(dom);
 
     const data = [
-        { name: '扫码支付', value: payments.scan || 0, color: '#1677ff' },
-        { name: '银行卡', value: payments.card || 0, color: '#10b981' },
-        { name: '现金', value: payments.cash || 0, color: '#faad14' },
-        { name: '会员 / 团购券', value: (payments.member || 0) + (payments.group || 0), color: '#8b5cf6' }
+        { name: T('cashier.pay.payScan', null, '扫码支付'), value: payments.scan || 0, color: '#1677ff' },
+        { name: T('cashier.pay.payCard', null, '银行卡'), value: payments.card || 0, color: '#10b981' },
+        { name: T('cashier.pay.payCash', null, '现金'), value: payments.cash || 0, color: '#faad14' },
+        { name: T('cashier.pay.member', null, '会员余额') + ' / ' + T('cashier.pay.payVoucher', null, '团购券'), value: (payments.member || 0) + (payments.group || 0), color: '#8b5cf6' }
     ].filter(d => d.value > 0.004);
 
     const total = data.reduce((sum, d) => sum + d.value, 0);
@@ -230,7 +252,7 @@ function renderPaymentChart(payments) {
         }],
         graphic: [{
             type: 'text', left: 'center', top: '42%',
-            style: { text: '实收合计', fontSize: 12, fill: '#999', textAlign: 'center' }
+            style: { text: T('cashier.report.receiptTotal', null, '实收合计'), fontSize: 12, fill: '#999', textAlign: 'center' }
         }, {
             type: 'text', left: 'center', top: '52%',
             style: { text: money(total), fontSize: 20, fontWeight: 'bold', fill: '#333', textAlign: 'center' }
@@ -240,7 +262,8 @@ function renderPaymentChart(payments) {
     // 图例
     const legend = document.getElementById('paymentLegend');
     if (!data.length) {
-        legend.innerHTML = '<div class="legend-empty">当前区间暂无收款流水</div>';
+        legend.innerHTML = '<div class="legend-empty">' +
+            T('cashier.report.noPayments', null, '当前区间暂无收款流水') + '</div>';
         return;
     }
     legend.innerHTML = data.map(d => `
@@ -258,7 +281,8 @@ function renderPaymentChart(payments) {
 function renderTopList(products) {
     const list = document.getElementById('topList');
     if (!products.length) {
-        list.innerHTML = '<div class="legend-empty">当前区间暂无菜品销量</div>';
+        list.innerHTML = '<div class="legend-empty">' +
+            T('cashier.report.noTop', null, '当前区间暂无菜品销量') + '</div>';
         return;
     }
     const max = products[0].qty || 1;
@@ -272,7 +296,7 @@ function renderTopList(products) {
                 <div class="top-bar-wrapper">
                     <div class="top-bar ${barClass}" style="width:${percent}%"></div>
                 </div>
-                <span class="top-qty">${p.Qty} 份</span>
+                <span class="top-qty">${esc(T('cashier.report.qtyUnit', { count: p.Qty }, p.Qty + ' 份'))}</span>
             </div>
         `;
     }).join('');
@@ -362,8 +386,17 @@ function updateSpan() {
         days = Math.max(1, Math.round((new Date(r.to) - new Date(r.from)) / 86400000) + 1);
     } else if (r.range === 'week') days = 7;
     else if (r.range === 'month' || r.range === 'lastmonth') days = 30;
-    const names = { today: '今日', week: '本周', month: '本月', lastmonth: '上月', custom: '自定义' };
-    document.getElementById('rpSpan').textContent = (names[r.range] || '') + ' · 区间跨度 ' + days + ' 天';
+    const names = {
+        today: T('cashier.report.today', null, '今日'),
+        week: T('cashier.report.week', null, '本周'),
+        month: T('cashier.report.month', null, '本月'),
+        lastmonth: T('cashier.report.lastMonth', null, '上月'),
+        custom: T('cashier.report.customRange', null, '自定义')
+    };
+    document.getElementById('rpSpan').textContent = T('cashier.report.span', {
+        period: names[r.range] || '',
+        days: days
+    }, (names[r.range] || '') + ' · 区间跨度 ' + days + ' 天');
 }
 
 // 重算（弹窗内应用自定义区间并查询）
@@ -375,7 +408,7 @@ window.recalcRange = function () {
 window.applyRange = function (keepOpen) {
     const r = modalRange();
     if (r.range === 'custom' && (!r.from || !r.to)) {
-        App.toast('请选择起止日期', 'error');
+        App.toast(T('cashier.report.selectDates', null, '请选择起止日期'), 'error');
         return;
     }
     currentRange = r.range;
@@ -388,7 +421,7 @@ window.applyRange = function (keepOpen) {
 
     loadReport();
     if (keepOpen !== true) closeModal();
-    else App.toast('区间已应用', 'success');
+    else App.toast(T('cashier.report.rangeApplied', null, '区间已应用'), 'success');
 };
 
 // 确定导出
@@ -399,16 +432,16 @@ window.doExport = function () {
     if (document.getElementById('ckTop').checked) sections.push('top');
     if (document.getElementById('ckPay').checked) sections.push('pay');
     if (!sections.length) {
-        App.toast('请至少勾选一项导出内容', 'error');
+        App.toast(T('cashier.report.selectSection', null, '请至少勾选一项导出内容'), 'error');
         return;
     }
     const r = modalRange();
     if (r.range === 'custom' && (!r.from || !r.to)) {
-        App.toast('请选择起止日期', 'error');
+        App.toast(T('cashier.report.selectDates', null, '请选择起止日期'), 'error');
         return;
     }
     r.sections = sections;
-    App.toast('正在导出…');
+    App.toast(T('cashier.report.exporting', null, '正在导出…'));
     App.post({ action: 'reportExport', data: r });
 };
 
@@ -419,43 +452,57 @@ function exportCsv(data) {
     const lines = [];
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
 
-    lines.push(q('立收富 · 营业报表导出'));
-    lines.push(q('统计区间：' + (rng.from || '') + ' 至 ' + (rng.to || '') + '（口径：实收=收款额−找零+储值抵扣，锚定收款时间；已退单不计营业额）'));
+    lines.push(q(T('cashier.report.csvTitle', null, '立收富 · 营业报表导出')));
+    lines.push(q(T('cashier.report.csvRange', { from: rng.from || '', to: rng.to || '' },
+        '统计区间：' + (rng.from || '') + ' 至 ' + (rng.to || ''))));
 
     if (rows.summary) {
         lines.push('');
-        lines.push(q('一、营业额汇总（按日）'));
-        lines.push([q('日期'), q('订单数'), q('实收金额')].join(','));
+        lines.push(q(T('cashier.report.csvSummary', null, '一、营业额汇总（按日）')));
+        lines.push([q(T('cashier.report.csvDate', null, '日期')), q(T('cashier.report.csvOrders', null, '订单数')),
+            q(T('cashier.report.csvActual', null, '实收金额'))].join(','));
         let sTotal = 0, oTotal = 0;
         rows.summary.forEach(r => {
             sTotal += parseFloat(r.revenue) || 0;
             oTotal += parseInt(r.orders) || 0;
             lines.push([q(r.d), q(r.orders), q(r.revenue)].join(','));
         });
-        lines.push([q('合计'), q(oTotal), q(sTotal.toFixed(2))].join(','));
+        lines.push([q(T('cashier.report.csvTotal', null, '合计')), q(oTotal), q(sTotal.toFixed(2))].join(','));
     }
     if (rows.detail) {
         lines.push('');
-        lines.push(q('二、订单明细（逐单流水）'));
-        lines.push([q('下单时间'), q('订单号'), q('桌台'), q('状态'), q('支付方式'), q('收银员'), q('实收'), q('已退金额')].join(','));
+        lines.push(q(T('cashier.report.csvDetail', null, '二、订单明细（逐单流水）')));
+        lines.push([
+            T('cashier.report.csvOrderTime', null, '下单时间'),
+            T('cashier.report.csvOrderNo', null, '订单号'),
+            T('cashier.report.csvTable', null, '桌台'),
+            T('cashier.report.csvStatus', null, '状态'),
+            T('cashier.report.csvPayment', null, '支付方式'),
+            T('cashier.report.csvCashier', null, '收银员'),
+            T('cashier.report.csvReceived', null, '实收'),
+            T('cashier.report.csvRefund', null, '已退金额')
+        ].map(q).join(','));
         rows.detail.forEach(r => {
             lines.push([q(r.t), q(r.no), q(r.tbl), q(r.st), q(r.pm), q(r.cashier), q(r.received), q(r.refund || 0)].join(','));
         });
     }
     if (rows.top) {
         lines.push('');
-        lines.push(q('三、菜品销量排行（TOP50）'));
-        lines.push([q('排名'), q('菜品'), q('销量（份）'), q('销售额')].join(','));
+        lines.push(q(T('cashier.report.csvTop', null, '三、菜品销量排行（TOP50）')));
+        lines.push([q(T('cashier.report.csvRank', null, '排名')), q(T('cashier.report.csvDish', null, '菜品')),
+            q(T('cashier.report.csvQty', null, '销量（份）')), q(T('cashier.report.csvAmount', null, '销售额'))].join(','));
         rows.top.forEach((r, i) => lines.push([q(i + 1), q(r.name), q(r.qty), q(r.amt)].join(',')));
     }
     if (rows.pay) {
         lines.push('');
-        lines.push(q('四、支付方式构成'));
-        lines.push([q('支付方式'), q('笔数'), q('实收金额')].join(','));
+        lines.push(q(T('cashier.report.csvPay', null, '四、支付方式构成')));
+        lines.push([q(T('cashier.report.csvPayMethod', null, '支付方式')), q(T('cashier.report.csvCount', null, '笔数')),
+            q(T('cashier.report.csvActual', null, '实收金额'))].join(','));
         rows.pay.forEach(r => lines.push([q(r.m), q(r.cnt), q(r.amt)].join(',')));
     }
 
-    const name = '营业报表 ' + (rng.from || '') + '~' + (rng.to || '');
+    const name = T('cashier.report.csvFileName', { from: rng.from || '', to: rng.to || '' },
+        '营业报表 ' + (rng.from || '') + '~' + (rng.to || ''));
     App.post({ action: 'exportCsv', data: { name: name, csv: lines.join('\r\n') } });
 }
 

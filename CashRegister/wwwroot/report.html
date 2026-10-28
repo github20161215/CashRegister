@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>营业报表</title>
+    <title data-i18n="cashier.report.title">营业报表</title>
     <link rel="stylesheet" href="report.css">
     <script src="echarts.min.js"></script>
 </head>
@@ -11,53 +11,53 @@
     <!-- 顶部 -->
     <header class="topbar">
         <div class="topbar-left">
-            <button class="btn-back" onclick="goBack()">←</button>
-            <span class="page-title">营业报表</span>
-            <span class="ro-badge">只读 · 不可修改</span>
-            <span class="date-info" id="dateInfo">加载中…</span>
+            <button class="btn-back" onclick="goBack()" data-i18n-title="cashier.products.back">←</button>
+            <span class="page-title" data-i18n="cashier.report.title">营业报表</span>
+            <span class="ro-badge" data-i18n="cashier.report.readonly">只读 · 不可修改</span>
+            <span class="date-info" id="dateInfo" data-i18n="cashier.report.loading">加载中…</span>
         </div>
         <div class="top-actions">
-            <button class="tab active" data-range="today" onclick="switchRange(this)">今日</button>
-            <button class="tab" data-range="week" onclick="switchRange(this)">本周</button>
-            <button class="tab" data-range="month" onclick="switchRange(this)">本月</button>
-            <button class="btn-ghost" onclick="openModal()">🕐 自定义日期</button>
-            <button class="btn-ghost" onclick="openModal('export')">⬆ 导出</button>
+            <button class="tab active" data-range="today" onclick="switchRange(this)" data-i18n="cashier.report.today">今日</button>
+            <button class="tab" data-range="week" onclick="switchRange(this)" data-i18n="cashier.report.week">本周</button>
+            <button class="tab" data-range="month" onclick="switchRange(this)" data-i18n="cashier.report.month">本月</button>
+            <button class="btn-ghost" onclick="openModal()">🕐 <span data-i18n="cashier.report.custom">自定义日期</span></button>
+            <button class="btn-ghost" onclick="openModal('export')">⬆ <span data-i18n="cashier.report.export">导出</span></button>
         </div>
     </header>
 
     <!-- 图例说明条 -->
     <div class="legend-bar">
         <div class="legend-dots">
-            <span class="lg"><i style="background:#1a2332"></i>营业额（北极星）</span>
-            <span class="lg"><i style="background:#10b981"></i>同比 / 环比上升</span>
-            <span class="lg"><i style="background:#ef4444"></i>下降（需关注）</span>
-            <span class="lg"><i style="background:#f59e0b"></i>低于预警线</span>
-            <span class="lg"><i style="background:#1677ff"></i>线上 / 第三方渠道</span>
+            <span class="lg"><i style="background:#1a2332"></i><span data-i18n="cashier.report.legendRevenue">营业额（北极星）</span></span>
+            <span class="lg"><i style="background:#10b981"></i><span data-i18n="cashier.report.legendUp">同比 / 环比上升</span></span>
+            <span class="lg"><i style="background:#ef4444"></i><span data-i18n="cashier.report.legendDown">下降（需关注）</span></span>
+            <span class="lg"><i style="background:#f59e0b"></i><span data-i18n="cashier.report.legendAlert">低于预警线</span></span>
+            <span class="lg"><i style="background:#1677ff"></i><span data-i18n="cashier.report.legendOnline">线上 / 第三方渠道</span></span>
         </div>
-        <div class="legend-note">报表为只读查看：所有数字由原始单据汇总而来，任何人都不能在本页修改金额或订单。</div>
+        <div class="legend-note" data-i18n="cashier.report.legendNote">报表为只读查看：所有数字由原始单据汇总而来，任何人都不能在本页修改金额或订单。</div>
     </div>
 
     <main class="content">
         <!-- 核心指标 -->
         <div class="stats-row">
             <div class="stat-card dark">
-                <div class="stat-label">营业额</div>
+                <div class="stat-label" data-i18n="cashier.report.revenue">营业额</div>
                 <div class="stat-value"><span class="currency">¥</span><span id="statRevenue">--</span></div>
                 <div class="stat-sub" id="statRevenueSub">--</div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">订单数</div>
-                <div class="stat-value"><span id="statOrders">--</span> <span class="unit">单</span></div>
+                <div class="stat-label" data-i18n="cashier.report.orders">订单数</div>
+                <div class="stat-value"><span id="statOrders">--</span> <span class="unit" data-i18n="cashier.report.orderUnit">单</span></div>
                 <div class="stat-sub" id="statOrdersSub">--</div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">客单价</div>
+                <div class="stat-label" data-i18n="cashier.report.avgPrice">客单价</div>
                 <div class="stat-value"><span class="currency">¥</span><span id="statAvg">--</span></div>
                 <div class="stat-sub" id="statAvgSub">--</div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">翻台率</div>
-                <div class="stat-value"><span id="statTurnover">--</span> <span class="unit">次</span></div>
+                <div class="stat-label" data-i18n="cashier.report.turnover">翻台率</div>
+                <div class="stat-value"><span id="statTurnover">--</span> <span class="unit" data-i18n="cashier.report.timesUnit">次</span></div>
                 <div class="stat-sub" id="statTurnoverSub">--</div>
             </div>
         </div>
@@ -68,10 +68,10 @@
             <div class="chart-card">
                 <div class="chart-header">
                     <div>
-                        <div class="chart-title">营业额趋势</div>
+                        <div class="chart-title" data-i18n="cashier.report.trend">营业额趋势</div>
                         <div class="chart-sub" id="trendSub">--</div>
                     </div>
-                    <button class="btn-small active" id="granBtn">按小时</button>
+                    <button class="btn-small active" id="granBtn" data-i18n="cashier.report.hourly">按小时</button>
                 </div>
                 <div id="revenueChart" class="chart-container"></div>
                 <div class="chart-footer" id="peakFooter" hidden></div>
@@ -83,10 +83,10 @@
                 <div class="chart-card">
                     <div class="chart-header">
                         <div>
-                            <div class="chart-title">支付方式占比</div>
-                            <div class="chart-sub">各通道实收金额构成</div>
+                            <div class="chart-title" data-i18n="cashier.report.paymentShare">支付方式占比</div>
+                            <div class="chart-sub" data-i18n="cashier.report.paymentSub">各通道实收金额构成</div>
                         </div>
-                        <button class="btn-small">实收</button>
+                        <button class="btn-small" data-i18n="cashier.report.actualReceipt">实收</button>
                     </div>
                     <div class="payment-row">
                         <div id="paymentChart" class="donut-container"></div>
@@ -97,10 +97,10 @@
                 <!-- 菜品销量 TOP 5 -->
                 <div class="chart-card">
                     <div class="chart-header">
-                        <div class="chart-title">菜品销量 TOP 5</div>
-                        <button class="btn-small active" id="topRangeBtn">今日</button>
+                        <div class="chart-title" data-i18n="cashier.report.topDishes">菜品销量 TOP 5</div>
+                        <button class="btn-small active" id="topRangeBtn" data-i18n="cashier.report.today">今日</button>
                     </div>
-                    <div class="chart-sub" style="margin-bottom:15px;">按销售份数排序</div>
+                    <div class="chart-sub" style="margin-bottom:15px;" data-i18n="cashier.report.sortQty">按销售份数排序</div>
                     <div class="top-list" id="topList"></div>
                 </div>
             </div>
@@ -111,67 +111,67 @@
     <div class="rp-mask" id="rpMask" hidden>
         <div class="rp-modal">
             <div class="rp-head">
-                <div class="rp-title">📊 自定义日期与导出 <small>导出与页面同口径</small></div>
+                <div class="rp-title">📊 <span data-i18n="cashier.report.dateModal">自定义日期与导出</span> <small data-i18n="cashier.report.sameScope">导出与页面同口径</small></div>
                 <button class="rp-close" onclick="closeModal()">✕</button>
             </div>
             <div class="rp-body">
-                <div class="f-label">统计区间</div>
+                <div class="f-label" data-i18n="cashier.report.statRange">统计区间</div>
                 <div class="chips" id="rangeChips">
-                    <button class="chip on" data-preset="today">今日</button>
-                    <button class="chip" data-preset="week">本周</button>
-                    <button class="chip" data-preset="month">本月</button>
-                    <button class="chip" data-preset="lastmonth">上月</button>
-                    <button class="chip" data-preset="custom">自定义</button>
+                    <button class="chip on" data-preset="today" data-i18n="cashier.report.today">今日</button>
+                    <button class="chip" data-preset="week" data-i18n="cashier.report.week">本周</button>
+                    <button class="chip" data-preset="month" data-i18n="cashier.report.month">本月</button>
+                    <button class="chip" data-preset="lastmonth" data-i18n="cashier.report.lastMonth">上月</button>
+                    <button class="chip" data-preset="custom" data-i18n="cashier.report.customRange">自定义</button>
                 </div>
                 <div class="range-row" id="rangeRow" hidden>
-                    <input type="date" id="rpFrom"> <span class="rr-sep">至</span> <input type="date" id="rpTo">
-                    <button class="btn-recalc" onclick="recalcRange()">↻ 重算</button>
+                    <input type="date" id="rpFrom"> <span class="rr-sep" data-i18n="cashier.report.to">至</span> <input type="date" id="rpTo">
+                    <button class="btn-recalc" onclick="recalcRange()">↻ <span data-i18n="cashier.report.recalculate">重算</span></button>
                 </div>
 
-                <div class="f-label">对比维度</div>
+                <div class="f-label" data-i18n="cashier.report.compare">对比维度</div>
                 <div class="cmp-grid">
                     <div class="cmp-card on" data-cmp="none">
-                        <b>◉ 不对比</b><small>只看所选区间的汇总</small>
+                        <b>◉ <span data-i18n="cashier.report.noCompare">不对比</span></b><small data-i18n="cashier.report.noCompareHint">只看所选区间的汇总</small>
                     </div>
                     <div class="cmp-card" data-cmp="prev">
-                        <b>○ 对比上一周期</b><small>等长的上一区间，看涨跌</small>
+                        <b>○ <span data-i18n="cashier.report.prevCompare">对比上一周期</span></b><small data-i18n="cashier.report.prevCompareHint">等长的上一区间，看涨跌</small>
                     </div>
                     <div class="cmp-card disabled" data-cmp="shop">
-                        <b>○ 按分店对比</b><small>多店版即将上线</small>
+                        <b>○ <span data-i18n="cashier.report.shopCompare">按分店对比</span></b><small data-i18n="cashier.report.shopCompareHint">多店版即将上线</small>
                     </div>
                 </div>
 
-                <div class="f-label">渠道</div>
+                <div class="f-label" data-i18n="cashier.report.channel">渠道</div>
                 <div class="chips">
-                    <button class="chip on">全部</button>
-                    <button class="chip" disabled title="渠道数据暂未接入">堂食</button>
-                    <button class="chip" disabled title="渠道数据暂未接入">扫码点餐</button>
-                    <button class="chip" disabled title="渠道数据暂未接入">外卖</button>
+                    <button class="chip on" data-i18n="cashier.report.all">全部</button>
+                    <button class="chip" disabled title="渠道数据暂未接入" data-i18n-title="cashier.report.channelNotConnected" data-i18n="cashier.report.dineIn">堂食</button>
+                    <button class="chip" disabled title="渠道数据暂未接入" data-i18n-title="cashier.report.channelNotConnected" data-i18n="cashier.report.qrOrder">扫码点餐</button>
+                    <button class="chip" disabled title="渠道数据暂未接入" data-i18n-title="cashier.report.channelNotConnected" data-i18n="cashier.report.takeaway">外卖</button>
                 </div>
 
-                <div class="f-label">导出内容</div>
+                <div class="f-label" data-i18n="cashier.report.exportContent">导出内容</div>
                 <div class="exp-grid">
-                    <label class="exp-card on"><input type="checkbox" id="ckSummary" checked><span><b>营业额汇总</b><small>按日 / 汇总</small></span></label>
-                    <label class="exp-card on"><input type="checkbox" id="ckDetail" checked><span><b>订单明细</b><small>逐单流水</small></span></label>
-                    <label class="exp-card"><input type="checkbox" id="ckTop"><span><b>菜品销量排行</b><small>TOP 50</small></span></label>
-                    <label class="exp-card"><input type="checkbox" id="ckPay"><span><b>支付方式构成</b><small>各渠道占比</small></span></label>
+                    <label class="exp-card on"><input type="checkbox" id="ckSummary" checked><span><b data-i18n="cashier.report.summary">营业额汇总</b><small data-i18n="cashier.report.summaryHint">按日 / 汇总</small></span></label>
+                    <label class="exp-card on"><input type="checkbox" id="ckDetail" checked><span><b data-i18n="cashier.report.detail">订单明细</b><small data-i18n="cashier.report.detailHint">逐单流水</small></span></label>
+                    <label class="exp-card"><input type="checkbox" id="ckTop"><span><b data-i18n="cashier.report.topRank">菜品销量排行</b><small data-i18n="cashier.report.topRankHint">TOP 50</small></span></label>
+                    <label class="exp-card"><input type="checkbox" id="ckPay"><span><b data-i18n="cashier.report.paymentContent">支付方式构成</b><small data-i18n="cashier.report.paymentContentHint">各渠道占比</small></span></label>
                 </div>
 
-                <div class="f-label">导出格式</div>
+                <div class="f-label" data-i18n="cashier.report.exportFormat">导出格式</div>
                 <div class="fmt-tabs">
                     <button class="fmt on" data-fmt="excel">Excel</button>
                     <button class="fmt" data-fmt="csv">CSV</button>
-                    <button class="fmt" disabled title="即将上线">PDF</button>
+                    <button class="fmt" disabled title="即将上线" data-i18n-title="cashier.report.comingSoon">PDF</button>
                 </div>
 
-                <div class="rp-note">✓ 报表只做查看，导出不改任何原始数据；导出的口径与页面显示完全一致，可对账。</div>
+                <div class="rp-note" data-i18n="cashier.report.exportNote">✓ 报表只做查看，导出不改任何原始数据；导出的口径与页面显示完全一致，可对账。</div>
             </div>
             <div class="rp-foot">
                 <span class="rp-span" id="rpSpan">区间跨度 -- 天</span>
                 <div class="foot-btns">
-                    <button class="btn-cancel" onclick="closeModal()">取消</button>
-                    <button class="btn-apply" onclick="applyRange()">应用区间</button>
-                    <button class="btn-primary" id="btnDoExport" onclick="doExport()">✓ 确定导出</button>
+                    <button class="btn-cancel" onclick="closeModal()" data-i18n="cashier.report.cancel">取消</button>
+                    <button class="btn-apply" onclick="applyRange()" data-i18n="cashier.report.apply">应用区间</button>
+                    <button class="btn-primary" id="btnDoExport" onclick="doExport()">✓ <span data-i18n="cashier.report.doExport">确定导出</span></button>
                 </div>
             </div>
         </div>
