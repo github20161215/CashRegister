@@ -7,8 +7,8 @@
       </view>
       <view class="nb-title-wrap">
         <view class="nb-title">
-          <text>老板账号管理</text>
-          <text v-if="total" class="nb-sub">{{ total }} 个账号</text>
+          <text>{{ $t('boss.accounts.title') }}</text>
+          <text v-if="total" class="nb-sub">{{ $t('boss.accounts.accountCount', { count: total }) }}</text>
         </view>
       </view>
       <view class="nb-right">
@@ -22,7 +22,7 @@
     <scroll-view class="body" scroll-y>
       <view class="tip">
         <lsf-icon name="shield" :size="13" />
-        <text>这类账号只在老板助手中出现，收银端的员工管理看不到它们</text>
+        <text>{{ $t('boss.accounts.tip') }}</text>
       </view>
 
       <!-- 骨架屏 -->
@@ -35,18 +35,18 @@
       <!-- 加载失败 -->
       <view v-else-if="error && !loaded" class="empty">
         <view class="empty-ic"><lsf-icon name="warn" :size="26" /></view>
-        <view class="empty-title">账号列表加载失败</view>
+        <view class="empty-title">{{ $t('boss.accounts.loadFailed') }}</view>
         <view class="empty-sub">{{ error }}</view>
         <view class="empty-btn" @click="loadList">
-          <text>重新加载</text>
+          <text>{{ $t('boss.accounts.reload') }}</text>
         </view>
       </view>
 
       <!-- 空态 -->
       <view v-else-if="!list.length" class="empty">
         <view class="empty-ic blue"><lsf-icon name="user" :size="26" /></view>
-        <view class="empty-title">暂无老板账号</view>
-        <view class="empty-sub">点右上角 + 新增一个</view>
+        <view class="empty-title">{{ $t('boss.accounts.emptyTitle') }}</view>
+        <view class="empty-sub">{{ $t('boss.accounts.emptyHelp') }}</view>
       </view>
 
       <!-- 账号卡片 -->
@@ -56,8 +56,8 @@
           <view class="who">
             <view class="who-line">
               <text class="who-name">{{ it.name }}</text>
-              <text class="role-tag">{{ it.role }}</text>
-              <text v-if="it.locked" class="lock-tag">已锁定</text>
+              <text class="role-tag">{{ roleLabel(it.role) }}</text>
+              <text v-if="it.locked" class="lock-tag">{{ $t('boss.accounts.locked') }}</text>
             </view>
             <view class="who-sub">
               <text class="mono">{{ it.employeeNo }}</text>
@@ -65,7 +65,7 @@
               <text>{{ it.phone }}</text>
             </view>
           </view>
-          <text class="st" :class="it.status === '启用' ? 'on' : 'off'">{{ it.status }}</text>
+          <text class="st" :class="it.status === '启用' ? 'on' : 'off'">{{ statusLabel(it.status) }}</text>
         </view>
 
         <view class="acc-mid">
@@ -75,22 +75,22 @@
           </view>
           <view class="mid-item">
             <lsf-icon name="clock" :size="12" />
-            <text>{{ it.lastLogin ? '最近登录 ' + it.lastLogin : '从未登录' }}</text>
+            <text>{{ it.lastLogin ? $t('boss.accounts.recentLogin', { time: it.lastLogin }) : $t('boss.accounts.neverLogin') }}</text>
           </view>
         </view>
 
         <view class="acc-foot">
           <view class="ft-btn" @click="openForm(it)">
             <lsf-icon name="gear" :size="13" />
-            <text>编辑</text>
+            <text>{{ $t('boss.accounts.edit') }}</text>
           </view>
           <view class="ft-btn" @click="resetPwd(it)">
             <lsf-icon name="lock" :size="13" />
-            <text>重置密码</text>
+            <text>{{ $t('boss.accounts.resetPassword') }}</text>
           </view>
           <view class="ft-btn" :class="{ danger: it.status === '启用' }" @click="toggle(it)">
             <lsf-icon :name="it.status === '启用' ? 'close' : 'check'" :size="13" />
-            <text>{{ it.status === '启用' ? '停用' : '启用' }}</text>
+            <text>{{ it.status === '启用' ? $t('boss.accounts.disable') : $t('boss.accounts.enable') }}</text>
           </view>
         </view>
       </view>
@@ -99,28 +99,28 @@
     <!-- ============ 新增 / 编辑弹层 ============ -->
     <view v-if="form.show" class="mask" @click.self="closeForm">
       <view class="dlg">
-        <view class="dlg-title">{{ form.id ? '编辑账号' : '新增老板账号' }}</view>
+        <view class="dlg-title">{{ form.id ? $t('boss.accounts.editTitle') : $t('boss.accounts.addTitle') }}</view>
 
-        <view class="fl">姓名</view>
-        <input class="ipt" v-model="form.name" maxlength="12" placeholder="请输入姓名" placeholder-class="ph" />
+        <view class="fl">{{ $t('boss.accounts.name') }}</view>
+        <input class="ipt" v-model="form.name" maxlength="12" :placeholder="$t('boss.accounts.namePlaceholder')" placeholder-class="ph" />
 
-        <view class="fl">手机号（登录用）</view>
-        <input class="ipt" v-model="form.phone" type="number" maxlength="11" placeholder="请输入 11 位手机号" placeholder-class="ph" />
+        <view class="fl">{{ $t('boss.accounts.phone') }}</view>
+        <input class="ipt" v-model="form.phone" type="number" maxlength="11" :placeholder="$t('boss.accounts.phonePlaceholder')" placeholder-class="ph" />
 
         <view class="fl">
-          {{ form.id ? '新密码（留空则不修改）' : '初始密码' }}
+          {{ form.id ? $t('boss.accounts.newPasswordHint') : $t('boss.accounts.initialPassword') }}
         </view>
         <view class="pwd-wrap">
-          <input class="ipt" v-model="form.password" :password="!form.showPwd" maxlength="20" placeholder="至少 6 位" placeholder-class="ph" />
+          <input class="ipt" v-model="form.password" :password="!form.showPwd" maxlength="20" :placeholder="$t('boss.accounts.passwordPlaceholder')" placeholder-class="ph" />
           <view class="eye" @click="form.showPwd = !form.showPwd">
             <lsf-icon name="eye" :size="17" />
           </view>
         </view>
 
         <view class="dlg-btns">
-          <view class="dbtn ghost" @click="closeForm">取消</view>
+          <view class="dbtn ghost" @click="closeForm">{{ $t('boss.accounts.cancel') }}</view>
           <view class="dbtn main" :class="{ dim: form.saving }" @click="save">
-            <text>{{ form.saving ? '保存中…' : '保 存' }}</text>
+            <text>{{ form.saving ? $t('boss.accounts.saving') : $t('boss.accounts.save') }}</text>
           </view>
         </view>
       </view>
@@ -164,6 +164,22 @@ export default {
   },
   methods: {
     goBack() { goBackOr('/pages/boss/settings/settings') },
+    roleLabel(role) {
+      const keys = {
+        老板: 'boss.login.heroTitle',
+        店长: 'staff.roleManager',
+        收银员: 'staff.roleCashier',
+        服务员: 'staff.roleWaiter',
+        后厨: 'staff.roleKitchen',
+        经理: 'staff.roleManager2',
+        区域经理: 'staff.roleAreaManager'
+      }
+      if (role === '老板') return this.$t('boss.login.heroTitle')
+      return keys[role] ? this.$t('boss.' + keys[role]) : role
+    },
+    statusLabel(status) {
+      return status === '启用' ? this.$t('boss.accounts.enabled') : this.$t('boss.accounts.disabled')
+    },
 
     async loadList() {
       if (this.loading) return
@@ -177,7 +193,7 @@ export default {
         this.loaded = true
       } catch (e) {
         if (e && e.code === 401) return // request 层已跳登录
-        this.error = (e && (e.message || e.errMsg)) || '网络异常，请稍后重试'
+        this.error = (e && (e.message || e.errMsg)) || this.$t('boss.accounts.networkError')
       } finally {
         this.loading = false
       }
@@ -207,19 +223,19 @@ export default {
       const phone = this.form.phone.trim()
       const password = this.form.password
       if (!name) {
-        uni.showToast({ title: '请输入姓名', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.accounts.enterName'), icon: 'none' })
         return
       }
       if (!/^1[3-9]\d{9}$/.test(phone)) {
-        uni.showToast({ title: '请输入正确的手机号', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.accounts.invalidPhone'), icon: 'none' })
         return
       }
       if (this.form.id === 0 && password.length < 6) {
-        uni.showToast({ title: '请设置至少 6 位的初始密码', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.accounts.initialPasswordLength'), icon: 'none' })
         return
       }
       if (this.form.id > 0 && password && password.length < 6) {
-        uni.showToast({ title: '新密码至少 6 位', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.accounts.newPasswordLength'), icon: 'none' })
         return
       }
 
@@ -232,12 +248,12 @@ export default {
           password,
           status: '正常'
         })
-        uni.showToast({ title: res.employeeNo ? `已创建 ${res.employeeNo}` : '账号已保存', icon: 'none' })
+        uni.showToast({ title: res.employeeNo ? this.$t('boss.accounts.created', { employeeNo: res.employeeNo }) : this.$t('boss.accounts.saved'), icon: 'none' })
         this.closeForm()
         this.loadList()
       } catch (e) {
         if (e && e.code === 401) return
-        uni.showToast({ title: (e && (e.message || e.errMsg)) || '保存失败', icon: 'none' })
+        uni.showToast({ title: (e && (e.message || e.errMsg)) || this.$t('boss.accounts.saveFailed'), icon: 'none' })
       } finally {
         this.form.saving = false
       }
@@ -246,22 +262,22 @@ export default {
     /** 重置密码（输入新密码后直接保存） */
     resetPwd(it) {
       uni.showModal({
-        title: `重置「${it.name}」的密码`,
+        title: this.$t('boss.accounts.resetTitle', { name: it.name }),
         editable: true,
-        placeholderText: '输入至少 6 位新密码',
+        placeholderText: this.$t('boss.accounts.resetPlaceholder'),
         success: async (res) => {
           if (!res.confirm) return
           const pwd = (res.content || '').trim()
           if (pwd.length < 6) {
-            uni.showToast({ title: '密码至少 6 位', icon: 'none' })
+            uni.showToast({ title: this.$t('boss.accounts.passwordLength'), icon: 'none' })
             return
           }
           try {
             await boss.accountSave({ id: it.id, name: it.name, phone: '', password: pwd, status: it.status })
-            uni.showToast({ title: '密码已重置', icon: 'none' })
+            uni.showToast({ title: this.$t('boss.accounts.passwordReset'), icon: 'none' })
           } catch (e) {
             if (e && e.code === 401) return
-            uni.showToast({ title: (e && (e.message || e.errMsg)) || '重置失败', icon: 'none' })
+            uni.showToast({ title: (e && (e.message || e.errMsg)) || this.$t('boss.accounts.resetFailed'), icon: 'none' })
           }
         }
       })
@@ -270,18 +286,20 @@ export default {
     /** 启用 / 停用 */
     toggle(it) {
       const to = it.status === '启用' ? '停用' : '启用'
+      const action = to === '停用' ? this.$t('boss.accounts.disableAccount') : this.$t('boss.accounts.enableAccount')
       uni.showModal({
-        title: `${to}账号`,
-        content: `确定要${to}「${it.name}（${it.employeeNo}）」吗？${to === '停用' ? '停用后将无法登录老板助手。' : ''}`,
+        title: action,
+        content: this.$t('boss.accounts.toggleConfirm', { action, name: it.name, employeeNo: it.employeeNo })
+          + (to === '停用' ? this.$t('boss.accounts.disableLoginHelp') : ''),
         success: async (res) => {
           if (!res.confirm) return
           try {
             await boss.accountToggle(it.id, to)
-            uni.showToast({ title: `已${to}`, icon: 'none' })
+            uni.showToast({ title: this.$t('boss.accounts.toggled', { action }), icon: 'none' })
             this.loadList()
           } catch (e) {
             if (e && e.code === 401) return
-            uni.showToast({ title: (e && (e.message || e.errMsg)) || '操作失败', icon: 'none' })
+            uni.showToast({ title: (e && (e.message || e.errMsg)) || this.$t('boss.accounts.operationFailed'), icon: 'none' })
           }
         }
       })

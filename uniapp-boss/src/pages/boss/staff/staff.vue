@@ -6,7 +6,7 @@
         <lsf-icon name="back" :size="22" />
       </view>
       <view class="nb-title-wrap">
-        <text class="nb-title">员工账号</text>
+        <text class="nb-title">{{ $t('boss.staff.title') }}</text>
       </view>
       <view class="nb-right">
         <view class="nb-btn" @click="openForm()">
@@ -30,9 +30,9 @@
       <!-- 加载失败 -->
       <view v-else-if="error && !loaded" class="empty">
         <view class="empty-ic"><lsf-icon name="warn" :size="26" /></view>
-        <view class="empty-title">员工列表加载失败</view>
+        <view class="empty-title">{{ $t('boss.staff.loadFailed') }}</view>
         <view class="empty-sub">{{ error }}</view>
-        <view class="empty-btn" @click="loadList"><text>重新加载</text></view>
+        <view class="empty-btn" @click="loadList"><text>{{ $t('boss.staff.reload') }}</text></view>
       </view>
 
       <template v-else>
@@ -40,35 +40,35 @@
         <view class="stats">
           <view class="stat">
             <text class="stat-num">{{ stats.total }}</text>
-            <text class="stat-label">账号总数</text>
+            <text class="stat-label">{{ $t('boss.staff.total') }}</text>
           </view>
           <view class="stat">
             <text class="stat-num green">{{ stats.online }}</text>
-            <text class="stat-label">在线中</text>
+            <text class="stat-label">{{ $t('boss.staff.online') }}</text>
           </view>
           <view class="stat">
             <text class="stat-num orange">{{ stats.disabled }}</text>
-            <text class="stat-label">已停用</text>
+            <text class="stat-label">{{ $t('boss.staff.disabled') }}</text>
           </view>
         </view>
 
         <!-- ============ 角色筛选 ============ -->
         <scroll-view class="chips" scroll-x :show-scrollbar="false">
-          <view class="chip" :class="{ on: filter === '' }" @click="filter = ''">全部</view>
+          <view class="chip" :class="{ on: filter === '' }" @click="filter = ''">{{ $t('boss.staff.all') }}</view>
           <view
             v-for="r in roles"
             :key="r"
             class="chip"
             :class="{ on: filter === r }"
             @click="filter = filter === r ? '' : r"
-          >{{ r }}</view>
+          >{{ roleLabel(r) }}</view>
         </scroll-view>
 
         <!-- ============ 员工列表 ============ -->
         <view v-if="!filteredList.length" class="empty slim">
           <view class="empty-ic blue"><lsf-icon name="staff" :size="26" /></view>
-          <view class="empty-title">{{ filter ? '该岗位暂无员工' : '暂无员工账号' }}</view>
-          <view class="empty-sub">点右上角 + 新增一个</view>
+          <view class="empty-title">{{ filter ? $t('boss.staff.emptyRole') : $t('boss.staff.empty') }}</view>
+          <view class="empty-sub">{{ $t('boss.staff.emptyHelp') }}</view>
         </view>
 
         <view class="card">
@@ -83,20 +83,20 @@
             <view class="who">
               <view class="who-line">
                 <text class="who-name">{{ it.name }}</text>
-                <text class="role-tag" :class="avClass(it.role)">{{ it.role }}</text>
-                <text v-if="it.status !== '启用'" class="stop-tag">已停用</text>
+                <text class="role-tag" :class="avClass(it.role)">{{ roleLabel(it.role) }}</text>
+                <text v-if="it.status !== '启用'" class="stop-tag">{{ $t('boss.staff.disabled') }}</text>
               </view>
               <view class="who-sub">
-                <text class="mono">工号 {{ it.employeeNo }}</text>
+                <text class="mono">{{ $t('boss.staff.workNo', { no: it.employeeNo }) }}</text>
                 <text v-if="it.phone" class="dot">·</text>
                 <text v-if="it.phone">{{ it.phone }}</text>
                 <text v-if="it.hasReturnPwd" class="dot">·</text>
-                <text v-if="it.hasReturnPwd" class="rp-tag">退菜密码已设</text>
+                <text v-if="it.hasReturnPwd" class="rp-tag">{{ $t('boss.staff.returnPasswordSet') }}</text>
               </view>
             </view>
             <view class="right">
               <template v-if="it.status === '启用'">
-                <view v-if="it.online" class="online"><view class="dot-on"></view><text>在线</text></view>
+                <view v-if="it.online" class="online"><view class="dot-on"></view><text>{{ $t('boss.staff.onlineLabel') }}</text></view>
                 <text v-else class="last-login">{{ lastLoginText(it.lastLoginAt) }}</text>
               </template>
               <lsf-icon v-else name="chev" :size="14" class="chev" />
@@ -105,13 +105,13 @@
         </view>
 
         <!-- ============ 登录方式 ============ -->
-        <view class="sec-title">登录方式</view>
+        <view class="sec-title">{{ $t('boss.staff.loginMethods') }}</view>
         <view class="card">
           <view class="lm">
             <view class="lm-ic"><lsf-icon name="lock" :size="17" /></view>
             <view class="lm-txt">
-              <text class="lm-name">账号密码登录</text>
-              <text class="lm-sub">收银机使用，支持工号 + 密码</text>
+              <text class="lm-name">{{ $t('boss.staff.passwordLogin') }}</text>
+              <text class="lm-sub">{{ $t('boss.staff.passwordLoginHelp') }}</text>
             </view>
             <switch
               :checked="lm.password"
@@ -123,8 +123,8 @@
           <view class="lm split">
             <view class="lm-ic c2"><lsf-icon name="scan" :size="17" /></view>
             <view class="lm-txt">
-              <text class="lm-name">刷员工卡登录</text>
-              <text class="lm-sub">需配备读卡器</text>
+              <text class="lm-name">{{ $t('boss.staff.cardLogin') }}</text>
+              <text class="lm-sub">{{ $t('boss.staff.cardLoginHelp') }}</text>
             </view>
             <switch
               :checked="lm.card"
@@ -140,22 +140,22 @@
     <!-- ============ 新增 / 编辑弹层 ============ -->
     <view v-if="form.show" class="mask" @click.self="closeForm">
       <view class="dlg">
-        <view class="dlg-title">{{ form.id ? '编辑员工' : '新增员工' }}</view>
+        <view class="dlg-title">{{ form.id ? $t('boss.staff.editTitle') : $t('boss.staff.addTitle') }}</view>
 
-        <view class="fl">工号</view>
+        <view class="fl">{{ $t('boss.staff.employeeNo') }}</view>
         <input v-if="form.id === 0" class="ipt" v-model="form.employeeNo" maxlength="20"
-          placeholder="可自定义，留空则自动生成" placeholder-class="ph" />
+          :placeholder="$t('boss.staff.employeeNoPlaceholder')" placeholder-class="ph" />
         <input v-else class="ipt" :value="form.employeeNoText" disabled placeholder-class="ph" />
-        <view v-if="form.id > 0" style="font-size:12px;color:#98A2B3;margin:6px 0 0">工号为账号唯一标识，创建后不可修改</view>
+        <view v-if="form.id > 0" style="font-size:12px;color:#98A2B3;margin:6px 0 0">{{ $t('boss.staff.employeeNoImmutable') }}</view>
 
-        <view class="fl">姓名</view>
-        <input class="ipt" v-model="form.name" maxlength="12" placeholder="请输入姓名" placeholder-class="ph" />
+        <view class="fl">{{ $t('boss.staff.name') }}</view>
+        <input class="ipt" v-model="form.name" maxlength="12" :placeholder="$t('boss.staff.namePlaceholder')" placeholder-class="ph" />
 
-        <view class="fl">手机号</view>
+        <view class="fl">{{ $t('boss.staff.phone') }}</view>
         <input class="ipt" v-model="form.phone" type="number" maxlength="11" :disabled="form.id > 0"
-          :placeholder="form.id ? '留空则不修改' : '请输入 11 位手机号'" placeholder-class="ph" />
+          :placeholder="form.id ? $t('boss.staff.phoneEditPlaceholder') : $t('boss.staff.phonePlaceholder')" placeholder-class="ph" />
 
-        <view class="fl">岗位角色</view>
+        <view class="fl">{{ $t('boss.staff.role') }}</view>
         <scroll-view class="chips dlg-chips" scroll-x :show-scrollbar="false">
           <view
             v-for="r in roles"
@@ -163,34 +163,34 @@
             class="chip"
             :class="{ on: form.role === r }"
             @click="form.role = r"
-          >{{ r }}</view>
+          >{{ roleLabel(r) }}</view>
         </scroll-view>
 
-        <view class="fl">{{ form.id ? '重置密码（留空则不修改）' : '初始密码' }}</view>
+        <view class="fl">{{ form.id ? $t('boss.staff.resetPasswordHint') : $t('boss.staff.initialPassword') }}</view>
         <view class="pwd-wrap">
           <input class="ipt" v-model="form.password" :password="!form.showPwd" maxlength="20"
-            placeholder="至少 6 位" placeholder-class="ph" />
+            :placeholder="$t('boss.staff.passwordPlaceholder')" placeholder-class="ph" />
           <view class="eye" @click="form.showPwd = !form.showPwd">
             <lsf-icon name="eye" :size="17" />
           </view>
         </view>
 
         <view class="fl">
-          收银退菜密码
-          <text class="fl-hint">4-8 位数字，收银员退菜时输入</text>
+          {{ $t('boss.staff.returnPassword') }}
+          <text class="fl-hint">{{ $t('boss.staff.returnPasswordHelp') }}</text>
         </view>
         <view class="pwd-wrap">
           <input class="ipt" v-model="form.returnPassword" type="number" maxlength="8"
             :placeholder="returnPwdPh" placeholder-class="ph" />
-          <view v-if="form.hasReturnPwd && !form.clearReturnPwd" class="clear-pwd" @click="doClearReturnPwd">清除</view>
+          <view v-if="form.hasReturnPwd && !form.clearReturnPwd" class="clear-pwd" @click="doClearReturnPwd">{{ $t('boss.staff.clear') }}</view>
         </view>
-        <view v-if="form.hasReturnPwd && !form.clearReturnPwd" class="fl-tip">已设置，留空则不修改</view>
-        <view v-else-if="form.clearReturnPwd" class="fl-tip warn">保存后清除，收银员将退不了菜</view>
+        <view v-if="form.hasReturnPwd && !form.clearReturnPwd" class="fl-tip">{{ $t('boss.staff.hasReturnPassword') }}</view>
+        <view v-else-if="form.clearReturnPwd" class="fl-tip warn">{{ $t('boss.staff.clearReturnPassword') }}</view>
 
         <view class="dlg-btns">
-          <view class="dbtn ghost" @click="closeForm">取消</view>
+          <view class="dbtn ghost" @click="closeForm">{{ $t('boss.staff.cancel') }}</view>
           <view class="dbtn main" :class="{ dim: form.saving }" @click="save">
-            <text>{{ form.saving ? '保存中…' : '保 存' }}</text>
+            <text>{{ form.saving ? $t('boss.staff.saving') : $t('boss.staff.save') }}</text>
           </view>
         </view>
       </view>
@@ -239,8 +239,8 @@ export default {
       return this.list.filter(it => it.role === this.filter)
     },
     returnPwdPh() {
-      if (this.form.hasReturnPwd && !this.form.clearReturnPwd) return '已设置，留空不修改'
-      return this.form.id ? '不填则不修改' : '可不填，4-8 位数字'
+      if (this.form.hasReturnPwd && !this.form.clearReturnPwd) return this.$t('boss.staff.returnPasswordUnchanged')
+      return this.form.id ? this.$t('boss.staff.returnPasswordEdit') : this.$t('boss.staff.returnPasswordOptional')
     }
   },
   onLoad() {
@@ -268,7 +268,7 @@ export default {
         this.loaded = true
       } catch (e) {
         if (e && e.code === 401) return
-        this.error = (e && (e.message || e.errMsg)) || '网络异常，请稍后重试'
+        this.error = (e && (e.message || e.errMsg)) || this.$t('boss.staff.networkError')
       } finally {
         this.loading = false
       }
@@ -285,32 +285,49 @@ export default {
       }
       return map[role] || 'blue'
     },
+    roleLabel(role) {
+      const keys = {
+        店长: 'roleManager',
+        收银员: 'roleCashier',
+        服务员: 'roleWaiter',
+        后厨: 'roleKitchen',
+        经理: 'roleManager2',
+        区域经理: 'roleAreaManager'
+      }
+      return keys[role] ? this.$t('boss.staff.' + keys[role]) : role
+    },
 
     /** 相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 / M-D */
     lastLoginText(t) {
-      if (!t) return '从未登录'
+      if (!t) return this.$t('boss.staff.neverLogin')
       const d = new Date(String(t).replace(/-/g, '/'))
       if (isNaN(d.getTime())) return t
       const diff = (Date.now() - d.getTime()) / 1000
-      if (diff < 60) return '刚刚'
-      if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前'
-      if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前'
-      if (diff < 172800) return '昨天'
+      if (diff < 60) return this.$t('boss.staff.justNow')
+      if (diff < 3600) return this.$t('boss.staff.minutesAgo', { count: Math.floor(diff / 60) })
+      if (diff < 86400) return this.$t('boss.staff.hoursAgo', { count: Math.floor(diff / 3600) })
+      if (diff < 172800) return this.$t('boss.staff.yesterday')
       return (d.getMonth() + 1) + '-' + d.getDate()
     },
 
     /** 行点击 → 操作菜单 */
     rowAction(it) {
-      const actions = ['编辑资料', '重置密码', '角色权限']
-      if (it.status === '启用') actions.push('停用账号')
-      else actions.push('启用账号')
+      const actions = [
+        { key: 'edit', label: this.$t('boss.staff.actionEdit') },
+        { key: 'reset', label: this.$t('boss.staff.actionReset') },
+        { key: 'permissions', label: this.$t('boss.staff.actionPermissions') },
+        {
+          key: it.status === '启用' ? 'disable' : 'enable',
+          label: it.status === '启用' ? this.$t('boss.staff.actionDisable') : this.$t('boss.staff.actionEnable')
+        }
+      ]
       uni.showActionSheet({
-        itemList: actions,
+        itemList: actions.map(a => a.label),
         success: ({ tapIndex }) => {
-          const a = actions[tapIndex]
-          if (a === '编辑资料') this.openForm(it)
-          else if (a === '重置密码') this.resetPwd(it)
-          else if (a === '角色权限') uni.navigateTo({ url: '/pages/boss/staff-perm/staff-perm?role=' + encodeURIComponent(it.role) })
+          const action = actions[tapIndex] && actions[tapIndex].key
+          if (action === 'edit') this.openForm(it)
+          else if (action === 'reset') this.resetPwd(it)
+          else if (action === 'permissions') uni.navigateTo({ url: '/pages/boss/staff-perm/staff-perm?role=' + encodeURIComponent(it.role) })
           else this.toggle(it)
         }
       })
@@ -349,28 +366,28 @@ export default {
       const phone = this.form.phone.trim()
       const password = this.form.password
       if (!name) {
-        uni.showToast({ title: '请输入姓名', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.staff.enterName'), icon: 'none' })
         return
       }
       if (this.form.id === 0 && !/^1[3-9]\d{9}$/.test(phone)) {
-        uni.showToast({ title: '请输入正确的手机号', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.staff.invalidPhone'), icon: 'none' })
         return
       }
       if (this.form.id > 0 && phone && !/^1[3-9]\d{9}$/.test(phone)) {
-        uni.showToast({ title: '请输入正确的手机号', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.staff.invalidPhone'), icon: 'none' })
         return
       }
       if (this.form.id === 0 && password.length < 6) {
-        uni.showToast({ title: '请设置至少 6 位的初始密码', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.staff.initialPasswordLength'), icon: 'none' })
         return
       }
       if (this.form.id > 0 && password && password.length < 6) {
-        uni.showToast({ title: '新密码至少 6 位', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.staff.newPasswordLength'), icon: 'none' })
         return
       }
       const returnPwd = (this.form.returnPassword || '').trim()
       if (returnPwd && !/^\d{4,8}$/.test(returnPwd)) {
-        uni.showToast({ title: '退菜密码只能是 4-8 位数字', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.staff.returnPasswordInvalid'), icon: 'none' })
         return
       }
 
@@ -387,12 +404,12 @@ export default {
           role: this.form.role,
           status: '启用'
         })
-        uni.showToast({ title: res.employeeNo ? `已创建 工号${res.employeeNo}` : '账号已保存', icon: 'none' })
+        uni.showToast({ title: res.employeeNo ? this.$t('boss.staff.created', { no: res.employeeNo }) : this.$t('boss.staff.saved'), icon: 'none' })
         this.closeForm()
         this.loadList()
       } catch (e) {
         if (e && e.code === 401) return
-        uni.showToast({ title: (e && (e.message || e.errMsg)) || '保存失败', icon: 'none' })
+        uni.showToast({ title: (e && (e.message || e.errMsg)) || this.$t('boss.staff.saveFailed'), icon: 'none' })
       } finally {
         this.form.saving = false
       }
@@ -400,22 +417,22 @@ export default {
 
     resetPwd(it) {
       uni.showModal({
-        title: `重置「${it.name}」的密码`,
+        title: this.$t('boss.staff.resetTitle', { name: it.name }),
         editable: true,
-        placeholderText: '输入至少 6 位新密码',
+        placeholderText: this.$t('boss.staff.resetPlaceholder'),
         success: async (res) => {
           if (!res.confirm) return
           const pwd = (res.content || '').trim()
           if (pwd.length < 6) {
-            uni.showToast({ title: '密码至少 6 位', icon: 'none' })
+            uni.showToast({ title: this.$t('boss.staff.passwordLength'), icon: 'none' })
             return
           }
           try {
             await boss.staffSave({ id: it.id, name: it.name, phone: '', password: pwd, role: it.role, status: it.status })
-            uni.showToast({ title: '密码已重置', icon: 'none' })
+            uni.showToast({ title: this.$t('boss.staff.passwordReset'), icon: 'none' })
           } catch (e) {
             if (e && e.code === 401) return
-            uni.showToast({ title: (e && (e.message || e.errMsg)) || '重置失败', icon: 'none' })
+            uni.showToast({ title: (e && (e.message || e.errMsg)) || this.$t('boss.staff.resetFailed'), icon: 'none' })
           }
         }
       })
@@ -423,19 +440,21 @@ export default {
 
     toggle(it) {
       const to = it.status === '启用' ? '停用' : '启用'
+      const action = to === '停用' ? this.$t('boss.staff.disableAccount') : this.$t('boss.staff.enableAccount')
       uni.showModal({
-        title: `${to}账号`,
-        content: `确定要${to}「${it.name}（工号 ${it.employeeNo}）」吗？${to === '停用' ? '停用后将无法登录收银机。' : ''}`,
+        title: action,
+        content: this.$t('boss.staff.toggleConfirm', { action, name: it.name, no: it.employeeNo })
+          + (to === '停用' ? this.$t('boss.staff.disableLoginHelp') : ''),
         confirmColor: '#2563EB',
         success: async (res) => {
           if (!res.confirm) return
           try {
             await boss.staffToggle(it.id, to)
-            uni.showToast({ title: `已${to}`, icon: 'none' })
+            uni.showToast({ title: action, icon: 'none' })
             this.loadList()
           } catch (e) {
             if (e && e.code === 401) return
-            uni.showToast({ title: (e && (e.message || e.errMsg)) || '操作失败', icon: 'none' })
+            uni.showToast({ title: (e && (e.message || e.errMsg)) || this.$t('boss.staff.operationFailed'), icon: 'none' })
           }
         }
       })
@@ -446,18 +465,18 @@ export default {
       // 至少保留一种登录方式
       const other = kind === 'password' ? 'card' : 'password'
       if (!val && !this.lm[other]) {
-        uni.showToast({ title: '至少保留一种登录方式', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.staff.keepLoginMethod'), icon: 'none' })
         this.lm[kind] = true
         return
       }
       const prev = this.lm[kind]
       this.lm[kind] = val
       boss.loginMethodSave(this.lm.password, this.lm.card).then(() => {
-        uni.showToast({ title: '已保存', icon: 'none' })
+        uni.showToast({ title: this.$t('boss.staff.savedSetting'), icon: 'none' })
       }).catch((e) => {
         if (e && e.code === 401) return
         this.lm[kind] = prev
-        uni.showToast({ title: (e && (e.message || e.errMsg)) || '保存失败', icon: 'none' })
+        uni.showToast({ title: (e && (e.message || e.errMsg)) || this.$t('boss.staff.saveFailed'), icon: 'none' })
       })
     }
   }
