@@ -6496,3 +6496,30 @@ PASS=238 FAIL=0
 - H5 QR Session 数据表已建契约，但生成、验证和清理服务尚未实现。
 - 供应商控制面网络服务、试用外部台账和许可证状态 UI 尚未实现。
 - 未启用 `LICENSE_ENFORCEMENT`，现有生产业务行为没有改变。
+
+### 84.4 第 2 批：许可证仓储与席位
+
+已完成：
+
+- `LicenseScope`、`LicenseImporter`、`LicenseAuditService`
+- `DeviceRegistryService`、`DeviceSeatService`
+- `DatabaseLicenseProvider`
+- 隔离 MySQL 集成测试 `tools/license-db-tests.php`
+
+验证结果：
+
+| 项目 | 结果 |
+|---|---|
+| 离线终身许可证导入 | PASS |
+| 相同 sequence 幂等重导 | PASS |
+| 同 sequence 不同 payload 冲突 | PASS |
+| 首台平板占用点位 | PASS |
+| 同一平板重复占用幂等 | PASS |
+| 第二台平板超点位拒绝 | PASS |
+| 释放后重新占用 | PASS |
+| 基础 + 永久点位功能放行 | PASS |
+| 内置语言包功能放行 | PASS |
+| 未购买扫码点餐拒绝 | PASS |
+| 合计 | **PASS=10 FAIL=0** |
+
+第 2 批仍未接线到 `TblgoodsController::beforeAction`，因此现网业务行为不变。

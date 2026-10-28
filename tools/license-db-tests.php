@@ -1,0 +1,168 @@
+<?php
+
+declare(strict_types=1);
+
+$root = dirname(__DIR__);
+$service = $root . '/backend-interface-yii2.0.55/services/license';
+
+require $service . '/LicenseFailure.php';
+require $service . '/LicenseCanonicalizer.php';
+require $service . '/LicenseIssuer.php';
+require $service . '/LicenseVerifier.php';
+require $service . '/FeatureCatalog.php';
+require $service . '/DeviceFingerprintVerifier.php';
+require $service . '/LicensePayloadValidator.php';
+require $service . '/EntitlementProjector.php';
+require $service . '/LicenseScope.php';
+require $service . '/LicenseProviderInterface.php';
+require $service . '/LicenseAuditService.php';
+require $service . '/LicenseImporter.php';
+require $service . '/DeviceRegistryService.php';
+require $service . '/DeviceSeatService.php';
+require $service . '/DatabaseLicenseProvider.php';
+
+use app\services\license\DatabaseLicenseProvider;
+use app\services\license\DeviceFingerprintVerifier;
+use app\services\license\DeviceSeatService;
+use app\services\license\FeatureCatalog;
+use app\services\license\LicenseAuditService;
+use app\services\license\LicenseFailure;
+use app\services\license\LicenseImporter;
+use app\services\license\LicenseIssuer;
+use app\services\license\LicensePayloadValidator;
+use app\services\license\LicenseScope;
+use app\services\license\LicenseVerifier;
+
+$dsn = getenv('LICENSE_TEST_DSN') ?: '';
+$user = getenv('LICENSE_TEST_USER') ?: '';
+$pass = getenv('LICENSE_TEST_PASS') ?: '';
+if ($dsn === '') {
+    fwrite(STDERR, "LICENSE_TEST_DSN is required\n");
+    exit(2);
+}
+if (!function_exists('sodium_crypto_sign_keypair')) {
+    fwrite(STDERR, "sodium extension is required\n");
+    exit(2);
+}
+
+$pdo = new PDO($dsn, $user, $pass, [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+]);
+$pdo->exec('DELETE FROM tbl_h5_sessions');
+$pdo->exec('DELETE FROM tbl_table_qr_tokens');
+$pdo->exec('DELETE FROM tbl_license_device_assignments');
+$pdo->exec('DELETE FROM tbl_license_entitlements');
+$pdo->exec('DELETE FROM tbl_license_audits');
+$pdo->exec('DELETE FROM tbl_licenses');
+$pdo->exec('DELETE FROM tbl_registered_devices');
+
+$passCount = 0;
+$failCount = 0;
+function check(string $name, bool $ok, string $detail = ''): void
+{
+    global $passCount, $failCount;
+    if ($ok) {
+        $passCount++;
+        echo "PASS {$name}\n";
+    } else {
+        $failCount++;
+        echo "FAIL {$name}" . ($detail !== '' ? " — {$detail}" : ''), "\n";
+    }
+}
+function expectFailure(string $name, string $code, callable $fn): void
+{
+    try {
+        $fn();
+        check($name, false, 'no exception');
+    } catch (LicenseFailure $e) {
+        check($name, $e->errorCode() === $code, $e->errorCode());
+    }
+}
+
+$catalog = new FeatureCatalog($root . '/shared/license/license-features-v1.json');
+$fingerprints = new DeviceFingerprintVerifier();
+$validator = new LicensePayloadValidator();
+$keypair = sodium_crypto_sign_keypair();
+$public = base64_encode(sodium_crypto_sign_publickey($keypair));
+$private = base64_encode(sodium_crypto_sign_secretkey($keypair));
+$verifier = new LicenseVerifier(['db-test-key' => $public]);
+$imports = new LicenseImporter($pdo, $verifier, $validator, $catalog, $fingerprints);
+$scope = new LicenseScope('offline', '', 'INST-DB-TEST');
+$components = [
+    'machineGuid' => hash('sha256', 'machine-guid'),
+    'systemVolume' => hash('sha256', 'volume'),
+    'baseboardUuid' => hash('sha256', 'board'),
+];
+
+$payload = [
+    'licenseNo' => 'DB-TEST-001',
+    'deploymentMode' => 'offline',
+    'shopCode' => '',
+    'installationId' => 'INST-DB-TEST',
+    'hardwareFingerprint' => [
+        'version' => 1,
+        'matchMin' => 2,
+        'components' => $components,
+    ],
+    'status' => 'active',
+    'sequence' => 1,
+    'issuedAt' => '2026-10-28T16:00:00+08:00',
+    'catalogVersion' => 1,
+    'software' => ['licenseType' => 'lifetime', 'upgradeMode' => 'lifetime'],
+    'entitlements' => [
+        ['code' => 'base.lifetime', 'billingMode' => 'perpetual', 'quantity' => 1,
+            'validFrom' => '2026-10-28', 'validUntil' => null, 'status' => 'active'],
+        ['code' => 'tablet_seat', 'billingMode' => 'perpetual_device', 'quantity' => 1,
+            'validFrom' => '2026-10-28', 'validUntil' => null, 'status' => 'active'],
+        ['code' => 'kds_seat', 'billingMode' => 'perpetual_device', 'quantity' => 1,
+            'validFrom' => '2026-10-28', 'validUntil' => null, 'status' => 'active'],
+    ],
+];
+$envelope = LicenseIssuer::sign($payload, 'db-test-key', $private);
+$imported = $imports->import($envelope, $scope, $components);
+check('导入：离线终身许可证', $imported['licenseId'] > 0);
+$again = $imports->import($envelope, $scope, $components);
+check('导入：相同 sequence 幂等', $again['idempotent'] === true && $again['licenseId'] === $imported['licenseId']);
+
+$audit = new LicenseAuditService($pdo);
+$seats = new DeviceSeatService($pdo, $audit);
+$tablet1 = [
+    'shopCode' => 'S-DB', 'deviceType' => 'tablet', 'deviceCode' => 'TAB-1',
+    'deviceName' => '平板1', 'fingerprintHash' => hash('sha256', 'tab-1'),
+];
+$first = $seats->enroll($scope, 'tablet_seat', $tablet1);
+check('点位：首台平板占用', $first['status'] === 'active');
+$duplicate = $seats->enroll($scope, 'tablet_seat', $tablet1);
+check('点位：同一平板幂等', (int)$duplicate['id'] === (int)$first['id']);
+expectFailure('点位：第二台超限', 'E_LICENSE_SEAT_EXCEEDED', static function () use ($seats, $scope): void {
+    $seats->enroll($scope, 'tablet_seat', [
+        'shopCode' => 'S-DB', 'deviceType' => 'tablet', 'deviceCode' => 'TAB-2',
+        'deviceName' => '平板2', 'fingerprintHash' => hash('sha256', 'tab-2'),
+    ]);
+});
+$seats->release($scope, (int)$first['id'], 'tester');
+$replacement = $seats->enroll($scope, 'tablet_seat', [
+    'shopCode' => 'S-DB', 'deviceType' => 'tablet', 'deviceCode' => 'TAB-2',
+    'deviceName' => '平板2', 'fingerprintHash' => hash('sha256', 'tab-2'),
+]);
+check('点位：释放后可重新占用', $replacement['status'] === 'active');
+
+$provider = new DatabaseLicenseProvider($pdo, $catalog, $verifier, $validator, $seats);
+$provider->checkFeature($scope, 'tablet.basic');
+check('Provider：基础 + 永久点位放行', true);
+$provider->checkFeature($scope, 'i18n.all');
+check('Provider：内置语言包放行', true);
+expectFailure('Provider：未购买扫码点餐拒绝', 'E_LICENSE_FEATURE_DENIED', static function () use ($provider, $scope): void {
+    $provider->checkFeature($scope, 'scan_order.shop');
+});
+
+$conflictPayload = $payload;
+$conflictPayload['customerName'] = 'changed payload';
+$conflictEnvelope = LicenseIssuer::sign($conflictPayload, 'db-test-key', $private);
+expectFailure('导入：同 sequence 不同 payload 冲突', 'E_LICENSE_SEQUENCE_CONFLICT', static function () use ($imports, $conflictEnvelope, $scope, $components): void {
+    $imports->import($conflictEnvelope, $scope, $components);
+});
+
+echo "\n===== LICENSE DB PASS={$passCount} FAIL={$failCount} =====\n";
+exit($failCount === 0 ? 0 : 1);
