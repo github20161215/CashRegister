@@ -23,7 +23,8 @@ const special = {
   ]),
   h5Write: new Set(['h5-table-open', 'h5-order-submit']),
   h5Existing: new Set([
-    'h5-order-recover', 'h5-table-detail', 'h5-order-status', 'h5-order-pay'
+    'h5-order-recover', 'h5-table-detail', 'h5-order-status', 'h5-order-pay',
+    'pos-promo-match'
   ])
 }
 

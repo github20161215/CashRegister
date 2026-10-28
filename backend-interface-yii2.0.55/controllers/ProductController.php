@@ -1209,7 +1209,13 @@ class ProductController extends TblgoodsController
     {
         Yii::$app->response->format = Response::FORMAT_JSON;
         $d = $this->body();
-        return ['success' => true, 'message' => '', 'data' => $this->promoMatchCore($this->currentShopCode(), $d)];
+        try {
+            $shopCode = $this->h5OptionalShopCode() ?? $this->currentShopCode();
+        } catch (\Throwable $e) {
+            return ['success' => false, 'code' => 403, 'errorCode' => 'E_H5_SESSION_INVALID',
+                'message' => '扫码会话已失效，请重新扫描桌台二维码'];
+        }
+        return ['success' => true, 'message' => '', 'data' => $this->promoMatchCore($shopCode, $d)];
     }
 
     private function promoMatchCore($shop, array $d): array

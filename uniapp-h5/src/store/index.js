@@ -30,6 +30,11 @@ export const useOrderStore = defineStore('order', {
     businessHours: '',
     address: '',
     phone: '',
+    // 桌台二维码换取的服务端会话（不信任 URL 中的 shopCode/tableId）
+    qrToken: '',
+    h5SessionToken: '',
+    sessionExpiresAt: '',
+    scanOrderAllowed: false,
     // 桌台上下文（扫码得到）
     tableId: 0,
     tableNo: '',
@@ -92,34 +97,62 @@ export const useOrderStore = defineStore('order', {
       return res
     },
 
-    /** 校验扫码桌台（table-list 里找），返回桌台行或 null */
-    async loadTable(tableId) {
-      const res = await tableApi.list()
-      if (!(res && res.success)) return null
-      const list = (res.data && res.data.list) || []
-      let hit = null
-      if (tableId) {
-        hit = list.find(t => Number(t.id) === Number(tableId)) || null
+    /**
+     * 用二维码中的不可枚举 qrToken 创建会话。
+     * 门店、桌台、订单之后不再从 URL 或桌台列表推断。
+     */
+    async initializeSession(qrToken) {
+      const token = String(qrToken || '').trim()
+      if (!token) return { ok: false, message: '二维码缺少有效桌台凭据，请重新扫码' }
+      const res = await tableApi.sessionOpen({ qrToken: token })
+      if (!(res && (res.success === true || res.code === 200) && res.data)) {
+        return { ok: false, message: (res && res.message) || '桌台二维码无效或已失效' }
       }
-      // 没带 tableId（演示场景）：取第一张空闲桌
-      if (!hit) {
-        hit = list.find(t => t.state === 'idle') || list[0] || null
-      }
-      if (hit) {
-        this.tableId = Number(hit.id)
-        this.tableNo = String(hit.tableNo || '')
-        this.tableArea = String(hit.area || '')
-        this.tablePeople = Number(hit.people) || 2
-        this.tableState = String(hit.state || '')
-        this.orderId = Number(hit.orderId) || 0
-      }
-      return hit
+      const d = res.data
+      const table = d.table || {}
+      this.qrToken = token
+      this.h5SessionToken = String(d.sessionToken || '')
+      this.sessionExpiresAt = String(d.expiresAt || '')
+      this.scanOrderAllowed = !!d.scanOrderAllowed
+      this.shopCode = String(d.shopCode || '')
+      this.tableId = Number(d.tableId || table.id) || 0
+      this.tableNo = String(table.tableNo || '')
+      this.tableArea = String(table.area || '')
+      this.tablePeople = Number(table.people) || 2
+      this.tableState = String(table.status || '')
+      // 会话刚建立时尚未绑定订单；ensureOrder() 会先恢复本桌已有订单。
+      this.orderId = 0
+      this.orderKey = ''
+      try {
+        uni.setStorageSync('lsf_h5_session', this.h5SessionToken)
+      } catch (e) { /* ignore */ }
+      return { ok: true, data: d }
+    },
+
+    clearSession() {
+      this.h5SessionToken = ''
+      this.sessionExpiresAt = ''
+      this.orderId = 0
+      this.orderKey = ''
+      try {
+        uni.removeStorageSync('lsf_h5_session')
+      } catch (e) { /* ignore */ }
     },
 
     /** 刷新桌台行（下单后状态会变） */
     async refreshTable() {
       if (!this.tableId) return
-      await this.loadTable(this.tableId)
+      if (!this.orderId) return
+      try {
+        const d = await tableApi.orderDetail({ orderId: this.orderId })
+        const table = d && d.data && d.data.table
+        if (table) {
+          this.tableNo = String(table.tableNo || this.tableNo)
+          this.tableArea = String(table.area || this.tableArea)
+          this.tablePeople = Number(table.people) || this.tablePeople
+          this.tableState = String(table.state || this.tableState)
+        }
+      } catch (e) { /* 页面即将跳转，刷新失败不阻塞 */ }
     },
 
     /** 确保订单存在：桌台空闲 → 开台；已有进行中订单 → 续点。返回 {ok, orderId, message} */
@@ -135,13 +168,19 @@ export const useOrderStore = defineStore('order', {
         this.orderId = 0
         this.orderKey = ''
       }
-      const res = await tableApi.open({
-        tableId: this.tableId,
-        people: this.tablePeople,
-        operatorNo: '',
-        device: 'H5扫码点餐'
-      })
-      if (res && res.success && res.data && res.data.orderId) {
+
+      // 同一桌已有人的订单 → 续点；空闲桌才新建，tableId 永远由服务端 Session 决定。
+      const recovered = await tableApi.recover()
+      if (recovered && (recovered.success === true || recovered.code === 200)
+          && recovered.data && recovered.data.orderId) {
+        this.orderId = Number(recovered.data.orderId)
+        this.orderKey = String(recovered.data.orderKey || '')
+        this.tableState = 'dining'
+        return { ok: true, orderId: this.orderId, continued: true }
+      }
+
+      const res = await tableApi.open({ people: this.tablePeople })
+      if (res && (res.success === true || res.code === 200) && res.data && res.data.orderId) {
         this.orderId = Number(res.data.orderId)
         this.orderKey = String(res.data.orderKey || '')
         this.tableState = 'dining'

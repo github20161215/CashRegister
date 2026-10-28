@@ -2,7 +2,8 @@
  * API请求封装（对接 Yii2 后端，与收银机/点餐宝同一套接口）
  * 后端响应格式：{ success: true|false, message: '', data: ... }
  * 统一约定：resolve 整个响应体；网络/HTTP 错误 reject + toast
- * H5 特殊点：顾客手机无机器码，店铺由二维码里的 shopCode 识别
+ * H5 特殊点：顾客手机无机器码。二维码只携带不可枚举的 qrToken，
+ * 后端签发短期 Session 后，店铺/桌台/订单归属全部由 X-H5-Session 决定。
  */
 
 export function baseUrl() {
@@ -57,6 +58,8 @@ function request(options) {
     const header = { 'Content-Type': 'application/json' }
     // 收银机/点餐宝的机器码头（H5 顾客端没有，保留配置能力）
     if (config && config.machineCode) header['X-Machine-Code'] = config.machineCode
+    const h5SessionToken = uni.getStorageSync('lsf_h5_session')
+    if (h5SessionToken) header['X-H5-Session'] = String(h5SessionToken)
 
     uni.request({
       url: buildUrl(options.url),

@@ -61,7 +61,7 @@ export default {
     return {
       nowText: '',
       timer: null,
-      qShopCode: ''
+      qrToken: ''
     }
   },
   computed: {
@@ -72,12 +72,18 @@ export default {
     }
   },
   onLoad(query) {
-    // 支持直接扫码进入本页：二维码里的 shopCode 在这里同样生效
-    this.qShopCode = (query && query.shopCode) || ''
+    // 支持直接扫码进入本页；桌台上下文仍由服务端 Session 解析。
+    this.qrToken = (query && query.qrToken) || ''
+    const bootSession = this.qrToken && !this.st.h5SessionToken
+      ? this.st.initializeSession(this.qrToken).catch(() => ({ ok: false }))
+      : Promise.resolve({ ok: true })
     // 先确保店铺信息（营业时间）就绪，再做营业判定，避免空数据误判
-    const ready = (!this.st.shopName || (this.qShopCode && this.qShopCode !== this.st.shopCode))
-      ? this.st.loadShop(this.qShopCode || undefined).catch(() => {})
-      : Promise.resolve()
+    const ready = bootSession.then((session) => {
+      if (!session.ok) return
+      if (!this.st.shopName && this.st.shopCode) return this.st.loadShop(this.st.shopCode).catch(() => {})
+      if (!this.st.shopName) return this.st.loadShop().catch(() => {})
+      return undefined
+    })
     ready.then(() => {
       this.tick()
       this.timer = setInterval(() => this.tick(), 30000)

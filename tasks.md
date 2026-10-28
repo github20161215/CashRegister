@@ -6598,3 +6598,37 @@ PASS=238 FAIL=0
 | 路由/Gate 测试 | 11/11 PASS |
 
 仍未切换现有顾客 H5 页面到新 QR Session 流程；当前旧流程保留，下一批完成客户端迁移。
+
+### 84.9 第 5 批：顾客 H5 切换到 QR Session
+
+已完成：
+
+- 顾客 H5 二维码只读取 `qrToken`，不再信任 URL 中的 `shopCode/tableId`。
+- 新增 `h5-table-open`：桌台行 `FOR UPDATE` 锁定后仅允许空闲桌开台，
+  `shopCode/tableId` 全部取自 H5 Session；客户端额外传入的 `tableId` 被忽略。
+- 新增 `h5-order-pay`：同时校验 Session 绑定的 `shopCode/tableId/orderId/orderKeyHash`
+  后才调用统一收款内核。
+- `h5-order-recover`、`h5-table-detail`、`h5-order-status`、会员验证码、会员查询和领券
+  已强制使用 Session 门店；`pos-menu`、`pos-promo-match` 有 Session 时按 Session 门店读取，
+  不再回落 `SH-1027`。
+- 顾客 H5 已切换到 `h5-session-open / h5-table-open / h5-order-recover /
+  h5-table-detail / h5-order-submit / h5-order-pay`，移除桌台列表和换桌入口。
+- CORS 增加 `X-H5-Session`、`X-Device-Code`。
+- 旧匿名 `table-list/table-open/table-order-submit/table-order-detail/pos-order-pay/...`
+  在无设备或登录凭据时归类为 H5 渠道；强制验权后因无对应路由策略而拒绝。
+- 路由目录补齐 `h5-table-open`、`h5-order-pay`、`pos-promo-match` 的 H5 分类。
+
+验证结果：
+
+| 项目 | 结果 |
+|---|---|
+| 授权核心（本地 PHP + sodium） | **21/21 PASS** |
+| 许可证数据库导入/席位 | **10/10 PASS** |
+| H5 QR Token / Session | **16/16 PASS** |
+| H5 QR→开台→下单→详情→状态→支付真实 MySQL 流程 | **12/12 PASS** |
+| 路由目录 / 强制 Gate | **283 actions；11/11 PASS** |
+| 顾客 H5 `npm run build:h5` | PASS |
+| 旧匿名 H5 接口在 `dist` 中残留 | 0 |
+
+第 5 批结束后，H5 新流程已具备服务端闭环。下一批实现在线租约、离线续费和供应商
+控制面契约；`LICENSE_ENFORCEMENT` 仍保持默认 `0`，生产数据库尚未应用新迁移。

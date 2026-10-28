@@ -42,7 +42,8 @@
       "h5-order-pay",
       "h5-order-recover",
       "h5-order-status",
-      "h5-table-detail"
+      "h5-table-detail",
+      "pos-promo-match"
     ],
     "kds": [
       "kds-device-get",
@@ -206,7 +207,6 @@
       "pos-order-refund",
       "pos-order-resume",
       "pos-pay-methods",
-      "pos-promo-match",
       "pos-refund-approve",
       "price",
       "print-event",

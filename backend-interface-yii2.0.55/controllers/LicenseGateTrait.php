@@ -37,39 +37,37 @@ trait LicenseGateTrait
         $policy = new LicenseRoutePolicy((string)$config['routeCatalog']);
 
         $channel = $this->licenseRequestChannel($actionId);
+        $sessionToken = trim((string)\Yii::$app->request->headers->get('X-H5-Session', ''));
+        $h5 = null;
+        $sessionShopCode = null;
+        $qrKeys = (array)$config['qrKeys'];
+        if ($channel === 'h5' && $qrKeys !== [] && (string)$config['qrCurrentKeyVersion'] !== '') {
+            $cipher = new TokenCipher($qrKeys, (string)$config['qrCurrentKeyVersion']);
+            $h5 = new H5SessionService($pdo, new TableQrService($pdo, $cipher));
+            if ($sessionToken !== '') {
+                try {
+                    $sessionShopCode = (string)$h5->authenticate($sessionToken)['shop_code'];
+                } catch (\Throwable $e) {
+                    return $this->licenseGateFailure($e);
+                }
+            }
+        }
         $scope = new LicenseScope(
             (string)$config['deploymentMode'],
-            (string)$this->currentShopCode(),
+            $sessionShopCode ?? (string)$this->currentShopCode(),
             (string)$config['installationId']
         );
 
         try {
-            $h5 = null;
-            $qrKeys = (array)$config['qrKeys'];
-            if ($channel === 'h5' && $qrKeys !== [] && (string)$config['qrCurrentKeyVersion'] !== '') {
-                $cipher = new TokenCipher($qrKeys, (string)$config['qrCurrentKeyVersion']);
-                $h5 = new H5SessionService($pdo, new TableQrService($pdo, $cipher));
-            }
             (new LicenseGate($policy, $provider, $h5))->authorize(
                 $actionId,
                 $channel,
                 $scope,
-                trim((string)\Yii::$app->request->headers->get('X-H5-Session', ''))
+                $sessionToken
             );
             return true;
         } catch (\Throwable $e) {
-            $code = $e instanceof \app\services\license\LicenseFailure
-                ? $e->errorCode()
-                : 'E_LICENSE_GATE_INTERNAL';
-            \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
-            \Yii::$app->response->data = [
-                'success' => false,
-                'code' => 403,
-                'errorCode' => $code,
-                'messageKey' => 'errors.license.denied',
-                'message' => $e->getMessage(),
-            ];
-            return false;
+            return $this->licenseGateFailure($e);
         }
     }
 
@@ -99,6 +97,35 @@ trait LicenseGateTrait
                 return 'tablet';
             }
         }
+
+        // Before the QR-session roll-out these endpoints were anonymous H5 APIs.
+        // Once licensing is enforced they must not be misclassified as cashier
+        // traffic merely because no device credential is present.
+        $legacyH5Actions = [
+            'table-list', 'table-open', 'table-order-submit', 'table-order-detail',
+            'pos-order-pay', 'pos-order-pay-info', 'table-checkout',
+        ];
+        if (in_array($actionId, $legacyH5Actions, true)
+            && !$this->hasBoundDevice()
+            && !$this->hasValidToken()) {
+            return 'h5';
+        }
         return 'cashier';
+    }
+
+    private function licenseGateFailure(\Throwable $e): bool
+    {
+        $code = $e instanceof \app\services\license\LicenseFailure
+            ? $e->errorCode()
+            : 'E_LICENSE_GATE_INTERNAL';
+        \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        \Yii::$app->response->data = [
+            'success' => false,
+            'code' => 403,
+            'errorCode' => $code,
+            'messageKey' => 'errors.license.denied',
+            'message' => $e->getMessage(),
+        ];
+        return false;
     }
 }

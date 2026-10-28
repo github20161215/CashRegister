@@ -17,7 +17,38 @@ final class H5SessionService
 
     public function open(string $qrToken, bool $scanOrderAllowed): array
     {
+        return $this->openResolved($this->preview($qrToken), $scanOrderAllowed);
+    }
+
+    /**
+     * Resolve the QR token without creating a session.
+     *
+     * This lets the caller evaluate the shop-scoped scan-order entitlement before
+     * issuing a session, and gives the landing page the table data it needs
+     * without exposing an enumerable table-list endpoint.
+     */
+    public function preview(string $qrToken): array
+    {
         $qr = $this->tableQr->resolve($qrToken);
+        $st = $this->pdo->prepare(
+            'SELECT Id, TableNo, Area, People, Status, OrderId
+               FROM tbl_tables WHERE Id=:table AND shop_code=:shop LIMIT 1'
+        );
+        $st->execute([
+            ':table' => (int)$qr['table_id'],
+            ':shop' => (string)$qr['shop_code'],
+        ]);
+        $table = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$table) {
+            throw new LicenseFailure('E_TABLE_QR_STALE', 'Table QR points to a missing table');
+        }
+        return ['qr' => $qr, 'table' => $table];
+    }
+
+    public function openResolved(array $resolved, bool $scanOrderAllowed): array
+    {
+        $qr = (array)$resolved['qr'];
+        $table = (array)$resolved['table'];
         $sessionToken = bin2hex(random_bytes(32));
         $now = date('Y-m-d H:i:s');
         $expires = date('Y-m-d H:i:s', time() + $this->ttlSeconds);
@@ -43,6 +74,14 @@ final class H5SessionService
             'scanOrderAllowed' => $scanOrderAllowed,
             'shopCode' => (string)$qr['shop_code'],
             'tableId' => (int)$qr['table_id'],
+            'table' => [
+                'id' => (int)$table['Id'],
+                'tableNo' => (string)$table['TableNo'],
+                'area' => (string)$table['Area'],
+                'people' => (int)$table['People'],
+                'status' => (string)$table['Status'],
+                'orderId' => (int)$table['OrderId'],
+            ],
         ];
     }
 
@@ -71,7 +110,12 @@ final class H5SessionService
     {
         $session = $this->authenticate($sessionToken);
         $st = $this->pdo->prepare(
-            'SELECT OrderId FROM tbl_tables WHERE Id=:table AND shop_code=:shop AND OrderId>0 LIMIT 1'
+            "SELECT t.OrderId
+               FROM tbl_tables t
+               JOIN tbl_orders o ON o.Id=t.OrderId AND o.shop_code=t.shop_code
+              WHERE t.Id=:table AND t.shop_code=:shop
+                AND t.OrderId>0 AND o.Status='进行中'
+              LIMIT 1"
         );
         $st->execute([':table' => (int)$session['table_id'], ':shop' => (string)$session['shop_code']]);
         $orderId = (int)($st->fetchColumn() ?: 0);

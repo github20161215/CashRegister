@@ -31,11 +31,11 @@
               <text v-if="st.tableArea" class="tag tag-orange ml9">{{ st.tableArea }}</text>
             </view>
           </view>
-          <text class="change" @click="showPick = true">换桌</text>
+          <text class="change">二维码绑定</text>
         </view>
         <view class="warnline">
           <text class="wi">⚠</text>
-          桌号来自二维码，如坐错桌请点「换桌」重新选择
+          桌号由二维码安全识别，如坐错桌请联系服务员
         </view>
       </view>
 
@@ -78,65 +78,44 @@
       </view>
     </view>
 
-    <!-- 换桌弹层 -->
-    <view v-if="showPick" class="mask" @click="showPick = false"></view>
-    <view v-if="showPick" class="sheet">
-      <view class="shline"></view>
-      <view class="shtitle">选择桌台</view>
-      <scroll-view scroll-y class="picklist">
-        <view class="pickgrid">
-          <view
-            v-for="t in pickables"
-            :key="t.id"
-            class="picktb"
-            :class="{ on: Number(t.id) === st.tableId, used: t.state === 'dining' }"
-            @click="pickTable(t)"
-          >
-            <view class="pickno">{{ t.tableNo }}</view>
-            <view class="pickmeta">{{ t.area }} · {{ t.people }}人{{ t.state === 'dining' ? ' · 续点' : '' }}</view>
-          </view>
-        </view>
-        <view v-if="!pickables.length" class="dim" style="padding: 20px; text-align: center;">暂无可用桌台</view>
-      </scroll-view>
-    </view>
   </view>
 </template>
 
 <script>
 import { useOrderStore } from '@/store/index.js'
-import { table as tableApi, goods as goodsApi, imgUrl } from '@/api/index.js'
+import { imgUrl } from '@/api/index.js'
 
 export default {
   data() {
     return {
       starting: false,
-      showPick: false,
-      pickables: [],
       featured: [],
-      queryShopCode: '',
-      queryTableId: 0
+      qrToken: ''
     }
   },
   computed: {
     st() { return useOrderStore() }
   },
   onLoad(query) {
-    // 二维码约定：?shopCode=SH-1027&tableId=38 （或 tableNo）
-    this.queryShopCode = query.shopCode || ''
-    this.queryTableId = Number(query.tableId) || 0
+    // 二维码只允许携带不可枚举凭据；门店和桌台由后端解析。
+    this.qrToken = (query && query.qrToken) || ''
     if (query.people) this.st.tablePeople = Math.max(1, Number(query.people) || 2)
     this.boot()
   },
   methods: {
     async boot() {
-      try { await this.st.loadShop(this.queryShopCode) } catch (e) { /* 店铺信息失败不阻塞 */ }
+      const session = await this.st.initializeSession(this.qrToken)
+      if (!session.ok) {
+        uni.showModal({
+          title: '无法进入点餐',
+          content: session.message || '请重新扫描桌台二维码',
+          showCancel: false
+        })
+        return
+      }
+      try { await this.st.loadShop(this.st.shopCode) } catch (e) { /* 店铺信息失败不阻塞 */ }
       try { await this.st.loadMenu() } catch (e) { /* ignore */ }
       this.buildFeatured()
-      try {
-        await this.st.loadTable(this.queryTableId)
-        // 带的是桌号而非 id
-        if (!this.st.tableId && this.queryTableNo) { /* 已在 loadTable 兜底 */ }
-      } catch (e) { /* ignore */ }
       // 休息中 → 直接进 09 屏
       if (!this.st.isOpen) {
         uni.redirectTo({ url: '/pages/h5/closed/closed' })
@@ -158,29 +137,10 @@ export default {
       if (v < 1 || v > 30) return
       this.st.tablePeople = v
     },
-    async openPick() {
-      this.showPick = true
-      try {
-        const res = await tableApi.list()
-        const list = (res && res.success && res.data && res.data.list) || []
-        this.pickables = list.filter(t => t.state === 'idle' || t.state === 'dining')
-      } catch (e) {
-        this.pickables = []
-      }
-    },
-    pickTable(t) {
-      this.st.tableId = Number(t.id)
-      this.st.tableNo = String(t.tableNo)
-      this.st.tableArea = String(t.area)
-      this.st.tablePeople = Number(t.people) || this.st.tablePeople
-      this.st.tableState = String(t.state)
-      this.st.orderId = Number(t.orderId) || 0
-      this.showPick = false
-    },
     async startOrder() {
       if (this.starting) return
       if (!this.st.tableId) {
-        this.openPick()
+        uni.showToast({ title: '桌台会话无效，请重新扫码', icon: 'none' })
         return
       }
       this.starting = true

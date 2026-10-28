@@ -97,7 +97,8 @@ class TblgoodsController extends \yii\web\Controller
 			'shop-info', 'table-list', 'pos-menu', 'table-open', 'table-order-submit', 'table-order-detail',
 			'pos-order-pay-info', 'pos-pay-methods',
 			'h5-member-login', 'h5-member-sendcode', 'h5-claim-coupon', 'h5-promo-coupons', 'h5-order-status',
-			'h5-session-open', 'h5-table-detail', 'h5-order-recover', 'h5-order-submit',
+			'h5-session-open', 'h5-table-open', 'h5-table-detail', 'h5-order-recover',
+			'h5-order-submit', 'h5-order-pay',
 			'kds-device-get', 'kds-device-save', 'kds-poll', 'kds-prep', 'kds-revert',
 			'kds-flag', 'kds-return-ack', 'kds-print', 'kds-goods-names',
 			// 资质图片上传（收银台设置页浏览器直传，不带自定义头；仅限内网 + 2MB 白名单放行）
@@ -181,7 +182,7 @@ class TblgoodsController extends \yii\web\Controller
 	{
 		$res = \Yii::$app->response;
 		$res->headers->set('Access-Control-Allow-Origin', '*');
-		$res->headers->set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Machine-Code, X-Kds-Token, X-Requested-With');
+		$res->headers->set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Machine-Code, X-Device-Code, X-Kds-Token, X-H5-Session, X-Requested-With');
 		$res->headers->set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
 
 		if (\Yii::$app->request->method === 'OPTIONS') {

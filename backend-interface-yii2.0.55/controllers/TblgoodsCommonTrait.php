@@ -4373,7 +4373,12 @@ trait TblgoodsCommonTrait
 	public function actionPosMenu()
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
-		$shopCode = $this->currentShopCode();
+		try {
+			$shopCode = $this->h5OptionalShopCode() ?? $this->currentShopCode();
+		} catch (\Throwable $e) {
+			return ['success' => false, 'code' => 403, 'errorCode' => 'E_H5_SESSION_INVALID',
+				'message' => '扫码会话已失效，请重新扫描桌台二维码'];
+		}
 		$rows = \Yii::$app->db->createCommand(
 			'SELECT id, name, category, spec, addons, price_mode, price, orig_price, stock_qty, sales, soldout, use_stock, alert_qty, tax_rate, tax_type, member_price, member_discount, promo_discount, image
 			   FROM tbl_products WHERE shop_code = :c ORDER BY category ASC, id ASC',

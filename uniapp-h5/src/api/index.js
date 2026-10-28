@@ -4,7 +4,7 @@
  */
 import { post, get, baseUrl, buildUrl, imgUrl } from './request'
 
-// 店铺信息（二维码里带 shopCode，顾客手机无机器码）
+// 店铺公开信息（会话解析出 shopCode 后读取；顾客手机无机器码）
 export const shop = {
   // {shopCode?} → {success, shopName, shopCode, businessHours, address, phone...}
   info(data = {}) {
@@ -12,19 +12,23 @@ export const shop = {
   }
 }
 
-// 桌台（复用收银端桌台接口）
+// 桌台：二维码换取 Session，后续门店/桌台/订单归属都由 Session 决定
 export const table = {
-  // → {success, data:{areas, list, summary}}
-  list() {
-    return post('r=tblgoods/table-list', {})
+  // {qrToken} → {success, data:{sessionToken, expiresAt, shopCode, tableId, table}}
+  sessionOpen(data) {
+    return post('r=tblgoods/h5-session-open', data)
   },
-  // 开台 {tableId, people} → {success, data:{orderId}}
+  // 新开当前二维码桌台；无需也不能上传 tableId
   open(data) {
-    return post('r=tblgoods/table-open', data)
+    return post('r=tblgoods/h5-table-open', data)
   },
-  // 桌台订单明细 {orderId} → {success, data:{order, items...}}
+  // 恢复当前桌已有进行中订单
+  recover() {
+    return post('r=tblgoods/h5-order-recover', {})
+  },
+  // 当前 Session 绑定的桌台订单明细
   orderDetail(data) {
-    return post('r=tblgoods/table-order-detail', data)
+    return post('r=tblgoods/h5-table-detail', data)
   }
 }
 
@@ -67,13 +71,9 @@ export const member = {
 
 // 支付
 export const pay = {
-  // 会员余额/到店收银统一收款 {orderId, method, amount, memberId?, memberName?, balanceUsed?}
+  // 当前扫码会话支付 {orderId, orderKey, method, amount, memberId?, balanceUsed?}
   orderPay(data) {
-    return post('r=tblgoods/pos-order-pay', data)
-  },
-  // 收款进度 {orderId}
-  orderPayInfo(data) {
-    return post('r=tblgoods/pos-order-pay-info', data)
+    return post('r=tblgoods/h5-order-pay', data)
   }
 }
 
@@ -83,7 +83,7 @@ export const order = {
   // {orderId, remark, items:[{productId, qty, spec, specItemIds[], addonItemIds[], skuId, isGift}]}
   // 规格 / 加料 / SKU 只上送 ID，金额一律由服务端重算（前端传的价不采信）
   submit(data) {
-    return post('r=tblgoods/table-order-submit', data)
+    return post('r=tblgoods/h5-order-submit', data)
   },
   // 订单状态汇总 {orderId} → {success, data:{orderNo,status,amount,items,pickupNo,tableStatus,payments...}}
   status(data) {

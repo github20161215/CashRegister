@@ -36,6 +36,12 @@ trait TblgoodsH5Trait
 		if (!preg_match('/^1[3-9]\d{9}$/', $phone)) {
 			return ['success' => false, 'message' => '请输入正确的手机号'];
 		}
+		try {
+			$shopCode = $this->h5RequiredShopCode();
+		} catch (\Throwable $e) {
+			return ['success' => false, 'code' => 403, 'errorCode' => 'E_H5_SESSION_REQUIRED',
+				'message' => '扫码会话已失效，请重新扫描桌台二维码'];
+		}
 
 		$db = \Yii::$app->db;
 		$now = date('Y-m-d H:i:s');
@@ -60,7 +66,7 @@ trait TblgoodsH5Trait
 			'phone'      => $phone,
 			'code'       => $code,
 			'scene'      => '会员点餐',
-			'shop_code'  => $this->currentShopCode(),
+			'shop_code'  => $shopCode,
 			'send_count' => 1,
 			'try_count'  => 0,
 			'ip'         => \Yii::$app->request->userIP,
@@ -94,6 +100,12 @@ trait TblgoodsH5Trait
 		if (!preg_match('/^1[3-9]\d{9}$/', $phone) || strlen($code) !== 6) {
 			return ['success' => false, 'message' => '请输入手机号和 6 位验证码'];
 		}
+		try {
+			$shopCode = $this->h5RequiredShopCode();
+		} catch (\Throwable $e) {
+			return ['success' => false, 'code' => 403, 'errorCode' => 'E_H5_SESSION_REQUIRED',
+				'message' => '扫码会话已失效，请重新扫描桌台二维码'];
+		}
 
 		$db = \Yii::$app->db;
 		$row = $db->createCommand(
@@ -117,7 +129,7 @@ trait TblgoodsH5Trait
 
 		// 按手机号明文匹配本店会员
 		$digits = $phone;
-		$shop = $this->currentShopCode();
+		$shop = $shopCode;
 		$m = $db->createCommand(
 			'SELECT id, card_no, name, phone, level, balance, gift_balance, points, status
 			   FROM tbl_members WHERE shop_code = :c AND phone = :p LIMIT 1',
@@ -160,11 +172,18 @@ trait TblgoodsH5Trait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$orderId = (int)($data['orderId'] ?? 0);
-		if ($orderId <= 0) {
-			return ['success' => false, 'message' => '缺少 orderId'];
+		try {
+			$session = $this->h5SessionService()->authenticate($this->h5Token());
+			if ($orderId <= 0 || $orderId !== (int)$session['order_id']) {
+				return ['success' => false, 'code' => 403, 'errorCode' => 'E_H5_ORDER_SCOPE',
+					'message' => '订单不属于当前扫码会话'];
+			}
+			$shopCode = (string)$session['shop_code'];
+		} catch (\Throwable $e) {
+			return ['success' => false, 'code' => 403, 'errorCode' => 'E_H5_SESSION_REQUIRED',
+				'message' => '扫码会话已失效，请重新扫描桌台二维码'];
 		}
 		$db = \Yii::$app->db;
-		$shopCode = $this->currentShopCode();
 
 		$order = $db->createCommand(
 			'SELECT * FROM tbl_orders WHERE Id = :i AND shop_code = :c LIMIT 1',
@@ -263,7 +282,12 @@ trait TblgoodsH5Trait
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
-		$shop = $this->currentShopCode();
+		try {
+			$shop = $this->h5RequiredShopCode();
+		} catch (\Throwable $e) {
+			return ['success' => false, 'code' => 403, 'errorCode' => 'E_H5_SESSION_REQUIRED',
+				'message' => '扫码会话已失效，请重新扫描桌台二维码'];
+		}
 		$today = date('Y-m-d');
 		$db = \Yii::$app->db;
 
@@ -325,7 +349,12 @@ trait TblgoodsH5Trait
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
-		$shop = $this->currentShopCode();
+		try {
+			$shop = $this->h5RequiredShopCode();
+		} catch (\Throwable $e) {
+			return ['success' => false, 'code' => 403, 'errorCode' => 'E_H5_SESSION_REQUIRED',
+				'message' => '扫码会话已失效，请重新扫描桌台二维码'];
+		}
 		$phone = preg_replace('/\D/', '', (string)($data['phone'] ?? ''));
 		$promoId = (int)($data['promoId'] ?? 0);
 		if (!preg_match('/^1[3-9]\d{9}$/', $phone)) return ['success' => false, 'message' => '请先登录会员'];
