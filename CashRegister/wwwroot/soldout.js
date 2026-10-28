@@ -23,6 +23,7 @@
 
     function $(id) { return document.getElementById(id); }
     function esc(s) { return App.escapeHtml(String(s == null ? '' : s)); }
+    function T(key, params, fallback) { return App.t(key, params, fallback); }
     function qtyTxt(n) {
         n = Number(n) || 0;
         return (n % 1 === 0) ? String(n) : n.toFixed(1);
@@ -40,10 +41,11 @@
 
     function onData(d, fromToggle) {
         if (!d || !d.success) {
-            $('productGrid').innerHTML = '<div class="empty-tip">加载失败：' + esc(d && d.message) + '</div>';
+            $('productGrid').innerHTML = '<div class="empty-tip">' +
+                esc((d && d.message) || T('cashier.soldout.loadFailed', null, '加载失败')) + '</div>';
             return;
         }
-        if (fromToggle) App.toast(d.message || '已更新', 'success');
+        if (fromToggle) App.toast(d.message || T('cashier.combo.updated', null, '已更新'), 'success');
         var r = d.data || {};
         state.list = r.list || [];
         state.summary = r.summary || {};
@@ -55,8 +57,11 @@
 
     function renderSummary() {
         var s = state.summary;
-        $('subInfo').innerHTML = '已沽清 <b>' + (s.soldout || 0) + '</b> 项 · 剩余不足 ' + LOW_QTY +
-            ' 份 <b class="num-red">' + (s.low || 0) + '</b> 项';
+        $('subInfo').textContent = T('cashier.soldout.summary', {
+            soldout: s.soldout || 0,
+            threshold: LOW_QTY,
+            low: s.low || 0
+        }, '已沽清 ' + (s.soldout || 0) + ' 项 · 剩余不足 ' + LOW_QTY + ' 份 ' + (s.low || 0) + ' 项');
     }
 
     // ===================== 分类 tabs =====================
@@ -64,7 +69,9 @@
         var tabs = [{ name: '全部', count: state.list.length }].concat(state.categories);
         $('categoryTabs').innerHTML = tabs.map(function (c) {
             return '<button class="cat-tab' + (state.cat === c.name ? ' active' : '') +
-                '" data-cat="' + esc(c.name) + '">' + esc(c.name) + ' <b>' + c.count + '</b></button>';
+                '" data-cat="' + esc(c.name) + '">' +
+                esc(c.name === '全部' ? T('cashier.soldout.all', null, '全部') : c.name) +
+                ' <b>' + c.count + '</b></button>';
         }).join('');
         Array.prototype.forEach.call($('categoryTabs').querySelectorAll('.cat-tab'), function (tab) {
             tab.onclick = function () {
@@ -85,16 +92,24 @@
             return true;
         });
         if (!filtered.length) {
-            grid.innerHTML = '<div class="empty-tip" style="grid-column:1/-1;padding:60px 0;">暂无菜品</div>';
+            grid.innerHTML = '<div class="empty-tip" style="grid-column:1/-1;padding:60px 0;">' +
+                T('cashier.soldout.noDishes', null, '暂无菜品') + '</div>';
             return;
         }
         grid.innerHTML = filtered.map(function (p) {
             var soldout = !!p.soldout;
             var low = !soldout && (Number(p.stockQty) || 0) <= LOW_QTY;
-            var badge = soldout ? '<span class="status-tag soldout">已沽清</span>'
-                : low ? '<span class="status-tag low">即将售罄</span>'
-                : '<span class="status-tag onsale">在售</span>';
-            var meta = p.category + (soldout ? ' · 已沽清' : ' · 剩余 ' + qtyTxt(p.stockQty) + ' 份');
+            var badge = soldout
+                ? '<span class="status-tag soldout">' + T('cashier.soldout.statusSoldout', null, '已沽清') + '</span>'
+                : low
+                    ? '<span class="status-tag low">' + T('cashier.soldout.statusLow', null, '即将售罄') + '</span>'
+                    : '<span class="status-tag onsale">' + T('cashier.soldout.statusOnSale', null, '在售') + '</span>';
+            var meta = soldout
+                ? p.category + ' · ' + T('cashier.soldout.statusSoldout', null, '已沽清')
+                : T('cashier.soldout.metaRemaining', {
+                    category: p.category,
+                    qty: qtyTxt(p.stockQty)
+                }, p.category + ' · 剩余 ' + qtyTxt(p.stockQty) + ' 份');
             return '' +
                 '<div class="product-card' + (soldout ? ' soldout' : '') + '">' +
                     '<div class="product-name">' + esc(p.name) + '</div>' +
@@ -114,15 +129,17 @@
 
     window.restoreAll = function () {
         var n = state.summary.soldout || 0;
-        if (!n) { App.toast('当前没有已沽清的菜品', 'info'); return; }
-        if (!App.confirm('确定将全部 ' + n + ' 个已沽清菜品恢复在售吗？')) return;
+        if (!n) { App.toast(T('cashier.soldout.nothingSoldout', null, '当前没有已沽清的菜品'), 'info'); return; }
+        if (!App.confirm(T('cashier.soldout.restoreConfirm', { count: n },
+            '确定将全部 ' + n + ' 个已沽清菜品恢复在售吗？'))) return;
         App.post({ action: 'restoreAllSoldout', data: opData({}) });
     };
 
     window.soldoutAll = function () {
         var n = (state.summary.total || 0) - (state.summary.soldout || 0);
-        if (!n) { App.toast('所有菜品已是沽清状态', 'info'); return; }
-        if (!App.confirm('确定将全部 ' + n + ' 个在售菜品沽清吗？沽清后顾客无法下单这些菜品。')) return;
+        if (!n) { App.toast(T('cashier.soldout.allAlreadySoldout', null, '所有菜品已是沽清状态'), 'info'); return; }
+        if (!App.confirm(T('cashier.soldout.soldoutConfirm', { count: n },
+            '确定将全部 ' + n + ' 个在售菜品沽清吗？沽清后顾客无法下单这些菜品。'))) return;
         App.post({ action: 'soldoutAll', data: opData({}) });
     };
 
@@ -136,17 +153,28 @@
     window.closeQtyModal = function () { $('qtyMask').hidden = true; };
     function refreshQtyPreview() {
         var q = parseInt($('qtyInput').value, 10);
-        if (isNaN(q) || q < 0) { $('qtyPreview').textContent = '请输入不小于 0 的份数'; return; }
+        if (isNaN(q) || q < 0) {
+            $('qtyPreview').textContent = T('cashier.soldout.qtyInvalid', null, '请输入不小于 0 的份数');
+            return;
+        }
         var names = state.list.filter(function (p) { return !p.soldout && (Number(p.stockQty) || 0) <= q; })
             .map(function (p) { return p.name; });
         $('qtyPreview').innerHTML = names.length
-            ? '将沽清 <b>' + names.length + '</b> 项：' + esc(names.slice(0, 6).join('、')) + (names.length > 6 ? ' 等' : '')
-            : '没有剩余 ≤ ' + q + ' 份的在售菜品';
+            ? T('cashier.soldout.preview', {
+                count: names.length,
+                names: esc(names.slice(0, 6).join('、')) +
+                    (names.length > 6 ? T('cashier.soldout.previewMore', null, ' 等') : '')
+            }, '将沽清 ' + names.length + ' 项：' + esc(names.slice(0, 6).join('、')) +
+                (names.length > 6 ? ' 等' : ''))
+            : T('cashier.soldout.previewNone', { qty: q }, '没有剩余 ≤ ' + q + ' 份的在售菜品');
     }
     window.refreshQtyPreview = refreshQtyPreview;
     window.confirmQty = function () {
         var q = parseInt($('qtyInput').value, 10);
-        if (isNaN(q) || q < 0) { App.toast('请输入不小于 0 的份数', 'warn'); return; }
+        if (isNaN(q) || q < 0) {
+            App.toast(T('cashier.soldout.qtyInvalid', null, '请输入不小于 0 的份数'), 'warn');
+            return;
+        }
         App.post({ action: 'soldoutByQty', data: opData({ qty: q }) });
         $('qtyMask').hidden = true;
     };
