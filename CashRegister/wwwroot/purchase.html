@@ -3,20 +3,20 @@
 <head>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="common.css">
-    <title>进货管理</title>
+    <title data-i18n="cashier.purchase.title">进货管理</title>
     <link rel="stylesheet" href="purchase.css">
 </head>
 <body>
     <header class="topbar">
         <div class="topbar-left">
-            <button class="btn-back" onclick="App.back()">←</button>
-            <span class="page-title">进货管理</span>
-            <span class="sub-info" id="subInfo">新建进货单 · 经办人 —</span>
+            <button class="btn-back" onclick="App.back()" data-i18n-title="cashier.products.back">←</button>
+            <span class="page-title" data-i18n="cashier.purchase.title">进货管理</span>
+            <span class="sub-info" id="subInfo"></span>
         </div>
         <div class="top-actions">
-            <button class="btn-ghost" onclick="openRecords()">▤ 进货记录</button>
-            <button class="btn-ghost" onclick="saveDraft(false)">保存草稿</button>
-            <button class="btn-primary" onclick="stockin()">✓ 确认入库</button>
+            <button class="btn-ghost" onclick="openRecords()">▤ <span data-i18n="cashier.purchase.records">进货记录</span></button>
+            <button class="btn-ghost" onclick="saveDraft(false)" data-i18n="cashier.purchase.saveDraft">保存草稿</button>
+            <button class="btn-primary" onclick="stockin()">✓ <span data-i18n="cashier.purchase.stockin">确认入库</span></button>
         </div>
     </header>
 
@@ -24,50 +24,50 @@
         <!-- 左：选择进货商品 -->
         <section class="panel">
             <div class="panel-head">
-                <span class="panel-title">选择进货商品 <span class="mini-badge">仅显示已启用库存</span></span>
-                <input type="text" id="pSearch" placeholder="🔍 搜索名称 / 编号" oninput="renderPickList()">
+                <span class="panel-title"><span data-i18n="cashier.purchase.selectProducts">选择进货商品</span> <span class="mini-badge" data-i18n="cashier.purchase.enabledOnly">仅显示已启用库存</span></span>
+                <input type="text" id="pSearch" placeholder="🔍 搜索名称 / 编号" data-i18n-placeholder="cashier.purchase.search" oninput="renderPickList()">
             </div>
             <div class="pick-list" id="pickList"></div>
-            <div class="panel-tip">💡 没启用库存的菜不能进货（灰显不可选）。后期想管：商品管理 → 编辑该菜 → 打开「启用库存」，再回来就能进货。</div>
+            <div class="panel-tip">💡 <span data-i18n="cashier.purchase.panelTip">没启用库存的菜不能进货（灰显不可选）。后期想管：商品管理 → 编辑该菜 → 打开「启用库存」，再回来就能进货。</span></div>
         </section>
 
         <!-- 右：进货单 -->
         <section class="panel">
             <div class="panel-head">
-                <span class="panel-title">进货单</span>
+                <span class="panel-title" data-i18n="cashier.purchase.orderTitle">进货单</span>
             </div>
             <div class="order-meta">
                 <div class="meta-item">
-                    <label>供应商 <i>*</i></label>
+                    <label><span data-i18n="cashier.purchase.supplier">供应商</span> <i>*</i></label>
                     <select id="pSupplier"></select>
                 </div>
                 <div class="meta-item">
-                    <label>进货日期</label>
+                    <label data-i18n="cashier.purchase.purchaseDate">进货日期</label>
                     <input type="date" id="pDate">
                 </div>
             </div>
             <div class="meta-links">
-                <span class="action-link" onclick="goSuppliers('new')">＋ 新建供应商</span>
-                <span class="action-link" onclick="goSuppliers()">管理供应商</span>
+                <span class="action-link" onclick="goSuppliers('new')">＋ <span data-i18n="cashier.purchase.newSupplier">新建供应商</span></span>
+                <span class="action-link" onclick="goSuppliers()" data-i18n="cashier.purchase.manageSuppliers">管理供应商</span>
             </div>
 
             <div class="items-wrap">
                 <table class="items-table">
                     <thead>
-                        <tr><th>商品</th><th>进货数量</th><th>进货单价</th><th>小计</th><th></th></tr>
+                        <tr><th data-i18n="cashier.purchase.product">商品</th><th data-i18n="cashier.purchase.purchaseQty">进货数量</th><th data-i18n="cashier.purchase.purchasePrice">进货单价</th><th data-i18n="cashier.purchase.subtotal">小计</th><th></th></tr>
                     </thead>
                     <tbody id="itemsBody">
-                        <tr><td colspan="5" class="empty-tip">从左侧点「＋ 添加」选择进货商品</td></tr>
+                        <tr><td colspan="5" class="empty-tip" data-i18n="cashier.purchase.emptyItems">从左侧点「＋ 添加」选择进货商品</td></tr>
                     </tbody>
                 </table>
             </div>
 
-            <div class="order-sum" id="orderSum">0 种商品 · 共 0 件 · 合计 <b>¥0.00</b></div>
-            <div class="order-tip">确认入库后：库存数量立即增加，平均加权进价自动重算（加权平均法）</div>
+            <div class="order-sum" id="orderSum"></div>
+            <div class="order-tip" data-i18n="cashier.purchase.orderTip">确认入库后：库存数量立即增加，平均加权进价自动重算（加权平均法）</div>
 
             <div class="order-foot">
-                <button class="btn-ghost" onclick="saveDraft(false)">保存草稿</button>
-                <button class="btn-primary" onclick="stockin()">✓ 确认入库</button>
+                <button class="btn-ghost" onclick="saveDraft(false)" data-i18n="cashier.purchase.saveDraft">保存草稿</button>
+                <button class="btn-primary" onclick="stockin()">✓ <span data-i18n="cashier.purchase.stockin">确认入库</span></button>
             </div>
         </section>
     </main>
@@ -76,11 +76,11 @@
     <div class="modal-mask" id="recordsModal" hidden onclick="if(event.target===this)closeRecords()">
         <div class="modal modal-lg">
             <div class="modal-head">
-                <span class="modal-title">▤ 进货记录</span>
+                <span class="modal-title">▤ <span data-i18n="cashier.purchase.recordsTitle">进货记录</span></span>
                 <button class="modal-close" onclick="closeRecords()">⊘</button>
             </div>
             <div class="rec-list" id="recList">
-                <div class="empty-tip">加载中…</div>
+                <div class="empty-tip" data-i18n="cashier.purchase.loading">加载中…</div>
             </div>
             <div class="pager" id="recPager" hidden>
                 <button class="pg-btn" id="recPrev" onclick="recPage(-1)">‹</button>
