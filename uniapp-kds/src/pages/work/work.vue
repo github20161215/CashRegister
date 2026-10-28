@@ -3,21 +3,21 @@
     <!-- 顶部栏 -->
     <view class="topbar">
       <view class="tb-left">
-        <view class="tb-logo">🖥 立收富 KDS</view>
+        <view class="tb-logo">🖥 {{ $t('kds.work.brand') }}</view>
         <view class="tb-tabs">
           <view class="tb-tab" v-for="t in visibleTabs" :key="t.key"
             :class="{ on: tab === t.key }" @click="switchTab(t.key)">
-            <text>{{ t.name }}</text>
+            <text>{{ $t('kds.work.' + t.nameKey) }}</text>
             <text class="tb-badge" :class="{ on: tab === t.key }">{{ counts[t.countKey] || 0 }}</text>
           </view>
         </view>
       </view>
       <view class="tb-right">
-        <text class="tb-conn" :class="{ ok: connected }">● {{ connected ? '主收银已连接' : '连接断开' }}</text>
+        <text class="tb-conn" :class="{ ok: connected }">● {{ connected ? $t('kds.work.connectedToCashier') : $t('kds.work.connectionLost') }}</text>
         <text class="tb-dev">{{ deviceName }}</text>
         <text class="tb-clock">{{ clock }}</text>
         <text class="tb-gear" @click="goSettings">⚙</text>
-        <text class="tb-exit" @click="logout">⏻ 退出</text>
+        <text class="tb-exit" @click="logout">⏻ {{ $t('kds.work.exit') }}</text>
       </view>
     </view>
 
@@ -25,32 +25,32 @@
     <view class="filterbar">
       <view class="search-wrap">
         <text class="s-ico">🔍</text>
-        <input class="s-input" v-model="keyword" placeholder="搜索菜品 / 桌台" placeholder-class="ph" />
+        <input class="s-input" v-model="keyword" :placeholder="$t('kds.work.searchPlaceholder')" placeholder-class="ph" />
       </view>
       <view class="chips">
         <view class="chip" :class="{ on: filter === 'all' }" @click="filter = 'all'">
-          <text>全部 {{ filteredByTab.length }}</text>
+          <text>{{ $t('kds.work.all') }} {{ filteredByTab.length }}</text>
         </view>
         <view class="chip" :class="{ on: filter === 'call' }" @click="filter = 'call'">
-          <text>等叫 {{ counts.call || 0 }}</text>
+          <text>{{ $t('kds.work.call') }} {{ counts.call || 0 }}</text>
         </view>
         <view class="chip" :class="{ on: filter === 'cook' }" @click="filter = 'cook'">
-          <text>起菜 {{ counts.cookFlag || 0 }}</text>
+          <text>{{ $t('kds.work.start') }} {{ counts.cookFlag || 0 }}</text>
         </view>
         <view class="chip" :class="{ on: filter === 'rush' }" @click="filter = 'rush'">
-          <text>催菜 {{ counts.rush || 0 }}</text>
+          <text>{{ $t('kds.work.rush') }} {{ counts.rush || 0 }}</text>
         </view>
         <view class="chip" :class="{ on: filter === 'pack' }" @click="filter = 'pack'">
-          <text>打包 {{ counts.pack || 0 }}</text>
+          <text>{{ $t('kds.work.pack') }} {{ counts.pack || 0 }}</text>
         </view>
       </view>
       <view class="bulk-print" v-if="tab !== 'done' && filteredCards.length"
         :class="{ busy: printing }" @click="printBatch">
         <text class="bp-ico">🖨</text>
-        <text>{{ printing ? '打印中…' : '批量补打(' + filteredCards.length + ')' }}</text>
+        <text>{{ printing ? $t('kds.work.printing') : $t('kds.work.batchPrintCount', { count: filteredCards.length }) }}</text>
       </view>
       <view class="sort-wrap" @click="toggleSort">
-        <text>{{ sortBy === 'time' ? '排序 下单时间' : '排序 按桌台' }} ↓</text>
+        <text>{{ sortBy === 'time' ? $t('kds.work.sortByTime') : $t('kds.work.sortByTable') }} ↓</text>
       </view>
     </view>
 
@@ -58,8 +58,8 @@
     <view class="filter-notice" v-if="filter !== 'all'">
       <view class="fn-ico">🔔</view>
       <view class="fn-main">
-        <view class="fn-title">已筛选：{{ filterName }}</view>
-        <view class="fn-sub">仅显示 {{ filteredCards.length }} 个{{ filterName }}菜品，点「全部」取消筛选</view>
+        <view class="fn-title">{{ $t('kds.work.filteredTitle', { filter: filterName }) }}</view>
+        <view class="fn-sub">{{ $t('kds.work.filteredSummary', { count: filteredCards.length, filter: filterName }) }}</view>
       </view>
     </view>
 
@@ -75,7 +75,7 @@
           </view>
           <view class="cd-mid">
             <text class="cd-table">{{ c.tableNo || '—' }}</text>
-            <text class="cd-type">{{ c.orderType }}</text>
+            <text class="cd-type">{{ orderTypeLabel(c.orderType) }}</text>
             <text class="cd-wait" :class="c.level" v-if="c.isDone">{{ c.doneText }}</text>
             <text class="cd-wait" :class="c.level" v-else>{{ c.waitText }}</text>
           </view>
@@ -87,29 +87,29 @@
           <view class="cd-tags" v-if="c.tags.length">
             <text class="cd-tag" v-for="(tg, i) in c.tags" :key="i">{{ tg }}</text>
           </view>
-          <view class="cd-note" v-if="c.note">备注：{{ c.note }}</view>
+          <view class="cd-note" v-if="c.note">{{ $t('kds.work.notePrefix') }}{{ c.note }}</view>
           <!-- 底栏：整块与划菜隔离，点这里不会触发划菜 -->
           <view class="cd-bottom" @click.stop>
             <view class="cd-flags">
-              <text class="flag call" v-if="c.callFlag">等叫</text>
-              <text class="flag cook" v-if="c.cookFlag">起菜</text>
-              <text class="flag rush" v-if="c.rushFlag">催菜</text>
-              <text class="flag pack" v-if="c.packed">打包</text>
-              <text class="flag ret" v-if="c.returned">已退 {{ c.returnQty }}</text>
-              <text class="flag printed" v-if="isPrinted(c)">已打印</text>
+              <text class="flag call" v-if="c.callFlag">{{ $t('kds.work.call') }}</text>
+              <text class="flag cook" v-if="c.cookFlag">{{ $t('kds.work.start') }}</text>
+              <text class="flag rush" v-if="c.rushFlag">{{ $t('kds.work.rush') }}</text>
+              <text class="flag pack" v-if="c.packed">{{ $t('kds.work.pack') }}</text>
+              <text class="flag ret" v-if="c.returned">{{ $t('kds.work.returnedQty', { count: c.returnQty }) }}</text>
+              <text class="flag printed" v-if="isPrinted(c)">{{ $t('kds.work.printed') }}</text>
             </view>
             <view class="cd-actions">
-              <text class="cd-print" v-if="!c.isDone" @click.stop="printCard(c)">🖨 打印</text>
-              <text class="cd-detail" @click.stop="openDetail(c)">详情 ›</text>
-              <text class="cd-batch" v-if="!c.isDone && batchMode !== 'none' && c.qty > 1" @click.stop="openBatch(c)">改数量</text>
-              <text class="cd-restore" v-if="c.isDone" @click.stop="restoreCard(c)">恢复</text>
+              <text class="cd-print" v-if="!c.isDone" @click.stop="printCard(c)">🖨 {{ $t('kds.work.print') }}</text>
+              <text class="cd-detail" @click.stop="openDetail(c)">{{ $t('kds.work.detail') }} ›</text>
+              <text class="cd-batch" v-if="!c.isDone && batchMode !== 'none' && c.qty > 1" @click.stop="openBatch(c)">{{ $t('kds.work.changeQty') }}</text>
+              <text class="cd-restore" v-if="c.isDone" @click.stop="restoreCard(c)">{{ $t('kds.work.restore') }}</text>
             </view>
           </view>
         </view>
       </view>
       <view class="empty" v-if="!shownCards.length">
         <view class="empty-ico">🍽</view>
-        <view class="empty-text">{{ tab === 'done' ? '暂无已完成记录' : '暂无待处理菜品' }}</view>
+        <view class="empty-text">{{ tab === 'done' ? $t('kds.work.emptyDone') : $t('kds.work.emptyPending') }}</view>
       </view>
     </scroll-view>
 
@@ -117,44 +117,44 @@
     <view class="undo-toast" v-if="undoInfo">
       <view class="undo-ico">✓</view>
       <view class="undo-main">
-        <view class="undo-title">已划菜 {{ undoInfo.name }} ×{{ undoInfo.qty }} · 状态变为「{{ undoInfo.stateText }}」</view>
+        <view class="undo-title">{{ $t('kds.work.undoTitle', { name: undoInfo.name, qty: undoInfo.qty, state: undoInfo.stateText }) }}</view>
       </view>
-      <view class="undo-btn" @click="doUndo">↩ 撤销</view>
+      <view class="undo-btn" @click="doUndo">↩ {{ $t('kds.work.undo') }}</view>
     </view>
 
     <!-- 详情弹窗 -->
     <view class="kds-mask" v-if="detail" @click="detail = null">
       <view class="kds-modal" @click.stop>
-        <view class="kds-modal-title">📄 菜品详情 · {{ detail.name }}</view>
+        <view class="kds-modal-title">📄 {{ $t('kds.work.detailTitle', { name: detail.name }) }}</view>
         <view class="dt-stats">
-          <view class="dt-stat"><view class="ds-label">桌台</view><view class="ds-val">{{ detail.tableNo || '—' }}</view></view>
-          <view class="dt-stat"><view class="ds-label">下单时间</view><view class="ds-val">{{ detail.orderTimeText }}</view></view>
-          <view class="dt-stat"><view class="ds-label">已等待</view><view class="ds-val hl">{{ detail.waitMin }}:{{ waitSecText }}</view></view>
+          <view class="dt-stat"><view class="ds-label">{{ $t('kds.work.table') }}</view><view class="ds-val">{{ detail.tableNo || '—' }}</view></view>
+          <view class="dt-stat"><view class="ds-label">{{ $t('kds.work.orderTime') }}</view><view class="ds-val">{{ detail.orderTimeText }}</view></view>
+          <view class="dt-stat"><view class="ds-label">{{ $t('kds.work.waited') }}</view><view class="ds-val hl">{{ detail.waitMin }}:{{ waitSecText }}</view></view>
           <view class="dt-stat"><view class="ds-label">{{ tabName }}</view><view class="ds-val blue">×{{ detail.qty }}</view></view>
         </view>
-        <view class="dt-sec" v-if="detailSpecList.length"><view class="dt-label">规格</view>
+        <view class="dt-sec" v-if="detailSpecList.length"><view class="dt-label">{{ $t('kds.work.specification') }}</view>
           <view class="dt-tags"><text class="cd-tag on" v-for="(x, i) in detailSpecList" :key="i">{{ x }}</text></view>
         </view>
-        <view class="dt-sec" v-if="detailAddonList.length"><view class="dt-label">加料</view>
+        <view class="dt-sec" v-if="detailAddonList.length"><view class="dt-label">{{ $t('kds.work.addons') }}</view>
           <view class="dt-tags"><text class="cd-tag addon" v-for="(x, i) in detailAddonList" :key="i">{{ x }}</text></view>
         </view>
-        <view class="dt-sec" v-if="detailTasteList.length"><view class="dt-label">做法</view>
+        <view class="dt-sec" v-if="detailTasteList.length"><view class="dt-label">{{ $t('kds.work.preparation') }}</view>
           <view class="dt-tags"><text class="cd-tag on" v-for="(x, i) in detailTasteList" :key="i">{{ x }}</text></view>
         </view>
-        <view class="dt-sec" v-if="detail.itemNote"><view class="dt-label">单品备注</view>
+        <view class="dt-sec" v-if="detail.itemNote"><view class="dt-label">{{ $t('kds.work.itemNote') }}</view>
           <view class="dt-note">{{ detail.itemNote }}</view>
         </view>
-        <view class="dt-sec" v-if="detail.orderRemark"><view class="dt-label">整单备注</view>
+        <view class="dt-sec" v-if="detail.orderRemark"><view class="dt-label">{{ $t('kds.work.orderNote') }}</view>
           <view class="dt-note">{{ detail.orderRemark }}</view>
         </view>
         <view class="dt-tip" v-if="!detail.isDone">
           <text class="et-ico">ℹ️</text>
-          <text>本单状态：{{ tabName }}（共 ×{{ detail.qty }}）。点卡片主体划菜会先弹确认框，底部按钮可分别出单或划菜。</text>
+          <text>{{ $t('kds.work.itemStatusTip', { status: tabName, qty: detail.qty }) }}</text>
         </view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="detail = null">关闭</button>
-          <button class="kds-btn kds-btn-print" @click="printFromDetail">🖨 打印{{ tab === 'done' ? '' : stageCn }}单</button>
-          <button class="kds-btn kds-btn-primary" v-if="!detail.isDone" @click="prepFromDetail">✓ 划菜（全部 ×{{ detail.qty }}）</button>
+          <button class="kds-btn kds-btn-ghost" @click="detail = null">{{ $t('kds.work.close') }}</button>
+          <button class="kds-btn kds-btn-print" @click="printFromDetail">🖨 {{ tab === 'done' ? $t('kds.work.printTicket') : $t('kds.work.printStageTicket', { stage: stageCn }) }}</button>
+          <button class="kds-btn kds-btn-primary" v-if="!detail.isDone" @click="prepFromDetail">✓ {{ $t('kds.work.processAll', { qty: detail.qty }) }}</button>
         </view>
       </view>
     </view>
@@ -162,27 +162,27 @@
     <!-- 分批划菜弹窗 -->
     <view class="kds-mask" v-if="batch" @click="batch = null">
       <view class="kds-modal" @click.stop>
-        <view class="kds-modal-title">👆 分批划菜 · {{ batch.name }}</view>
+        <view class="kds-modal-title">👆 {{ $t('kds.work.batchTitle', { name: batch.name }) }}</view>
         <view class="bt-stats">
-          <view class="dt-stat"><view class="ds-label">桌台</view><view class="ds-val">{{ batch.tableNo || '—' }}</view></view>
-          <view class="dt-stat"><view class="ds-label">待划菜总量</view><view class="ds-val blue">×{{ batch.qty }}</view></view>
-          <view class="dt-stat"><view class="ds-label">本次划菜</view><view class="ds-val green">×{{ batchQty }}</view></view>
+          <view class="dt-stat"><view class="ds-label">{{ $t('kds.work.table') }}</view><view class="ds-val">{{ batch.tableNo || '—' }}</view></view>
+          <view class="dt-stat"><view class="ds-label">{{ $t('kds.work.batchPending') }}</view><view class="ds-val blue">×{{ batch.qty }}</view></view>
+          <view class="dt-stat"><view class="ds-label">{{ $t('kds.work.batchThisTime') }}</view><view class="ds-val green">×{{ batchQty }}</view></view>
         </view>
         <view class="bt-stepper">
           <view class="bt-step" @click="batchQty = Math.max(1, batchQty - 1)">−</view>
-          <view class="bt-num">{{ batchQty }}<text class="bt-unit">/ {{ batch.qty }} 份</text></view>
+          <view class="bt-num">{{ batchQty }}<text class="bt-unit">{{ $t('kds.work.portionOf', { count: batch.qty }) }}</text></view>
           <view class="bt-step" @click="batchQty = Math.min(batch.qty, batchQty + 1)">+</view>
         </view>
         <view class="bt-quick">
-          <text class="bt-q" v-for="n in batch.qty" :key="n" :class="{ on: batchQty === n }" @click="batchQty = n">×{{ n }}{{ n === batch.qty ? ' 全部' : '' }}</text>
+          <text class="bt-q" v-for="n in batch.qty" :key="n" :class="{ on: batchQty === n }" @click="batchQty = n">×{{ n }}{{ n === batch.qty ? ' ' + $t('kds.work.all') : '' }}</text>
         </view>
         <view class="dt-tip">
           <text class="et-ico">⚠️</text>
-          <text>由点卡片下方区域触发，划 {{ batchQty }} 份后，卡片{{ batchQty >= batch.qty ? '划入下一环节' : '仍留在' + tabName + '页，数量变为 ×' + (batch.qty - batchQty) }}。</text>
+          <text>{{ batchQty >= batch.qty ? $t('kds.work.batchTipAdvance', { qty: batchQty }) : $t('kds.work.batchTipStay', { qty: batchQty, tab: tabName, remaining: batch.qty - batchQty }) }}</text>
         </view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="batch = null">取消</button>
-          <button class="kds-btn kds-btn-primary" @click="doBatchPrep">✓ 确认划菜 {{ batchQty }} 份</button>
+          <button class="kds-btn kds-btn-ghost" @click="batch = null">{{ $t('kds.work.cancel') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="doBatchPrep">✓ {{ $t('kds.work.confirmBatch', { qty: batchQty }) }}</button>
         </view>
       </view>
     </view>
@@ -190,33 +190,33 @@
     <!-- 退菜通知弹窗 -->
     <view class="kds-mask" v-if="returnAlert" @click="ackReturn('later')">
       <view class="kds-modal ret-modal" @click.stop>
-        <view class="ret-title">⚠️ 退菜通知</view>
-        <view class="ret-warn">收银端刚刚操作了退菜，请<text class="strong">停止制作</text>以下菜品。若已在制作中，请联系前台确认。</view>
+        <view class="ret-title">⚠️ {{ $t('kds.work.returnNotice') }}</view>
+        <view class="ret-warn">{{ $t('kds.work.returnWarningBefore') }}<text class="strong">{{ $t('kds.work.stopMaking') }}</text>{{ $t('kds.work.returnWarningAfter') }}</view>
         <view class="ret-card">
           <view class="ret-row-head">
-            <text>桌台 {{ returnAlert.tableNo }} · 单号 {{ returnAlert.orderNo }}</text>
-            <text>退菜时间 {{ returnAlert.timeText }}</text>
+            <text>{{ $t('kds.work.returnOrder', { table: returnAlert.tableNo, orderNo: returnAlert.orderNo }) }}</text>
+            <text>{{ $t('kds.work.returnTime', { time: returnAlert.timeText }) }}</text>
           </view>
           <view class="ret-item" v-for="(r, i) in returnAlert.items" :key="i">
             <view class="ri-main">
               <view class="ri-name">{{ r.name }}</view>
-              <view class="ri-sub">{{ [r.spec, r.taste, r.addon].filter(Boolean).join(' · ') || '无规格做法' }}</view>
+              <view class="ri-sub">{{ [r.spec, r.taste, r.addon].filter(Boolean).join(' · ') || $t('kds.work.noSpecTaste') }}</view>
             </view>
             <text class="ri-qty">×{{ r.returnQty }}</text>
           </view>
         </view>
         <view class="ret-meta">
-          <view class="rm-cell"><view class="ds-label">退菜人</view><view class="ds-val">收银员</view></view>
-          <view class="rm-cell"><view class="ds-label">退菜原因</view><view class="ds-val">—</view></view>
-          <view class="rm-cell"><view class="ds-label">操作端</view><view class="ds-val">立收富收银</view></view>
+          <view class="rm-cell"><view class="ds-label">{{ $t('kds.work.returnedBy') }}</view><view class="ds-val">{{ $t('kds.work.cashierStaff') }}</view></view>
+          <view class="rm-cell"><view class="ds-label">{{ $t('kds.work.returnReason') }}</view><view class="ds-val">—</view></view>
+          <view class="rm-cell"><view class="ds-label">{{ $t('kds.work.operationDevice') }}</view><view class="ds-val">{{ $t('kds.work.cashierSystem') }}</view></view>
         </view>
         <view class="dt-tip blue">
           <text class="et-ico">ℹ️</text>
-          <text>本弹窗由「基础设置 → 退菜通知」开关控制。关闭后，收银或点餐宝退菜时 KDS 不再弹窗提示。</text>
+          <text>{{ $t('kds.work.returnSettingHelp') }}</text>
         </view>
         <view class="kds-modal-foot">
-          <button class="kds-btn kds-btn-ghost" @click="ackReturn('later')">稍后处理</button>
-          <button class="kds-btn kds-btn-danger" @click="ackReturn('ack')">✓ 已知悉，停止制作</button>
+          <button class="kds-btn kds-btn-ghost" @click="ackReturn('later')">{{ $t('kds.work.later') }}</button>
+          <button class="kds-btn kds-btn-danger" @click="ackReturn('ack')">✓ {{ $t('kds.work.stopConfirmed') }}</button>
         </view>
       </view>
     </view>
@@ -228,12 +228,12 @@ import api from '@/utils/api.js'
 import storage from '@/utils/storage.js'
 
 const TAB_DEFS = [
-  { key: 'prep', name: '待配菜', countKey: 'prep', stage: 'prep', state: 'pending_prep', stageName: '已配菜', revertTo: 'pending_prep' },
-  { key: 'cook', name: '待制作', countKey: 'cook', stage: 'cook', state: 'pending_cook', stageName: '已制作', revertTo: 'pending_cook' },
-  { key: 'serve', name: '待传菜', countKey: 'serve', stage: 'serve', state: 'pending_serve', stageName: '已传菜', revertTo: 'pending_serve' },
-  { key: 'done', name: '已完成', countKey: 'done', stage: '', state: 'done', stageName: '已完成', revertTo: '' }
+  { key: 'prep', nameKey: 'tabPrep', countKey: 'prep', stage: 'prep', state: 'pending_prep', stageNameKey: 'completedPrep', revertTo: 'pending_prep' },
+  { key: 'cook', nameKey: 'tabCook', countKey: 'cook', stage: 'cook', state: 'pending_cook', stageNameKey: 'completedCook', revertTo: 'pending_cook' },
+  { key: 'serve', nameKey: 'tabServe', countKey: 'serve', stage: 'serve', state: 'pending_serve', stageNameKey: 'completedServe', revertTo: 'pending_serve' },
+  { key: 'done', nameKey: 'tabDone', countKey: 'done', stage: '', state: 'done', stageNameKey: 'completed', revertTo: '' }
 ]
-const STAGE_CN = { prep: '配菜', cook: '制作', serve: '传菜' }
+const STAGE_KEYS = { prep: 'stagePrep', cook: 'stageCook', serve: 'stageServe' }
 
 /** 后端规格/加料/做法统一按「·」拼接下发，这里拆成独立标签（兼容旧数据的逗号、顿号） */
 function splitTags(s) {
@@ -277,17 +277,19 @@ export default {
     currentTabDef() {
       return TAB_DEFS.find((t) => t.key === this.tab) || TAB_DEFS[0]
     },
-    tabName() { return this.currentTabDef.name },
+    tabName() { return this.$t('kds.work.' + this.currentTabDef.nameKey) },
     batchMode() {
       const confKey = this.tab + 'Conf'
       const conf = (this.device && this.device[confKey]) || {}
       return conf.batch || 'none'
     },
     batchText() {
-      return { none: '不使用分批划菜', occasional: '偶尔使用分批划菜', frequent: '频繁使用分批划菜' }[this.batchMode] || '不使用分批划菜'
+      const keys = { none: 'batchNone', occasional: 'batchOccasional', frequent: 'batchFrequent' }
+      return this.$t('kds.settings.' + (keys[this.batchMode] || keys.none))
     },
     filterName() {
-      return { all: '全部', call: '等叫', cook: '起菜', rush: '催菜', pack: '打包' }[this.filter] || '全部'
+      const keys = { all: 'all', call: 'call', cook: 'start', rush: 'rush', pack: 'pack' }
+      return this.$t('kds.work.' + (keys[this.filter] || keys.all))
     },
     // 详情弹窗的规格/加料/做法：后端按「·」拼接下发，拆成独立标签才看得清
     detailSpecList() { return splitTags(this.detail && this.detail.spec) },
@@ -394,7 +396,10 @@ export default {
       if (!t) return '00'
       return this.waitTextOf(t).split(':')[1] || '00'
     },
-    stageCn() { return STAGE_CN[this.currentTabDef.stage] || '' },
+    stageCn() {
+      const key = STAGE_KEYS[this.currentTabDef.stage]
+      return key ? this.$t('kds.work.' + key) : ''
+    },
     printConf() {
       return (this.device && this.device.printConf) || { auto: {}, printerId: 0, copies: 1, stallRoute: true }
     },
@@ -435,14 +440,23 @@ export default {
     switchTab(k) { this.tab = k; this.filter = 'all' },
     toggleSort() { this.sortBy = this.sortBy === 'time' ? 'table' : 'time' },
     goSettings() { uni.navigateTo({ url: '/pages/settings/settings' }) },
+    orderTypeLabel(value) {
+      const keys = {
+        堂食: 'orderTypeDineIn',
+        外带: 'orderTypeTakeaway',
+        线上: 'orderTypeOnline',
+        自取: 'orderTypePickup'
+      }
+      return keys[value] ? this.$t('kds.work.' + keys[value]) : value
+    },
     /** 退出登录：清登录态与设备缓存，回到登录页 */
     logout() {
       const self = this
       uni.showModal({
-        title: '退出登录',
-        content: '退出后本机需重新输入账号密码登录，确定退出吗？',
-        confirmText: '退出',
-        cancelText: '取消',
+        title: this.$t('kds.work.logoutTitle'),
+        content: this.$t('kds.work.logoutConfirm'),
+        confirmText: this.$t('kds.work.exit'),
+        cancelText: this.$t('kds.work.cancel'),
         success: (r) => {
           if (!r.confirm) return
           clearInterval(self.pollTimer)
@@ -475,10 +489,10 @@ export default {
       const t1 = (this.device && this.device.timeout1) || 10
       const t2 = (this.device && this.device.timeout2) || 20
       const w = t.waitMin
-      if (w >= t2) return '已超时 ' + (w - t1) + ' 分钟 · 二级'
-      if (w >= t1) return '已超时 ' + (w - t1) + ' 分钟'
+      if (w >= t2) return this.$t('kds.work.overdueSecond', { count: w - t1 })
+      if (w >= t1) return this.$t('kds.work.overdue', { count: w - t1 })
       const left = t1 - w
-      if (left <= 5) return '距超时 ' + left + ' 分钟'
+      if (left <= 5) return this.$t('kds.work.dueIn', { count: left })
       return ''
     },
     waitTextOf(t) {
@@ -489,7 +503,8 @@ export default {
     },
     doneStageText(t) {
       const last = t.lastStage || ''
-      return last ? (STAGE_CN[last] || '') + '完成' : '已完成'
+      const key = STAGE_KEYS[last]
+      return key ? this.$t('kds.work.' + key) : this.$t('kds.work.completed')
     },
     /** 下单时间：'2026-10-06 15:23:08' → '15:23:08'（今天）/ '10-06 15:23'（往日） */
     fmtOrderTime(s) {
@@ -500,7 +515,7 @@ export default {
       const now = new Date()
       const today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0')
       const hm = m[4] + ':' + m[5] + (m[6] ? ':' + m[6] : '')
-      if (m[1] + '-' + m[2] + '-' + m[3] === today) return '今天 ' + hm
+      if (m[1] + '-' + m[2] + '-' + m[3] === today) return this.$t('kds.work.todayAt', { time: hm })
       return m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5]
     },
     tagsOf(t) {
@@ -519,7 +534,7 @@ export default {
         if (old && this.seenIds !== old && this.voiceOn) {
           const oldSet = old ? old.split(',') : []
           const added = (res.tickets || []).filter((t) => oldSet.indexOf(String(t.id)) < 0)
-          if (added.length) this.speak('收到新订单，' + added.length + ' 道新菜品')
+          if (added.length) this.speak(this.$t('kds.work.voiceNewOrder', { count: added.length }))
         }
         // 退菜通知
         if (res.returns && res.returns.length && !this.returnAlert) {
@@ -531,7 +546,7 @@ export default {
               items: res.returns,
               ids: res.returns.map((r) => r.id)
             }
-            if (this.voiceOn) this.speak('注意，有菜品被退，请停止制作')
+            if (this.voiceOn) this.speak(this.$t('kds.work.voiceReturn'))
           }
         }
       } catch (e) {
@@ -544,7 +559,7 @@ export default {
         const synth = window.speechSynthesis
         if (!synth) return
         const u = new SpeechSynthesisUtterance(text)
-        u.lang = 'zh-CN'
+        u.lang = this.$i18n.locale || 'zh-CN'
         u.volume = ((this.device && this.device.voiceConf && this.device.voiceConf.volume) || 80) / 100
         synth.speak(u)
       } catch (e) { /* 忽略 */
@@ -558,16 +573,22 @@ export default {
      */
     onCardTap(c) {
       if (c.isDone) { this.openDetail(c); return }
-      if (c.returned) { uni.showToast({ title: '该菜品已退，无需划菜', icon: 'none' }); return }
+      if (c.returned) { uni.showToast({ title: this.$t('kds.work.returnedNoProcess'), icon: 'none' }); return }
       const self = this
       const stage = this.currentTabDef.stage
       const nextDef = this.nextTabOf(stage)
-      const nextName = nextDef ? nextDef.stageName : '已完成'
+      const nextName = nextDef ? this.$t('kds.work.' + nextDef.stageNameKey) : this.$t('kds.work.completed')
       uni.showModal({
-        title: '确认划菜',
-        content: `${c.name} ×${c.qty}\n桌台 ${c.tableNo || '—'} · ${this.tabName} → ${nextName}`,
-        confirmText: '确认划菜',
-        cancelText: '取消',
+        title: this.$t('kds.work.confirmPrepTitle'),
+        content: this.$t('kds.work.confirmPrepContent', {
+          name: c.name,
+          qty: c.qty,
+          table: c.tableNo || '—',
+          from: this.tabName,
+          to: nextName
+        }),
+        confirmText: this.$t('kds.work.confirmPrep'),
+        cancelText: this.$t('kds.work.cancel'),
         success: (r) => {
           if (r.confirm) self.doPrep(c.ids, c.qty, c)
         }
@@ -580,7 +601,11 @@ export default {
       try {
         await api.prep(stage, ids.map((id) => ({ id, qty: Math.max(1, Math.round(qty / ids.length)) })))
         const nextDef = this.nextTabOf(stage)
-        this.showUndo(card ? card.name : '', card ? card.qty : qty, nextDef ? nextDef.stageName : '已完成')
+        this.showUndo(
+          card ? card.name : '',
+          card ? card.qty : qty,
+          nextDef ? this.$t('kds.work.' + nextDef.stageNameKey) : this.$t('kds.work.completed')
+        )
         this.undoInfo.ids = ids.slice()
         this.detail = null
         // 自动打印：仅对该环节开启时触发（失败不影响划菜）
@@ -631,7 +656,11 @@ export default {
       try {
         await api.prep(stage, c.ids.map((id) => ({ id, qty: this.batchQty })))
         const nextDef = this.nextTabOf(stage)
-        this.showUndo(c.name, this.batchQty, nextDef ? nextDef.stageName : '已完成')
+        this.showUndo(
+          c.name,
+          this.batchQty,
+          nextDef ? this.$t('kds.work.' + nextDef.stageNameKey) : this.$t('kds.work.completed')
+        )
         this.undoInfo.ids = c.ids.slice()
         this.batch = null
         await this.poll()
@@ -644,13 +673,13 @@ export default {
       const items = [{ id: c.ids[0], name: c.name }]
       const self = this
       uni.showActionSheet({
-        itemList: chain.map((m) => '恢复为「待' + STAGE_CN[m] + '」'),
+        itemList: chain.map((m) => this.$t('kds.work.restoreTo', { stage: this.$t('kds.work.' + STAGE_KEYS[m]) })),
         success: async (res) => {
           const modeKey = chain[res.tapIndex]
           const to = 'pending_' + modeKey
           try {
             await api.revert(to, c.ids)
-            uni.showToast({ title: '已恢复', icon: 'none' })
+            uni.showToast({ title: this.$t('kds.work.restored'), icon: 'none' })
             await self.poll()
           } catch (e) { /* ignore */ }
         }
@@ -660,7 +689,7 @@ export default {
     // ==================== 打印 ====================
     /** 卡片下方快捷打印（打印该卡剩余未划数量） */
     printCard(c) {
-      if (c.returned) { uni.showToast({ title: '该菜品已退，无需打印', icon: 'none' }); return }
+      if (c.returned) { uni.showToast({ title: this.$t('kds.work.returnedNoPrint'), icon: 'none' }); return }
       this.doPrint(c.ids.map((id) => ({ id })), this.currentTabDef.stage || 'prep', false)
     },
     /** 详情弹窗打印 */
@@ -672,12 +701,18 @@ export default {
     /** 顶部批量补打（当前页签全部筛选结果） */
     async printBatch() {
       const rows = this.filteredCards.filter((t) => !t.returned)
-      if (!rows.length) { uni.showToast({ title: '当前没有可打印菜品', icon: 'none' }); return }
+      if (!rows.length) { uni.showToast({ title: this.$t('kds.work.noPrintable'), icon: 'none' }); return }
       const self = this
       uni.showModal({
-        title: '批量补打',
-        content: '将按当前筛选打印 ' + rows.length + ' 个菜品到「'
-          + ((self.printConf && self.printConf.printerId) ? '指定打印机' : '默认网络打印机') + '」，确认继续？',
+        title: this.$t('kds.work.batchReprintTitle'),
+        content: this.$t('kds.work.batchReprintConfirm', {
+          count: rows.length,
+          printer: (self.printConf && self.printConf.printerId)
+            ? this.$t('kds.work.selectedPrinter')
+            : this.$t('kds.work.defaultNetworkPrinter')
+        }),
+        confirmText: this.$t('kds.work.confirmPrep'),
+        cancelText: this.$t('kds.work.cancel'),
         success: (r) => {
           if (!r.confirm) return
           self.doPrint(rows.map((t) => ({ id: t.id })), self.currentTabDef.stage || 'prep', false)
@@ -703,17 +738,21 @@ export default {
         })
         const ok = res.success || 0
         const total = res.total || 0
-        const printer = (res.printer && res.printer.name) || '打印机'
+        const printer = (res.printer && res.printer.name) || this.$t('kds.work.printer')
         this.markPrinted(items)
         if (ok === total) {
-          uni.showToast({ title: ok + ' 张已发往 ' + printer, icon: 'none', duration: 2200 })
+          uni.showToast({ title: this.$t('kds.work.printSentTo', { count: ok, printer }), icon: 'none', duration: 2200 })
         } else {
           const fails = (res.results || []).filter((x) => !x.ok)
-          const msg = '成功 ' + ok + '/' + total + ' 张：' + fails.map((f) => f.stallName + '（' + (f.error || '失败') + '）').join('；')
+          const failures = fails.map((f) => this.$t('kds.work.printFailure', {
+            name: f.stallName,
+            error: f.error || this.$t('kds.work.failed')
+          })).join('; ')
+          const msg = this.$t('kds.work.printPartial', { ok, total, failures })
           uni.showToast({ title: msg, icon: 'none', duration: 3200 })
         }
       } catch (e) {
-        if (!silent) uni.showToast({ title: (e && e.message) || '打印失败', icon: 'none', duration: 2600 })
+        if (!silent) uni.showToast({ title: (e && e.message) || this.$t('kds.work.printFailed'), icon: 'none', duration: 2600 })
       } finally {
         this.printing = false
         if (this.detail) this.detail = null
