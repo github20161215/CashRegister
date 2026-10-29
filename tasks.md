@@ -8063,3 +8063,53 @@ KDS 剩余设置页和工作台未完成；老板端、点餐宝及 C#/打印票
 替换门店全部旧桌贴。旧 `shopCode/tableId` 桌贴不可继续用于新版顾客 H5。
 
 状态：**生产新版 H5 与 QR token 操作链路 PASS；待门店完成新桌贴更换。**
+
+### 92. 2026-10-29 修复收银端自动升级退出不重启
+
+现场反馈：点击“升级版本”后旧程序退出，但升级脚本没有覆盖文件，也没有重新启动；
+手动打开仍是旧版本。
+
+根因：
+
+- `upgrade.ps1` 在调用 `ZipFile.ExtractToDirectory()` 前先创建了目标临时目录，
+  该 API 在目标目录已存在时会抛异常。
+- Win10/Win11 自带 `tar.exe`，异常后可继续兜底，因此部分机器可能正常。
+- Win7 没有系统 `tar.exe`，旧脚本也没有其他解压兜底，最终在隐藏窗口中失败退出。
+- 旧流程失败后不会重新启动收银端，所以现场表现为“退出后没有反应，打开仍旧版”。
+
+修复内容：
+
+- 内置解压前不再预建目标目录；只有进入 tar 兜底时才创建临时目录。
+- 增加 Windows Shell 兼容解压兜底，覆盖 Win7。
+- 移除 PowerShell 2.0 不支持的 `-Raw`、`-File`、`-Directory` 和
+  `ConvertFrom-Json` 依赖。
+- 安装目录不可写时自动请求管理员权限。
+- 升级日志写入 `%LOCALAPPDATA%\CashRegister\Logs\upgrade-last.log`，
+  状态写入同目录 `upgrade-status.json`。
+- 任意失败都会尝试重新启动旧版，不再停在“程序已退出”状态。
+- 自动升级进程改为独立启动，宿主延迟 3 秒退出，避免父进程过早结束影响升级。
+
+版本与发布：
+
+- 新版本：`2026.10.29.2`。
+- Win10/Win11 增量包约 0.43～1.00 MB；Win7 增量包约 0.44～1.00 MB。
+- 支持 `2026.10.21.3`～`2026.10.29.1` 共 16 个基线、32 个增量包。
+- 完整包：
+  `https://cashregister.zs-sy.com/uploads/download/CashRegister-full-2026.10.29.2-win10.zip`
+  `https://cashregister.zs-sy.com/uploads/download/CashRegister-full-2026.10.29.2-win7.zip`
+
+验证：
+
+| 项目 | 结果 |
+|---|---|
+| C# net8/net6 双目标构建 | **0 errors** |
+| `2026.10.21.6 → 2026.10.29.2` 实升级 | PASS |
+| `2026.10.29.1 → 2026.10.29.2` 实升级 | PASS |
+| 升级后自动重启 | PASS |
+| `server.json` 保留 | PASS |
+| 损坏包失败自动恢复旧版 | PASS |
+| 32 个增量包 ZIP / patch.json / 新 upgrade.ps1 | 32/32 PASS |
+| 公网 update.json / size / MD5 | **16 variants，0 errors** |
+
+线上更新清单已切换到 `2026.10.29.2`：
+`https://cashregister.zs-sy.com/uploads/download/update.json`

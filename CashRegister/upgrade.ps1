@@ -8,13 +8,51 @@ param(
     [switch]$Force,
     [switch]$Silent,
     [switch]$ShortcutOnly,
-    [string]$TestDir = ""
+    [string]$TestDir = "",
+    [string]$LogPath = "",
+    [int]$OriginalPid = 0,
+    [switch]$Elevated
 )
 
 $ErrorActionPreference = "Stop"
 
+if ([string]::IsNullOrWhiteSpace($LogPath)) {
+    $logDir = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "CashRegister\Logs"
+    $LogPath = Join-Path $logDir "upgrade-last.log"
+}
+$logDir = Split-Path -Parent $LogPath
+if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+$statusPath = Join-Path $logDir "upgrade-status.json"
+
+function Write-UpgradeStatus($state, $message, $version = "") {
+    try {
+        $safeMessage = ([string]$message).Replace('\', '\\').Replace('"', '\"').Replace("`r", ' ').Replace("`n", ' ')
+        $json = '{"state":"' + [string]$state + '","message":"' + $safeMessage + '","version":"' + [string]$version + '","time":"' + (Get-Date -Format "yyyy-MM-dd HH:mm:ss") + '","log":"' + $LogPath.Replace('\', '\\').Replace('"', '\"') + '"}'
+        Set-Content -Path $statusPath -Value $json -Encoding UTF8
+    } catch {}
+}
+
 function Say($msg, $color = "Gray") {
     Write-Host $msg -ForegroundColor $color
+    try { Add-Content -Path $LogPath -Value ("[" + (Get-Date -Format "HH:mm:ss") + "] " + $msg) -Encoding UTF8 } catch {}
+}
+
+function Restart-OldApp {
+    if ($NoLaunch) { return }
+    $target = Join-Path $InstallDir "CashRegister.exe"
+    if (-not (Test-Path $target)) { return }
+
+    if ($OriginalPid -gt 0) {
+        $deadline = (Get-Date).AddSeconds(12)
+        while ((Get-Date) -lt $deadline) {
+            if (-not (Get-Process -Id $OriginalPid -ErrorAction SilentlyContinue)) { break }
+            Start-Sleep -Milliseconds 300
+        }
+    }
+    $running = @(Get-Process -Name "CashRegister" -ErrorAction SilentlyContinue)
+    if ($running.Count -eq 0) {
+        try { Start-Process -FilePath $target -WorkingDirectory $InstallDir | Out-Null } catch {}
+    }
 }
 
 # 建立/修复快捷方式：桌面 + 开始菜单。纯 zip 部署没有安装程序，靠这里补，
@@ -55,9 +93,49 @@ function Fail($msg) {
     Say ""
     Say "  [失败] $msg" "Red"
     Say ""
+    Write-UpgradeStatus "failed" $msg
+    Restart-OldApp
     if (-not $Silent) { Read-Host "  按回车键退出" }
     exit 1
 }
+
+function Test-DirectoryWritable($dir) {
+    $probe = Join-Path $dir (".cr-upgrade-write-" + [Guid]::NewGuid().ToString("N") + ".tmp")
+    try {
+        $stream = [IO.File]::Open($probe, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        $stream.WriteByte(0)
+        $stream.Dispose()
+        Remove-Item $probe -Force -ErrorAction SilentlyContinue
+        return $true
+    } catch {
+        Remove-Item $probe -Force -ErrorAction SilentlyContinue
+        return $false
+    }
+}
+
+function Read-Utf8Text($path) {
+    return [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)
+}
+
+function Get-JsonStringValue($json, $name) {
+    $m = [regex]::Match([string]$json, '"' + [regex]::Escape($name) + '"\s*:\s*"([^"]*)"')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return ""
+}
+
+trap {
+    $errorText = $_.Exception.Message
+    Say ""
+    Say "  [异常] $errorText" "Red"
+    Say ("  日志：" + $LogPath) "DarkGray"
+    Write-UpgradeStatus "failed" $errorText
+    Restart-OldApp
+    exit 1
+}
+
+Write-UpgradeStatus "checking" "开始升级"
+Say ("  日志    ：" + $LogPath) "DarkGray"
+Say ("  PowerShell：{0}" -f $PSVersionTable.PSVersion) "DarkGray"
 
 Say ""
 Say "  =========================================="
@@ -88,7 +166,8 @@ if ($ShortcutOnly) {
 
 # ---------- 2. 定位升级包 ----------
 if ([string]::IsNullOrWhiteSpace($ZipPath)) {
-    $cands = @(Get-ChildItem -Path $InstallDir -Filter "CashRegister-*.zip" -File -ErrorAction SilentlyContinue |
+    $cands = @(Get-ChildItem -Path $InstallDir -Filter "CashRegister-*.zip" -ErrorAction SilentlyContinue |
+               Where-Object { -not $_.PSIsContainer } |
                Sort-Object LastWriteTime -Descending)
     if ($cands.Count -eq 0) {
         Fail "没有找到升级包。请把 CashRegister-win10.zip 或 CashRegister-win7.zip 放到安装目录里，`n         或者直接把 zip 文件拖到「一键升级.bat」上。"
@@ -98,6 +177,27 @@ if ([string]::IsNullOrWhiteSpace($ZipPath)) {
 if (-not (Test-Path $ZipPath)) { Fail "升级包不存在：$ZipPath" }
 Say "  升级包  ：$ZipPath" "DarkGray"
 Say ("  包大小  ：{0:N1} MB" -f ((Get-Item $ZipPath).Length / 1MB)) "DarkGray"
+
+# ---------- 2.5 安装目录权限不足时自动提升 ----------
+if (-not $Elevated -and -not (Test-DirectoryWritable $InstallDir)) {
+    Say "  安装目录没有写权限，正在请求管理员权限..." "Yellow"
+    $scriptPath = $MyInvocation.MyCommand.Path
+    $elevatedArgs = '-NoProfile -ExecutionPolicy Bypass -File "' + $scriptPath + '"' +
+        ' -ZipPath "' + $ZipPath + '"' +
+        ' -InstallDir "' + $InstallDir + '"' +
+        ' -LogPath "' + $LogPath + '"' +
+        ' -OriginalPid ' + $OriginalPid +
+        ' -Elevated -Silent'
+    if ($Force) { $elevatedArgs += ' -Force' }
+    if ($NoLaunch) { $elevatedArgs += ' -NoLaunch' }
+    if ($TestDir -ne '') { $elevatedArgs += ' -TestDir "' + $TestDir + '"' }
+    try {
+        $p = Start-Process -FilePath "powershell.exe" -Verb RunAs -ArgumentList $elevatedArgs -Wait -PassThru
+        exit $p.ExitCode
+    } catch {
+        Fail ("无法获取安装目录写权限，升级未执行。`n         请右键以管理员身份运行收银程序后重试。`n         原因：" + $_.Exception.Message)
+    }
+}
 
 # ---------- 3. 停掉正在运行的程序 ----------
 $procs = @(Get-Process -Name "CashRegister" -ErrorAction SilentlyContinue)
@@ -127,7 +227,7 @@ if (-not (Test-Path $bakDir)) { New-Item -ItemType Directory -Path $bakDir | Out
 $ts = Get-Date -Format "yyyyMMdd-HHmmss"
 if (Test-Path $srv) {
     Copy-Item $srv (Join-Path $bakDir "server.json.$ts") -Force
-    $srvText = (Get-Content $srv -Raw).Trim()
+    $srvText = (Read-Utf8Text $srv).Trim()
     Say "  后端地址：$srvText（已备份）" "DarkGray"
 } else {
     $srvText = ""
@@ -137,7 +237,6 @@ if (Test-Path $srv) {
 # ---------- 5. 解压到临时目录 ----------
 $tmp = Join-Path $env:TEMP ("cr_upgrade_" + $ts)
 if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
-New-Item -ItemType Directory -Path $tmp | Out-Null
 
 Say ""
 Say "  正在解压升级包（大包需要 1-3 分钟，请稍等）..." "Gray"
@@ -150,10 +249,29 @@ try {
     Say "  内置解压失败，改用系统方式重试..." "Yellow"
 }
 if (-not $extracted) {
+    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    New-Item -ItemType Directory -Path $tmp | Out-Null
     $tar = Join-Path $env:SystemRoot "System32\tar.exe"
     if (Test-Path $tar) {
         & $tar -xf $ZipPath -C $tmp
         if ($LASTEXITCODE -eq 0) { $extracted = $true }
+    }
+}
+if (-not $extracted) {
+    Say "  正在使用 Windows 兼容解压方式重试..." "Yellow"
+    try {
+        $shell = New-Object -ComObject Shell.Application
+        $zipFolder = $shell.NameSpace($ZipPath)
+        $targetFolder = $shell.NameSpace($tmp)
+        if ($zipFolder -and $targetFolder) {
+            foreach ($item in $zipFolder.Items()) {
+                $targetFolder.CopyHere($item, 16)
+            }
+            Start-Sleep -Seconds 2
+            $extracted = (Test-Path (Join-Path $tmp "patch.json")) -or (Test-Path (Join-Path $tmp "CashRegister.exe"))
+        }
+    } catch {
+        Say ("  兼容解压失败：" + $_.Exception.Message) "Yellow"
     }
 }
 if (-not $extracted) {
@@ -167,7 +285,7 @@ $src = $tmp
 $hasExe = Test-Path (Join-Path $src "CashRegister.exe")
 $hasPatch = Test-Path (Join-Path $src "patch.json")
 if (-not $hasExe -and -not $hasPatch) {
-    foreach ($d in @(Get-ChildItem $tmp -Directory)) {
+    foreach ($d in @(Get-ChildItem $tmp | Where-Object { $_.PSIsContainer })) {
         if ((Test-Path (Join-Path $d.FullName "CashRegister.exe")) -or (Test-Path (Join-Path $d.FullName "patch.json"))) {
             $src = $d.FullName
             $hasExe = Test-Path (Join-Path $src "CashRegister.exe")
@@ -185,13 +303,14 @@ if (-not $hasExe -and -not $hasPatch) {
 # ---- 补丁包：校验基线版本，防止跨版本乱套 ----
 $patchVersion = ""
 if ($isPatch) {
-    $meta = Get-Content (Join-Path $src "patch.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-    $base = [string]$meta.base
-    $patchVersion = [string]$meta.version
+    $metaJson = Read-Utf8Text (Join-Path $src "patch.json")
+    $base = Get-JsonStringValue $metaJson "base"
+    $patchVersion = Get-JsonStringValue $metaJson "version"
+    $patchName = Get-JsonStringValue $metaJson "name"
     $cur = ""
     $verFile = Join-Path $InstallDir "version.txt"
-    if (Test-Path $verFile) { $cur = (Get-Content $verFile -Raw).Trim() }
-    Say ("  补丁    ：{0}（{1} 个文件）" -f [string]$meta.name, $meta.fileCount) "DarkGray"
+    if (Test-Path $verFile) { $cur = (Read-Utf8Text $verFile).Trim() }
+    Say ("  补丁    ：{0}（{1} 个文件）" -f $patchName, (([regex]::Match($metaJson, '"fileCount"\s*:\s*(\d+)')).Groups[1].Value)) "DarkGray"
     if ($cur -eq "") {
         Say "  这台机器没有版本记录（首次用补丁），跳过基线校验。" "Yellow"
     } elseif ($base -ne "" -and $cur -ne $base) {
@@ -208,8 +327,9 @@ if ($isPatch) {
 $pkgVersion = $patchVersion
 if ($pkgVersion -eq "") {
     $vf = Join-Path $src "version.txt"
-    if (Test-Path $vf) { $pkgVersion = (Get-Content $vf -Raw -Encoding UTF8).Trim() }
+    if (Test-Path $vf) { $pkgVersion = (Read-Utf8Text $vf).Trim() }
 }
+Write-UpgradeStatus "installing" "升级包校验通过，正在覆盖文件" $pkgVersion
 
 # ---------- 6. 覆盖文件 ----------
 Say "  正在覆盖程序文件..." "Gray"
@@ -261,8 +381,8 @@ Say "  备份在：$bakDir" "DarkGray"
 
 # 备份只留最近一份（上一版），更早的删掉，避免目录越堆越多。
 # 只认脚本自己生成的 server.json.yyyyMMdd-HHmmss，别的文件一律不碰。
-$oldBaks = @(Get-ChildItem -Path $bakDir -Filter "server.json.*" -File -ErrorAction SilentlyContinue |
-             Where-Object { $_.Name -match '^server\.json\.\d{8}-\d{6}$' } |
+$oldBaks = @(Get-ChildItem -Path $bakDir -Filter "server.json.*" -ErrorAction SilentlyContinue |
+             Where-Object { (-not $_.PSIsContainer) -and $_.Name -match '^server\.json\.\d{8}-\d{6}$' } |
              Sort-Object LastWriteTime -Descending)
 $trimmed = 0
 if ($oldBaks.Count -gt 1) {
@@ -280,6 +400,7 @@ if (-not $NoLaunch) {
     Start-Process -FilePath $exe -WorkingDirectory $InstallDir
     Say "  已启动收银软件。" "Green"
 }
+Write-UpgradeStatus "success" "升级完成" $ver
 Say ""
 if (-not $Silent) { Read-Host "  按回车键关闭本窗口" }
 # 显式返回成功：robocopy 的成功码是 1-7，不清零会让外层误判成失败

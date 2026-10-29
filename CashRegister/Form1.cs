@@ -773,7 +773,7 @@ namespace CashRegister
                 UpdateService.StartInstaller(zip, force: true);
                 Log("自动升级：已拉起 upgrade.ps1，包 " + zip);
 
-                await Task.Delay(1500);              // 让页面把提示显示完整
+                await Task.Delay(3000);              // 让独立升级进程完成启动，再退出宿主
                 BeginInvoke((Action)(() =>
                 {
                     try { Application.Exit(); } catch { }

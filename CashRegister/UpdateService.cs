@@ -217,15 +217,35 @@ namespace CashRegister
             if (!File.Exists(ps1))
                 throw new FileNotFoundException("安装目录里没有 upgrade.ps1，无法自动升级，请用完整安装包覆盖升级。");
 
+            string logDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "CashRegister",
+                "Logs");
+            Directory.CreateDirectory(logDir);
+            string logPath = Path.Combine(logDir, "upgrade-last.log");
+
             var psi = new ProcessStartInfo
             {
                 FileName = "powershell.exe",
-                Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{ps1}\" -ZipPath \"{zipPath}\" -InstallDir \"{dir}\" -Silent" + (force ? " -Force" : ""),
-                UseShellExecute = false,
-                CreateNoWindow = true,
+                UseShellExecute = true,
                 WindowStyle = ProcessWindowStyle.Hidden,
                 WorkingDirectory = dir
             };
+            psi.ArgumentList.Add("-NoProfile");
+            psi.ArgumentList.Add("-ExecutionPolicy");
+            psi.ArgumentList.Add("Bypass");
+            psi.ArgumentList.Add("-File");
+            psi.ArgumentList.Add(ps1);
+            psi.ArgumentList.Add("-ZipPath");
+            psi.ArgumentList.Add(zipPath);
+            psi.ArgumentList.Add("-InstallDir");
+            psi.ArgumentList.Add(dir);
+            psi.ArgumentList.Add("-LogPath");
+            psi.ArgumentList.Add(logPath);
+            psi.ArgumentList.Add("-OriginalPid");
+            psi.ArgumentList.Add(Environment.ProcessId.ToString());
+            psi.ArgumentList.Add("-Silent");
+            if (force) psi.ArgumentList.Add("-Force");
             Process.Start(psi);
         }
     }
