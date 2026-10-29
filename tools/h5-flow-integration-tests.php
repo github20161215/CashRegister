@@ -144,6 +144,15 @@ check('KDS 授权作用域使用设备所属门店', $shopMethod->invoke($contro
 Yii::$app->request->headers->set('X-Machine-Code', '');
 Yii::$app->request->headers->set('X-Kds-Token', '');
 Yii::$app->request->headers->set('Authorization', 'Bearer h5-license-token');
+$authGateMethod = new ReflectionMethod(TblgoodsController::class, 'authGate');
+$authGateMethod->setAccessible(true);
+Yii::$app->request->headers->set('Authorization', '');
+Yii::$app->request->headers->set('X-H5-Session', $sessionToken);
+check(
+    'AuthGate：匿名 H5 可进入 pos-promo-match',
+    $authGateMethod->invoke($controller, 'pos-promo-match') === true
+);
+Yii::$app->request->headers->set('Authorization', 'Bearer h5-license-token');
 $adminGateMethod = new ReflectionMethod(TblgoodsController::class, 'checkLicenseAdminGate');
 $adminGateMethod->setAccessible(true);
 check('授权管理：店长可以导入许可证', $adminGateMethod->invoke($controller, 'license-import') === true);

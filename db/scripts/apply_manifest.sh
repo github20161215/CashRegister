@@ -13,6 +13,7 @@ fi
 : "${MYSQL_USER:?MYSQL_USER is required}"
 : "${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}"
 : "${MYSQL_DATABASE:?MYSQL_DATABASE is required}"
+reapply=${MIGRATION_REAPPLY:-0}
 
 case "$MYSQL_DATABASE" in
     *[!A-Za-z0-9_]*|'') echo "Unsafe MYSQL_DATABASE name" >&2; exit 1 ;;
@@ -56,15 +57,21 @@ while IFS= read -r name || [ -n "$name" ]; do
             echo "Checksum conflict: $name existing=$existing current=$checksum" >&2
             exit 1
         fi
-        echo "SKIP $name (already applied, checksum match)"
-        continue
+        if [ "$reapply" != "1" ]; then
+            echo "SKIP $name (already applied, checksum match)"
+            continue
+        fi
+        echo "REAPPLY $name (snapshot idempotency test)"
+    else
+        echo "APPLY $name sha256=$checksum"
     fi
-    echo "APPLY $name sha256=$checksum"
     # shellcheck disable=SC2086
     mysql $mysql_args --show-warnings < "$file"
-    # shellcheck disable=SC2086
-    mysql $mysql_args -e \
-        "INSERT INTO schema_migrations(migration,checksum) VALUES ('$name','$checksum')"
+    if [ -z "$existing" ]; then
+        # shellcheck disable=SC2086
+        mysql $mysql_args -e \
+            "INSERT INTO schema_migrations(migration,checksum) VALUES ('$name','$checksum')"
+    fi
 done < "$manifest"
 
 echo "MIGRATION_MANIFEST_PASS $manifest"

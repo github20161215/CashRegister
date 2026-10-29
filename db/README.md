@@ -53,6 +53,7 @@ docker compose --profile migrate run --rm migrate
 禁止使用 `db/migrations/*.sql`：该 glob 会依次执行 `_down.sql` 和
 `20261023_purge_0000_quick_table.sql`。回滚文件只允许在明确回滚窗口内单独执行。
 非 Docker 开发环境直接运行 `db/scripts/apply_manifest.sh <manifest>`。
+隔离快照做第二遍幂等验证时设置 `MIGRATION_REAPPLY=1`；生产执行禁止设置该变量。
 
 ### 场景 3：改了表结构，要留痕
 

@@ -60,6 +60,8 @@ docker compose --profile migrate run --rm migrate
 `20261023_purge_0000_quick_table.sql` 数据清理脚本，误执行会删除表或历史数据。
 每个发布批次必须使用显式 manifest，并保留 `schema_migrations` 的校验和。
 非 Docker 开发环境也可直接运行 `db/scripts/apply_manifest.sh <manifest>`。
+快照幂等演练在第二遍使用 `-e MIGRATION_REAPPLY=1`，让 runner 真正再次执行 SQL；
+该开关不得用于生产库。
 
 ### 3. 收银端
 

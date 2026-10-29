@@ -95,7 +95,8 @@ class TblgoodsController extends \yii\web\Controller
 		return [
 			'ping', 'login', 'boss-login', 'sms-login', 'sms-send', 'kds-login', 'kds-ping', 'bind-verify',
 			'staff-roster',   // 点餐宝登录页员工名册（只含工号/姓名/角色，TblgoodsWaiterTrait）
-			'shop-info', 'table-list', 'pos-menu', 'table-open', 'table-order-submit', 'table-order-detail',
+			'shop-info', 'table-list', 'pos-menu', 'pos-promo-match',
+			'table-open', 'table-order-submit', 'table-order-detail',
 			'pos-order-pay-info', 'pos-pay-methods',
 			'h5-member-login', 'h5-member-sendcode', 'h5-claim-coupon', 'h5-promo-coupons', 'h5-order-status',
 			'h5-session-open', 'h5-table-open', 'h5-table-detail', 'h5-order-recover',

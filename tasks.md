@@ -6752,6 +6752,32 @@ Session 门店。该作用域测试已并入 H5 真实链路集成。
 
 共享语言键从 **3441** 增加到 **3519**。
 
+### 143. 2026-10-29 Claude 三次复验 N13～N16 修复
+
+- N13：`pos-promo-match` 已加入 AuthGate 公开入口；匿名 H5 可进入，验权开启后仍由
+  LicenseGate 按 H5 Session/收银通道分流。新增真正经过 `authGate()` 的回归测试。
+- N14：manifest runner 新增仅快照使用的 `MIGRATION_REAPPLY=1`；第二遍会实际重跑 SQL，
+  不再只命中台账后跳过。
+- N15：文档明确快照演练必须用 `MYSQL_HOST=cr-mysql-snapshot` 覆盖连接，禁止误连生产库。
+- N16：发布顺序修正为“生产备份并恢复校验 → 快照双跑 → 生产迁移 → 停旧 PHP →
+  换后端与 `/shared` → QR 自检/冒烟 → 最后发布新版 H5”。
+
+最终验证使用授权迁移前的 `2bdd248` schema：
+
+| 项目 | 结果 |
+|---|---|
+| 20～30 第一遍 | 11/11 APPLY PASS |
+| 20～30 第二遍强制重跑 | 11/11 REAPPLY PASS |
+| 许可证数据库/跨店/续费/宽限/离线设备 | **19/19 PASS** |
+| 租约/吊销 | **19/19 PASS** |
+| H5 QR Session | **21/21 PASS** |
+| H5 真实链路含 AuthGate/双通道促销 | **26/26 PASS** |
+| 路由/Gate | **19/19 PASS** |
+| `/shared` + QR/AES 容器挂载自检 | PASS |
+| migrate profile Compose 配置 | PASS |
+
+生产授权迁移、后端切换和新版顾客 H5 发布仍未执行。当前顾客 H5 继续使用兼容旧版。
+
 ### 142. 2026-10-29 Claude 二次复验 N1～N3 修复
 
 Claude 二次复验提出的新增部署阻断均成立，已关闭：
