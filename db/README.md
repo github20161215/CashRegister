@@ -46,13 +46,13 @@ mysql -u wsluser -p CashRegister < db/migrations/0003_kds.sql
 checksum 发生变化：
 
 ```bash
-MYSQL_HOST=127.0.0.1 MYSQL_USER=wsluser MYSQL_PASSWORD='<password>' \
-  MYSQL_DATABASE=CashRegister \
-  db/scripts/apply_manifest.sh db/migrations/license-release-20261028.txt
+cd deploy/docker
+docker compose --profile migrate run --rm migrate
 ```
 
 禁止使用 `db/migrations/*.sql`：该 glob 会依次执行 `_down.sql` 和
 `20261023_purge_0000_quick_table.sql`。回滚文件只允许在明确回滚窗口内单独执行。
+非 Docker 开发环境直接运行 `db/scripts/apply_manifest.sh <manifest>`。
 
 ### 场景 3：改了表结构，要留痕
 

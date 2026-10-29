@@ -232,6 +232,22 @@ check(
 $provider->checkFeature($graceScope, 'scan_order.shop');
 check('Provider：宽限期内功能可用', true);
 
+$offlineShopPayload = $payload;
+$offlineShopPayload['licenseNo'] = 'OFFLINE-SHOP-001';
+$offlineShopPayload['shopCode'] = 'S-OFFLINE';
+$offlineShopPayload['installationId'] = 'INST-OFFLINE';
+$offlineShopScope = new LicenseScope('offline', '', 'INST-OFFLINE');
+$imports->import(
+    LicenseIssuer::sign($offlineShopPayload, 'db-test-key', $private),
+    $offlineShopScope,
+    $components
+);
+$offlineDevice = $seats->enroll($offlineShopScope, 'tablet_seat', [
+    'deviceType' => 'tablet', 'deviceCode' => 'OFFLINE-TAB',
+    'deviceName' => '离线平板', 'fingerprintHash' => hash('sha256', 'offline-tab'),
+]);
+check('点位：离线设备可从许可证补全门店', $offlineDevice['status'] === 'active');
+
 $expiredPayload = $gracePayload;
 $expiredPayload['licenseNo'] = 'GRACE-EXPIRED-001';
 $expiredPayload['shopCode'] = 'S-EXPIRED';

@@ -17,6 +17,7 @@ const occurrences = new Map()
 for (const action of all) occurrences.set(action, (occurrences.get(action) || 0) + 1)
 const duplicates = [...occurrences].filter(([, count]) => count > 1).map(([action]) => action)
 const unexpectedDuplicates = duplicates.filter(action =>
+  action !== 'pos-promo-match' &&
   action !== 'printerslist' &&
   !action.startsWith('printer-') &&
   !action.startsWith('stall-')

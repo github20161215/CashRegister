@@ -27,7 +27,8 @@ const special = {
     'pos-promo-match'
   ]),
   cashierExtra: new Set(['printer-mode-save']),
-  sharedKdsCashier: new Set()
+  sharedKdsCashier: new Set(),
+  sharedH5Cashier: new Set(['pos-promo-match'])
 }
 
 function kebab(action) {
@@ -67,7 +68,10 @@ for (const action of [...actions].sort()) {
   if (special.exempt.has(action)) groups.exempt.push(action)
   else if (special.recovery.has(action)) groups.recovery.push(action)
   else if (special.h5Write.has(action)) groups.h5Write.push(action)
-  else if (special.h5Existing.has(action)) groups.h5Existing.push(action)
+  else if (special.h5Existing.has(action)) {
+    groups.h5Existing.push(action)
+    if (special.sharedH5Cashier.has(action)) groups.cashier.push(action)
+  }
   else if (special.cashierExtra.has(action)) groups.cashier.push(action)
   else if (action.startsWith('kds-')) groups.kds.push(action)
   else if (special.sharedKdsCashier.has(action)) {

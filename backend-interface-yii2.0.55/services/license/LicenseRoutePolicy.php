@@ -34,7 +34,7 @@ final class LicenseRoutePolicy
                 'requiresSession' => true,
             ];
         }
-        if ($this->has('h5Existing', $actionId)) {
+        if ($channel === 'h5' && $this->has('h5Existing', $actionId)) {
             return ['kind' => 'h5Existing', 'feature' => null, 'channel' => 'h5', 'requiresSession' => true];
         }
         if ($channel === 'kds' && $this->has('kds', $actionId)) {

@@ -6752,6 +6752,38 @@ Session 门店。该作用域测试已并入 H5 真实链路集成。
 
 共享语言键从 **3441** 增加到 **3519**。
 
+### 142. 2026-10-29 Claude 二次复验 N1～N3 修复
+
+Claude 二次复验提出的新增部署阻断均成立，已关闭：
+
+- N1：`pos-promo-match` 同时供 H5 与收银端调用。现在带 `X-H5-Session` 时走 H5
+  Session 授权，普通收银请求继续走 `cashier.basic`；路由目录同时包含两个通道。
+- N2：Compose 增加 `migrate` profile 一次性服务，直接挂载 `db/` 并执行显式 manifest；
+  `docker compose --profile migrate config` PASS。
+- N3：PHP 服务增加 `${REPO_DIR}/shared:/shared:ro`，授权目录和语言资源在容器内可见；
+  在真实 `cashregister-php` 镜像 + `/app`、`/shared` 挂载下，
+  `check_license_runtime.php --require-qr` PASS。
+- 离线设备如果没有显式 shopCode，可从离线许可证的门店信息补全。
+
+最终隔离库回归：
+
+| 项目 | 结果 |
+|---|---|
+| 迁移 manifest 双跑 + checksum 台账 | PASS |
+| 许可证数据库/跨店/续费/宽限/离线设备 | **19/19 PASS** |
+| 租约/吊销 | **19/19 PASS** |
+| H5 QR Session | **21/21 PASS** |
+| H5 真实下单支付 + 双通道促销匹配 | **25/25 PASS** |
+| 路由/Gate | **19/19 PASS** |
+| 本地路由目录 | **298 actions / 17 shared / missing 0** |
+
+生产预检：MySQL `8.0.46`、`utf8mb4_0900_ai_ci`；设备重复组 0、超长 KDS 名称 0；
+设备绑定 active 1、KDS 22。
+
+生产授权迁移与后端切换仍未执行。下一步可进入生产快照演练，随后备份、迁移、
+配置 QR key、切换后端并重新发布新版顾客 H5；在 `LICENSE_ENFORCEMENT=1` 前仍需
+补充维护定时任务和现场回归。
+
 ### 141. 2026-10-29 Claude 生产迁移审核复核与 P0 修复
 
 Claude 报告的 10 个代码/流程级 P0 已逐项复核，结论基本成立。P0-11 经生产只读核对确认：

@@ -79,6 +79,8 @@ services:
     volumes:
       # 后端代码（含 vendor：首次部署请在宿主机执行 composer install）
       - ${REPO_DIR:?请先在 .env 设置 REPO_DIR}/backend-interface-yii2.0.55:/app
+      # 授权目录、功能目录、语言资源与本地化共享实现
+      - ${REPO_DIR}/shared:/shared:ro
       # 生产库配置覆盖（仓库里的 config/db.php 保持原样不动）
       - ./php/config/db.php:/app/config/db.php:ro
     healthcheck:
@@ -92,6 +94,26 @@ services:
         condition: service_healthy
     networks:
       - frontend
+      - backend
+
+  migrate:
+    image: mysql:8.0
+    profiles: ["migrate"]
+    container_name: cr-migrate
+    restart: "no"
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_USER: ${DB_USER:-cr}
+      MYSQL_PASSWORD: ${DB_PASS:?请先在 .env 设置 DB_PASS}
+      MYSQL_DATABASE: ${DB_NAME:-CashRegister}
+    volumes:
+      - ${REPO_DIR}/db:/db:ro
+    entrypoint: ["/bin/sh", "/db/scripts/apply_manifest.sh"]
+    command: ["/db/migrations/license-release-20261028.txt"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
       - backend
 
   mysql:

@@ -290,6 +290,16 @@ $channelMethod = new ReflectionMethod(TblgoodsController::class, 'licenseRequest
 $channelMethod->setAccessible(true);
 $policy = new LicenseRoutePolicy($root . '/shared/license/route-catalog-v1.json');
 check('旧匿名 H5 开台归类为 h5', $channelMethod->invoke($controller, 'table-open') === 'h5');
+Yii::$app->request->headers->set('X-H5-Session', $sessionToken);
+check(
+    'pos-promo-match 携带 H5 Session 时归类为 h5',
+    $channelMethod->invoke($controller, 'pos-promo-match') === 'h5'
+);
+Yii::$app->request->headers->set('X-H5-Session', '');
+check(
+    'pos-promo-match 收银调用归类为 cashier',
+    $channelMethod->invoke($controller, 'pos-promo-match') === 'cashier'
+);
 try {
     $policy->classify('table-open', 'h5');
     check('旧匿名 H5 开台被路由策略拒绝', false, 'no exception');

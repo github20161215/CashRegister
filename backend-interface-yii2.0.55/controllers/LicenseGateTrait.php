@@ -101,8 +101,7 @@ trait LicenseGateTrait
         $h5 = null;
         $sessionShopCode = null;
         $qrKeys = (array)$config['qrKeys'];
-        if ($channel === 'h5'
-            && ($route['requiresSession'] ?? false) === true
+        if (($route['requiresSession'] ?? false) === true
             && $qrKeys !== []
             && (string)$config['qrCurrentKeyVersion'] !== '') {
             $cipher = new TokenCipher($qrKeys, (string)$config['qrCurrentKeyVersion']);
@@ -140,6 +139,10 @@ trait LicenseGateTrait
     private function licenseRequestChannel(string $actionId): string
     {
         if (str_starts_with($actionId, 'h5-')) {
+            return 'h5';
+        }
+        if ($actionId === 'pos-promo-match'
+            && trim((string)\Yii::$app->request->headers->get('X-H5-Session', '')) !== '') {
             return 'h5';
         }
         if ($this->hasValidKdsDevice() && (

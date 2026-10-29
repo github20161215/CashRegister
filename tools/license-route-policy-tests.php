@@ -47,6 +47,8 @@ $cases = [
     ['cashier', 'tpl-list', 'cashier.basic', 'cashier'],
     ['cashier', 'printerslist', 'cashier.basic', 'cashier'],
     ['kds', 'printerslist', 'kds.basic', 'kds'],
+    ['cashier', 'pos-promo-match', 'cashier.basic', 'cashier'],
+    ['h5', 'pos-promo-match', null, 'h5'],
 ];
 foreach ($cases as [$channel, $action, $feature, $expectedChannel]) {
     $route = $policy->classify($action, $channel);

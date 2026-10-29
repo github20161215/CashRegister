@@ -35,6 +35,9 @@ final class DeviceSeatService
                 $deviceShop = $scope->shopCode;
             }
             $licenseShop = trim((string)($seat['license_shop_code'] ?? ''));
+            if ($deviceShop === '') {
+                $deviceShop = $licenseShop;
+            }
             if ($scope->shopCode !== '' && $deviceShop !== $scope->shopCode) {
                 throw new LicenseFailure('E_LICENSE_SCOPE_SHOP', 'Device shop does not match license scope');
             }
