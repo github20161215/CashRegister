@@ -180,8 +180,11 @@ trait TblgoodsH5Trait
 			}
 			$shopCode = (string)$session['shop_code'];
 		} catch (\Throwable $e) {
-			return ['success' => false, 'code' => 403, 'errorCode' => 'E_H5_SESSION_REQUIRED',
-				'message' => '扫码会话已失效，请重新扫描桌台二维码'];
+			if (getenv('LICENSE_ENFORCEMENT') === '1') {
+				return ['success' => false, 'code' => 403, 'errorCode' => 'E_H5_SESSION_REQUIRED',
+					'message' => '扫码会话已失效，请重新扫描桌台二维码'];
+			}
+			$shopCode = (string)$this->currentShopCode();
 		}
 		$db = \Yii::$app->db;
 

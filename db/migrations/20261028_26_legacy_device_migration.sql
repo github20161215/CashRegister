@@ -1,5 +1,5 @@
 -- Bootstrap canonical device registry from legacy tables. Safe to rerun.
-INSERT IGNORE INTO `tbl_registered_devices` (
+INSERT INTO `tbl_registered_devices` (
   `shop_code`,`device_type`,`device_code`,`device_fingerprint_vector`,
   `device_fingerprint_hash`,`device_name`,`status`,
   `legacy_source_table`,`legacy_source_id`,
@@ -9,7 +9,7 @@ SELECT
   `shop_code`,
   'cashier',
   UPPER(REPLACE(`machine_code`,'-','')),
-  JSON_OBJECT('version',1,'machineGuid',SHA2(UPPER(`machine_code`),256)),
+  JSON_OBJECT('version',1,'machineGuid',SHA2(UPPER(REPLACE(`machine_code`,'-','')),256)),
   SHA2(UPPER(REPLACE(`machine_code`,'-','')),256),
   COALESCE(NULLIF(`device_name`,''), CONCAT('收银台 ',(`terminal_no`+0))),
   'active',
@@ -19,10 +19,15 @@ SELECT
   COALESCE(`unbound_at`,`bound_at`,`created_at`,NOW()),
   COALESCE(`created_at`,NOW()),
   NOW()
-FROM `tbl_device_binds`
-WHERE `status`='正常';
+FROM `tbl_device_binds` b
+WHERE b.`status`='正常'
+  AND NOT EXISTS (
+    SELECT 1 FROM `tbl_registered_devices` r
+     WHERE r.`legacy_source_table`='tbl_device_binds'
+       AND r.`legacy_source_id`=b.`id`
+  );
 
-INSERT IGNORE INTO `tbl_registered_devices` (
+INSERT INTO `tbl_registered_devices` (
   `shop_code`,`device_type`,`device_code`,`device_fingerprint_vector`,
   `device_fingerprint_hash`,`device_name`,`status`,
   `legacy_source_table`,`legacy_source_id`,
@@ -42,4 +47,9 @@ SELECT
   COALESCE(`updated_at`,`created_at`,NOW()),
   COALESCE(`created_at`,NOW()),
   NOW()
-FROM `tbl_kds_devices`;
+FROM `tbl_kds_devices` k
+WHERE NOT EXISTS (
+  SELECT 1 FROM `tbl_registered_devices` r
+   WHERE r.`legacy_source_table`='tbl_kds_devices'
+     AND r.`legacy_source_id`=k.`id`
+);

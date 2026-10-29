@@ -199,6 +199,9 @@ class TblgoodsController extends \yii\web\Controller
 		if (!$this->authGate($action->id)) {
 			return false;
 		}
+		if (!$this->checkLicenseAdminGate($action->id)) {
+			return false;
+		}
 		if (!$this->checkLicenseGate($action->id)) {
 			return false;
 		}

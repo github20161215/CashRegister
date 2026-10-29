@@ -29,6 +29,9 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
             }));
         }
         $rental = $this->rentals?->current($scope);
+        if ($rental !== null && !in_array((string)($rental['status'] ?? ''), ['active', 'grace'], true)) {
+            $rental = null;
+        }
         if ($rental !== null && $this->revocations !== null
             && $this->revocations->isRevoked($scope, (string)$rental['licenseNo'])) {
             $rental = null;
@@ -183,6 +186,10 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
         }
         $until = $entitlement['valid_until'] ?: $license['valid_until'];
         if (is_string($until) && $until !== '' && strtotime($until) < time()) {
+            $graceDays = max(0, (int)($license['grace_days'] ?? 0));
+            if ($graceDays > 0 && time() <= strtotime($until) + $graceDays * 86400) {
+                return 'grace';
+            }
             return 'expired';
         }
         return (string)$entitlement['status'];

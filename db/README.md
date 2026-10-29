@@ -42,12 +42,17 @@ mysql -u wsluser -p CashRegister < db/schema.sql
 mysql -u wsluser -p CashRegister < db/migrations/0003_kds.sql
 ```
 
-增量脚本同样**幂等**（`IF NOT EXISTS` / `information_schema` 判断 / `INSERT IGNORE`），
-重复执行不会报错、不会重复插数据。全部重跑一遍也是安全的：
+增量脚本按发布 manifest 执行，runner 会记录文件名和 SHA-256，并拒绝重复执行时
+checksum 发生变化：
 
 ```bash
-for f in db/migrations/*.sql; do mysql -u wsluser -p CashRegister < "$f"; done
+MYSQL_HOST=127.0.0.1 MYSQL_USER=wsluser MYSQL_PASSWORD='<password>' \
+  MYSQL_DATABASE=CashRegister \
+  db/scripts/apply_manifest.sh db/migrations/license-release-20261028.txt
 ```
+
+禁止使用 `db/migrations/*.sql`：该 glob 会依次执行 `_down.sql` 和
+`20261023_purge_0000_quick_table.sql`。回滚文件只允许在明确回滚窗口内单独执行。
 
 ### 场景 3：改了表结构，要留痕
 

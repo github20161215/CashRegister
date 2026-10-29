@@ -82,7 +82,7 @@ services:
       # 生产库配置覆盖（仓库里的 config/db.php 保持原样不动）
       - ./php/config/db.php:/app/config/db.php:ro
     healthcheck:
-      test: ["CMD-SHELL", "php /app/scripts/check_runtime_extensions.php --profile=cloud && php -r 'exit(is_writable(\"/app/runtime\") ? 0 : 1);'"]
+      test: ["CMD-SHELL", "php /app/scripts/check_runtime_extensions.php --profile=cloud && php /app/scripts/check_license_runtime.php --require-qr && php -r 'exit(is_writable(\"/app/runtime\") ? 0 : 1);'"]
       interval: 30s
       timeout: 5s
       retries: 3

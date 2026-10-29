@@ -131,6 +131,35 @@ Yii::$app->request->headers->set('Authorization', 'Bearer h5-license-token');
 $shopMethod = new ReflectionMethod(TblgoodsController::class, 'licenseRequestShopCode');
 $shopMethod->setAccessible(true);
 check('授权作用域使用 Bearer 账号门店', $shopMethod->invoke($controller) === $shop);
+$pdo->prepare('DELETE FROM tbl_kds_devices WHERE shop_code=:shop AND device_code=:code')
+    ->execute([':shop' => $shop, ':code' => 'KDS-SCOPE-TEST']);
+$pdo->prepare(
+    "INSERT INTO tbl_kds_devices(shop_code,device_code,name,login_token,status)
+     VALUES(:shop,'KDS-SCOPE-TEST','授权作用域 KDS','kds-scope-token',1)"
+)->execute([':shop' => $shop]);
+Yii::$app->request->headers->set('Authorization', '');
+Yii::$app->request->headers->set('X-Machine-Code', 'KDS-SCOPE-TEST');
+Yii::$app->request->headers->set('X-Kds-Token', 'kds-scope-token');
+check('KDS 授权作用域使用设备所属门店', $shopMethod->invoke($controller) === $shop);
+Yii::$app->request->headers->set('X-Machine-Code', '');
+Yii::$app->request->headers->set('X-Kds-Token', '');
+Yii::$app->request->headers->set('Authorization', 'Bearer h5-license-token');
+$adminGateMethod = new ReflectionMethod(TblgoodsController::class, 'checkLicenseAdminGate');
+$adminGateMethod->setAccessible(true);
+check('授权管理：店长可以导入许可证', $adminGateMethod->invoke($controller, 'license-import') === true);
+$pdo->prepare('DELETE FROM tbl_cashiers WHERE employee_no=:employee')
+    ->execute([':employee' => 'H5-LICENSE-CASHIER']);
+$pdo->prepare(
+    "INSERT INTO tbl_cashiers
+     (employee_no,name,password_hash,role,shop_code,status,token,token_expires_at)
+     VALUES ('H5-LICENSE-CASHIER','普通收银员','x','收银员',:shop,'正常','h5-cashier-token',:expires)"
+)->execute([
+    ':shop' => $shop,
+    ':expires' => date('Y-m-d H:i:s', time() + 3600),
+]);
+Yii::$app->request->headers->set('Authorization', 'Bearer h5-cashier-token');
+check('授权管理：普通收银员不能导入许可证', $adminGateMethod->invoke($controller, 'license-import') === false);
+Yii::$app->request->headers->set('Authorization', 'Bearer h5-license-token');
 actionBody([]);
 $rentalConfig = $controller->actionLicenseRental();
 check(
@@ -271,6 +300,40 @@ check(
     '新 H5 开台映射扫码年度权益',
     $policy->classify('h5-table-open', 'h5')['feature'] === 'scan_order.shop'
 );
+
+putenv('LICENSE_ENFORCEMENT=0');
+actionBody([], 'expired-legacy-session');
+$legacyCoupons = $controller->actionH5PromoCoupons();
+check(
+    '兼容：flag=0 时旧 H5 无有效 Session 仍可读取领券列表',
+    ($legacyCoupons['success'] ?? false) === true
+        && !isset($legacyCoupons['errorCode'])
+);
+
+$pdo->prepare(
+    'UPDATE tbl_h5_sessions SET expires_at=:expired
+      WHERE shop_code=:shop AND session_hash=:hash'
+)->execute([
+    ':expired' => date('Y-m-d H:i:s', time() - 60),
+    ':shop' => $shop,
+    ':hash' => hash('sha256', $sessionToken),
+]);
+putenv('LICENSE_ENFORCEMENT=1');
+$gateMethod = new ReflectionMethod(TblgoodsController::class, 'checkLicenseGate');
+$gateMethod->setAccessible(true);
+actionBody([], $sessionToken);
+check(
+    'Gate：h5-session-open 忽略过期旧 Session',
+    $gateMethod->invoke($controller, 'h5-session-open') === true
+);
+actionBody(['orderId' => $orderId], $sessionToken);
+$expiredGate = $gateMethod->invoke($controller, 'h5-order-recover');
+check(
+    'Gate：过期 Session 仍阻断受保护 H5 请求',
+    $expiredGate === false
+        && str_starts_with((string)(Yii::$app->response->data['errorCode'] ?? ''), 'E_H5_SESSION_')
+);
+putenv('LICENSE_ENFORCEMENT=0');
 
 echo "\n===== H5 FLOW PASS={$passCount} FAIL={$failCount} =====\n";
 exit($failCount === 0 ? 0 : 1);

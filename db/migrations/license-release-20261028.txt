@@ -1,0 +1,11 @@
+20261028_20_license_core.sql
+20261028_21_license_entitlements.sql
+20261028_22_registered_devices.sql
+20261028_23_license_audit.sql
+20261028_24_trial_ledger_external_sync.sql
+20261028_25_license_clock.sql
+20261028_26_legacy_device_migration.sql
+20261028_27_table_qr_h5_sessions.sql
+20261028_28_license_rental_renewal.sql
+20261028_29_h5_open_rate_limit.sql
+20261028_30_i18n_business_translations.sql

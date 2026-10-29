@@ -14,7 +14,6 @@ final class EntitlementProjector
      */
     public function project(array $rows, ?DateTimeImmutable $now = null): array
     {
-        $now ??= new DateTimeImmutable('now');
         $latest = [];
         foreach ($rows as $row) {
             $code = (string)($row['code'] ?? '');
@@ -31,12 +30,6 @@ final class EntitlementProjector
         foreach ($latest as $code => $row) {
             $status = (string)($row['status'] ?? 'active');
             $until = $row['validUntil'] ?? null;
-            if (is_string($until) && $until !== '') {
-                $end = new DateTimeImmutable($until);
-                if ($now > $end && in_array($status, ['active', 'grace'], true)) {
-                    $status = 'expired';
-                }
-            }
             $out[$code] = [
                 'status' => $status,
                 'quantity' => max(0, (int)($row['quantity'] ?? 0)),

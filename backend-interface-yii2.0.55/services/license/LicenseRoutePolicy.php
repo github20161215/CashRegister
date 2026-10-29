@@ -27,7 +27,12 @@ final class LicenseRoutePolicy
             return ['kind' => 'recovery', 'feature' => null];
         }
         if ($this->has('h5Write', $actionId)) {
-            return ['kind' => 'h5Write', 'feature' => 'scan_order.shop', 'channel' => 'h5'];
+            return [
+                'kind' => 'h5Write',
+                'feature' => 'scan_order.shop',
+                'channel' => 'h5',
+                'requiresSession' => true,
+            ];
         }
         if ($this->has('h5Existing', $actionId)) {
             return ['kind' => 'h5Existing', 'feature' => null, 'channel' => 'h5', 'requiresSession' => true];

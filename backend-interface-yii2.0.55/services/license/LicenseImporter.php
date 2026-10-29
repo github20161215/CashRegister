@@ -50,7 +50,7 @@ final class LicenseImporter
 
         $this->pdo->beginTransaction();
         try {
-            $existing = $this->findExisting($licenseNo, $sequence);
+            $existing = $this->findExisting($licenseNo, $sequence, $scope);
             if ($existing !== null) {
                 if (!hash_equals((string)$existing['payload_hash'], $verified['payloadHash'])) {
                     throw new LicenseFailure('E_LICENSE_SEQUENCE_CONFLICT', 'License sequence has different payload');
@@ -167,12 +167,24 @@ final class LicenseImporter
         }
     }
 
-    private function findExisting(string $licenseNo, int $sequence): ?array
+    private function findExisting(string $licenseNo, int $sequence, LicenseScope $scope): ?array
     {
+        $where = $scope->deploymentMode === 'cloud'
+            ? 'shop_code=:scope_shop'
+            : 'installation_id=:scope_installation';
         $st = $this->pdo->prepare(
-            'SELECT id,payload_hash FROM tbl_licenses WHERE license_no=:n AND sequence=:s LIMIT 1 FOR UPDATE'
+            "SELECT id,payload_hash FROM tbl_licenses
+              WHERE license_no=:n AND sequence=:s AND deployment_mode=:mode AND {$where}
+              LIMIT 1 FOR UPDATE"
         );
-        $st->execute([':n' => $licenseNo, ':s' => $sequence]);
+        $params = [
+            ':n' => $licenseNo,
+            ':s' => $sequence,
+            ':mode' => $scope->deploymentMode,
+        ];
+        $params[$scope->deploymentMode === 'cloud' ? ':scope_shop' : ':scope_installation'] =
+            $scope->deploymentMode === 'cloud' ? $scope->shopCode : $scope->installationId;
+        $st->execute($params);
         $row = $st->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
     }

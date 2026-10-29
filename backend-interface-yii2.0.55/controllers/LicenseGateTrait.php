@@ -23,6 +23,42 @@ use app\services\license\TokenCipher;
 
 trait LicenseGateTrait
 {
+    protected function checkLicenseAdminGate(string $actionId): bool
+    {
+        $adminActions = [
+            'license-import', 'license-request-code', 'license-rental', 'license-trial-start',
+            'license-device-enable', 'license-device-release', 'license-device-replace',
+        ];
+        if (!in_array($actionId, $adminActions, true)) {
+            return true;
+        }
+        try {
+            $header = (string)\Yii::$app->request->headers->get('Authorization', '');
+            $token = trim(preg_replace('/^Bearer\s+/i', '', $header));
+            if ($token === '') {
+                $body = json_decode((string)\Yii::$app->request->getRawBody(), true);
+                $token = is_array($body) ? trim((string)($body['token'] ?? '')) : '';
+            }
+            if ($token === '') {
+                throw new LicenseFailure('E_LICENSE_ADMIN_REQUIRED', 'License administration requires a manager token');
+            }
+            $row = \Yii::$app->db->createCommand(
+                "SELECT role FROM tbl_cashiers
+                  WHERE token=:token AND status='正常'
+                    AND (token_expires_at IS NULL OR token_expires_at>=:now)
+                  LIMIT 1",
+                [':token' => $token, ':now' => date('Y-m-d H:i:s')]
+            )->queryOne();
+            $role = is_array($row) ? (string)($row['role'] ?? '') : '';
+            if (!in_array($role, ['店长', '管理员', '老板', 'owner', 'manager', 'admin'], true)) {
+                throw new LicenseFailure('E_LICENSE_ADMIN_REQUIRED', 'License administration requires a manager role');
+            }
+            return true;
+        } catch (\Throwable $e) {
+            return $this->licenseGateFailure($e);
+        }
+    }
+
     protected function checkLicenseGate(string $actionId): bool
     {
         if (getenv('LICENSE_ENFORCEMENT') !== '1') {
@@ -54,22 +90,32 @@ trait LicenseGateTrait
             $rentals,
             $revocations
         );
-        $policy = new LicenseRoutePolicy((string)$config['routeCatalog']);
-
-        $channel = $this->licenseRequestChannel($actionId);
+        try {
+            $policy = new LicenseRoutePolicy((string)$config['routeCatalog']);
+            $channel = $this->licenseRequestChannel($actionId);
+            $route = $policy->classify($actionId, $channel);
+        } catch (\Throwable $e) {
+            return $this->licenseGateFailure($e);
+        }
         $sessionToken = trim((string)\Yii::$app->request->headers->get('X-H5-Session', ''));
         $h5 = null;
         $sessionShopCode = null;
         $qrKeys = (array)$config['qrKeys'];
-        if ($channel === 'h5' && $qrKeys !== [] && (string)$config['qrCurrentKeyVersion'] !== '') {
+        if ($channel === 'h5'
+            && ($route['requiresSession'] ?? false) === true
+            && $qrKeys !== []
+            && (string)$config['qrCurrentKeyVersion'] !== '') {
             $cipher = new TokenCipher($qrKeys, (string)$config['qrCurrentKeyVersion']);
             $h5 = new H5SessionService($pdo, new TableQrService($pdo, $cipher));
-            if ($sessionToken !== '') {
-                try {
-                    $sessionShopCode = (string)$h5->authenticate($sessionToken)['shop_code'];
-                } catch (\Throwable $e) {
-                    return $this->licenseGateFailure($e);
-                }
+            if ($sessionToken === '') {
+                return $this->licenseGateFailure(
+                    new LicenseFailure('E_H5_SESSION_REQUIRED', 'H5 session token is required')
+                );
+            }
+            try {
+                $sessionShopCode = (string)$h5->authenticate($sessionToken)['shop_code'];
+            } catch (\Throwable $e) {
+                return $this->licenseGateFailure($e);
             }
         }
         $scope = new LicenseScope(
@@ -156,6 +202,20 @@ trait LicenseGateTrait
      */
     protected function licenseRequestShopCode(): string
     {
+        $kdsToken = trim((string)\Yii::$app->request->headers->get('X-Kds-Token', ''));
+        $kdsCode = trim((string)\Yii::$app->request->headers->get('X-Machine-Code', ''));
+        if ($kdsToken !== '' && $kdsCode !== '') {
+            $kdsShop = \Yii::$app->db->createCommand(
+                "SELECT shop_code FROM tbl_kds_devices
+                  WHERE device_code=:device AND login_token=:token AND status=1
+                  LIMIT 1",
+                [':device' => $kdsCode, ':token' => $kdsToken]
+            )->queryScalar();
+            if (is_string($kdsShop) && $kdsShop !== '') {
+                return $kdsShop;
+            }
+        }
+
         $machineCode = $this->machineCode();
         if ($machineCode !== '') {
             $boundShop = \Yii::$app->db->createCommand(
@@ -187,6 +247,9 @@ trait LicenseGateTrait
                 return $tokenShop;
             }
         }
-        return (string)$this->currentShopCode();
+        if (method_exists($this, 'currentShopCode')) {
+            return (string)$this->currentShopCode();
+        }
+        throw new LicenseFailure('E_LICENSE_SHOP_UNRESOLVED', 'Unable to resolve license shop');
     }
 }

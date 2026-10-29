@@ -81,6 +81,10 @@ trait AuthGate
 		if (!$this->authGate($action->id)) {
 			return false;
 		}
+		if (method_exists($this, 'checkLicenseGate')
+			&& !$this->checkLicenseGate($action->id)) {
+			return false;
+		}
 
 		return parent::beforeAction($action);
 	}

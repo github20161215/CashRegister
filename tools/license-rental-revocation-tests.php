@@ -263,11 +263,13 @@ $pdo->prepare(
     'UPDATE tbl_license_rental_state SET trusted_utc=:now,max_seen_utc=:now,updated_at=:now
       WHERE scope_key=:scope'
 )->execute([':now' => gmdate('Y-m-d H:i:s'), ':scope' => $scope->key()]);
-expectFailure('租约：超过宽限期拒绝扫码权益', 'E_LICENSE_FEATURE_DENIED', static function () use (
-    $provider, $scope
-): void {
-    $provider->checkFeature($scope, 'scan_order.shop');
-});
+$expiredRentalSnapshot = $provider->getSnapshot($scope);
+check(
+    '租约：过期租约不覆盖仍有效的许可证权益',
+    $expiredRentalSnapshot['rental'] === null
+        && $expiredRentalSnapshot['entitlements']['scan_order']['status'] === 'active'
+);
+$provider->checkFeature($scope, 'scan_order.shop');
 
 $revocation = [
     'documentType' => 'revocation',

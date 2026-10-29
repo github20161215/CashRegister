@@ -26,8 +26,23 @@ final class DeviceSeatService
 
         $this->pdo->beginTransaction();
         try {
+            $seat = $this->latestSeatEntitlement($scope, $entitlementCode);
+            if ($seat === null) {
+                throw new LicenseFailure('E_LICENSE_SEAT_MISSING', 'Seat entitlement not found');
+            }
+            $deviceShop = trim((string)($device['shopCode'] ?? ''));
+            if ($deviceShop === '') {
+                $deviceShop = $scope->shopCode;
+            }
+            $licenseShop = trim((string)($seat['license_shop_code'] ?? ''));
+            if ($scope->shopCode !== '' && $deviceShop !== $scope->shopCode) {
+                throw new LicenseFailure('E_LICENSE_SCOPE_SHOP', 'Device shop does not match license scope');
+            }
+            if ($licenseShop !== '' && $deviceShop !== $licenseShop) {
+                throw new LicenseFailure('E_LICENSE_SCOPE_SHOP', 'Device shop does not match licensed shop');
+            }
             $registered = $registry->upsert(
-                (string)($device['shopCode'] ?? $scope->shopCode),
+                $deviceShop,
                 (string)($device['deviceType'] ?? ''),
                 (string)($device['deviceCode'] ?? ''),
                 (string)($device['deviceName'] ?? ''),
@@ -35,9 +50,16 @@ final class DeviceSeatService
                 isset($device['fingerprintHash']) ? (string)$device['fingerprintHash'] : null
             );
             $registeredId = (int)$registered['id'];
-            $seat = $this->latestSeatEntitlement($scope, $entitlementCode);
-            if ($seat === null) {
-                throw new LicenseFailure('E_LICENSE_SEAT_MISSING', 'Seat entitlement not found');
+
+            $historical = $this->historicalAssignment(
+                $seat,
+                $registeredId,
+                $entitlementCode,
+                true
+            );
+            if ($historical !== null) {
+                $this->pdo->commit();
+                return $historical;
             }
 
             $existing = $this->pdo->prepare(
@@ -56,7 +78,7 @@ final class DeviceSeatService
                     $this->pdo->commit();
                     return $assignment;
                 }
-                $activeCount = $this->activeSeatCount((int)$seat['id']);
+                $activeCount = $this->activeSeatCount($seat, $entitlementCode);
                 if ($activeCount >= (int)$seat['quantity']) {
                     throw new LicenseFailure('E_LICENSE_SEAT_EXCEEDED', 'All device seats are in use');
                 }
@@ -70,7 +92,7 @@ final class DeviceSeatService
                 return $assignment;
             }
 
-            if ($this->activeSeatCount((int)$seat['id']) >= (int)$seat['quantity']) {
+            if ($this->activeSeatCount($seat, $entitlementCode) >= (int)$seat['quantity']) {
                 throw new LicenseFailure('E_LICENSE_SEAT_EXCEEDED', 'All device seats are in use');
             }
             $now = date('Y-m-d H:i:s');
@@ -114,10 +136,22 @@ final class DeviceSeatService
     {
         $this->pdo->beginTransaction();
         try {
+            $scopeWhere = $scope->deploymentMode === 'cloud'
+                ? 'l.shop_code=:scope_shop'
+                : 'l.installation_id=:scope_installation';
             $st = $this->pdo->prepare(
-                'SELECT * FROM tbl_license_device_assignments WHERE id=:id FOR UPDATE'
+                "SELECT a.* FROM tbl_license_device_assignments a
+                   JOIN tbl_licenses l ON l.id=a.license_id
+                  WHERE a.id=:id AND l.deployment_mode=:mode AND {$scopeWhere}
+                  FOR UPDATE"
             );
-            $st->execute([':id' => $assignmentId]);
+            $params = [
+                ':id' => $assignmentId,
+                ':mode' => $scope->deploymentMode,
+            ];
+            $params[$scope->deploymentMode === 'cloud' ? ':scope_shop' : ':scope_installation'] =
+                $scope->deploymentMode === 'cloud' ? $scope->shopCode : $scope->installationId;
+            $st->execute($params);
             $row = $st->fetch(PDO::FETCH_ASSOC);
             if (!$row) {
                 throw new LicenseFailure('E_LICENSE_SEAT_NOT_FOUND', 'Seat assignment not found');
@@ -149,7 +183,8 @@ final class DeviceSeatService
         $where = $scope->deploymentMode === 'cloud'
             ? 'l.shop_code=:scope_shop'
             : 'l.installation_id=:scope_installation';
-        $sql = "SELECT e.* FROM tbl_license_entitlements e
+        $sql = "SELECT e.*,l.license_no,l.deployment_mode,l.shop_code AS license_shop_code,l.installation_id
+                  FROM tbl_license_entitlements e
                   JOIN tbl_licenses l ON l.id=e.license_id
                  WHERE l.deployment_mode=:mode AND l.status IN ('active','grace')
                    AND {$where} AND e.entitlement_code=:code
@@ -168,13 +203,68 @@ final class DeviceSeatService
         return $row ?: null;
     }
 
-    private function activeSeatCount(int $entitlementId): int
+    private function activeSeatCount(array $seat, string $entitlementCode): int
     {
+        $scopeWhere = (string)$seat['deployment_mode'] === 'cloud'
+            ? 'l.shop_code=:scope_shop'
+            : 'l.installation_id=:scope_installation';
         $count = $this->pdo->prepare(
-            "SELECT COUNT(*) FROM tbl_license_device_assignments
-              WHERE entitlement_id=:entitlement AND status='active'"
+            "SELECT COUNT(*) FROM tbl_license_device_assignments a
+               JOIN tbl_license_entitlements e ON e.id=a.entitlement_id
+               JOIN tbl_licenses l ON l.id=e.license_id
+              WHERE a.status='active'
+                AND e.entitlement_code=:code
+                AND l.license_no=:license_no
+                AND l.deployment_mode=:mode
+                AND {$scopeWhere}"
         );
-        $count->execute([':entitlement' => $entitlementId]);
+        $params = [
+            ':code' => $entitlementCode,
+            ':license_no' => (string)$seat['license_no'],
+            ':mode' => (string)$seat['deployment_mode'],
+        ];
+        $params[(string)$seat['deployment_mode'] === 'cloud' ? ':scope_shop' : ':scope_installation'] =
+            (string)$seat['deployment_mode'] === 'cloud'
+                ? (string)($seat['license_shop_code'] ?? '')
+                : (string)($seat['installation_id'] ?? '');
+        $count->execute($params);
         return (int)$count->fetchColumn();
+    }
+
+    private function historicalAssignment(
+        array $seat,
+        int $registeredDeviceId,
+        string $entitlementCode,
+        bool $activeOnly
+    ): ?array {
+        $scopeWhere = (string)$seat['deployment_mode'] === 'cloud'
+            ? 'l.shop_code=:scope_shop'
+            : 'l.installation_id=:scope_installation';
+        $sql = "SELECT a.* FROM tbl_license_device_assignments a
+                  JOIN tbl_license_entitlements e ON e.id=a.entitlement_id
+                  JOIN tbl_licenses l ON l.id=e.license_id
+                 WHERE a.registered_device_id=:device
+                   AND e.entitlement_code=:code
+                   AND l.license_no=:license_no
+                   AND l.deployment_mode=:mode
+                   AND {$scopeWhere}";
+        if ($activeOnly) {
+            $sql .= " AND a.status='active'";
+        }
+        $sql .= ' ORDER BY a.id DESC LIMIT 1 FOR UPDATE';
+        $st = $this->pdo->prepare($sql);
+        $params = [
+            ':device' => $registeredDeviceId,
+            ':code' => $entitlementCode,
+            ':license_no' => (string)$seat['license_no'],
+            ':mode' => (string)$seat['deployment_mode'],
+        ];
+        $params[(string)$seat['deployment_mode'] === 'cloud' ? ':scope_shop' : ':scope_installation'] =
+            (string)$seat['deployment_mode'] === 'cloud'
+                ? (string)($seat['license_shop_code'] ?? '')
+                : (string)($seat['installation_id'] ?? '');
+        $st->execute($params);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
     }
 }

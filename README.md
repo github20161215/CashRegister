@@ -52,8 +52,14 @@ php -S 127.0.0.1:8081 -t web web/index.php
 ```bash
 mysql -u <user> -p -e "CREATE DATABASE CashRegister CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
 mysql -u <user> -p CashRegister < db/schema.sql
-for f in db/migrations/*.sql; do mysql -u <user> -p CashRegister < "$f"; done
+MYSQL_HOST=127.0.0.1 MYSQL_USER=<user> MYSQL_PASSWORD=<password> \
+  MYSQL_DATABASE=CashRegister \
+  db/scripts/apply_manifest.sh db/migrations/license-release-20261028.txt
 ```
+
+禁止使用 `db/migrations/*.sql` 直接遍历：目录内含 `_down.sql` 回滚脚本和
+`20261023_purge_0000_quick_table.sql` 数据清理脚本，误执行会删除表或历史数据。
+每个发布批次必须使用显式 manifest，并保留 `schema_migrations` 的校验和。
 
 ### 3. 收银端
 

@@ -43,6 +43,10 @@ $cases = [
     ['kds', 'kds-poll', 'kds.basic', 'kds'],
     ['h5', 'h5-order-submit', 'scan_order.shop', 'h5'],
     ['h5', 'h5-order-recover', null, 'h5'],
+    ['cashier', 'print-task-poll', 'cashier.basic', 'cashier'],
+    ['cashier', 'tpl-list', 'cashier.basic', 'cashier'],
+    ['cashier', 'printerslist', 'cashier.basic', 'cashier'],
+    ['kds', 'printerslist', 'kds.basic', 'kds'],
 ];
 foreach ($cases as [$channel, $action, $feature, $expectedChannel]) {
     $route = $policy->classify($action, $channel);
@@ -50,6 +54,9 @@ foreach ($cases as [$channel, $action, $feature, $expectedChannel]) {
 }
 check('恢复路由放行', $policy->classify('license-summary', 'cashier')['kind'] === 'recovery');
 check('公开路由放行', $policy->classify('login', 'cashier')['kind'] === 'exempt');
+check('H5 开会话不受旧 Session 影响', $policy->classify('h5-session-open', 'h5')['kind'] === 'exempt');
+check('H5 写请求必须校验 Session',
+    ($policy->classify('h5-table-open', 'h5')['requiresSession'] ?? false) === true);
 try {
     $policy->classify('unknown-action', 'cashier');
     check('未知路由默认拒绝', false, 'no exception');

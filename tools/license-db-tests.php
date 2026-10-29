@@ -157,6 +157,96 @@ expectFailure('Provider：未购买扫码点餐拒绝', 'E_LICENSE_FEATURE_DENIE
     $provider->checkFeature($scope, 'scan_order.shop');
 });
 
+$kdsOne = $seats->enroll($scope, 'kds_seat', [
+    'shopCode' => 'S-DB', 'deviceType' => 'kds', 'deviceCode' => 'KDS-1',
+    'deviceName' => 'KDS 1', 'fingerprintHash' => hash('sha256', 'kds-1'),
+]);
+check('点位：首台 KDS 占用', $kdsOne['status'] === 'active');
+$renewPayload = $payload;
+$renewPayload['sequence'] = 2;
+$imports->import(LicenseIssuer::sign($renewPayload, 'db-test-key', $private), $scope, $components);
+expectFailure('点位：续费后仍按历史设备累计配额', 'E_LICENSE_SEAT_EXCEEDED', static function () use (
+    $seats, $scope
+): void {
+    $seats->enroll($scope, 'kds_seat', [
+        'shopCode' => 'S-DB', 'deviceType' => 'kds', 'deviceCode' => 'KDS-2',
+        'deviceName' => 'KDS 2', 'fingerprintHash' => hash('sha256', 'kds-2'),
+    ]);
+});
+
+$cloudScopeA = new LicenseScope('cloud', 'S-A', '');
+$cloudScopeB = new LicenseScope('cloud', 'S-B', '');
+$cloudPayload = $payload;
+$cloudPayload['licenseNo'] = 'CLOUD-SCOPE-001';
+$cloudPayload['deploymentMode'] = 'cloud';
+$cloudPayload['shopCode'] = 'S-A';
+$cloudPayload['installationId'] = '';
+$imports->import(LicenseIssuer::sign($cloudPayload, 'db-test-key', $private), $cloudScopeA, $components);
+$cloudAssignment = $seats->enroll($cloudScopeA, 'tablet_seat', [
+    'shopCode' => 'S-A', 'deviceType' => 'tablet', 'deviceCode' => 'CLOUD-TAB-A',
+    'deviceName' => 'Cloud A', 'fingerprintHash' => hash('sha256', 'cloud-a'),
+]);
+expectFailure('点位：不能为其他门店注册设备', 'E_LICENSE_SCOPE_SHOP', static function () use (
+    $seats, $cloudScopeA
+): void {
+    $seats->enroll($cloudScopeA, 'tablet_seat', [
+        'shopCode' => 'S-B', 'deviceType' => 'tablet', 'deviceCode' => 'CROSS-TAB-B',
+        'deviceName' => 'Cross B', 'fingerprintHash' => hash('sha256', 'cross-b'),
+    ]);
+});
+
+$cloudPayloadB = $cloudPayload;
+$cloudPayloadB['shopCode'] = 'S-B';
+$imports->import(LicenseIssuer::sign($cloudPayloadB, 'db-test-key', $private), $cloudScopeB, $components);
+$cloudAssignmentB = $seats->enroll($cloudScopeB, 'tablet_seat', [
+    'shopCode' => 'S-B', 'deviceType' => 'tablet', 'deviceCode' => 'CLOUD-TAB-B',
+    'deviceName' => 'Cloud B', 'fingerprintHash' => hash('sha256', 'cloud-b'),
+]);
+expectFailure('点位：不能释放其他门店 assignment', 'E_LICENSE_SEAT_NOT_FOUND', static function () use (
+    $seats, $cloudScopeA, $cloudAssignmentB
+): void {
+    $seats->release($cloudScopeA, (int)$cloudAssignmentB['id'], 'cross-shop');
+});
+$seats->release($cloudScopeA, (int)$cloudAssignment['id'], 'scope-owner');
+check('点位：本店可以释放本店 assignment', true);
+
+$gracePayload = $cloudPayload;
+$gracePayload['licenseNo'] = 'GRACE-SCOPE-001';
+$gracePayload['shopCode'] = 'S-GRACE';
+$gracePayload['graceDays'] = 7;
+$gracePayload['entitlements'][0]['validUntil'] = date('Y-m-d H:i:s', time() - 86400);
+$gracePayload['entitlements'][] = [
+    'code' => 'scan_order', 'billingMode' => 'annual_subscription', 'quantity' => 1,
+    'validFrom' => date('Y-m-d', time() - 30 * 86400),
+    'validUntil' => date('Y-m-d H:i:s', time() - 86400),
+    'status' => 'active',
+];
+$graceScope = new LicenseScope('cloud', 'S-GRACE', '');
+$imports->import(LicenseIssuer::sign($gracePayload, 'db-test-key', $private), $graceScope, $components);
+$graceSnapshot = $provider->getSnapshot($graceScope);
+check(
+    'Provider：许可证到期后进入宽限期',
+    $graceSnapshot['entitlements']['base.lifetime']['status'] === 'grace'
+        && $graceSnapshot['entitlements']['scan_order']['status'] === 'grace'
+);
+$provider->checkFeature($graceScope, 'scan_order.shop');
+check('Provider：宽限期内功能可用', true);
+
+$expiredPayload = $gracePayload;
+$expiredPayload['licenseNo'] = 'GRACE-EXPIRED-001';
+$expiredPayload['shopCode'] = 'S-EXPIRED';
+$expiredPayload['graceDays'] = 7;
+$expiredUntil = date('Y-m-d H:i:s', time() - 10 * 86400);
+$expiredPayload['entitlements'][0]['validUntil'] = $expiredUntil;
+$expiredPayload['entitlements'][1]['validUntil'] = $expiredUntil;
+$expiredScope = new LicenseScope('cloud', 'S-EXPIRED', '');
+$imports->import(LicenseIssuer::sign($expiredPayload, 'db-test-key', $private), $expiredScope, $components);
+expectFailure('Provider：超过宽限期后拒绝', 'E_LICENSE_FEATURE_DENIED', static function () use (
+    $provider, $expiredScope
+): void {
+    $provider->checkFeature($expiredScope, 'scan_order.shop');
+});
+
 $conflictPayload = $payload;
 $conflictPayload['customerName'] = 'changed payload';
 $conflictEnvelope = LicenseIssuer::sign($conflictPayload, 'db-test-key', $private);

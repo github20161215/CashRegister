@@ -310,16 +310,26 @@ trait TblgoodsH5SessionTrait
         if ($token === '') {
             return null;
         }
-        return (string)$this->h5SessionService()->authenticate($token)['shop_code'];
+        try {
+            return (string)$this->h5SessionService()->authenticate($token)['shop_code'];
+        } catch (\Throwable $e) {
+            if (getenv('LICENSE_ENFORCEMENT') !== '1') {
+                return null;
+            }
+            throw $e;
+        }
     }
 
     protected function h5RequiredShopCode(): string
     {
         $shopCode = $this->h5OptionalShopCode();
-        if ($shopCode === null) {
-            throw new LicenseFailure('E_H5_SESSION_REQUIRED', 'H5 session token is required');
+        if ($shopCode !== null) {
+            return $shopCode;
         }
-        return $shopCode;
+        if (getenv('LICENSE_ENFORCEMENT') !== '1') {
+            return (string)$this->currentShopCode();
+        }
+        throw new LicenseFailure('E_H5_SESSION_REQUIRED', 'H5 session token is required');
     }
 
     private function h5TablePayload(array $table, int $orderId = 0): array

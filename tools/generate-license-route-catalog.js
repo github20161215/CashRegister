@@ -19,14 +19,15 @@ const special = {
   recovery: new Set([
     'license-summary', 'license-rental', 'license-trial-start',
     'license-device-enable', 'license-device-release', 'license-device-replace',
-    'license-import', 'license-request-code', 'license-diagnostics', 'license-export-request'
+    'license-import', 'license-request-code', 'license-diagnostics'
   ]),
   h5Write: new Set(['h5-table-open', 'h5-order-submit']),
   h5Existing: new Set([
     'h5-order-recover', 'h5-table-detail', 'h5-order-status', 'h5-order-pay',
     'pos-promo-match'
   ]),
-  cashierExtra: new Set(['printer-mode-save'])
+  cashierExtra: new Set(['printer-mode-save']),
+  sharedKdsCashier: new Set()
 }
 
 function kebab(action) {
@@ -44,9 +45,12 @@ for (const name of fs.readdirSync(controllerDir)) {
   if (!name.endsWith('.php')) continue
   const full = path.join(controllerDir, name)
   const text = fs.readFileSync(full, 'utf8')
-  if (!text.includes('AuthGate')) continue
   for (const match of text.matchAll(/public\s+function\s+(action[A-Za-z0-9_]+)\s*\(/g)) {
-    actions.add(kebab(match[1]))
+    const action = kebab(match[1])
+    actions.add(action)
+    if (action === 'printerslist' || action.startsWith('printer-') || action.startsWith('stall-')) {
+      special.sharedKdsCashier.add(action)
+    }
   }
 }
 
@@ -65,14 +69,17 @@ for (const action of [...actions].sort()) {
   else if (special.h5Write.has(action)) groups.h5Write.push(action)
   else if (special.h5Existing.has(action)) groups.h5Existing.push(action)
   else if (special.cashierExtra.has(action)) groups.cashier.push(action)
-  else if (action.startsWith('kds-') || action === 'printerslist' ||
-           action.startsWith('printer-') || action.startsWith('stall-')) groups.kds.push(action)
+  else if (action.startsWith('kds-')) groups.kds.push(action)
+  else if (special.sharedKdsCashier.has(action)) {
+    groups.kds.push(action)
+    groups.cashier.push(action)
+  }
   else groups.cashier.push(action)
 }
 
 const catalog = {
   catalogVersion: 1,
-  generatedFrom: 'controllers using AuthGate',
+  generatedFrom: 'all controller action methods',
   groups
 }
 const rendered = JSON.stringify(catalog, null, 2) + '\n'
