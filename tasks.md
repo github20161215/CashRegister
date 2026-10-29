@@ -8113,3 +8113,37 @@ KDS 剩余设置页和工作台未完成；老板端、点餐宝及 C#/打印票
 
 线上更新清单已切换到 `2026.10.29.2`：
 `https://cashregister.zs-sy.com/uploads/download/update.json`
+
+### 93. 2026-10-29 20 种翻译导入与四端发布
+
+翻译交付目录：
+`D:\360Downloads\NewFile\2026-10-29-out`
+
+验收与导入：
+
+- 20 份 CSV、每份 5,607 行，共 **112,140** 条译文。
+- Header、Key 顺序、中文源文和英文参考：20/20 未变化。
+- 空译文、重复 Key、占位符/HTML 标签差异、换行差异、非日语中文残留：均为 **0**。
+- 20 种语言已合并到 `shared/i18n`，并同步到老板端、点餐宝、KDS、顾客 H5。
+- `tools/i18n-tests.js`：**PASS**，23 locale、5,627 个键。
+- 20 种新增语言状态保持 `draft`；收银端仍只内嵌 `zh-CN`、`zh-TW`、`en-US`。
+
+四端构建：
+
+| 端 | 入口页 SHA-256 | 主包 SHA-256 |
+|---|---|---|
+| 老板端 | `9d341d91e1f524c4e4fc1bf32c26292d542a91258d6981c33799300750c1529a` | `22c97af63f16cf00e15e1aa40f0a739bc4abba8e365deb1bb54203d842ae4141` |
+| 点餐宝 | `11a1c4751b938482b8a2ae27e631799cf0b6a733bc8fb61e6120a959ab0a033a` | `52c17739d7ccb6674089194e360e58b47bbf6e5dd44d5289f16317788d786b9f` |
+| KDS | `2bd53822f4afddb383606833e54e133953163cefc373bdf4920ff4ae1300a505` | `4aae6f7f95dfa11d93f2fe110e484cd98be4f67c9447a4b880233c7d22bf79de` |
+| 顾客 H5 | `6b4a35db2dece690dd3ee6b3f5fb4e0e4c53f15fc0b047275d5acdead39c66df` | `d25520b5719a5ef30597ee193d797605d359418e17b94092a017009f09b5866c` |
+
+发布结果：
+
+- `/`、`/boss/`、`/waiter/`、`/kds/` 均 HTTP 200。
+- 四个线上入口页和主包哈希与本地构建逐一一致。
+- 发布前四端备份：
+  `/opt/cashregister/backups/multilingual-four-ends-20261029-205439`
+- 顾客 H5 根目录同步时保留 `boss/kds/waiter` 子挂载，未发生覆盖。
+
+当前仅发布四端 Web 资源；收银端仍为已发布的三种正式语言。若要将 20 种语言标记为
+`released`，还需完成母语审校、RTL 页面回归和复杂文字真机打印验证。
