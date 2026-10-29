@@ -8020,3 +8020,46 @@ KDS 剩余设置页和工作台未完成；老板端、点餐宝及 C#/打印票
 - XP-80TS 恢复无线连接后重跑云端闭环：测试任务 `210` 仅由目标机器
   `A07C…A3C8` 领取，状态 `done`，XP-80TS 今日打印计数 `8→9`。
   “线上入队 → 门店 PrintAgent → Wi-Fi 打印机 → ack”全链路 **PASS**。
+
+### 91. 2026-10-29 生产顾客 H5 QR token 恢复与再次发布
+
+生产复核发现新版顾客 H5 已切换，但 6 张启用桌台均无 active QR token；
+旧桌贴只含 `shopCode/tableId`，导致顾客扫码点餐不可用。为避免营业中断，
+先临时回滚兼容旧 H5，再按正常业务服务签发 token 后重新发布新版 H5。
+
+已完成：
+
+- 通过 `TableQrService::ensureActive()` 为 `SH-1027` 的 6 张启用桌台签发 token，
+  并逐张执行哈希解析、AES-GCM 解密和桌台归属回读校验。
+- 生产 `tbl_table_qr_tokens` 当前为 **6 active / 每桌恰好 1 个**；无重复 active token。
+- 新版顾客 H5 已重新发布；入口页 SHA-256
+  `da688d08bb4c0d5118b8e422dd10a1b63bf58ca7fb44874e1eece192e3d1525d`，
+  主包 SHA-256
+  `85e9c028386503629a56c63525163a3566acd9120808f78adf7822a92b204911`，
+  均与本地构建一致。
+- `/`、`/boss/`、`/waiter/`、`/kds/` 均 HTTP 200；顾客 H5 主包包含
+  `h5-session-open` 和 `qrToken`，不再使用可枚举的旧 `table-list` 入口。
+- 真实 HTTPS 验证：A02 二维码成功创建 H5 Session；`pos-menu` 返回 12 个菜品、
+  1 个套餐；`product/pos-promo-match` 正常返回活动匹配结果。
+- 无效 QR token 返回 `E_TABLE_QR_INVALID`，不是 500。
+- 老板端 `boss-table-qr` 返回 `code=200`、3 个区域、6 张桌台；全部链接只含
+  `qrToken`，不含旧 `shopCode/tableId`。
+- `cr-php`、`cr-mysql` healthy；最近 25 分钟无 PHP error、exception 或 SQLSTATE。
+- `LICENSE_ENFORCEMENT=0`、`DEPLOYMENT_MODE=cloud` 保持不变。
+
+备份：
+
+- 切换前旧顾客 H5：
+  `/opt/cashregister/backups/customer-h5-pre-qr-20261029-112553/customer-h5-old.tgz`
+- 新版 H5 回滚包：
+  `/opt/cashregister/backups/customer-h5-rollback-20261029-112307/customer-h5-new.tgz`
+- 授权迁移前完整备份：
+  `/opt/cashregister/backups/pre-license-migration-20261029-105749`
+
+为避免污染营业数据，本轮生产环境未创建测试订单、支付或退款；H5 下单/详情/状态/支付
+的隔离库全链路结果继续沿用 §84/§85。
+
+业务操作：现在可从老板端“桌台二维码”页面预览、下载或打印 6 张新桌贴，并用新桌贴
+替换门店全部旧桌贴。旧 `shopCode/tableId` 桌贴不可继续用于新版顾客 H5。
+
+状态：**生产新版 H5 与 QR token 操作链路 PASS；待门店完成新桌贴更换。**
