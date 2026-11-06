@@ -84,17 +84,17 @@ for (const app of apps) {
   }
 }
 
-const releasedMessages = {}
+// 收银端离线资源必须覆盖全部 23 个 locale（released / beta / draft 都要打包），
+// 否则日语、阿拉伯语等会回退英文。locale 元数据保留 status 原值，界面仍显示 Draft。
+const cashierMessages = {}
 for (const locale of metadata.locales) {
-  if (locale.status === 'released') {
-    releasedMessages[locale.code] = JSON.parse(
-      fs.readFileSync(path.join(sourceDir, `${locale.code}.json`), 'utf8')
-    )
-  }
+  cashierMessages[locale.code] = JSON.parse(
+    fs.readFileSync(path.join(sourceDir, `${locale.code}.json`), 'utf8')
+  )
 }
 const cashierRuntime = cashierRuntimeTemplate
   .replace('__LOCALES__', JSON.stringify(metadata.locales))
-  .replace('__MESSAGES__', JSON.stringify(releasedMessages))
+  .replace('__MESSAGES__', JSON.stringify(cashierMessages))
 const cashierTarget = path.join(root, 'CashRegister', 'wwwroot', 'i18n.js')
 const cashierCurrent = fs.existsSync(cashierTarget)
   ? fs.readFileSync(cashierTarget, 'utf8')

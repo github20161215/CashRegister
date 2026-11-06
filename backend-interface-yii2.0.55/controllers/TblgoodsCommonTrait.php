@@ -1329,65 +1329,25 @@ trait TblgoodsCommonTrait
 			return ['ok' => false, 'message' => '该桌台没有进行中的订单'];
 		}
 
-		$order = $db->createCommand('SELECT * FROM tbl_orders WHERE Id = :i AND shop_code = :c',
-			[':i' => $orderId, ':c' => $shopCode])->queryOne();
-		if (!$order) {
-			return ['ok' => false, 'message' => '订单不存在'];
+		try {
+			$svc = new \app\services\order\OrderReversalService(
+				$db, (string)$shopCode, (string)$ctx['opNo'], (string)$ctx['opName'],
+				(string)$ctx['device'], 'pos');
+			$resp = $svc->cancelOrder(
+				$orderId,
+				$tableId,
+				$reason,
+				trim((string)($data['clientActionId'] ?? '')),
+				hash('sha256', (string)\Yii::$app->request->getRawBody())
+			);
+			return [
+				'ok' => !empty($resp['success']),
+				'message' => (string)($resp['message'] ?? ''),
+				'data' => (array)($resp['data'] ?? []),
+			];
+		} catch (\app\services\order\ReversalException $e) {
+			return ['ok' => false, 'message' => $e->getMessage(), 'code' => $e->errorCode()];
 		}
-		if ((string)$order['Status'] !== '进行中') {
-			return ['ok' => false, 'message' => '只有「进行中」的订单可以撤台（当前：' . $order['Status'] . '）'];
-		}
-
-		// 并台组：主单 + 全部进行中的从单，一起作废，避免留下半张单
-		$rootId = (int)($order['merged_into_id'] ?? 0) > 0 ? (int)$order['merged_into_id'] : (int)$order['Id'];
-		$ids = [$rootId];
-		foreach ($db->createCommand(
-			"SELECT Id FROM tbl_orders WHERE shop_code = :c AND merged_into_id = :r AND Status = '进行中'",
-			[':c' => $shopCode, ':r' => $rootId])->queryAll() as $g) {
-			$ids[] = (int)$g['Id'];
-		}
-		$ids = array_values(array_unique($ids));
-
-		$totalAmount = 0;
-		foreach ($ids as $oid) {
-			$o = $db->createCommand('SELECT Amount FROM tbl_orders WHERE Id = :i AND shop_code = :c',
-				[':i' => $oid, ':c' => $shopCode])->queryOne();
-			$totalAmount += $o ? (float)$o['Amount'] : 0;
-			$db->createCommand()->update('tbl_orders',
-				['Status' => '已作废', 'Remark' => $reason],
-				['Id' => $oid, 'shop_code' => $shopCode])->execute();
-		}
-
-		// 释放桌台：按 OrderId 找（并台后子桌的 OrderId 仍指向自己的单）
-		$ph = [];
-		$bind = [':c' => $shopCode];
-		foreach ($ids as $i => $oid) {
-			$ph[] = ':o' . $i;
-			$bind[':o' . $i] = $oid;
-		}
-		$db->createCommand(
-			"UPDATE tbl_tables SET Status='空闲', People=0, OrderedCount=0, ServedCount=0, Amount=0,
-			        Duration=0, OrderId=0, MergeTo=0, CustomerName='', ReservedTime='', RemainingTime='', Deposit=0
-			  WHERE shop_code = :c AND OrderId IN (" . implode(',', $ph) . ")", $bind)->execute();
-		if ($tableId > 0) {
-			$db->createCommand(
-				"UPDATE tbl_tables SET Status='空闲', People=0, OrderedCount=0, ServedCount=0, Amount=0,
-				        Duration=0, OrderId=0, MergeTo=0, CustomerName='', ReservedTime='', RemainingTime='', Deposit=0
-				  WHERE Id = :id AND shop_code = :c", [':id' => $tableId, ':c' => $shopCode])->execute();
-		}
-
-		// 后厨票一并撤掉：作废单的菜不该还挂在后厨屏上
-		$db->createCommand(
-			"DELETE FROM tbl_kds_tickets WHERE shop_code = :c AND order_id IN (" . implode(',', $ph) . ")", $bind)->execute();
-		// 收银点餐取消后同步撤掉取餐队列，避免叫号屏继续叫已作废订单。
-		$db->createCommand(
-			"DELETE FROM tbl_pickups WHERE shop_code = :c AND order_id IN (" . implode(',', $ph) . ")", $bind)->execute();
-
-		$isQuick = trim((string)$order['TableNo']) === '' || trim((string)$order['TableNo']) === '0000';
-		$this->writeOpLog($ctx['opNo'], $isQuick ? '取消收银点餐订单' : '撤台',
-			$isQuick ? '收银点餐' : (string)$order['TableNo'], "作废订单 #{$order['OrderNo']}（{$reason}），合计 {$totalAmount} 元",
-			'重要', $ctx['device'], $ctx['opName']);
-		return ['ok' => true, 'message' => $isQuick ? '订单已取消' : '已撤台，订单已作废', 'data' => ['orderIds' => $ids]];
 	}
 
 
@@ -1645,7 +1605,8 @@ trait TblgoodsCommonTrait
 		$specNameMap = null;
 		$addonNameMap = null;
 		foreach ($db->createCommand(
-			"SELECT i.id, i.product_id, i.product_name, i.price, i.qty, i.spec, i.served_qty, i.return_qty,
+			"SELECT i.id, i.product_id, i.product_name, i.price, i.qty, i.spec, i.item_note,
+			        i.served_qty, i.return_qty, i.refunded_qty,
 			        i.sku_id, i.sku_name, i.spec_item_ids, i.addon_item_ids,
 			        i.order_id, p.tax_rate AS tax_rate, p.tax_type AS tax_type,
 			        t.id AS ticket_id, t.state AS kds_state, t.call_flag AS kds_call, t.rush_flag AS kds_rush
@@ -1657,7 +1618,8 @@ trait TblgoodsCommonTrait
 			$binds)->queryAll() as $r) {
 			$qty = (int)$r['qty'];
 			$returnQty = (int)($r['return_qty'] ?? 0);
-			$effQty = max(0, $qty - $returnQty);
+			$refundedQty = (int)($r['refunded_qty'] ?? 0);
+			$effQty = max(0, $qty - $returnQty - $refundedQty);
 			$amount = round((float)$r['price'] * $effQty, 2);
 			$orderedAmount += $amount;
 			$dishCount += $effQty;
@@ -1679,8 +1641,10 @@ trait TblgoodsCommonTrait
 				'price'     => round((float)$r['price'], 2),
 				'qty'       => $qty,
 				'returnQty' => $returnQty,
+				'refundedQty' => $refundedQty,
 				'effQty'    => $effQty,
 				'spec'      => (string)$r['spec'],
+				'itemNote'  => (string)($r['item_note'] ?? ''),
 				// specText=仅规格（不含加料/做法）；老明细取不到 ID 时前端回落用 spec
 				'specText'  => $parts ? $parts['spec'] : trim((string)$r['spec']),
 				'addonText' => $parts ? $parts['addon'] : '',
@@ -2186,7 +2150,9 @@ trait TblgoodsCommonTrait
 			if (!empty($it['comboId'])) {
 				$exp = $this->comboOrderExpand($db, $shopCode, (array)$it);
 				if (empty($exp['ok'])) return $exp;
+				$comboNote = mb_substr(trim((string)($it['remark'] ?? ($it['itemNote'] ?? ''))), 0, 200);
 				foreach ($exp['items'] as $row) {
+					$row['item_note'] = $comboNote;
 					$newItems[] = $row;
 					// 子菜行按菜品计入「付费件数」：库存硬拦截按菜品判，买赠应赠基数也认它
 					if ((int)$row['product_id'] > 0) {
@@ -2218,6 +2184,8 @@ trait TblgoodsCommonTrait
 			$addonIds = array_values(array_unique(array_filter(array_map('intval',
 				is_array($it['addonItemIds'] ?? null) ? $it['addonItemIds'] : []))));
 			$skuIdIn = (int)($it['skuId'] ?? 0);
+			// 菜品备注独立字段：禁止拼进 spec（KDS/小票要单独一行展示）
+			$itemNote = mb_substr(trim((string)($it['remark'] ?? ($it['itemNote'] ?? ''))), 0, 200);
 			if ($isGift) {
 				// 赠品行价格强制为 0；不做规格组合校验，避免活动赠品被 SKU 未定价卡住
 				$newItems[] = [
@@ -2226,6 +2194,7 @@ trait TblgoodsCommonTrait
 					'price' => 0,
 					'qty' => $qty,
 					'spec' => $spec !== '' ? $spec : '赠品',
+					'item_note' => $itemNote,
 					'sku_id' => 0,
 					'sku_name' => '',
 					'spec_item_ids' => implode(',', $specIds),
@@ -2249,6 +2218,7 @@ trait TblgoodsCommonTrait
 					'price' => (float)$pr['price'],
 					'qty' => $qty,
 					'spec' => $spec,
+					'item_note' => $itemNote,
 					'sku_id' => (int)$pr['skuId'],
 					'sku_name' => (string)$pr['skuName'],
 					'spec_item_ids' => implode(',', $specIds),
@@ -2336,6 +2306,7 @@ trait TblgoodsCommonTrait
 					'price' => $ni['price'],
 					'qty' => $ni['qty'],
 					'spec' => $ni['spec'],
+					'item_note' => (string)($ni['item_note'] ?? ''),
 					'combo_id' => (int)($ni['combo_id'] ?? 0),
 					// 规格/加料落 ID 快照 + SKU 回写：退菜、KDS、小票、报表都能还原到具体组合
 					'sku_id' => (int)($ni['sku_id'] ?? 0),
@@ -2445,6 +2416,7 @@ trait TblgoodsCommonTrait
 						'productId' => $pid,
 						'name' => (string)$ni['product_name'],
 						'spec' => (string)$ni['spec'],
+						'itemNote' => (string)($ni['item_note'] ?? ''),
 						'qty' => (int)$ni['qty'],
 						'stallId' => 0,
 						'categoryId' => (int)$trace['categoryId'],
@@ -3599,95 +3571,19 @@ trait TblgoodsCommonTrait
 			return ['success' => false, 'message' => '参数错误'];
 		}
 
-		$tx = $db->beginTransaction();
 		try {
-			$order = $db->createCommand('SELECT * FROM tbl_orders WHERE Id = :i AND shop_code = :c FOR UPDATE',
-				[':i' => $orderId, ':c' => $ctx['shopCode']])->queryOne();
-			if (!$order) throw new \Exception('订单不存在');
-			if (trim((string)$order['Status']) !== '进行中') {
-				throw new \Exception('订单已结束（' . $order['Status'] . '），不能退菜');
-			}
-			$item = $db->createCommand('SELECT * FROM tbl_order_items WHERE id = :i AND order_id = :o AND shop_code = :c FOR UPDATE',
-				[':i' => $itemId, ':o' => $orderId, ':c' => $ctx['shopCode']])->queryOne();
-			if (!$item) throw new \Exception('菜品行不存在或已删除');
-
-			$effQty = (int)$item['qty'] - (int)$item['return_qty'];          // 行有效数量
-			$returnable = $effQty - (int)$item['served_qty'];                 // 已上桌不可退
-			if ($returnable <= 0) {
-				throw new \Exception('「' . $item['product_name'] . '」已上桌，不可退菜');
-			}
-			if ($qty > $returnable) {
-				throw new \Exception('「' . $item['product_name'] . '」最多可退 ' . $returnable . ' 份');
-			}
-
-			// 退菜标记 + 重算订单金额/件数/菜品数/Dishes（四处口径必须一起动，否则报表与桌台会虚高）
-			$db->createCommand()->update('tbl_order_items',
-				['return_qty' => (int)$item['return_qty'] + $qty], ['id' => $itemId])->execute();
-
-			$rows = $db->createCommand(
-				'SELECT product_name, price, qty, return_qty, combo_id FROM tbl_order_items
-				  WHERE order_id = :o AND shop_code = :c ORDER BY id ASC',
-				[':o' => $orderId, ':c' => $ctx['shopCode']])->queryAll();
-			$newAmount = 0.0;
-			$newQty = 0;
-			$dishMap = [];
-			foreach ($rows as $r) {
-				$eff = (int)$r['qty'] - (int)$r['return_qty'];
-				if ($eff < 0) $eff = 0;
-				$newAmount += (float)$r['price'] * $eff;
-				// 套餐子菜行（price=0）不另计件数，与下单时的口径保持一致
-				if ((int)$r['combo_id'] === 0 || (float)$r['price'] > 0) $newQty += $eff;
-				if ($eff > 0) {
-					// 与下单汇总同口径：按 菜名+单价 聚合，数量累加
-					$nm = (string)$r['product_name'];
-					$key = $nm . '|' . round((float)$r['price'], 2);
-					if (!isset($dishMap[$key])) {
-						$dishMap[$key] = ['name' => $nm, 'price' => round((float)$r['price'], 2), 'qty' => 0];
-					}
-					$dishMap[$key]['qty'] += $eff;
-				}
-			}
-			$newAmount = round($newAmount, 2);
-			$dishes = array_values($dishMap);
-
-			$db->createCommand()->update('tbl_orders', [
-				'Amount' => $newAmount,
-				'Subtotal' => $newAmount,
-				'QtyCount' => $newQty,
-				'ItemCount' => count($dishes),
-				'Dishes' => json_encode($dishes, JSON_UNESCAPED_UNICODE),
-			], ['Id' => $orderId])->execute();
-
-			// 同步桌台（否则桌台卡片金额/件数会停在退菜前，与订单对不上）
-			$tableId = (int)$db->createCommand(
-				'SELECT Id FROM tbl_tables WHERE OrderId = :o AND shop_code = :c ORDER BY Id ASC LIMIT 1',
-				[':o' => $orderId, ':c' => $ctx['shopCode']])->queryScalar();
-			if ($tableId > 0) {
-				$db->createCommand()->update('tbl_tables', [
-					'OrderedCount' => $newQty,
-					'Amount' => $newAmount,
-				], ['Id' => $tableId])->execute();
-			}
-
-			// 库存回补（启用库存管控的菜品）
-			$this->stockReturnBackCore($db, $ctx['shopCode'],
-				[['product_id' => (int)$item['product_id'], 'qty' => $qty, 'price' => (float)$item['price'],
-					'sku_id' => (int)($item['sku_id'] ?? 0)]],
-				'TH-' . (string)$order['OrderNo'], $op->name);
-
-			$tx->commit();
-
-			$this->writeOpLog($ctx['opNo'], '退菜',
-				(string)$order['OrderNo'] . ' · ' . $item['product_name'],
-				"退 {$qty} 份，原因：{$reason}，订单金额 → ¥" . number_format($newAmount, 2),
-				'danger', $ctx['device'], $op->name);
-
-			return ['success' => true, 'message' => "已退「{$item['product_name']}」× {$qty}", 'data' => [
-				'orderAmount' => $newAmount,
-			]];
-		} catch (\Exception $e) {
-			if ($tx->isActive) $tx->rollBack();
-			return ['success' => false, 'message' => $e->getMessage()];
+			$svc = new \app\services\order\OrderReversalService(
+				$db, (string)$ctx['shopCode'], (string)$ctx['opNo'], (string)$op->name,
+				(string)$ctx['device'], 'pos');
+			return $svc->returnItems(
+				$orderId,
+				[['itemId' => $itemId, 'qty' => $qty]],
+				$reason,
+				trim((string)($data['clientActionId'] ?? '')),
+				hash('sha256', (string)\Yii::$app->request->getRawBody())
+			);
+		} catch (\app\services\order\ReversalException $e) {
+			return ['success' => false, 'code' => $e->errorCode(), 'message' => $e->getMessage()];
 		}
 	}
 
@@ -5105,7 +5001,49 @@ trait TblgoodsCommonTrait
             'role' => $cashier->role,
             'employeeNo' => $cashier->employee_no,
             'shopCode' => $cashier->shop_code,
+            'mustChangePassword' => (int)$cashier->must_change_password === 1,
         ];
+    }
+
+    /**
+     * 首次登录/管理员重置后的强制改密。
+     * POST JSON: { oldPassword, newPassword }，Authorization: Bearer <token>
+     */
+    public function actionChangePassword()
+    {
+        \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        $header = (string)\Yii::$app->request->headers->get('Authorization', '');
+        $token = trim(preg_replace('/^Bearer\s+/i', '', $header));
+        $data = json_decode((string)\Yii::$app->request->getRawBody(), true) ?: [];
+        $old = (string)($data['oldPassword'] ?? '');
+        $new = (string)($data['newPassword'] ?? '');
+        if ($token === '') { \Yii::$app->response->statusCode = 401; return ['success' => false, 'code' => 401, 'errorCode' => 'E_AUTH_REQUIRED', 'message' => '需要登录令牌']; }
+        if ($old === '' || mb_strlen($new) < 8 || mb_strlen($new) > 64) {
+            \Yii::$app->response->statusCode = 400;
+            return ['success' => false, 'code' => 400, 'errorCode' => 'E_PASSWORD_INVALID', 'message' => '原密码必填，新密码需 8~64 位'];
+        }
+        if (hash_equals($old, $new)) {
+            \Yii::$app->response->statusCode = 400;
+            return ['success' => false, 'code' => 400, 'errorCode' => 'E_PASSWORD_SAME', 'message' => '新密码不能与原密码相同'];
+        }
+        $cashier = \app\models\TblCashiers::find()->where(['token' => $token, 'status' => '正常'])->one();
+        if (!$cashier || !password_verify($old, (string)$cashier->password_hash)) {
+            \Yii::$app->response->statusCode = 401;
+            return ['success' => false, 'code' => 401, 'errorCode' => 'E_PASSWORD_INVALID', 'message' => '原密码错误'];
+        }
+        $cashier->password_hash = password_hash($new, PASSWORD_DEFAULT);
+        $cashier->must_change_password = 0;
+        $cashier->fail_count = 0;
+        $cashier->locked_until = null;
+        if (!$cashier->save()) {
+            \Yii::$app->response->statusCode = 500;
+            return ['success' => false, 'code' => 500, 'errorCode' => 'E_PASSWORD_SAVE', 'message' => '密码保存失败'];
+        }
+        // 首次密码文件在改密成功后销毁；备份/诊断包排除该文件。
+        $initialFile = getenv('LSF_INITIAL_PASSWORD_FILE') ?: 'C:\ProgramData\Lishoufu\config\admin-initial-password.txt';
+        if (is_file($initialFile)) @unlink($initialFile);
+        \Yii::info("员工 {$cashier->employee_no} 完成强制改密", 'staff');
+        return ['success' => true, 'message' => '密码已修改', 'mustChangePassword' => false];
     }
 
 
@@ -5230,6 +5168,7 @@ trait TblgoodsCommonTrait
             $newPwd = (string)random_int(100000, 999999);
         }
         $cashier->password_hash = password_hash($newPwd, PASSWORD_DEFAULT);
+        $cashier->must_change_password = 1;
         $cashier->fail_count = 0;
         $cashier->locked_until = null;
         if (!$cashier->save()) {
@@ -7491,22 +7430,84 @@ trait TblgoodsCommonTrait
 			? $liveDishMap[$id]
 			: (json_decode((string)$row['Dishes'], true) ?: []);
 		$payments = [];
+		$tenderedTotal = 0.0;
+		$actualIncome = 0.0;
+		$changeTotal = 0.0;
+		$balanceUsedTotal = 0.0;
 		foreach ($db->createCommand(
 			"SELECT method, amount, balance_used, change_amount, payer_name, paid_at
 			   FROM tbl_order_payment WHERE order_id = :i AND status = 'success' ORDER BY id ASC",
 			[':i' => $id])->queryAll() as $p) {
+			$net = round((float)$p['amount'], 2);
+			$bal = round((float)$p['balance_used'], 2);
+			$change = round((float)$p['change_amount'], 2);
+			// 顾客实交 = 净收款 + 找零；实际收入 = 净收款 + 会员余额抵扣
+			$tendered = round($net + $change, 2);
+			$income = round($net + $bal, 2);
+			$tenderedTotal += $tendered;
+			$actualIncome += $income;
+			$changeTotal += $change;
+			$balanceUsedTotal += $bal;
 			$payments[] = [
-				'method'       => (string)$p['method'],
-				'amount'       => round((float)$p['amount'], 2),
-				'balanceUsed'  => round((float)$p['balance_used'], 2),
-				'changeAmount' => round((float)$p['change_amount'], 2),
-				'payerName'    => (string)$p['payer_name'],
-				'paidAt'       => (string)$p['paid_at'],
+				'method'         => (string)$p['method'],
+				'amount'         => $net,
+				'balanceUsed'    => $bal,
+				'changeAmount'   => $change,
+				'tenderedAmount' => $tendered,
+				'actualIncome'   => $income,
+				'payerName'      => (string)$p['payer_name'],
+				'paidAt'         => (string)$p['paid_at'],
 			];
+		}
+		// 无分笔记录的遗留单：回落到订单行上的实收/余额/找零
+		if (!$payments) {
+			$actualIncome = round((float)$row['ReceivedAmount'] + (float)$row['BalanceUsed'], 2);
+			$changeTotal = round((float)$row['ChangeAmount'], 2);
+			$tenderedTotal = round($actualIncome + $changeTotal, 2);
+			$balanceUsedTotal = round((float)$row['BalanceUsed'], 2);
 		}
 		$refund = $db->createCommand(
 			'SELECT * FROM tbl_order_refunds WHERE order_id = :i ORDER BY id DESC LIMIT 1',
 			[':i' => $id])->queryOne();
+		$refunds = [];
+		foreach ($db->createCommand(
+			'SELECT id, amount, refund_type, reason, reason_text, fund_mode, status, requested_name,
+			        requested_at, approved_name, approved_at, items_json
+			   FROM tbl_order_refunds WHERE order_id = :i ORDER BY id ASC',
+			[':i' => $id])->queryAll() as $rf) {
+			$refunds[] = [
+				'id' => (int)$rf['id'],
+				'amount' => round((float)$rf['amount'], 2),
+				'refundType' => (string)($rf['refund_type'] ?? 'full'),
+				'reason' => (string)$rf['reason'],
+				'reasonText' => (string)$rf['reason_text'],
+				'fundMode' => (string)$rf['fund_mode'],
+				'status' => (string)$rf['status'],
+				'requestedName' => (string)$rf['requested_name'],
+				'requestedAt' => (string)$rf['requested_at'],
+				'approvedName' => (string)$rf['approved_name'],
+				'approvedAt' => (string)$rf['approved_at'],
+				'items' => json_decode((string)($rf['items_json'] ?? ''), true) ?: [],
+			];
+		}
+		$refundItems = [];
+		foreach ($db->createCommand(
+			'SELECT rif.order_item_id, rif.product_id, rif.product_name, rif.qty, rif.refund_amount,
+			        rif.stock_return_qty, rif.refund_id
+			   FROM tbl_order_refund_items rif
+			   JOIN tbl_order_refunds rf ON rf.id = rif.refund_id
+			  WHERE rif.order_id = :i AND rf.status = :st ORDER BY rif.id ASC',
+			[':i' => $id, ':st' => '已退款'])->queryAll() as $ri) {
+			$refundItems[] = [
+				'itemId' => (int)$ri['order_item_id'],
+				'productId' => (int)$ri['product_id'],
+				'name' => (string)$ri['product_name'],
+				'qty' => (int)$ri['qty'],
+				'refundAmount' => round((float)$ri['refund_amount'], 2),
+				'stockReturnQty' => (int)$ri['stock_return_qty'],
+				'refundId' => (int)$ri['refund_id'],
+			];
+		}
 
 		$out = $this->posOrderRow($row);
 		$paidTotal = 0.0;
@@ -7527,7 +7528,39 @@ trait TblgoodsCommonTrait
 				'qty'   => round((float)($d['qty'] ?? 0), 2),
 			];
 		}, $dishes);
+		$out['items'] = [];
+		foreach ($db->createCommand(
+			'SELECT id, product_id, product_name, price, qty, return_qty, refunded_qty, item_note
+			   FROM tbl_order_items WHERE order_id = :o AND shop_code = :c ORDER BY id ASC',
+			[':o' => $id, ':c' => $this->currentShopCode()])->queryAll() as $it) {
+			$effective = max(0, (int)$it['qty'] - (int)$it['return_qty'] - (int)$it['refunded_qty']);
+			$out['items'][] = [
+				'id' => (int)$it['id'],
+				'productId' => (int)$it['product_id'],
+				'name' => (string)$it['product_name'],
+				'price' => round((float)$it['price'], 2),
+				'qty' => (int)$it['qty'],
+				'returnQty' => (int)$it['return_qty'],
+				'refundedQty' => (int)$it['refunded_qty'],
+				'effectiveQty' => $effective,
+				'itemNote' => (string)($it['item_note'] ?? ''),
+			];
+		}
 		$out['payments'] = $payments;
+		$discountTotal = round((float)($row['PromoAmount'] ?? 0)
+			+ (float)($row['MemberDiscount'] ?? 0) + (float)($row['CouponDiscount'] ?? 0), 2);
+		$payable = round((float)$row['Amount'] + (float)$row['ServiceFee'] - $discountTotal, 2);
+		$refundedTotal = round((float)($row['RefundAmount'] ?? 0), 2);
+		$out['tenderedTotal'] = round($tenderedTotal, 2);       // 顾客实交
+		$out['actualIncome'] = round($actualIncome, 2);         // 实际收入（已实现收款）
+		$out['changeTotal'] = round($changeTotal, 2);           // 找零
+		$out['balanceUsedTotal'] = round($balanceUsedTotal, 2); // 会员余额抵扣
+		$out['discountTotal'] = $discountTotal;                 // 优惠合计
+		$out['payableTotal'] = $payable;                        // 应收合计
+		$out['refundedTotal'] = $refundedTotal;
+		$out['netIncome'] = round($actualIncome - $refundedTotal, 2); // 扣退款后的净收入
+		$out['refunds'] = $refunds;
+		$out['refundItems'] = $refundItems;
 		$out['remark'] = (string)$row['Remark'];
 		$out['memberLevel'] = (string)$row['MemberLevel'];
 		$out['memberDiscount'] = round((float)$row['MemberDiscount'], 2);
@@ -7573,54 +7606,67 @@ trait TblgoodsCommonTrait
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$orderId = (int)($data['orderId'] ?? 0);
 		$reason = trim((string)($data['reason'] ?? ''));
-		$fundMode = trim((string)($data['fundMode'] ?? 'origin'));
+		$fundMode = trim((string)($data['fundMode'] ?? 'cash'));
 		if ($orderId <= 0 || $reason === '') return $this->bossFail('参数错误');
-		if (!in_array($fundMode, ['origin', 'cash', 'balance'], true)) $fundMode = 'origin';
+		if (!in_array($fundMode, ['origin', 'cash', 'balance'], true)) $fundMode = 'cash';
 
 		$order = $db->createCommand('SELECT * FROM tbl_orders WHERE Id = :i AND shop_code = :c',
 			[':i' => $orderId, ':c' => $this->currentShopCode()])->queryOne();
 		if (!$order) return $this->bossFail('订单不存在');
-		if ((string)$order['Status'] === '已退单') return $this->bossFail('该订单已退单');
-		if ((string)$order['Status'] !== '已结账') return $this->bossFail('仅已结账订单可以退单');
-
-		$dup = $db->createCommand(
-			'SELECT id FROM tbl_order_refunds WHERE order_id = :i AND status = :st LIMIT 1',
-			[':i' => $orderId, ':st' => '待审批'])->queryScalar();
-		if ($dup) return $this->bossFail('该订单已有待审批的退单申请');
 
 		$op = $this->posOperator($data['operatorNo'] ?? '');
 		$opNo = $op ? (string)$op->employee_no : trim((string)($data['operatorNo'] ?? ''));
 		$opName = $op ? (string)$op->name : '';
 		$role = $op ? (string)$op->role : '';
-		$amount = $this->posOrderPaidTotal($db, $order);
+		$lines = array_values((array)($data['items'] ?? []));
+		$reasonText = trim((string)($data['reasonText'] ?? ''));
+		$remark = trim((string)($data['remark'] ?? ''));
+		$clientActionId = trim((string)($data['clientActionId'] ?? ''));
+		$payloadHash = hash('sha256', (string)\Yii::$app->request->getRawBody());
 
-		// 店长及以上 → 直接退款
+		// 店长及以上 → 直接退款（整单/按明细部分退款共用 OrderReversalService）
 		if ($role === '店长' || $role === '管理员') {
-			$err = $this->refundExec($db, $order, $amount, $reason, trim((string)($data['reasonText'] ?? '')),
-				$fundMode, trim((string)($data['remark'] ?? '')), $opNo, $opName);
-			if ($err !== '') return $this->bossFail($err);
-			return $this->bossOk(['executed' => true, 'amount' => $amount], '退单成功，资金已' .
-				($fundMode === 'balance' ? '转入会员储值' : ($fundMode === 'cash' ? '现金退还' : '原路退回')));
+			try {
+				$svc = new \app\services\order\OrderReversalService(
+					$db, $this->currentShopCode(), $opNo, $opName, '收银端', 'pos');
+				$resp = $svc->refundOrder($orderId, $lines, $reason, $reasonText, $fundMode, $remark,
+					$clientActionId, $payloadHash);
+				$resp['data']['executed'] = true;
+				return $resp;
+			} catch (\app\services\order\ReversalException $e) {
+				return $this->bossFail($e->getMessage(), $e->httpStatus(), ['code' => $e->errorCode()]);
+			}
 		}
 
-		// 收银员 → 提交审批
+		// 收银员 → 提交审批（部分退款的最终金额由审批执行时按实收/分摊计算）
+		if ((string)$order['Status'] === '已退单') return $this->bossFail('该订单已退单');
+		if ((string)$order['Status'] !== '已结账') return $this->bossFail('仅已结账订单可以退单');
+		$dup = $db->createCommand(
+			'SELECT id FROM tbl_order_refunds WHERE order_id = :i AND status = :st LIMIT 1',
+			[':i' => $orderId, ':st' => '待审批'])->queryScalar();
+		if ($dup) return $this->bossFail('该订单已有待审批的退单申请');
+		$amount = $lines ? 0.0 : $this->posOrderPaidTotal($db, $order);
 		$db->createCommand()->insert('tbl_order_refunds', [
 			'shop_code'      => $this->currentShopCode(),
 			'order_id'       => $orderId,
 			'order_no'       => (string)$order['OrderNo'],
 			'amount'         => $amount,
-			'reason'         => $reason,
-			'reason_text'    => trim((string)($data['reasonText'] ?? '')),
+			'refund_type'    => $lines ? 'partial' : 'full',
+			'items_json'     => $lines ? json_encode($lines, JSON_UNESCAPED_UNICODE) : null,
+			'reason'         => mb_substr($reason, 0, 20),
+			'reason_text'    => mb_substr($reasonText, 0, 200),
 			'fund_mode'      => $fundMode,
-			'remark'         => trim((string)($data['remark'] ?? '')),
+			'remark'         => mb_substr($remark, 0, 200),
 			'status'         => '待审批',
 			'requested_no'   => $opNo,
 			'requested_name' => $opName,
 			'requested_at'   => date('Y-m-d H:i:s'),
 		])->execute();
 		$this->writeOpLog($opNo, '提交退单申请', (string)$order['OrderNo'],
-			'金额 ¥' . number_format($amount, 2) . ' · 原因：' . $reason, '', '收银端', $opName);
-		return $this->bossOk(['executed' => false, 'amount' => $amount], '退单申请已提交，等待店长审批');
+			($lines ? '部分退款 ' . count($lines) . ' 行' : '整单退款') . ' · 原因：' . $reason,
+			'', '收银端', $opName);
+		return $this->bossOk(['executed' => false, 'amount' => $amount,
+			'refundType' => $lines ? 'partial' : 'full'], '退单申请已提交，等待店长审批');
 	}
 
 
@@ -7635,6 +7681,16 @@ trait TblgoodsCommonTrait
 		$id = (int)($data['id'] ?? 0);
 		$approve = !empty($data['approve']);
 		if ($id <= 0) return $this->bossFail('参数错误');
+
+		// 审批通过也属于退款动作：同 clientActionId 重试必须返回首次快照，
+		// 不能因为退款申请已变成「已退款」就报「该申请已处理」。
+		$clientActionId = trim((string)($data['clientActionId'] ?? ''));
+		if ($clientActionId !== '') {
+			$guard = $this->clientActionGuard(
+				$this->currentShopCode(), $clientActionId, 'pos-order-refund',
+				(string)\Yii::$app->request->getRawBody());
+			if ($guard !== null) return $guard;
+		}
 
 		$op = $this->posOperator($data['operatorNo'] ?? '');
 		if (!$op) return $this->bossFail('请先登录');
@@ -7670,94 +7726,21 @@ trait TblgoodsCommonTrait
 			return $this->bossFail('原订单已退单，该申请已自动作废');
 		}
 
-		$err = $this->refundExec($db, $order, round((float)$refund['amount'], 2),
-			(string)$refund['reason'], (string)$refund['reason_text'], (string)$refund['fund_mode'],
-			(string)$refund['remark'], (string)$op->employee_no, (string)$op->name, (int)$refund['id']);
-		if ($err !== '') return $this->bossFail($err);
-		return $this->bossOk(['approved' => true, 'amount' => round((float)$refund['amount'], 2)], '已批准并完成退款');
-	}
-
-
-	/**
-	 * 执行退款（事务）：订单置已退单 + 退款记录落库 + 转储值时退回会员余额。
-	 * @return string 错误信息（''=成功）
-	 */
-	private function refundExec($db, $order, $amount, $reason, $reasonText, $fundMode, $remark, $opNo, $opName, $refundId = 0)
-	{
-		$txn = $db->beginTransaction();
+		$lines = json_decode((string)($refund['items_json'] ?? ''), true);
+		$lines = is_array($lines) ? array_values($lines) : [];
 		try {
-			$now = date('Y-m-d H:i:s');
-			$db->createCommand()->update('tbl_orders', [
-				'Status' => '已退单',
-				'RefundAmount' => $amount,
-				'RefundAt' => $now,
-			], 'Id = :i', [':i' => (int)$order['Id']])->execute();
-
-			if ($refundId > 0) {
-				$db->createCommand()->update('tbl_order_refunds', [
-					'status' => '已退款',
-					'approved_no' => $opNo,
-					'approved_name' => $opName,
-					'approved_at' => $now,
-				], 'id = :i', [':i' => $refundId])->execute();
-			} else {
-				$db->createCommand()->insert('tbl_order_refunds', [
-					'shop_code'      => $this->currentShopCode(),
-					'order_id'       => (int)$order['Id'],
-					'order_no'       => (string)$order['OrderNo'],
-					'amount'         => $amount,
-					'reason'         => $reason,
-					'reason_text'    => $reasonText,
-					'fund_mode'      => $fundMode,
-					'remark'         => $remark,
-					'status'         => '已退款',
-					'requested_no'   => $opNo,
-					'requested_name' => $opName,
-					'requested_at'   => $now,
-					'approved_no'    => $opNo,
-					'approved_name'  => $opName,
-					'approved_at'    => $now,
-				])->execute();
-			}
-
-			// 转储值：退回会员余额
-			if ($fundMode === 'balance' && (int)$order['MemberId'] > 0) {
-				$member = $db->createCommand('SELECT Id, Name, Balance FROM tbl_members WHERE Id = :i FOR UPDATE',
-					[':i' => (int)$order['MemberId']])->queryOne();
-				if ($member) {
-					$db->createCommand('UPDATE tbl_members SET Balance = Balance + :a WHERE Id = :i',
-						[':a' => $amount, ':i' => (int)$member['Id']])->execute();
-					$db->createCommand()->insert('tbl_member_logs', [
-						'member_id' => (int)$member['Id'],
-						'type' => 'refund',
-						'title' => '退单退款转入储值',
-						'amount' => $amount,
-						'status' => '正常',
-						'remark' => '退单 ' . (string)$order['OrderNo'] . ' · ' . ($opName ?: '店长'),
-						'created_at' => $now,
-					])->execute();
-				}
-			}
-			// 退单回补：订单内菜品退回库存（仅启用库存管控的菜品），并解除「库存耗尽自动估清」
-			$refundItems = $db->createCommand(
-				'SELECT product_id, qty, sku_id, price FROM tbl_order_items WHERE order_id = :o',
-				[':o' => (int)$order['Id']])->queryAll();
-			if ($refundItems) {
-				$this->stockReturnBackCore($db, $this->currentShopCode(), $refundItems,
-					(string)$order['OrderNo'], $opName !== '' ? $opName : '系统');
-			}
-			$txn->commit();
-		} catch (\Throwable $e) {
-			if ($txn->isActive) $txn->rollBack();
-			\Yii::error('退单失败：' . $e->getMessage(), 'refund');
-			return '退单失败：' . $e->getMessage();
+			$svc = new \app\services\order\OrderReversalService(
+				$db, $this->currentShopCode(), (string)$op->employee_no, (string)$op->name, '收银端', 'pos');
+			$resp = $svc->refundOrder((int)$refund['order_id'], $lines,
+				(string)$refund['reason'], (string)$refund['reason_text'], (string)$refund['fund_mode'],
+				(string)$refund['remark'], trim((string)($data['clientActionId'] ?? '')),
+				hash('sha256', (string)\Yii::$app->request->getRawBody()), (int)$refund['id'],
+				(string)$op->employee_no, (string)$op->name);
+			$resp['data']['approved'] = true;
+			return $resp;
+		} catch (\app\services\order\ReversalException $e) {
+			return $this->bossFail($e->getMessage(), $e->httpStatus(), ['code' => $e->errorCode()]);
 		}
-		$this->writeOpLog($opNo, '订单退单', (string)$order['OrderNo'],
-			'退款 ¥' . number_format($amount, 2) . ' · ' . $reason .
-			($remark !== '' ? ' · ' . $remark : '') . ' · ' .
-			($fundMode === 'balance' ? '转储值' : ($fundMode === 'cash' ? '退现金' : '原路退回')),
-			'', '收银端', $opName);
-		return '';
 	}
 
 
@@ -8388,10 +8371,13 @@ trait TblgoodsCommonTrait
 			)->queryAll();
 			$map = [];
 			foreach ($rows as $r) $map[$r['h']] = (float)$r['amt'];
+			foreach ($this->reportRefundByTime($this->currentShopCode(), $s, $e, '%H:00') as $k => $v) {
+				$map[$k] = round(($map[$k] ?? 0) - $v, 2);
+			}
 			$hourly = [];
 			for ($h = 8; $h <= 22; $h++) {
 				$key = str_pad($h, 2, '0', STR_PAD_LEFT) . ':00';
-				$hourly[] = ['Hour' => $key, 'Amount' => $map[$key] ?? 0.0];
+				$hourly[] = ['Hour' => $key, 'Amount' => max(0, $map[$key] ?? 0.0)];
 			}
 			$granularity = 'hour';
 		} else {
@@ -8404,37 +8390,30 @@ trait TblgoodsCommonTrait
 			)->queryAll();
 			$map = [];
 			foreach ($rows as $r) $map[$r['d']] = (float)$r['amt'];
+			foreach ($this->reportRefundByTime($this->currentShopCode(), $s, $e, '%m-%d') as $k => $v) {
+				$map[$k] = round(($map[$k] ?? 0) - $v, 2);
+			}
 			$hourly = [];
 			for ($t = $s; $t <= $e; $t += 86400) {
 				$key = date('m-d', $t);
-				$hourly[] = ['Hour' => $key, 'Amount' => $map[$key] ?? 0.0];
+				$hourly[] = ['Hour' => $key, 'Amount' => max(0, $map[$key] ?? 0.0)];
 			}
 			$granularity = 'day';
 		}
 
-		// 支付方式构成（按实收流水）
-		$payRows = \Yii::$app->db->createCommand(
-			"SELECT p.method m, ROUND(SUM(p.amount + p.balance_used), 2) amt
-			 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
-			 WHERE p.status='success' AND p.shop_code=:shop AND o.Status<>'已退单'
-			   AND p.paid_at BETWEEN :s AND :e
-			 GROUP BY m",
-			[':shop' => $this->currentShopCode(), ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)]
-		)->queryAll();
-		$payments = ['scan' => 0.0, 'cash' => 0.0, 'card' => 0.0, 'member' => 0.0, 'group' => 0.0];
-		foreach ($payRows as $r) {
-			switch (trim((string)$r['m'])) {
-				case '现金': $payments['cash'] += (float)$r['amt']; break;
-				case '银行卡': $payments['card'] += (float)$r['amt']; break;
-				case '会员余额': $payments['member'] += (float)$r['amt']; break;
-				case '团购券核销': $payments['group'] += (float)$r['amt']; break;
-				default: $payments['scan'] += (float)$r['amt'];
-			}
-		}
+		// 支付方式构成：SalesPayments（原销售渠道）/ RefundPayments（退款资金方式）/ NetPayments（允许负值）
+		$shopCode = $this->currentShopCode();
+		$salesPayments = $this->reportSalesPayments($shopCode, $s, $e);
+		$refundPayments = $this->reportRefundChannels($shopCode, $s, $e);
+		$netPayments = $this->reportNetPayments($salesPayments, $refundPayments);
+		$refundByFundMode = $this->reportRefundByFundMode($shopCode, $s, $e);
+		$refundByFundModeCounts = $this->reportRefundByFundModeCounts($shopCode, $s, $e);
 
 		// 菜品销量 TOP5（已收款的订单）
 		$top = \Yii::$app->db->createCommand(
-			"SELECT i.product_name name, SUM(i.qty) qty, ROUND(SUM(i.qty * i.price), 2) amt
+			"SELECT i.product_name name,
+			        SUM(GREATEST(i.qty - i.return_qty - i.refunded_qty, 0)) qty,
+			        ROUND(SUM(GREATEST(i.qty - i.return_qty - i.refunded_qty, 0) * i.price), 2) amt
 			 FROM tbl_order_items i
 			 INNER JOIN tbl_orders o ON o.Id = i.order_id
 			 WHERE o.shop_code=:shop AND o.Status = '已结账'
@@ -8488,13 +8467,237 @@ trait TblgoodsCommonTrait
 				],
 				'Granularity' => $granularity,
 				'Hourly' => $hourly,
-				'Payments' => $payments,
+				// Payments 保留为 NetPayments 的兼容别名；三分项并列返回，禁止逐渠道 max(0)。
+				'Payments' => $netPayments,
+				'SalesPayments' => $salesPayments,
+				'RefundPayments' => $refundPayments,
+				'NetPayments' => $netPayments,
+				'RefundByFundMode' => $refundByFundMode,
+				'RefundByFundModeCounts' => $refundByFundModeCounts,
 				'TopProducts' => $topList,
 				'PeakText' => $peakText,
 			],
 		];
 	}
 
+
+	/** 部分退款：订单仍为已结账，报表必须从原支付净额中扣除；整单已退单由原查询排除。 */
+	private function reportRefundTotals($shop, $s, $e)
+	{
+		$row = \Yii::$app->db->createCommand(
+			"SELECT COALESCE(SUM(rf.amount),0) total,
+			        COALESCE(SUM(CASE WHEN COALESCE(TRIM(o.TableNo),'') <> '' THEN rf.amount ELSE 0 END),0) table_refund,
+			        COALESCE(SUM(CASE WHEN COALESCE(TRIM(o.TableNo),'') = '' THEN rf.amount ELSE 0 END),0) quick_refund
+			   FROM tbl_order_refunds rf
+			   JOIN tbl_orders o ON o.Id = rf.order_id
+			  WHERE rf.shop_code = :shop AND rf.status = '已退款' AND o.Status = '已结账'
+			    AND EXISTS (SELECT 1 FROM tbl_order_payment p WHERE p.order_id = o.Id
+			                 AND p.status = 'success' AND p.paid_at BETWEEN :s AND :e)",
+			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)]
+		)->queryOne() ?: [];
+		return [
+			'total' => round((float)($row['total'] ?? 0), 2),
+			'table' => round((float)($row['table_refund'] ?? 0), 2),
+			'quick' => round((float)($row['quick_refund'] ?? 0), 2),
+		];
+	}
+
+	/** 部分退款按订单首笔支付时间分摊到日/小时，供趋势图扣减。 */
+	private function reportRefundByTime($shop, $s, $e, $format)
+	{
+		$rows = \Yii::$app->db->createCommand(
+			"SELECT x.k, ROUND(SUM(x.amount),2) amt FROM (
+			   SELECT rf.id, rf.amount, DATE_FORMAT(MIN(p.paid_at), :fmt) k
+			     FROM tbl_order_refunds rf
+			     JOIN tbl_orders o ON o.Id = rf.order_id
+			     JOIN tbl_order_payment p ON p.order_id = o.Id AND p.status = 'success'
+			    WHERE rf.shop_code = :shop AND rf.status = '已退款' AND o.Status = '已结账'
+			      AND p.paid_at BETWEEN :s AND :e
+			    GROUP BY rf.id
+			 ) x GROUP BY x.k",
+			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e),
+			 ':fmt' => $format]
+		)->queryAll();
+		$out = [];
+		foreach ($rows as $r) $out[(string)$r['k']] = round((float)$r['amt'], 2);
+		return $out;
+	}
+
+	/** 原销售渠道的收款构成（不含已退单；不做退款冲减）。 */
+	private function reportSalesPayments($shop, $s, $e): array
+	{
+		$out = ['scan' => 0.0, 'cash' => 0.0, 'card' => 0.0, 'member' => 0.0, 'group' => 0.0];
+		foreach (\Yii::$app->db->createCommand(
+			"SELECT p.method m, ROUND(SUM(p.amount + p.balance_used),2) amt
+			   FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
+			  WHERE p.status='success' AND p.shop_code=:shop AND o.Status<>'已退单'
+			    AND p.paid_at BETWEEN :s AND :e
+			  GROUP BY p.method",
+			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)]
+		)->queryAll() as $r) {
+			$key = $this->reportPayKey((string)$r['m']);
+			$out[$key] = round(($out[$key] ?? 0.0) + (float)$r['amt'], 2);
+		}
+		return $out;
+	}
+
+	/** 净支付构成 = 原销售渠道 - 退款资金渠道；允许负数（扫码收款、现金退款是正常路径）。 */
+	private function reportNetPayments(array $sales, array $refunds): array
+	{
+		$out = [];
+		foreach (['scan', 'cash', 'card', 'member', 'group'] as $key) {
+			$out[$key] = round((float)($sales[$key] ?? 0) - (float)($refunds[$key] ?? 0), 2);
+		}
+		return $out;
+	}
+
+	/** 退款按资金方式汇总（部分+全额；供现金交班；不参与 Sales/Net 的订单净额）。 */
+	private function reportRefundByFundMode($shop, $s, $e): array
+	{
+		$out = ['cash' => 0.0, 'member' => 0.0, 'origin' => 0.0];
+		foreach ($this->reportRefundByFundModeRows($shop, $s, $e) as $r) {
+			$out[$r['key']] = round($out[$r['key']] + (float)$r['amt'], 2);
+		}
+		return $out;
+	}
+
+	/** 退款资金方式笔数（部分+全额；与退款资金方式金额同口径）。 */
+	private function reportRefundByFundModeCounts($shop, $s, $e): array
+	{
+		$out = ['cash' => 0, 'member' => 0, 'origin' => 0];
+		foreach ($this->reportRefundByFundModeRows($shop, $s, $e) as $r) {
+			$out[$r['key']] += (int)$r['n'];
+		}
+		return $out;
+	}
+
+	/** fund_mode 行：cash / member(余额) / origin(历史原路退回)。 */
+	private function reportRefundByFundModeRows($shop, $s, $e): array
+	{
+		$rows = \Yii::$app->db->createCommand(
+			"SELECT rf.fund_mode m, COUNT(*) n, ROUND(SUM(rf.amount),2) amt
+			   FROM tbl_order_refunds rf JOIN tbl_orders o ON o.Id = rf.order_id
+			  WHERE rf.shop_code=:shop AND rf.status='已退款'
+			    AND EXISTS (SELECT 1 FROM tbl_order_payment p
+			                 WHERE p.order_id=o.Id AND p.status='success'
+			                   AND p.paid_at BETWEEN :s AND :e)
+			  GROUP BY rf.fund_mode",
+			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)]
+		)->queryAll();
+		$out = [];
+		foreach ($rows as $r) {
+			$mode = (string)$r['m'];
+			$key = $mode === 'balance' ? 'member' : ($mode === 'cash' ? 'cash' : 'origin');
+			if (!isset($out[$key])) $out[$key] = ['key' => $key, 'n' => 0, 'amt' => 0.0];
+			$out[$key]['n'] += (int)$r['n'];
+			$out[$key]['amt'] += (float)$r['amt'];
+		}
+		return array_values($out);
+	}
+
+	/** 渠道退款金额/笔数：origin 按原支付通道分摊；每个受影响渠道各计 1 笔（混合退款不会出现有金额无笔数）。 */
+	private function reportRefundChannelBreakdown($shop, $s, $e): array
+	{
+		$refunds = \Yii::$app->db->createCommand(
+			"SELECT rf.id, rf.order_id, rf.amount, rf.fund_mode
+			   FROM tbl_order_refunds rf JOIN tbl_orders o ON o.Id = rf.order_id
+			  WHERE rf.shop_code = :shop AND rf.status = '已退款' AND o.Status = '已结账'
+			    AND EXISTS (SELECT 1 FROM tbl_order_payment p WHERE p.order_id = o.Id
+			                 AND p.status = 'success' AND p.paid_at BETWEEN :s AND :e)",
+			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)]
+		)->queryAll();
+		$amounts = ['scan' => 0.0, 'cash' => 0.0, 'card' => 0.0, 'member' => 0.0, 'group' => 0.0];
+		$counts = ['scan' => 0, 'cash' => 0, 'card' => 0, 'member' => 0, 'group' => 0];
+		if (!$refunds) return ['amounts' => $amounts, 'counts' => $counts];
+
+		$ids = array_values(array_unique(array_map('intval', array_column($refunds, 'order_id'))));
+		$ph = [];
+		$bind = [':shop' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)];
+		foreach ($ids as $i => $id) {
+			$ph[] = ':o' . $i;
+			$bind[':o' . $i] = $id;
+		}
+		$payments = [];
+		foreach (\Yii::$app->db->createCommand(
+			"SELECT order_id, method, SUM(amount + balance_used) amt
+			   FROM tbl_order_payment
+			  WHERE shop_code = :shop AND status = 'success' AND paid_at BETWEEN :s AND :e
+			    AND order_id IN (" . implode(',', $ph) . ")
+			  GROUP BY order_id, method", $bind)->queryAll() as $p) {
+			$payments[(int)$p['order_id']][(string)$p['method']] = round((float)$p['amt'], 2);
+		}
+
+		foreach ($refunds as $rf) {
+			$cents = (int)round((float)$rf['amount'] * 100);
+			if ($cents <= 0) continue;
+			$mode = (string)$rf['fund_mode'];
+			if ($mode === 'balance') { $amounts['member'] += $cents; $counts['member']++; continue; }
+			if ($mode === 'cash') { $amounts['cash'] += $cents; $counts['cash']++; continue; }
+			// origin（历史数据）：按该订单原支付通道权重分摊；无支付记录时记现金。
+			$weights = [];
+			foreach (($payments[(int)$rf['order_id']] ?? []) as $method => $amt) {
+				$key = $this->reportPayKey($method);
+				$weights[$key] = ($weights[$key] ?? 0) + (int)round($amt * 100);
+			}
+			if (!$weights || array_sum($weights) <= 0) { $amounts['cash'] += $cents; $counts['cash']++; continue; }
+			$alloc = $this->allocateReportCents($cents, $weights);
+			foreach ($alloc as $key => $part) {
+				if ($part <= 0) continue;
+				$amounts[$key] += $part;
+				$counts[$key]++;
+			}
+		}
+		foreach ($amounts as $k => $v) $amounts[$k] = round($v / 100, 2);
+		return ['amounts' => $amounts, 'counts' => $counts];
+	}
+
+	/** 支付渠道退款金额：原路退回按历史原支付通道分摊，现金/储值按 fund_mode 直接扣减。 */
+	private function reportRefundChannels($shop, $s, $e): array
+	{
+		return $this->reportRefundChannelBreakdown($shop, $s, $e)['amounts'];
+	}
+
+	/** 支付渠道退款笔数：与 reportRefundChannels 同口径，origin 退款至少记到实际分摊渠道，不能出现金额>0但0笔。 */
+	private function reportRefundChannelCounts($shop, $s, $e): array
+	{
+		return $this->reportRefundChannelBreakdown($shop, $s, $e)['counts'];
+	}
+
+	private function reportPayKey($method)
+	{
+		switch (strtolower(trim((string)$method))) {
+			case '现金': case 'cash': return 'cash';
+			case '银行卡': case 'card': return 'card';
+			case '会员余额': case 'member': case 'balance': return 'member';
+			case '团购券核销': case 'group': case 'voucher': return 'group';
+			case '扫码': case 'scan': return 'scan';
+			default: return 'scan';
+		}
+	}
+
+	/** 分单位最大余数法，保证渠道扣减合计等于退款金额。 */
+	private function allocateReportCents($total, $weights)
+	{
+		$sum = array_sum($weights);
+		$out = [];
+		if ($sum <= 0) return $out;
+		$used = 0;
+		$fractions = [];
+		foreach ($weights as $key => $w) {
+			$exact = $total * $w / $sum;
+			$floor = (int)floor($exact);
+			$out[$key] = $floor;
+			$used += $floor;
+			$fractions[$key] = $exact - $floor;
+		}
+		arsort($fractions);
+		foreach (array_keys($fractions) as $key) {
+			if ($used >= $total) break;
+			$out[$key]++;
+			$used++;
+		}
+		return $out;
+	}
 
 	/** 区间内实收统计（不含已退单） */
 	private function reportStats($s, $e)
@@ -8517,8 +8720,10 @@ trait TblgoodsCommonTrait
 
 		$tableOrders = (int)($row['table_cnt'] ?? 0);
 		$quickOrders = (int)($row['quick_cnt'] ?? 0);
-		$tableRevenue = (float)($row['table_revenue'] ?? 0);
-		$quickRevenue = (float)($row['quick_revenue'] ?? 0);
+		// 部分退款订单仍为已结账：先从原支付净额扣除，再计算人均/桌均。
+		$refund = $this->reportRefundTotals($this->currentShopCode(), $s, $e);
+		$tableRevenue = round(max(0, (float)($row['table_revenue'] ?? 0) - $refund['table']), 2);
+		$quickRevenue = round(max(0, (float)($row['quick_revenue'] ?? 0) - $refund['quick']), 2);
 		$orders = $tableOrders + $quickOrders;
 		$revenue = round($tableRevenue + $quickRevenue, 2);
 		$lunchCnt = (int)($row['lunch_cnt'] ?? 0);
@@ -8588,15 +8793,20 @@ trait TblgoodsCommonTrait
 				 GROUP BY d ORDER BY d",
 				[':shop' => $shop, ':s' => $sd, ':e' => $ed]
 			)->queryAll();
+			$refundDay = $this->reportRefundByTime($shop, $s, $e, '%Y-%m-%d');
+			foreach ($out['summary'] as &$row) {
+				$row['revenue'] = round(max(0, (float)$row['revenue'] - ($refundDay[(string)$row['d']] ?? 0)), 2);
+			}
+			unset($row);
 		}
 
 		// ② 订单明细（逐单，最多 5000 行）
 		if ($has('detail')) {
 			$out['detail'] = \Yii::$app->db->createCommand(
 				"SELECT o.Time t, o.OrderNo no, o.TableNo tbl, o.Status st, o.PayMethod pm,
-						o.Cashier cashier, ROUND(CASE WHEN o.Status='已退单' THEN o.RefundAmount ELSE 0 END, 2) refund,
-						ROUND((SELECT SUM(p.amount + p.balance_used)
-							   FROM tbl_order_payment p WHERE p.order_id = o.Id AND p.status='success'), 2) received
+						o.Cashier cashier, ROUND(o.RefundAmount, 2) refund,
+						ROUND(GREATEST((SELECT SUM(p.amount + p.balance_used)
+							   FROM tbl_order_payment p WHERE p.order_id = o.Id AND p.status='success') - o.RefundAmount, 0), 2) received
 				 FROM tbl_orders o
 				 WHERE o.shop_code=:shop
 				   AND EXISTS (SELECT 1 FROM tbl_order_payment p WHERE p.order_id = o.Id AND p.status='success' AND p.paid_at BETWEEN :s AND :e)
@@ -8608,7 +8818,9 @@ trait TblgoodsCommonTrait
 		// ③ 菜品销量排行 TOP50
 		if ($has('top')) {
 			$out['top'] = \Yii::$app->db->createCommand(
-				"SELECT i.product_name name, SUM(i.qty) qty, ROUND(SUM(i.qty * i.price), 2) amt
+				"SELECT i.product_name name,
+				        SUM(GREATEST(i.qty - i.return_qty - i.refunded_qty, 0)) qty,
+				        ROUND(SUM(GREATEST(i.qty - i.return_qty - i.refunded_qty, 0) * i.price), 2) amt
 				 FROM tbl_order_items i
 				 INNER JOIN tbl_orders o ON o.Id = i.order_id
 				 WHERE o.shop_code=:shop AND o.Status IN ('已结账','已退单')
@@ -8618,15 +8830,52 @@ trait TblgoodsCommonTrait
 			)->queryAll();
 		}
 
-		// ④ 支付方式构成
+		// ④ 支付方式构成：SalesPayments / RefundPayments / NetPayments（净额允许负值）
 		if ($has('pay')) {
-			$out['pay'] = \Yii::$app->db->createCommand(
+			$salesRows = \Yii::$app->db->createCommand(
 				"SELECT p.method m, COUNT(*) cnt, ROUND(SUM(p.amount + p.balance_used), 2) amt
-				 FROM tbl_order_payment p
-				 WHERE p.status='success' AND p.shop_code=:shop AND p.paid_at BETWEEN :s AND :e
-				 GROUP BY m ORDER BY amt DESC",
+				 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
+				 WHERE p.status='success' AND p.shop_code=:shop AND o.Status<>'已退单'
+				   AND p.paid_at BETWEEN :s AND :e
+				 GROUP BY m",
 				[':shop' => $shop, ':s' => $sd, ':e' => $ed]
 			)->queryAll();
+			$salesByKey = []; $countByKey = []; $labelByKey = [];
+			foreach ($salesRows as $row) {
+				$key = $this->reportPayKey((string)$row['m']);
+				$salesByKey[$key] = round(($salesByKey[$key] ?? 0) + (float)$row['amt'], 2);
+				$countByKey[$key] = (int)($countByKey[$key] ?? 0) + (int)$row['cnt'];
+				$labelByKey[$key] = (string)$row['m'];
+			}
+			$refundChannels = $this->reportRefundChannels($shop, $s, $e);
+			$refundCounts = $this->reportRefundChannelCounts($shop, $s, $e);
+			$labels = ['scan' => '扫码', 'cash' => '现金', 'card' => '银行卡', 'member' => '会员余额', 'group' => '团购券核销'];
+			$keys = array_values(array_unique(array_merge(array_keys($salesByKey), array_keys($refundChannels))));
+			$payRowsOut = [];
+			foreach ($keys as $key) {
+				$salesAmt = round((float)($salesByKey[$key] ?? 0), 2);
+				$refundAmt = round((float)($refundChannels[$key] ?? 0), 2);
+				$netAmt = round($salesAmt - $refundAmt, 2);
+				if (abs($salesAmt) < 0.005 && abs($refundAmt) < 0.005 && abs($netAmt) < 0.005) continue;
+				$salesCount = (int)($countByKey[$key] ?? 0);
+				$refundCount = (int)($refundCounts[$key] ?? 0);
+				$payRowsOut[] = [
+					'm' => $labels[$key] ?? ($labelByKey[$key] ?? $key),
+					// cnt 保留旧列（销售笔数）；退款笔数必须单独提供，不能复用销售 count。
+					'cnt' => $salesCount,
+					'salesCount' => $salesCount,
+					'refundCount' => $refundCount,
+					'sales' => $salesAmt,
+					'refund' => $refundAmt,
+					'net' => $netAmt,
+					// amt 保留旧导出列语义：净额
+					'amt' => $netAmt,
+				];
+			}
+			usort($payRowsOut, function ($a, $b) { return $b['net'] <=> $a['net']; });
+			$out['pay'] = $payRowsOut;
+			$out['refundByFundMode'] = $this->reportRefundByFundMode($shop, $s, $e);
+			$out['refundByFundModeCounts'] = $this->reportRefundByFundModeCounts($shop, $s, $e);
 		}
 
 		return ['code' => 200, 'data' => [

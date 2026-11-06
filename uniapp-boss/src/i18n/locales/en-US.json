@@ -1744,7 +1744,9 @@
       "paymentMethod": "Payment method",
       "dish": "Dish",
       "quantity": "Quantity",
-      "salesAmount": "Sales amount"
+      "salesAmount": "Sales amount",
+      "salesCount": "Sales count",
+      "refundCount": "Refund count"
     },
     "logs": {
       "title": "Activity log",
@@ -1921,7 +1923,15 @@
       "vendorConfigError": "Check the vendor license service configuration and network",
       "requestCopied": "Request code copied",
       "requestFailed": "Unable to generate request code",
-      "loginConnectionError": "Check your sign-in status and backend connection"
+      "loginConnectionError": "Check your sign-in status and backend connection",
+      "backupTitle": "Local backup",
+      "backupHint": "Encrypted backup without keys or login credentials",
+      "backupNow": "Back up now",
+      "backingUp": "Backing up…",
+      "backupSuccess": "Backup complete: {container}",
+      "backupFailed": "Backup failed",
+      "backupQueued": "Backup started in the background…",
+      "backupStillRunning": "Backup is still running; check the backup report later"
     }
   },
   "waiter": {
@@ -2395,7 +2405,7 @@
     "regular": "Regular",
     "cartEmpty": "No dishes selected yet. Browse the menu.",
     "goOrder": "Browse menu",
-    "syncHint": "Selections sync to the cashier in real time and can be changed before ordering.",
+    "syncHint": "Prices are validated by the server when ordering. If the cashier connection is interrupted, the order is not lost and will be reconciled and reprinted after recovery.",
     "memberLoginTitle": "Sign in to your Lishoufu membership",
     "memberLoginSubtitle": "Use your balance for this order, collect points, and access member prices.",
     "phone": "Phone number",
@@ -2509,7 +2519,6 @@
     "kitchenPrintDesc": "The cashier routes kitchen printing; sold-out status is written back within 30 seconds",
     "processing": "Processing",
     "completed": "Completed",
-    "syncHint": "Prices are validated by the server when ordering. If the cashier connection is interrupted, the order is not lost and will be reconciled and reprinted after recovery.",
     "shopDefault": "Shop",
     "scannedIdentified": "identified by QR scan",
     "closedNow": "Currently closed",
@@ -2523,8 +2532,7 @@
     "hoursRange": "Business hours: {hours}",
     "storeNotOpen": "The shop has not opened yet",
     "canBrowseBefore": "You can browse the menu and add dishes now, then submit when service starts.",
-    "closedHint": "This page follows the cashier's business-hours setting: {hours}. Outside these hours the menu is viewable and members can sign in, but order submission is disabled until the shop reopens."
-    ,
+    "closedHint": "This page follows the cashier's business-hours setting: {hours}. Outside these hours the menu is viewable and members can sign in, but order submission is disabled until the shop reopens.",
     "validation": {
       "invalidOption": "“{name}” contains an invalid choice. Select again.",
       "required": "Select “{name}”",
@@ -2632,7 +2640,11 @@
       "loginFailed": "Sign-in failed: {message}",
       "defaultInvalidCredentials": "Invalid account or password",
       "weekdayFormat": "{weekday}, {month}/{day}",
-      "weekdays": "Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday"
+      "weekdays": "Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday",
+      "changePasswordRequired": "First login requires a password change. Enter current password:",
+      "changePasswordNew": "Enter a new password (8-64 chars):",
+      "changePasswordSuccess": "Password changed",
+      "changePasswordFailed": "Password change failed"
     },
     "binding": {
       "title": "Bind Shop",
@@ -2784,7 +2796,6 @@
       "pickupNo": "Pickup {number}",
       "personCount": "{count} guests",
       "reprint": "Reprint receipt",
-      "refund": "Refund",
       "noDishes": "(No item records)",
       "dishDetails": "Items",
       "paymentRecords": "Payments ({count})",
@@ -2840,7 +2851,18 @@
       "clientCancelled": "Customer cancelled",
       "wrongItem": "Wrong dish",
       "dishProblem": "Dish issue",
-      "other": "Other"
+      "other": "Other",
+      "tenderedTotal": "Customer tendered",
+      "discountTotal": "Total discounts",
+      "actualIncome": "Actual income",
+      "netIncome": "Net income",
+      "refundItems": "Refund items",
+      "noRefundableItems": "No refundable items",
+      "refundQtyRequired": "Enter the quantity for the partial refund",
+      "payIncome": "Posted",
+      "manualRefund": "Cash / manual refund",
+      "originUnavailable": "Original-route refund (not connected)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "Pickup Calls",
@@ -3096,51 +3118,51 @@
       "remarkSaved": "Notes will be saved with the order",
       "selectDish": "Select at least one dish",
       "alreadyHasDishes": "This order already contains dishes. Use Checkout.",
-      "nothingToPay": "No dishes are available for checkout"
-      ,"crossOrderRush": "Rush only dishes from one order at a time"
-      ,"orderNotLoaded": "Order information is not ready. Retry shortly."
-      ,"rushRetry": "{message}. Retry the failed partition."
-      ,"rushSuccess": "Rush submitted"
-      ,"rushPartial": "Some items were rushed. Retry the failed partition."
-      ,"rushFailed": "Rush failed"
-      ,"rushBlocksReturn": "Rush is processing. Wait before returning dishes."
-      ,"allReturned": "Selected dishes are already returned or served and cannot be returned"
-      ,"returnPrompt": "Return: {items}\nEnter the return password"
-      ,"returnWarning": "Return: {items}\nThis reduces the order and voids kitchen tickets. It cannot be undone."
-      ,"confirmReturn": "Confirm Return"
-      ,"moveTitle": "Move table: choose an idle table"
-      ,"mergeTitle": "Merge table: choose an occupied table"
-      ,"loadingTables": "Loading tables…"
-      ,"noIdleTables": "No idle tables"
-      ,"noDiningTables": "No occupied tables available to merge"
-      ,"moving": "Moving table…"
-      ,"merging": "Merging tables…"
-      ,"noActiveOrder": "No active order"
-      ,"cancelOrderTitle": "Cancel Order"
-      ,"cancelTableTitle": "Clear Table"
-      ,"cancelWarning": "Order #{number} will be voided, including dishes, kitchen tickets and pickup queue.{table}{irreversible}"
-      ,"releaseTable": "\nThe table will be released."
-      ,"irreversibleLine": "\nThis action cannot be undone."
-      ,"noPrebillItems": "No ordered dishes; the pre-bill cannot be printed"
-      ,"prebillTitle": "Pre-bill"
-      ,"invalidReturnPassword": "Enter a 4–8 digit return password"
-      ,"saveChanges": "Save Changes"
-      ,"dishUnavailable": "Dish is unavailable and cannot be edited"
-      ,"multiSelect": "Multi-select"
-      ,"required": "Required"
-      ,"optional": "Optional"
-      ,"priceDetermining": "Sets price"
-      ,"upTo": "Up to {count}"
-      ,"requiredCount": "Select {count}"
-      ,"selectedCount": "{count} selected"
-      ,"unlimited": "Unlimited"
-      ,"unitPrice": "Unit price {amount}"
-      ,"stockCount": "{count} in stock"
-      ,"comboPriceUnmatched": "No matching combo price; using dish price"
-      ,"includedExtra": "Includes {amount} extra"
-      ,"mustSelectCount": "Select {count} item(s) from \"{name}\""
-      ,"pleaseSelectDish": "Select dishes first"
-      ,"comboIncluded": "Includes: {items}"
+      "nothingToPay": "No dishes are available for checkout",
+      "crossOrderRush": "Rush only dishes from one order at a time",
+      "orderNotLoaded": "Order information is not ready. Retry shortly.",
+      "rushRetry": "{message}. Retry the failed partition.",
+      "rushSuccess": "Rush submitted",
+      "rushPartial": "Some items were rushed. Retry the failed partition.",
+      "rushFailed": "Rush failed",
+      "rushBlocksReturn": "Rush is processing. Wait before returning dishes.",
+      "allReturned": "Selected dishes are already returned or served and cannot be returned",
+      "returnPrompt": "Return: {items}\nEnter the return password",
+      "returnWarning": "Return: {items}\nThis reduces the order and voids kitchen tickets. It cannot be undone.",
+      "confirmReturn": "Confirm Return",
+      "moveTitle": "Move table: choose an idle table",
+      "mergeTitle": "Merge table: choose an occupied table",
+      "loadingTables": "Loading tables…",
+      "noIdleTables": "No idle tables",
+      "noDiningTables": "No occupied tables available to merge",
+      "moving": "Moving table…",
+      "merging": "Merging tables…",
+      "noActiveOrder": "No active order",
+      "cancelOrderTitle": "Cancel Order",
+      "cancelTableTitle": "Clear Table",
+      "cancelWarning": "Order #{number} will be voided, including dishes, kitchen tickets and pickup queue.{table}{irreversible}",
+      "releaseTable": "\nThe table will be released.",
+      "irreversibleLine": "\nThis action cannot be undone.",
+      "noPrebillItems": "No ordered dishes; the pre-bill cannot be printed",
+      "prebillTitle": "Pre-bill",
+      "invalidReturnPassword": "Enter a 4–8 digit return password",
+      "saveChanges": "Save Changes",
+      "dishUnavailable": "Dish is unavailable and cannot be edited",
+      "multiSelect": "Multi-select",
+      "required": "Required",
+      "optional": "Optional",
+      "priceDetermining": "Sets price",
+      "upTo": "Up to {count}",
+      "requiredCount": "Select {count}",
+      "selectedCount": "{count} selected",
+      "unlimited": "Unlimited",
+      "unitPrice": "Unit price {amount}",
+      "stockCount": "{count} in stock",
+      "comboPriceUnmatched": "No matching combo price; using dish price",
+      "includedExtra": "Includes {amount} extra",
+      "mustSelectCount": "Select {count} item(s) from \"{name}\"",
+      "pleaseSelectDish": "Select dishes first",
+      "comboIncluded": "Includes: {items}"
     },
     "pay": {
       "title": "Checkout",
@@ -3249,161 +3271,161 @@
       "payFailed": "Payment failed",
       "unknownError": "Unknown error",
       "quickMember": "Quick payment · Enter received amount",
-      "tablePendingClear": ", table set to pending clear"
-      ,"serviceTitle": "Order Service Charge"
-      ,"serviceAdd": "Additional service charge for this order"
-      ,"serviceClear": "Clear (empty + confirm = no charge)"
-      ,"serviceNoCharge": "No charge"
-      ,"serviceDefault": "Default {amount}"
-      ,"serviceLocked": "Service charge is already locked by the first payment"
-      ,"serviceConfigured": "Shop default: {rule} = {amount}"
-      ,"serviceNoConfig": "No shop service charge configured; enter an amount manually"
-      ,"serviceMinMet": "(threshold met)"
-      ,"serviceMinUnmet": "(below minimum; no default charge)"
-      ,"serviceAutoOff": "Automatic service charge is disabled"
-      ,"serviceSuccess": "Service charge {amount}"
-      ,"serviceFree": "Service charge waived"
-      ,"promoTitle": "Order Promotions"
-      ,"promoMatching": "Matching shop promotions…"
-      ,"promoMatchingShort": "Matching promotions. Please wait."
-      ,"promoLocked": "Promotion locked by payment: {name} −{amount}"
-      ,"promoMatches": "{count} matches · best discount selected automatically"
-      ,"promoNone": "No promotions apply"
-      ,"promoNoneReason": "(reasons shown below)"
-      ,"promoBest": "Best"
-      ,"promoScope": "Applies to {scope}"
-      ,"promoSkip": "Do not apply a promotion"
-      ,"promoSkipDesc": "Use original prices"
-      ,"promoNoAvailable": "No applicable promotion"
-      ,"promoOther": "Other shop promotions (no discount on this order)"
-      ,"promoNotHit": "Not applied to this order"
-      ,"promoDefaultHint": "The best discount is selected automatically. Choose another or decline it."
-      ,"promoNoChange": "Promotion is locked by payment and cannot be changed"
-      ,"promoNotUse": "No promotion applied"
-      ,"promoChosen": "Selected “{name}” −{amount}"
-      ,"promoRecharge": "Top up ›"
-      ,"couponTitle": "Order Member Coupons"
-      ,"couponSub": "Choose a coupon to redeem with the first payment"
-      ,"couponNoUse": "Do not use a coupon"
-      ,"couponNoUseMeta": "Use current discounts"
-      ,"couponThreshold": "Requires {amount}"
-      ,"couponNoThreshold": "No threshold"
-      ,"couponExpire": "Valid until {date}"
-      ,"couponPermanent": "No expiry"
-      ,"couponThisOrder": "{amount} off this order"
-      ,"couponFoot": "Coupons stack with member discounts and promotions and are redeemed with the first payment."
-      ,"couponLocked": "A coupon was redeemed with the first payment."
-      ,"couponNone": "No coupon is available for this member/order."
-      ,"couponNeedMember": "Select a member first"
-      ,"couponAlreadyPaid": "Coupons cannot be changed after payment starts"
-      ,"active": "Active"
-      ,"promoCount": "{count} choices"
-      ,"otherPromo": "Other promotions"
-      ,"couponUsed": "Redeemed"
-      ,"couponAvailable": "{count} available"
-      ,"selected": "Selected"
-      ,"rechargeTitle": "Member Stored Value"
-      ,"rechargeCurrent": "{name} · {phone} · Current balance {balance}"
-      ,"rechargeLoading": "Loading stored-value offers…"
-      ,"rechargeAmount": "Amount received"
-      ,"rechargeAmountPlaceholder": "Enter recharge amount"
-      ,"paymentMethod": "Payment method"
-      ,"rechargeConfirm": "Confirm Top-up"
-      ,"rechargeNote": "The balance updates immediately and can be used for this order"
-      ,"rechargeNoPlans": "No stored-value offers; enter an amount directly"
-      ,"rechargeGift": "\"{name}\" grants {gift}; total credited {total}"
-      ,"rechargeNeedMember": "Select a member before topping up"
-      ,"rechargeAmountRequired": "Enter a recharge amount"
-      ,"rechargeFailed": "Top-up failed"
-      ,"rechargeSuccess": "Top-up successful. {amount} credited"
-      ,"rechargeSuccessGift": "Top-up successful. {amount} credited (gift {gift})"
-      ,"holdTitle": "Hold Order"
-      ,"holdSubtitle": "Does not occupy a table · optional reminder"
-      ,"holdOrderInfo": "{count} dishes · total {amount}"
-      ,"holdDishesPrefix": "Dishes"
-      ,"holdDishesSuffix": "· total"
-      ,"holdPreview": "Hold number pending"
-      ,"holdReason": "Hold reason"
-      ,"holdReasonAdding": "Customer is adding dishes"
-      ,"holdReasonWaiting": "Waiting for the party"
-      ,"holdReasonAway": "Temporarily away"
-      ,"holdReasonPayment": "Waiting for a friend to pay"
-      ,"holdReasonOther": "Other"
-      ,"holdNote": "Hold notes"
-      ,"holdNotePlaceholder": "Optional · e.g. customer is away for 10 minutes"
-      ,"holdRemind": "Reminder"
-      ,"holdRemindDesc": "Flash on the table map when due"
-      ,"holdNoRemind": "No reminder"
-      ,"holdTenMinutes": "10 min"
-      ,"holdThirtyMinutes": "30 min"
-      ,"holdTip": "A held order does not occupy a table or lock stock. It can be retrieved to add dishes or pay, and is included in shift handover if not retrieved."
-      ,"holdRetrieve": "Retrieve in Order Search · Unsettled"
-      ,"holdSubmit": "Hold Order"
-      ,"holdSubmitting": "Submitting…"
-      ,"holdUnsupported": "This order cannot be held"
-      ,"holdAlreadySettled": "This order is settled and does not need a hold"
-      ,"holdReasonRequired": "Select a hold reason"
-      ,"holdSuccess": "Order held. Retrieve it from Order Search · Unsettled."
-      ,"holdFailed": "Unable to hold order"
-      ,"aaTitle": "Split Bill"
-      ,"aaDue": "Due"
-      ,"aaReceived": "Received"
-      ,"aaRemaining": "Remaining"
-      ,"aaSplitSettings": "Split Settings"
-      ,"aaSplitHint": "Each guest pays their share. Record cash as received and collect any difference by QR/card."
-      ,"aaPeople": "Guests"
-      ,"aaMode": "Split method"
-      ,"aaAverage": "Split evenly"
-      ,"aaCustom": "Custom amounts"
-      ,"aaGenerate": "Generate Shares"
-      ,"aaPendingList": "Outstanding Shares"
-      ,"aaTail": "Remainder"
-      ,"aaTailHintDefault": "After every guest pays, use QR/card to collect any remaining split difference."
-      ,"aaTailNoTail": "No remainder due"
-      ,"aaPayRecords": "Payment Records"
-      ,"aaOnlyTable": "Split Bill is available for table orders only"
-      ,"aaCollected": "{done}/{total} guests paid"
-      ,"aaAverageHint": "Even split · remainder allocated to the first guests"
-      ,"aaCustomHint": "Edit each share · total {amount}"
-      ,"aaAllClear": "All shares are paid. The order is settled."
-      ,"aaTailOnly": "All shares are paid. Only the split remainder {amount} remains."
-      ,"aaPartialBanner": "{done}/{total} paid; {left} guests owe {amount}. Collect each share."
-      ,"aaLeftHint": "{count} guests still owe {amount}. Collect each share individually."
-      ,"aaTailPayHint": "All shares are paid. Collect the remainder {amount} by QR or card."
-      ,"aaNoTailHint": "All shares are paid. No remainder is due."
-      ,"aaEmptyList": "No shares yet. Set guest count and generate shares."
-      ,"aaPaid": "Paid {amount}"
-      ,"aaCleared": "Paid"
-      ,"aaPending": "{amount} due"
-      ,"aaSupplement": "Collect Rest"
-      ,"aaCollect": "Collect"
-      ,"aaNoRecords": "No payment records"
-      ,"aaTransactions": "{count} payments"
-      ,"aaMemberDeduction": "Balance {amount}"
-      ,"aaTailName": "Remainder"
-      ,"aaSettled": "Order already settled"
-      ,"aaCannotOneClick": "{count} guests still owe {amount}. Collect each share."
-      ,"aaNoTailNeedRows": "No remainder due. Collect each guest's share individually."
-      ,"aaShareLabel": "Share {share} · This guest {left} · Order remaining {remain}"
-      ,"aaCashHint": "Record cash as received; give change for any overpayment"
-      ,"aaPersonTitle": "Guest {seq} · {name}"
-      ,"aaBalanceAmount": "Balance to apply"
-      ,"aaPayAmount": "Amount to collect"
-      ,"aaCurrentDue": "Guest due {amount}"
-      ,"aaOrderRemain": "Order remaining {amount}"
-      ,"aaConfirmDeduct": "Apply Balance"
-      ,"aaShareInput": "Payment amount"
-      ,"aaAmountRequired": "Enter a payment amount"
-      ,"aaOverCap": "Exceeds this guest's due {amount}. Collect this share first."
-      ,"aaSelectMember": "Search and select a member first"
-      ,"aaMemberInsufficient": "Insufficient member balance ({amount} available)"
-      ,"aaPersonPaid": "Collected {amount}"
-      ,"aaAllDone": "All shares paid · order settled"
-      ,"aaRemainToast": "{amount} remains"
-      ,"aaTooManyPaid": "The first {count} guests already paid and cannot be removed"
-      ,"aaGeneratedCustom": "Generated {count} shares for the remaining {amount}"
-      ,"aaGeneratedAverage": "Generated {count} shares · {amount} each"
-      ,"aaClose": "Close"
+      "tablePendingClear": ", table set to pending clear",
+      "serviceTitle": "Order Service Charge",
+      "serviceAdd": "Additional service charge for this order",
+      "serviceClear": "Clear (empty + confirm = no charge)",
+      "serviceNoCharge": "No charge",
+      "serviceDefault": "Default {amount}",
+      "serviceLocked": "Service charge is already locked by the first payment",
+      "serviceConfigured": "Shop default: {rule} = {amount}",
+      "serviceNoConfig": "No shop service charge configured; enter an amount manually",
+      "serviceMinMet": "(threshold met)",
+      "serviceMinUnmet": "(below minimum; no default charge)",
+      "serviceAutoOff": "Automatic service charge is disabled",
+      "serviceSuccess": "Service charge {amount}",
+      "serviceFree": "Service charge waived",
+      "promoTitle": "Order Promotions",
+      "promoMatching": "Matching shop promotions…",
+      "promoMatchingShort": "Matching promotions. Please wait.",
+      "promoLocked": "Promotion locked by payment: {name} −{amount}",
+      "promoMatches": "{count} matches · best discount selected automatically",
+      "promoNone": "No promotions apply",
+      "promoNoneReason": "(reasons shown below)",
+      "promoBest": "Best",
+      "promoScope": "Applies to {scope}",
+      "promoSkip": "Do not apply a promotion",
+      "promoSkipDesc": "Use original prices",
+      "promoNoAvailable": "No applicable promotion",
+      "promoOther": "Other shop promotions (no discount on this order)",
+      "promoNotHit": "Not applied to this order",
+      "promoDefaultHint": "The best discount is selected automatically. Choose another or decline it.",
+      "promoNoChange": "Promotion is locked by payment and cannot be changed",
+      "promoNotUse": "No promotion applied",
+      "promoChosen": "Selected “{name}” −{amount}",
+      "promoRecharge": "Top up ›",
+      "couponTitle": "Order Member Coupons",
+      "couponSub": "Choose a coupon to redeem with the first payment",
+      "couponNoUse": "Do not use a coupon",
+      "couponNoUseMeta": "Use current discounts",
+      "couponThreshold": "Requires {amount}",
+      "couponNoThreshold": "No threshold",
+      "couponExpire": "Valid until {date}",
+      "couponPermanent": "No expiry",
+      "couponThisOrder": "{amount} off this order",
+      "couponFoot": "Coupons stack with member discounts and promotions and are redeemed with the first payment.",
+      "couponLocked": "A coupon was redeemed with the first payment.",
+      "couponNone": "No coupon is available for this member/order.",
+      "couponNeedMember": "Select a member first",
+      "couponAlreadyPaid": "Coupons cannot be changed after payment starts",
+      "active": "Active",
+      "promoCount": "{count} choices",
+      "otherPromo": "Other promotions",
+      "couponUsed": "Redeemed",
+      "couponAvailable": "{count} available",
+      "selected": "Selected",
+      "rechargeTitle": "Member Stored Value",
+      "rechargeCurrent": "{name} · {phone} · Current balance {balance}",
+      "rechargeLoading": "Loading stored-value offers…",
+      "rechargeAmount": "Amount received",
+      "rechargeAmountPlaceholder": "Enter recharge amount",
+      "paymentMethod": "Payment method",
+      "rechargeConfirm": "Confirm Top-up",
+      "rechargeNote": "The balance updates immediately and can be used for this order",
+      "rechargeNoPlans": "No stored-value offers; enter an amount directly",
+      "rechargeGift": "\"{name}\" grants {gift}; total credited {total}",
+      "rechargeNeedMember": "Select a member before topping up",
+      "rechargeAmountRequired": "Enter a recharge amount",
+      "rechargeFailed": "Top-up failed",
+      "rechargeSuccess": "Top-up successful. {amount} credited",
+      "rechargeSuccessGift": "Top-up successful. {amount} credited (gift {gift})",
+      "holdTitle": "Hold Order",
+      "holdSubtitle": "Does not occupy a table · optional reminder",
+      "holdOrderInfo": "{count} dishes · total {amount}",
+      "holdDishesPrefix": "Dishes",
+      "holdDishesSuffix": "· total",
+      "holdPreview": "Hold number pending",
+      "holdReason": "Hold reason",
+      "holdReasonAdding": "Customer is adding dishes",
+      "holdReasonWaiting": "Waiting for the party",
+      "holdReasonAway": "Temporarily away",
+      "holdReasonPayment": "Waiting for a friend to pay",
+      "holdReasonOther": "Other",
+      "holdNote": "Hold notes",
+      "holdNotePlaceholder": "Optional · e.g. customer is away for 10 minutes",
+      "holdRemind": "Reminder",
+      "holdRemindDesc": "Flash on the table map when due",
+      "holdNoRemind": "No reminder",
+      "holdTenMinutes": "10 min",
+      "holdThirtyMinutes": "30 min",
+      "holdTip": "A held order does not occupy a table or lock stock. It can be retrieved to add dishes or pay, and is included in shift handover if not retrieved.",
+      "holdRetrieve": "Retrieve in Order Search · Unsettled",
+      "holdSubmit": "Hold Order",
+      "holdSubmitting": "Submitting…",
+      "holdUnsupported": "This order cannot be held",
+      "holdAlreadySettled": "This order is settled and does not need a hold",
+      "holdReasonRequired": "Select a hold reason",
+      "holdSuccess": "Order held. Retrieve it from Order Search · Unsettled.",
+      "holdFailed": "Unable to hold order",
+      "aaTitle": "Split Bill",
+      "aaDue": "Due",
+      "aaReceived": "Received",
+      "aaRemaining": "Remaining",
+      "aaSplitSettings": "Split Settings",
+      "aaSplitHint": "Each guest pays their share. Record cash as received and collect any difference by QR/card.",
+      "aaPeople": "Guests",
+      "aaMode": "Split method",
+      "aaAverage": "Split evenly",
+      "aaCustom": "Custom amounts",
+      "aaGenerate": "Generate Shares",
+      "aaPendingList": "Outstanding Shares",
+      "aaTail": "Remainder",
+      "aaTailHintDefault": "After every guest pays, use QR/card to collect any remaining split difference.",
+      "aaTailNoTail": "No remainder due",
+      "aaPayRecords": "Payment Records",
+      "aaOnlyTable": "Split Bill is available for table orders only",
+      "aaCollected": "{done}/{total} guests paid",
+      "aaAverageHint": "Even split · remainder allocated to the first guests",
+      "aaCustomHint": "Edit each share · total {amount}",
+      "aaAllClear": "All shares are paid. The order is settled.",
+      "aaTailOnly": "All shares are paid. Only the split remainder {amount} remains.",
+      "aaPartialBanner": "{done}/{total} paid; {left} guests owe {amount}. Collect each share.",
+      "aaLeftHint": "{count} guests still owe {amount}. Collect each share individually.",
+      "aaTailPayHint": "All shares are paid. Collect the remainder {amount} by QR or card.",
+      "aaNoTailHint": "All shares are paid. No remainder is due.",
+      "aaEmptyList": "No shares yet. Set guest count and generate shares.",
+      "aaPaid": "Paid {amount}",
+      "aaCleared": "Paid",
+      "aaPending": "{amount} due",
+      "aaSupplement": "Collect Rest",
+      "aaCollect": "Collect",
+      "aaNoRecords": "No payment records",
+      "aaTransactions": "{count} payments",
+      "aaMemberDeduction": "Balance {amount}",
+      "aaTailName": "Remainder",
+      "aaSettled": "Order already settled",
+      "aaCannotOneClick": "{count} guests still owe {amount}. Collect each share.",
+      "aaNoTailNeedRows": "No remainder due. Collect each guest's share individually.",
+      "aaShareLabel": "Share {share} · This guest {left} · Order remaining {remain}",
+      "aaCashHint": "Record cash as received; give change for any overpayment",
+      "aaPersonTitle": "Guest {seq} · {name}",
+      "aaBalanceAmount": "Balance to apply",
+      "aaPayAmount": "Amount to collect",
+      "aaCurrentDue": "Guest due {amount}",
+      "aaOrderRemain": "Order remaining {amount}",
+      "aaConfirmDeduct": "Apply Balance",
+      "aaShareInput": "Payment amount",
+      "aaAmountRequired": "Enter a payment amount",
+      "aaOverCap": "Exceeds this guest's due {amount}. Collect this share first.",
+      "aaSelectMember": "Search and select a member first",
+      "aaMemberInsufficient": "Insufficient member balance ({amount} available)",
+      "aaPersonPaid": "Collected {amount}",
+      "aaAllDone": "All shares paid · order settled",
+      "aaRemainToast": "{amount} remains",
+      "aaTooManyPaid": "The first {count} guests already paid and cannot be removed",
+      "aaGeneratedCustom": "Generated {count} shares for the remaining {amount}",
+      "aaGeneratedAverage": "Generated {count} shares · {amount} each",
+      "aaClose": "Close"
     },
     "tables": {
       "title": "Table Ordering",
@@ -3497,37 +3519,37 @@
       "booth": "Booth",
       "room": "Private Room",
       "defaultHall": "Main Hall",
-      "all": "All"
-      ,"manageTitle": "Table Management"
-      ,"backMap": "Back to Table Map"
-      ,"selectArea": "Select Area"
-      ,"manageHint": "Manage tables by area. Status stays synchronized with the table map."
-      ,"areaCount": "{count} here / {total} total"
-      ,"emptyManage": "No tables in this area. Use Add Table above."
-      ,"tableSettings": "Table Settings"
-      ,"settingsHint": "Saves immediately to the table map, QR ordering and reservations"
-      ,"areaMove": "Moves automatically after change"
-      ,"newAreaPlaceholder": "New area name"
-      ,"capacityUnit": "guests"
-      ,"waiter": "Opening server"
-      ,"waiterHint": "Preserved · included in team commission"
-      ,"defaultWaiter": "Default opener (account at opening)"
-      ,"bookable": "Reservable"
-      ,"bookableHint": "Disabled tables are not offered for reservations"
-      ,"enabled": "Enabled"
-      ,"enabledHint": "Hidden everywhere when disabled"
-      ,"depositRemoved": "Table deposits are not used. Setting a table does not require a deposit."
-      ,"disableTable": "Disable Table"
-      ,"saveSettings": "Save Settings"
-      ,"pageSummary": "{area} · {total} tables · {busy} in use · {idle} idle"
-      ,"disabledTable": "Disabled"
-      ,"reservedAt": "Reserved {time}"
-      ,"diningState": "Dining"
-      ,"cleaningState": "Needs cleaning"
-      ,"editTitle": "Table Settings - {table}"
-      ,"newTableTitle": "New Table"
-      ,"busyAreaLock": "The area cannot be changed while the table is in use"
-      ,"disableConfirm": "Disable \"{area} - {table}\"? It will be hidden everywhere and can be re-enabled."
+      "all": "All",
+      "manageTitle": "Table Management",
+      "backMap": "Back to Table Map",
+      "selectArea": "Select Area",
+      "manageHint": "Manage tables by area. Status stays synchronized with the table map.",
+      "areaCount": "{count} here / {total} total",
+      "emptyManage": "No tables in this area. Use Add Table above.",
+      "tableSettings": "Table Settings",
+      "settingsHint": "Saves immediately to the table map, QR ordering and reservations",
+      "areaMove": "Moves automatically after change",
+      "newAreaPlaceholder": "New area name",
+      "capacityUnit": "guests",
+      "waiter": "Opening server",
+      "waiterHint": "Preserved · included in team commission",
+      "defaultWaiter": "Default opener (account at opening)",
+      "bookable": "Reservable",
+      "bookableHint": "Disabled tables are not offered for reservations",
+      "enabled": "Enabled",
+      "enabledHint": "Hidden everywhere when disabled",
+      "depositRemoved": "Table deposits are not used. Setting a table does not require a deposit.",
+      "disableTable": "Disable Table",
+      "saveSettings": "Save Settings",
+      "pageSummary": "{area} · {total} tables · {busy} in use · {idle} idle",
+      "disabledTable": "Disabled",
+      "reservedAt": "Reserved {time}",
+      "diningState": "Dining",
+      "cleaningState": "Needs cleaning",
+      "editTitle": "Table Settings - {table}",
+      "newTableTitle": "New Table",
+      "busyAreaLock": "The area cannot be changed while the table is in use",
+      "disableConfirm": "Disable \"{area} - {table}\"? It will be hidden everywhere and can be re-enabled."
     },
     "reserve": {
       "title": "Table Reservations · Deposit",
@@ -4719,7 +4741,9 @@
       "csvPay": "4. Payment Mix",
       "csvPayMethod": "Payment Method",
       "csvCount": "Transactions",
-      "csvFileName": "Sales_Report_{from}_{to}"
+      "csvFileName": "Sales_Report_{from}_{to}",
+      "refund": "Refund",
+      "refundFundMode": "Refund fund method"
     },
     "settings": {
       "title": "System Settings",
@@ -5215,13 +5239,13 @@
       "searching": "Searching…",
       "memberNotFound": "No member found. Switch to Manual Registration.",
       "locationRequiredSetting": "Keep at least one storage location",
-      "settingsSaved": "Storage location settings saved"
-      ,"bottle": "bottles"
-      ,"can": "cans"
-      ,"box": "boxes"
-      ,"piece": "pcs"
-      ,"item": "items"
-      ,"case": "cases"
+      "settingsSaved": "Storage location settings saved",
+      "bottle": "bottles",
+      "can": "cans",
+      "box": "boxes",
+      "piece": "pcs",
+      "item": "items",
+      "case": "cases"
     },
     "printer": {
       "title": "Printer Management",
@@ -5355,7 +5379,9 @@
       "bluetoothRequired": "Enter the Bluetooth device address",
       "saveFailed": "Save failed",
       "saved": "Saved",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "Bound cashier machine code"
     },
     "staff": {
       "title": "Employee Accounts & Permissions",

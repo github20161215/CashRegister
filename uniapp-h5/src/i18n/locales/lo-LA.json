@@ -2329,7 +2329,9 @@
       "paymentMethod": "ວິທີຊຳລະ",
       "dish": "ອາຫານ",
       "quantity": "ຈຳນວນ",
-      "salesAmount": "ຍອດຂາຍ"
+      "salesAmount": "ຍອດຂາຍ",
+      "salesCount": "ຈຳນວນການຂາຍ",
+      "refundCount": "ຈຳນວນການຄືນເງິນ"
     },
     "logs": {
       "title": "ບັນທຶກການເຄື່ອນໄຫວ",
@@ -2597,7 +2599,11 @@
       "loginFailed": "ເຂົ້າສູ່ລະບົບລົ້ມເຫຼວ: {message}",
       "defaultInvalidCredentials": "ບັນຊີ ຫຼື ລະຫັດຜ່ານບໍ່ຖືກຕ້ອງ",
       "weekdayFormat": "{weekday}, {month}/{day}",
-      "weekdays": "ວັນອາທິດ,ວັນຈັນ,ວັນອັງຄານ,ວັນພຸດ,ວັນພະຫັດ,ວັນສຸກ,ວັນເສົາ"
+      "weekdays": "ວັນອາທິດ,ວັນຈັນ,ວັນອັງຄານ,ວັນພຸດ,ວັນພະຫັດ,ວັນສຸກ,ວັນເສົາ",
+      "changePasswordRequired": "ການເຂົ້າລະບົບຄັ້ງທຳອິດຕ້ອງປ່ຽນລະຫັດ. ໃສ່ລະຫັດປັດຈຸບັນ:",
+      "changePasswordNew": "ໃສ່ລະຫັດໃໝ່ (8-64 ຕົວ):",
+      "changePasswordSuccess": "ປ່ຽນລະຫັດແລ້ວ",
+      "changePasswordFailed": "ປ່ຽນລະຫັດບໍ່ສຳເລັດ"
     },
     "binding": {
       "title": "ຜູກຮ້ານ",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "ລູກຄ້າຍົກເລີກ",
       "wrongItem": "ສົ່ງອາຫານຜິດ",
       "dishProblem": "ບັນຫາອາຫານ",
-      "other": "ອື່ນໆ"
+      "other": "ອື່ນໆ",
+      "tenderedTotal": "ລູກຄ້າຈ່າຍ",
+      "discountTotal": "ສ່ວນຫຼຸດລວມ",
+      "actualIncome": "ລາຍຮັບຕົວຈິງ",
+      "netIncome": "ລາຍຮັບສຸດທິ",
+      "refundItems": "ລາຍການຄືນເງິນ",
+      "noRefundableItems": "ບໍ່ມີລາຍການທີ່ຄືນໄດ້",
+      "refundQtyRequired": "ໃສ່ຈຳນວນຄືນບາງສ່ວນ",
+      "payIncome": "ບັນທຶກແລ້ວ",
+      "manualRefund": "ຄືນເງິນສົດ/ຄືນດ້ວຍມື",
+      "originUnavailable": "ຄືນຕາມເສັ້ນທາງເດີມ (ຍັງບໍ່ເຊື່ອມຕໍ່)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "ເອີ້ນຮັບອາຫານ",
@@ -4716,7 +4733,9 @@
       "csvPay": "ສີ່, ອົງປະກອບວິທີຊຳລະ",
       "csvPayMethod": "ວິທີຊຳລະ",
       "csvCount": "ຈຳນວນລາຍການ",
-      "csvFileName": "ລາຍງານຍອດຂາຍ {from}~{to}"
+      "csvFileName": "ລາຍງານຍອດຂາຍ {from}~{to}",
+      "refund": "ການຄືນເງິນ",
+      "refundFundMode": "ວິທີການຄືນເງິນ"
     },
     "settings": {
       "title": "ຕັ້ງຄ່າລະບົບ",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "ກະລຸນາໃສ່ທີ່ຢູ່ອຸປະກອນບຼູທູດ",
       "saveFailed": "ບັນທຶກບໍ່ສຳເລັດ",
       "saved": "ບັນທຶກແລ້ວ",
-      "loadFailed": "ໂຫຼດບໍ່ສຳເລັດ"
+      "loadFailed": "ໂຫຼດບໍ່ສຳເລັດ",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "ລະຫັດເຄື່ອງຄິດເງິນທີ່ຜູກ"
     },
     "staff": {
       "title": "ບັນຊີພະນັກງານ ແລະ ສິດທິ",

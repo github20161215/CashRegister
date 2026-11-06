@@ -111,6 +111,7 @@ trait TblgoodsBossTrait
 
 		return [
 			'token' => $token,
+			'mustChangePassword' => (int)$cashier->must_change_password === 1,
 			'user'  => [
 				'employeeNo' => $cashier->employee_no,
 				'name'       => $cashier->name,
@@ -1889,6 +1890,17 @@ trait TblgoodsBossTrait
 		if ($h5Url !== '' && !preg_match('#^https?://#i', $h5Url)) {
 			return $this->bossFail('点餐地址需以 http:// 或 https:// 开头');
 		}
+		if ($h5Url !== '') {
+			// Table QR labels must be scannable from a phone; a loopback address
+			// points the phone at itself and breaks the H5 flow.
+			$h5Host = rtrim(strtolower((string)parse_url($h5Url, PHP_URL_HOST)), '.');
+			if ($h5Host === '' || str_starts_with($h5Host, '127.') || str_starts_with($h5Host, '169.254.')
+				|| in_array($h5Host, ['localhost', '::1', '[::1]', '::', '[::]', '0.0.0.0'], true)) {
+				return $this->bossFail('点餐地址不能使用本机回环地址，请填写店内局域网地址', 400, [
+					'errorCode' => 'E_H5_URL_LOOPBACK',
+				]);
+			}
+		}
 
 		$this->setShopSetting($shop, 'dine_modes', json_encode($modes, JSON_UNESCAPED_UNICODE));
 		$this->setShopSetting($shop, 'pay_timing', $pay);
@@ -1937,7 +1949,13 @@ trait TblgoodsBossTrait
 			$area = trim((string)$r['Area']) !== '' ? trim((string)$r['Area']) : '未分区';
 			$groups[$area][] = $r;
 		}
-		$base = $this->h5OrderBase($shop);
+		try {
+			$base = $this->h5OrderBase($shop);
+		} catch (\app\services\license\LicenseFailure $e) {
+			return $this->bossFail('点餐地址未配置为店内局域网地址，请先在扫码点餐设置中填写', 503, [
+				'errorCode' => $e->errorCode(),
+			]);
+		}
 		try {
 			$this->tableQrService();
 		} catch (\Throwable $e) {
@@ -2029,7 +2047,13 @@ trait TblgoodsBossTrait
 		$modes = json_decode($this->shopSetting($shop, 'dine_modes', '["堂食"]'), true);
 		if (!is_array($modes) || !$modes) $modes = ['堂食'];
 		$pay = $this->shopSetting($shop, 'pay_timing', 'prepay') === 'postpay' ? '先吃后付' : '先付后吃';
-		$base = $this->h5OrderBase($shop);
+		try {
+			$base = $this->h5OrderBase($shop);
+		} catch (\app\services\license\LicenseFailure $e) {
+			return $this->bossFail('点餐地址未配置为店内局域网地址，请先在扫码点餐设置中填写', 503, [
+				'errorCode' => $e->errorCode(),
+			]);
+		}
 		try {
 			$this->tableQrService();
 		} catch (\Throwable $e) {
@@ -2117,9 +2141,17 @@ trait TblgoodsBossTrait
 			return $this->bossFail('桌台不存在或已停用');
 		}
 		try {
+			// Validate the LAN base before rotating: a failed URL must not
+			// invalidate the already printed QR sticker.
+			$base = $this->h5OrderBase($shop);
+		} catch (\app\services\license\LicenseFailure $e) {
+			return $this->bossFail('点餐地址未配置为店内局域网地址，请先在扫码点餐设置中填写', 503, [
+				'errorCode' => $e->errorCode(),
+			]);
+		}
+		try {
 			$token = $this->tableQrService()->createOrRotate($shop, $tableId);
-			$url = $this->h5OrderBase($shop)
-				. '#/pages/index/index?qrToken=' . rawurlencode($token);
+			$url = $base . '#/pages/index/index?qrToken=' . rawurlencode($token);
 			$this->writeOpLog(
 				$boss->employee_no,
 				'重新生成桌台二维码',
@@ -2567,13 +2599,114 @@ trait TblgoodsBossTrait
 	 * 返回：今日营收卡（较昨日增幅）+ 订单数/客单价/退款单 + 近7天营业额 + 今日支付构成
 	 * 口径与 reportsummary 一致：营业日起 08:00，实收 = amount + balance_used，不含已退单
 	 */
+	/**
+	 * 老板端统一净额口径：
+	 * - 已退单（全额退款）整单排除；
+	 * - 已结账订单的部分退款从营业额/实收/支付渠道中扣除；
+	 * - 时间按成功支付时间归属，与 reportStats / 财务报表一致。
+	 */
+	private function bossNetRevenue($shop, $s, $e): float
+	{
+		$gross = (float)\Yii::$app->db->createCommand(
+			"SELECT COALESCE(SUM(p.amount + p.balance_used),0)
+			   FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
+			  WHERE p.status='success' AND p.shop_code=:shop AND o.Status<>'已退单'
+			    AND p.paid_at BETWEEN :s AND :e",
+			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)]
+		)->queryScalar();
+		$refund = $this->reportRefundTotals($shop, $s, $e);
+		return round(max(0, $gross - (float)$refund['total']), 2);
+	}
+
+	/** 老板端营业额（订单应收口径）：已退单排除，部分退款按订单累计退款额扣除。 */
+	private function bossNetOrderRevenue($shop, $s, $e): float
+	{
+		return round((float)\Yii::$app->db->createCommand(
+			"SELECT COALESCE(SUM(GREATEST(o.Amount - COALESCE(o.RefundAmount,0),0)),0)
+			   FROM tbl_orders o
+			  WHERE o.shop_code=:shop AND o.Status<>'已退单'
+			    AND o.Time BETWEEN :s AND :e",
+			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)]
+		)->queryScalar(), 2);
+	}
+
+	/** 老板端原销售渠道收款构成（不含已退单）。 */
+	private function bossSalesPayments($shop, $s, $e): array
+	{
+		return $this->reportSalesPayments($shop, $s, $e);
+	}
+
+	/** 老板端退款资金方式构成（部分退款参与净额；全额退款仅在 RefundByFundMode 交班口径）。 */
+	private function bossRefundPayments($shop, $s, $e): array
+	{
+		return $this->reportRefundChannels($shop, $s, $e);
+	}
+
+	/** 老板端净支付构成：允许负值，不得逐渠道 max(0)。 */
+	private function bossNetPayments($shop, $s, $e): array
+	{
+		return $this->reportNetPayments(
+			$this->bossSalesPayments($shop, $s, $e),
+			$this->bossRefundPayments($shop, $s, $e)
+		);
+	}
+
+	/** 老板端退款按资金方式（含部分+全额；供现金交班）。 */
+	private function bossRefundByFundMode($shop, $s, $e): array
+	{
+		return $this->reportRefundByFundMode($shop, $s, $e);
+	}
+
+	/** 老板端退款资金方式笔数（部分+全额）。 */
+	private function bossRefundByFundModeCounts($shop, $s, $e): array
+	{
+		return $this->reportRefundByFundModeCounts($shop, $s, $e);
+	}
+
+	/** 区间内已退款金额（含部分/全额，按原支付时间归属）。 */
+	private function bossRefundAmount($shop, $s, $e): float
+	{
+		return round((float)\Yii::$app->db->createCommand(
+			"SELECT COALESCE(SUM(rf.amount),0) FROM tbl_order_refunds rf
+			   JOIN tbl_orders o ON o.Id = rf.order_id
+			  WHERE rf.shop_code=:shop AND rf.status='已退款'
+			    AND EXISTS (SELECT 1 FROM tbl_order_payment p
+			                 WHERE p.order_id=o.Id AND p.status='success'
+			                   AND p.paid_at BETWEEN :s AND :e)",
+			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)]
+		)->queryScalar(), 2);
+	}
+
+	/** 区间内退款记录数（含部分/全额，按原支付时间归属）。 */
+	private function bossRefundCount($shop, $s, $e): int
+	{
+		return (int)\Yii::$app->db->createCommand(
+			"SELECT COUNT(*) FROM tbl_order_refunds rf
+			   JOIN tbl_orders o ON o.Id = rf.order_id
+			  WHERE rf.shop_code=:shop AND rf.status='已退款'
+			    AND EXISTS (SELECT 1 FROM tbl_order_payment p
+			                 WHERE p.order_id=o.Id AND p.status='success'
+			                   AND p.paid_at BETWEEN :s AND :e)",
+			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)]
+		)->queryScalar();
+	}
+
 	public function actionBossDashboard()
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$shop = $this->currentShopCode();
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$dashDay = trim((string)($data['date'] ?? ''));
+		$hasDashDay = preg_match('/^\d{4}-\d{2}-\d{2}$/', $dashDay) === 1
+			&& strtotime($dashDay) !== false;
 		$now = time();
-		$sToday = strtotime(date('Y-m-d 08:00:00'));
-		$eToday = $now;
+		if ($hasDashDay) {
+			$sToday = strtotime($dashDay . ' 08:00:00');
+			$eToday = strtotime($dashDay . ' 23:59:59');
+		} else {
+			$sToday = strtotime(date('Y-m-d 08:00:00'));
+			$eToday = $now;
+		}
 
 		// —— 今日核心指标（复用 reportStats：订单数/实收/客单价）——
 		$today = $this->reportStats($sToday, $eToday);
@@ -2585,58 +2718,45 @@ trait TblgoodsBossTrait
 			$growth = round(($today['revenue'] - $yest['revenue']) / $yest['revenue'] * 100, 1);
 		}
 
-		// —— 退款单：今日成功收款、订单状态为已退单的去重单数 ——
-		$refunds = (int)\Yii::$app->db->createCommand(
-			"SELECT COUNT(DISTINCT p.order_id)
-			 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
-			 WHERE p.status='success' AND p.shop_code=:shop AND o.Status='已退单'
-			   AND p.paid_at BETWEEN :s AND :e",
-			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $sToday), ':e' => date('Y-m-d H:i:s', $eToday)]
-		)->queryScalar();
+		// —— 退款记录数：今日成功收款对应的部分/全额退款 ——
+		$refunds = $this->bossRefundCount($shop, $sToday, $eToday);
 
-		// —— 近 7 天营业额（自然日聚合，今天到当前时刻）——
-		$wStart = strtotime(date('Y-m-d 00:00:00', strtotime('-6 days')));
+		// —— 近 7 天营业额（自然日聚合，已扣部分退款；全额退款订单排除）——
+		$weekAnchor = $hasDashDay ? strtotime($dashDay . ' 00:00:00') : strtotime(date('Y-m-d 00:00:00'));
+		$wStart = strtotime(date('Y-m-d 00:00:00', $weekAnchor - 6 * 86400));
+		$wEnd = $weekAnchor + 86400;
 		$wRows = \Yii::$app->db->createCommand(
 			"SELECT DATE_FORMAT(p.paid_at, '%Y-%m-%d') d, ROUND(SUM(p.amount + p.balance_used), 2) amt
 			 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
 			 WHERE p.status='success' AND p.shop_code=:shop AND o.Status<>'已退单'
 			   AND p.paid_at >= :s AND p.paid_at < :e
 			 GROUP BY d",
-			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $wStart), ':e' => date('Y-m-d H:i:s', strtotime(date('Y-m-d 00:00:00')) + 86400)]
+			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $wStart), ':e' => date('Y-m-d H:i:s', $wEnd)]
 		)->queryAll();
 		$wMap = [];
 		foreach ($wRows as $r) $wMap[$r['d']] = (float)$r['amt'];
+		$refundDay = $this->reportRefundByTime($shop, $wStart, $wEnd, '%Y-%m-%d');
+		foreach ($wMap as $d => $amt) {
+			$wMap[$d] = round(max(0, $amt - (float)($refundDay[$d] ?? 0)), 2);
+		}
 		$weekNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']; // date('w') 0=周日
 		$week = [];
 		for ($i = 6; $i >= 0; $i--) {
-			$t = strtotime(date('Y-m-d 00:00:00')) - $i * 86400;
+			$t = $weekAnchor - $i * 86400;
 			$key = date('Y-m-d', $t);
 			$week[] = [
 				'Date'   => date('m-d', $t),
-				'Label'  => $i === 0 ? '今天' : ($weekNames[date('w', $t)] ?? ''),
+				'Label'  => $hasDashDay ? date('m-d', $t) : ($i === 0 ? '今天' : ($weekNames[date('w', $t)] ?? '')),
 				'Amount' => $wMap[$key] ?? 0.0,
 			];
 		}
 
-		// —— 今日支付构成（实收流水，口径同 reportsummary）——
-		$payRows = \Yii::$app->db->createCommand(
-			"SELECT p.method m, ROUND(SUM(p.amount + p.balance_used), 2) amt
-			 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
-			 WHERE p.status='success' AND p.shop_code=:shop AND o.Status<>'已退单'
-			   AND p.paid_at BETWEEN :s AND :e
-			 GROUP BY m",
-			[':shop' => $shop, ':s' => date('Y-m-d H:i:s', $sToday), ':e' => date('Y-m-d H:i:s', $eToday)]
-		)->queryAll();
-		$payments = ['scan' => 0.0, 'cash' => 0.0, 'card' => 0.0, 'member' => 0.0, 'group' => 0.0];
-		foreach ($payRows as $r) {
-			switch (trim((string)$r['m'])) {
-				case '现金': $payments['cash'] += (float)$r['amt']; break;
-				case '银行卡': $payments['card'] += (float)$r['amt']; break;
-				case '会员余额': $payments['member'] += (float)$r['amt']; break;
-				case '团购券核销': $payments['group'] += (float)$r['amt']; break;
-				default: $payments['scan'] += (float)$r['amt'];
-			}
-		}
+		// —— 今日支付构成：Sales / Refund / Net 三分项；Net 允许负值 ——
+		$salesPayments = $this->bossSalesPayments($shop, $sToday, $eToday);
+		$refundPayments = $this->bossRefundPayments($shop, $sToday, $eToday);
+		$netPayments = $this->reportNetPayments($salesPayments, $refundPayments);
+		$refundByFundMode = $this->bossRefundByFundMode($shop, $sToday, $eToday);
+		$refundByFundModeCounts = $this->bossRefundByFundModeCounts($shop, $sToday, $eToday);
 
 		return ['code' => 200, 'data' => [
 			'Shop' => ['ShopCode' => $shop, 'ShopName' => $this->shopNameOf($shop)],
@@ -2649,7 +2769,12 @@ trait TblgoodsBossTrait
 				'Growth'      => $growth, // 百分比数值，null=昨日无数据
 			],
 			'Week'     => $week,
-			'Payments' => $payments,
+			'Payments' => $netPayments,
+			'SalesPayments' => $salesPayments,
+			'RefundPayments' => $refundPayments,
+			'NetPayments' => $netPayments,
+			'RefundByFundMode' => $refundByFundMode,
+			'RefundByFundModeCounts' => $refundByFundModeCounts,
 		]];
 	}
 
@@ -2697,82 +2822,71 @@ trait TblgoodsBossTrait
 			$label = '今日';
 		}
 
-		// —— 核心指标（实收流水口径）——
-		$rev = (float)$db->createCommand(
-			"SELECT COALESCE(SUM(p.amount + p.balance_used),0) FROM tbl_order_payment p
-			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
-			[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryScalar();
-		$recv = (float)$db->createCommand(
-			"SELECT COALESCE(SUM(p.amount + p.balance_used),0) FROM tbl_order_payment p
-			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
+		// —— 核心指标（净额：排除已退单，扣部分退款）——
+		$rev = $this->bossNetRevenue($shop, $s, $e);
+		$recv = $rev;
+
+		// 已支付订单数（部分退款订单仍计 1 单；全额退款订单排除）；菜品数按有效数量。
+		$stat = $this->reportStats($s, $e);
+		$orders = (int)$stat['orders'];
+		$qty = (float)$db->createCommand(
+			"SELECT COALESCE(SUM(GREATEST(i.qty - i.return_qty - i.refunded_qty,0)),0)
+			   FROM tbl_order_items i JOIN tbl_orders o ON o.Id = i.order_id
+			  WHERE i.shop_code=:c AND o.shop_code=:c AND o.Status<>'已退单'
+			    AND o.Time BETWEEN :s AND :e",
 			[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryScalar();
 
-		// 订单数 / 菜品数（已结账 + 进行中，排除已退单）
-		$agg = $db->createCommand(
-			"SELECT COUNT(*) n, COALESCE(SUM(o.QtyCount),0) qty
-			 FROM tbl_orders o WHERE o.shop_code=:c AND o.Status<>'已退单'
-			   AND o.Time BETWEEN :s AND :e",
-			[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryOne();
-		$orders = (int)($agg['n'] ?? 0);
-		$qty = (float)($agg['qty'] ?? 0);
-
-		// —— 较上期增幅（等长前置区间）——
-		$prevRev = (float)$db->createCommand(
-			"SELECT COALESCE(SUM(p.amount + p.balance_used),0) FROM tbl_order_payment p
-			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
-			[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s - ($e - $s)), ':e' => date('Y-m-d H:i:s', $s)])->queryScalar();
-		$growth = null;
+		// —— 较上期增幅（等长前置区间，净额）——
+		$prevS = $s - ($e - $s);
+		$prevE = $s - 1;
 		if ($range === 'today') {
-			$prevRev = (float)$db->createCommand(
-				"SELECT COALESCE(SUM(p.amount + p.balance_used),0) FROM tbl_order_payment p
-				 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
-				[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s - 86400), ':e' => date('Y-m-d H:i:s', $s - 86400 + ($e - $s))])->queryScalar();
+			$prevS = $s - 86400;
+			$prevE = $e - 86400;
 		}
+		$prevRev = $this->bossNetRevenue($shop, $prevS, $prevE);
+		$growth = null;
 		if ($prevRev > 0.005) $growth = round(($rev - $prevRev) / $prevRev * 100, 1);
 
-		// —— 支付构成 ——
-		$payments = ['scan' => 0.0, 'cash' => 0.0, 'card' => 0.0, 'member' => 0.0, 'group' => 0.0];
-		foreach ($db->createCommand(
-			"SELECT p.method m, ROUND(SUM(p.amount + p.balance_used), 2) amt
-			 FROM tbl_order_payment p
-			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e GROUP BY m",
-			[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryAll() as $r) {
-			switch (trim((string)$r['m'])) {
-				case '现金': $payments['cash'] += (float)$r['amt']; break;
-				case '银行卡': $payments['card'] += (float)$r['amt']; break;
-				case '会员余额': $payments['member'] += (float)$r['amt']; break;
-				case '团购券核销': $payments['group'] += (float)$r['amt']; break;
-				default: $payments['scan'] += (float)$r['amt'];
-			}
-		}
+		// —— 支付构成：Sales / Refund / Net 三分项；Net 允许负值 ——
+		$salesPayments = $this->bossSalesPayments($shop, $s, $e);
+		$refundPayments = $this->bossRefundPayments($shop, $s, $e);
+		$netPayments = $this->reportNetPayments($salesPayments, $refundPayments);
+		$refundByFundMode = $this->bossRefundByFundMode($shop, $s, $e);
+		$refundByFundModeCounts = $this->bossRefundByFundModeCounts($shop, $s, $e);
 
-		// —— 分布图：today 按小时（08–22），其余按日 ——
+		// —— 分布图：today 按小时（08–22），其余按日；均扣部分退款 ——
 		$dist = [];
 		if ($range === 'today') {
 			$map = [];
 			foreach ($db->createCommand(
 				"SELECT DATE_FORMAT(p.paid_at, '%H') h, ROUND(SUM(p.amount + p.balance_used),2) amt
-				 FROM tbl_order_payment p
-				 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e GROUP BY h",
+				 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
+				 WHERE p.status='success' AND p.shop_code=:c AND o.Status<>'已退单'
+				   AND p.paid_at BETWEEN :s AND :e GROUP BY h",
 				[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryAll() as $r) {
 				$map[(int)$r['h']] = (float)$r['amt'];
 			}
+			$refundHour = $this->reportRefundByTime($shop, $s, $e, '%H');
 			for ($h = 8; $h <= 22; $h++) {
-				$dist[] = ['Label' => $h . '时', 'Amount' => $map[$h] ?? 0.0];
+				$dist[] = ['Label' => $h . '时',
+					'Amount' => round(max(0, ($map[$h] ?? 0.0) - (float)($refundHour[(string)$h] ?? 0)), 2)];
 			}
 			$distLabel = '时段分布';
 		} else {
 			$map = [];
 			foreach ($db->createCommand(
 				"SELECT DATE_FORMAT(p.paid_at, '%Y-%m-%d') d, ROUND(SUM(p.amount + p.balance_used),2) amt
-				 FROM tbl_order_payment p
-				 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e GROUP BY d",
+				 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
+				 WHERE p.status='success' AND p.shop_code=:c AND o.Status<>'已退单'
+				   AND p.paid_at BETWEEN :s AND :e GROUP BY d",
 				[':c' => $shop, ':s' => date('Y-m-d H:i:s', $s), ':e' => date('Y-m-d H:i:s', $e)])->queryAll() as $r) {
 				$map[$r['d']] = (float)$r['amt'];
 			}
+			$refundDay = $this->reportRefundByTime($shop, $s, $e, '%Y-%m-%d');
 			for ($t = strtotime(date('Y-m-d 00:00:00', $s)); $t <= $today0; $t += 86400) {
 				$key = date('Y-m-d', $t);
-				$dist[] = ['Label' => date('m-d', $t), 'Amount' => $map[$key] ?? 0.0];
+				$dist[] = ['Label' => date('m-d', $t),
+					'Amount' => round(max(0, ($map[$key] ?? 0.0) - (float)($refundDay[$key] ?? 0)), 2)];
 			}
 			$distLabel = '每日营业额';
 		}
@@ -2786,7 +2900,12 @@ trait TblgoodsBossTrait
 			'Orders'   => $orders,
 			'AvgPrice' => $orders > 0 ? round($rev / $orders, 1) : 0,
 			'AvgDishes' => $orders > 0 ? round($qty / $orders, 1) : 0,
-			'Payments' => $payments,
+			'Payments' => $netPayments,
+			'SalesPayments' => $salesPayments,
+			'RefundPayments' => $refundPayments,
+			'NetPayments' => $netPayments,
+			'RefundByFundMode' => $refundByFundMode,
+			'RefundByFundModeCounts' => $refundByFundModeCounts,
 			'DistLabel' => $distLabel,
 			'Dist'     => $dist,
 		]);
@@ -2860,7 +2979,10 @@ trait TblgoodsBossTrait
 		}
 
 		$total = (int)$db->createCommand("SELECT COUNT(*) $base", $params)->queryScalar();
-		$sum = (float)$db->createCommand("SELECT COALESCE(SUM(o.Amount),0) $base AND o.Status <> '已退单'", $params)->queryScalar();
+		// 订单合计按退款净额：部分退款扣减；全额退款订单（已退单）排除。
+		$sum = (float)$db->createCommand(
+			"SELECT COALESCE(SUM(GREATEST(o.Amount - COALESCE(o.RefundAmount,0),0)),0) $base AND o.Status <> '已退单'",
+			$params)->queryScalar();
 
 		$rows = $db->createCommand(
 			"SELECT o.* $base ORDER BY o.Id DESC LIMIT " . (($page - 1) * $pageSize) . ', ' . $pageSize,
@@ -2899,7 +3021,9 @@ trait TblgoodsBossTrait
 				'payMethod' => (string)$r['PayMethod'],
 				'cashier'   => (string)$r['Cashier'],
 				'memberName'=> (string)$r['MemberName'],
-				'amount'    => round((float)$r['Amount'], 2),
+				// amount 为退款后净额；grossAmount/refundAmount 保留原始金额与累计退款，供 UI 展示。
+				'amount'    => round(max(0, (float)$r['Amount'] - (float)$r['RefundAmount']), 2),
+				'grossAmount' => round((float)$r['Amount'], 2),
 				'refundAmount' => round((float)$r['RefundAmount'], 2),
 			];
 		}
@@ -3011,37 +3135,66 @@ trait TblgoodsBossTrait
 		$s = date('Y-m-d H:i:s', strtotime($date . ' 00:00:00'));
 		$e = date('Y-m-d H:i:s', strtotime($date . ' 23:59:59'));
 
-		// 营业额（应收口径：订单金额，排除已退单）
-		$revenue = (float)$db->createCommand(
-			"SELECT COALESCE(SUM(o.Amount),0) FROM tbl_orders o
-			 WHERE o.shop_code=:c AND o.Status<>'已退单' AND o.Time BETWEEN :s AND :e",
-			[':c' => $shop, ':s' => $s, ':e' => $e])->queryScalar();
-		// 实收合计（收款流水）
-		$received = (float)$db->createCommand(
-			"SELECT COALESCE(SUM(p.amount + p.balance_used),0) FROM tbl_order_payment p
-			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e",
-			[':c' => $shop, ':s' => $s, ':e' => $e])->queryScalar();
-		// 退款
-		$refund = (float)$db->createCommand(
-			"SELECT COALESCE(SUM(p.amount + p.balance_used),0) FROM tbl_order_payment p
-			 JOIN tbl_orders o ON o.Id = p.order_id
-			 WHERE p.status='success' AND p.shop_code=:c AND o.Status='已退单' AND p.paid_at BETWEEN :s AND :e",
-			[':c' => $shop, ':s' => $s, ':e' => $e])->queryScalar();
+		// 营业额（应收口径）：排除已退单，扣已结账订单的部分退款
+		$revenue = $this->bossNetOrderRevenue($shop, strtotime($s), strtotime($e));
+		// 实收合计（收款流水，净额）
+		$received = $this->bossNetRevenue($shop, strtotime($s), strtotime($e));
+		// 退款（部分+全额，按原支付时间归属）
+		$refund = $this->bossRefundAmount($shop, strtotime($s), strtotime($e));
 		// 优惠让利（活动+会员折扣+优惠券）
 		$discount = (float)$db->createCommand(
 			"SELECT COALESCE(SUM(PromoAmount + MemberDiscount + CouponDiscount),0) FROM tbl_orders
 			 WHERE shop_code=:c AND Status<>'已退单' AND Time BETWEEN :s AND :e",
 			[':c' => $shop, ':s' => $s, ':e' => $e])->queryScalar();
 
-		// 支付渠道分账
-		$channels = [];
+		// 支付渠道分账：原销售 / 退款资金方式 / 净额（允许负值）
+		$channelCounts = [];
 		foreach ($db->createCommand(
-			"SELECT p.method m, COUNT(*) n, ROUND(SUM(p.amount + p.balance_used),2) amt
-			 FROM tbl_order_payment p
-			 WHERE p.status='success' AND p.shop_code=:c AND p.paid_at BETWEEN :s AND :e GROUP BY m ORDER BY amt DESC",
+			"SELECT p.method m, COUNT(*) n
+			 FROM tbl_order_payment p JOIN tbl_orders o ON o.Id = p.order_id
+			 WHERE p.status='success' AND p.shop_code=:c AND o.Status<>'已退单'
+			   AND p.paid_at BETWEEN :s AND :e GROUP BY p.method",
 			[':c' => $shop, ':s' => $s, ':e' => $e])->queryAll() as $r) {
-			$channels[] = ['method' => (string)$r['m'], 'count' => (int)$r['n'], 'amount' => (float)$r['amt']];
+			$key = $this->reportPayKey((string)$r['m']);
+			$channelCounts[$key] = ($channelCounts[$key] ?? 0) + (int)$r['n'];
 		}
+		$channelLabels = ['cash' => '现金', 'card' => '银行卡', 'member' => '会员余额', 'group' => '团购券核销', 'scan' => '扫码'];
+		$salesPayments = $this->bossSalesPayments($shop, strtotime($s), strtotime($e));
+		$refundPayments = $this->bossRefundPayments($shop, strtotime($s), strtotime($e));
+		$refundCounts = $this->reportRefundChannelCounts($shop, strtotime($s), strtotime($e));
+		$netPayments = $this->reportNetPayments($salesPayments, $refundPayments);
+		$refundByFundMode = $this->bossRefundByFundMode($shop, strtotime($s), strtotime($e));
+		$refundByFundModeCounts = $this->bossRefundByFundModeCounts($shop, strtotime($s), strtotime($e));
+		// 三段渠道分别构建：销售笔数、退款笔数、净额互不复用。
+		$salesChannels = [];
+		foreach ($salesPayments as $key => $amount) {
+			$count = (int)($channelCounts[$key] ?? 0);
+			if (abs((float)$amount) < 0.005 && $count === 0) continue;
+			$salesChannels[] = ['method' => $channelLabels[$key] ?? $key,
+				'count' => $count, 'salesCount' => $count, 'refundCount' => 0,
+				'amount' => round((float)$amount, 2)];
+		}
+		$refundChannels = [];
+		foreach ($refundPayments as $key => $amount) {
+			$count = (int)($refundCounts[$key] ?? 0);
+			if (abs((float)$amount) < 0.005 && $count === 0) continue;
+			$refundChannels[] = ['method' => $channelLabels[$key] ?? $key,
+				'count' => $count, 'salesCount' => 0, 'refundCount' => $count,
+				'amount' => round((float)$amount, 2)];
+		}
+		$channels = [];
+		foreach ($netPayments as $key => $amount) {
+			$salesCount = (int)($channelCounts[$key] ?? 0);
+			$refundCount = (int)($refundCounts[$key] ?? 0);
+			if (abs((float)$amount) < 0.005 && $salesCount === 0 && $refundCount === 0) continue;
+			$channels[] = ['method' => $channelLabels[$key] ?? $key,
+				'count' => $salesCount + $refundCount,
+				'salesCount' => $salesCount, 'refundCount' => $refundCount,
+				'amount' => round((float)$amount, 2), 'net' => round((float)$amount, 2)];
+		}
+		usort($salesChannels, function ($a, $b) { return $b['amount'] <=> $a['amount']; });
+		usort($refundChannels, function ($a, $b) { return $b['amount'] <=> $a['amount']; });
+		usort($channels, function ($a, $b) { return $b['amount'] <=> $a['amount']; });
 
 		// 当日交班（对账用）
 		$shifts = [];
@@ -3065,8 +3218,8 @@ trait TblgoodsBossTrait
 		$dishes = [];
 		foreach ($db->createCommand(
 			"SELECT i.product_name name,
-			        SUM(GREATEST(i.qty - i.return_qty, 0)) qty,
-			        SUM(i.price * GREATEST(i.qty - i.return_qty, 0)) amount
+			        SUM(GREATEST(i.qty - i.return_qty - i.refunded_qty, 0)) qty,
+			        SUM(i.price * GREATEST(i.qty - i.return_qty - i.refunded_qty, 0)) amount
 			   FROM tbl_order_items i
 			   JOIN tbl_orders o ON o.Id = i.order_id AND o.shop_code = i.shop_code
 			  WHERE o.shop_code = :c AND o.Status <> '已退单' AND o.Time BETWEEN :s AND :e
@@ -3089,6 +3242,10 @@ trait TblgoodsBossTrait
 			'Refund' => round($refund, 2),
 			'Discount' => round($discount, 2),
 			'Channels' => $channels,
+			'SalesChannels' => $salesChannels,
+			'RefundChannels' => $refundChannels,
+			'RefundByFundMode' => $refundByFundMode,
+			'RefundByFundModeCounts' => $refundByFundModeCounts,
 			'Shifts' => $shifts,
 			'Dishes' => $dishes,
 		]);

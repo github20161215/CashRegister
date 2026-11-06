@@ -45,6 +45,15 @@ trait AuthGate
 	}
 
 	/**
+	 * 只读导出路由（v1.3 §7.6）：必须 Bearer 令牌且角色 ∈ {老板,店长,管理员}；
+	 * 不接受 H5 Session / KDS token / 仅绑定设备。许可证判断在 LicenseGate。
+	 */
+	protected function exportReadOnlyRoutes()
+	{
+		return [];
+	}
+
+	/**
 	 * L1.5 订单凭据路由：登录令牌 / 绑定设备 / 订单凭据 orderKey 三者其一。
 	 * 用于顾客匿名支付（pos-order-pay 等）——防止局域网内任意人对任意订单伪造收款。
 	 * 顾客凭下单/读单时签发的 orderKey 支付自己的订单；收银端与点餐宝凭登录令牌。
@@ -96,11 +105,42 @@ trait AuthGate
 			return true;
 		}
 
+		// 只读导出：令牌 + 老板/店长/管理员角色。必须先于 tokenRoutes/L1 判定，
+		// 否则普通员工令牌或绑定设备会绕过角色限制。
+		if (in_array($routeId, $this->exportReadOnlyRoutes(), true)) {
+			$token = $this->requestBearerToken();
+			if ($token === '') {
+				$this->denyWithStatus(401, 'E_AUTH_REQUIRED', '该操作需要老板/店长/管理员登录后才能执行');
+				return false;
+			}
+			$row = \Yii::$app->db->createCommand(
+				'SELECT role FROM tbl_cashiers WHERE token=:t AND status=:s
+				   AND (token_expires_at IS NULL OR token_expires_at>=:now) LIMIT 1',
+				[':t' => $token, ':s' => '正常', ':now' => date('Y-m-d H:i:s')]
+			)->queryOne();
+			$role = is_array($row) ? (string)($row['role'] ?? '') : '';
+			if ($role === '') {
+				$this->denyWithStatus(401, 'E_UNAUTHORIZED', '登录已失效，请重新登录');
+				return false;
+			}
+			if (!in_array($role, ['老板', '店长', '管理员', 'owner', 'manager', 'admin'], true)) {
+				$this->denyWithStatus(403, 'E_EXPORT_ROLE', '只读导出仅限老板/店长/管理员');
+				return false;
+			}
+			return true;
+		}
+
 		$tokenOk = $this->hasValidToken();
 
 		if (in_array($routeId, $this->tokenRoutes(), true)) {
 			if ($tokenOk) return true;
 			$this->deny('该操作需要登录后才能执行，请重新登录');
+			// change-password is the recovery route: callers need a real HTTP
+			// 401, not a 200 envelope with code=401. Other legacy routes keep
+			// their existing 200 envelope until OFF-09 normalizes them.
+			if ($routeId === 'change-password' || $routeId === 'backup-now' || $routeId === 'backup-status') {
+				\Yii::$app->response->statusCode = 401;
+			}
 			return false;
 		}
 
@@ -227,6 +267,33 @@ trait AuthGate
 				[':o' => $orderId])->queryOne();
 			return $row ? (string)$row['order_key'] : '';
 		}
+	}
+
+	/** Authorization: Bearer 令牌（或 body.token），与收银端口径一致 */
+	protected function requestBearerToken()
+	{
+		$header = (string)\Yii::$app->request->headers->get('Authorization', '');
+		$token = trim(preg_replace('/^Bearer\s+/i', '', $header));
+		if ($token === '') {
+			$body = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+			$token = trim((string)($body['token'] ?? ''));
+		}
+		return $token;
+	}
+
+	/** 输出带真实 HTTP 状态码的拒绝响应并终止 action（OFF-04 起的授权/导出路径） */
+	protected function denyWithStatus($statusCode, $errorCode, $message)
+	{
+		\Yii::warning('鉴权拒绝(' . $statusCode . ' ' . $errorCode . '): ' . $message . ' route=' . (\Yii::$app->requestedRoute ?: '-'), 'auth-gate');
+		$res = \Yii::$app->response;
+		$res->statusCode = (int)$statusCode;
+		$res->format = \yii\web\Response::FORMAT_JSON;
+		$res->data = [
+			'success' => false,
+			'code' => (int)$statusCode,
+			'errorCode' => (string)$errorCode,
+			'message' => $message,
+		];
 	}
 
 	/** 输出统一拒绝响应并终止 action */

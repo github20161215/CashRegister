@@ -1744,7 +1744,9 @@
       "paymentMethod": "支付方式",
       "dish": "菜品",
       "quantity": "销量",
-      "salesAmount": "销售额"
+      "salesAmount": "销售额",
+      "salesCount": "销售笔数",
+      "refundCount": "退款笔数"
     },
     "logs": {
       "title": "操作日志",
@@ -2395,7 +2397,7 @@
     "regular": "常规",
     "cartEmpty": "还没有选菜品，去菜单看看",
     "goOrder": "去点餐",
-    "syncHint": "已选菜品会实时同步到收银台，服务员也能看到；下单前都可以随时增减。",
+    "syncHint": "菜品价格以下单时服务端校验为准；若与收银机的连接中断，订单不会丢失，恢复后自动补单并补打后厨小票。",
     "memberLoginTitle": "登录立收富会员",
     "memberLoginSubtitle": "余额可直接抵扣这一单，还能累计积分、享会员价",
     "phone": "手机号",
@@ -2509,7 +2511,6 @@
     "kitchenPrintDesc": "由主收银机分发后厨打印；沽清状态 30 秒内回写点餐菜单",
     "processing": "处理中",
     "completed": "已完成",
-    "syncHint": "菜品价格以下单时服务端校验为准；若与收银机的连接中断，订单不会丢失，恢复后自动补单并补打后厨小票。",
     "shopDefault": "门店",
     "scannedIdentified": "已扫码识别",
     "closedNow": "现在休息中",
@@ -2523,8 +2524,7 @@
     "hoursRange": "营业时间为 {hours}",
     "storeNotOpen": "门店暂未开始营业",
     "canBrowseBefore": "可以先逛菜单加购物车，开餐后一键提交",
-    "closedHint": "本页由收银机「系统设置 · 营业时间」驱动：营业时段为 {hours}，时段外扫码自动进入本页；恢复营业后刷新即可正常下单。逛菜单、会员登录不受影响，仅「提交订单」关闭。"
-    ,
+    "closedHint": "本页由收银机「系统设置 · 营业时间」驱动：营业时段为 {hours}，时段外扫码自动进入本页；恢复营业后刷新即可正常下单。逛菜单、会员登录不受影响，仅「提交订单」关闭。",
     "validation": {
       "invalidOption": "「{name}」包含无效的选项，请重新选择",
       "required": "请选择「{name}」",
@@ -2632,7 +2632,11 @@
       "loginFailed": "登录失败：{message}",
       "defaultInvalidCredentials": "账号或密码错误",
       "weekdayFormat": "{month} 月 {day} 日 {weekday}",
-      "weekdays": "星期日,星期一,星期二,星期三,星期四,星期五,星期六"
+      "weekdays": "星期日,星期一,星期二,星期三,星期四,星期五,星期六",
+      "changePasswordRequired": "首次登录必须修改密码。请输入当前密码：",
+      "changePasswordNew": "请输入新密码（8~64 位）：",
+      "changePasswordSuccess": "密码已修改",
+      "changePasswordFailed": "密码修改失败"
     },
     "binding": {
       "title": "绑定店铺",
@@ -2727,7 +2731,7 @@
       "bankCard": "银行卡",
       "memberBalance": "会员余额",
       "voucher": "团购券",
-      "refund": "退款",
+      "refund": "退单",
       "amountRange": "金额区间",
       "minimum": "最低",
       "maximum": "最高",
@@ -2784,7 +2788,6 @@
       "pickupNo": "取餐号 {number}",
       "personCount": "{count} 人",
       "reprint": "补打小票",
-      "refund": "退单",
       "noDishes": "（无菜品记录）",
       "dishDetails": "菜品明细",
       "paymentRecords": "收款记录（{count} 笔）",
@@ -2840,7 +2843,18 @@
       "clientCancelled": "顾客取消",
       "wrongItem": "上错菜",
       "dishProblem": "菜品问题",
-      "other": "其它"
+      "other": "其它",
+      "tenderedTotal": "顾客实交",
+      "discountTotal": "优惠合计",
+      "actualIncome": "实际收入",
+      "netIncome": "净收入",
+      "refundItems": "退款菜品",
+      "noRefundableItems": "没有可退款菜品",
+      "refundQtyRequired": "请填写部分退款的菜品数量",
+      "payIncome": "入账",
+      "manualRefund": "现金/人工退款",
+      "originUnavailable": "原路退回（未接入）",
+      "refundItemsHint": "不勾选=整单退款；勾选后可部分退款"
     },
     "call": {
       "title": "叫号取餐",
@@ -3096,51 +3110,51 @@
       "remarkSaved": "备注将在下单时一并保存",
       "selectDish": "请先选择菜品",
       "alreadyHasDishes": "本单已有菜品，请用「去结账」按菜品结算",
-      "nothingToPay": "还没有可结算的菜品"
-      ,"crossOrderRush": "一次催菜只能选择同一订单的菜品，请分开操作"
-      ,"orderNotLoaded": "订单信息未加载完成，请稍后重试"
-      ,"rushRetry": "{message}，可重试失败分区"
-      ,"rushSuccess": "催菜成功"
-      ,"rushPartial": "部分催菜成功，失败分区请重新操作"
-      ,"rushFailed": "催菜失败"
-      ,"rushBlocksReturn": "催菜正在处理，请等待当前批次完成后再退菜"
-      ,"allReturned": "选中的菜品已全部退完或已上桌，不能退菜"
-      ,"returnPrompt": "将退掉：{items}\n请输入退菜密码授权"
-      ,"returnWarning": "将退掉：{items}\n退菜会冲减订单金额与后厨票，操作不可撤销。"
-      ,"confirmReturn": "确认退菜"
-      ,"moveTitle": "转台：选择目标空闲桌台"
-      ,"mergeTitle": "并台：选择要并入的桌台（用餐中）"
-      ,"loadingTables": "正在读取桌台…"
-      ,"noIdleTables": "没有空闲桌台"
-      ,"noDiningTables": "没有可并入的用餐中桌台"
-      ,"moving": "正在转台…"
-      ,"merging": "正在并台…"
-      ,"noActiveOrder": "没有进行中的订单"
-      ,"cancelOrderTitle": "确认取消订单"
-      ,"cancelTableTitle": "确认撤台"
-      ,"cancelWarning": "订单 #{number} 将整单作废，菜品、后厨票和取餐队列一并撤销。{table}{irreversible}"
-      ,"releaseTable": "\n桌台将释放为空闲。"
-      ,"irreversibleLine": "\n操作不可撤销。"
-      ,"noPrebillItems": "还没有已下单的菜品，无法打印预结单"
-      ,"prebillTitle": "预结单"
-      ,"invalidReturnPassword": "请输入 4-8 位数字退菜密码"
-      ,"saveChanges": "保存修改"
-      ,"dishUnavailable": "菜品已下架，无法修改做法"
-      ,"multiSelect": "可多选"
-      ,"required": "必选"
-      ,"optional": "可选"
-      ,"priceDetermining": "决定价格"
-      ,"upTo": "最多 {count} 样"
-      ,"requiredCount": "必选 {count} 样"
-      ,"selectedCount": "已选 {count}"
-      ,"unlimited": "不限"
-      ,"unitPrice": "单价 {amount}"
-      ,"stockCount": "库存 {count}"
-      ,"comboPriceUnmatched": "未匹配到组合价，暂按菜品价"
-      ,"includedExtra": "含加价 {amount}"
-      ,"mustSelectCount": "「{name}」要选 {count} 样"
-      ,"pleaseSelectDish": "请先选菜"
-      ,"comboIncluded": "含：{items}"
+      "nothingToPay": "还没有可结算的菜品",
+      "crossOrderRush": "一次催菜只能选择同一订单的菜品，请分开操作",
+      "orderNotLoaded": "订单信息未加载完成，请稍后重试",
+      "rushRetry": "{message}，可重试失败分区",
+      "rushSuccess": "催菜成功",
+      "rushPartial": "部分催菜成功，失败分区请重新操作",
+      "rushFailed": "催菜失败",
+      "rushBlocksReturn": "催菜正在处理，请等待当前批次完成后再退菜",
+      "allReturned": "选中的菜品已全部退完或已上桌，不能退菜",
+      "returnPrompt": "将退掉：{items}\n请输入退菜密码授权",
+      "returnWarning": "将退掉：{items}\n退菜会冲减订单金额与后厨票，操作不可撤销。",
+      "confirmReturn": "确认退菜",
+      "moveTitle": "转台：选择目标空闲桌台",
+      "mergeTitle": "并台：选择要并入的桌台（用餐中）",
+      "loadingTables": "正在读取桌台…",
+      "noIdleTables": "没有空闲桌台",
+      "noDiningTables": "没有可并入的用餐中桌台",
+      "moving": "正在转台…",
+      "merging": "正在并台…",
+      "noActiveOrder": "没有进行中的订单",
+      "cancelOrderTitle": "确认取消订单",
+      "cancelTableTitle": "确认撤台",
+      "cancelWarning": "订单 #{number} 将整单作废，菜品、后厨票和取餐队列一并撤销。{table}{irreversible}",
+      "releaseTable": "\n桌台将释放为空闲。",
+      "irreversibleLine": "\n操作不可撤销。",
+      "noPrebillItems": "还没有已下单的菜品，无法打印预结单",
+      "prebillTitle": "预结单",
+      "invalidReturnPassword": "请输入 4-8 位数字退菜密码",
+      "saveChanges": "保存修改",
+      "dishUnavailable": "菜品已下架，无法修改做法",
+      "multiSelect": "可多选",
+      "required": "必选",
+      "optional": "可选",
+      "priceDetermining": "决定价格",
+      "upTo": "最多 {count} 样",
+      "requiredCount": "必选 {count} 样",
+      "selectedCount": "已选 {count}",
+      "unlimited": "不限",
+      "unitPrice": "单价 {amount}",
+      "stockCount": "库存 {count}",
+      "comboPriceUnmatched": "未匹配到组合价，暂按菜品价",
+      "includedExtra": "含加价 {amount}",
+      "mustSelectCount": "「{name}」要选 {count} 样",
+      "pleaseSelectDish": "请先选菜",
+      "comboIncluded": "含：{items}"
     },
     "pay": {
       "title": "结账",
@@ -3249,161 +3263,161 @@
       "payFailed": "收款失败",
       "unknownError": "未知错误",
       "quickMember": "快捷收款 · 直接输实收金额",
-      "tablePendingClear": "，桌台已置为待清台"
-      ,"serviceTitle": "本单服务费"
-      ,"serviceAdd": "本单加收服务费"
-      ,"serviceClear": "清空重输（清空后确定 = 免收）"
-      ,"serviceNoCharge": "免收"
-      ,"serviceDefault": "默认 {amount}"
-      ,"serviceLocked": "服务费已随首笔收款生效，本单不可再调整"
-      ,"serviceConfigured": "店铺默认：{rule} = {amount}"
-      ,"serviceNoConfig": "本店未设置服务费，可手动输入本单加收金额"
-      ,"serviceMinMet": "（已达标）"
-      ,"serviceMinUnmet": "（未达，默认免收）"
-      ,"serviceAutoOff": "本店已关闭自动加收"
-      ,"serviceSuccess": "本单服务费 {amount}"
-      ,"serviceFree": "本单已免收服务费"
-      ,"promoTitle": "本单优惠活动"
-      ,"promoMatching": "正在匹配本店活动…"
-      ,"promoMatchingShort": "正在匹配本店活动，请稍候"
-      ,"promoLocked": "本单优惠已随收款生效：{name} −{amount}"
-      ,"promoMatches": "命中 {count} 条 · 自动选用让利最多的一条"
-      ,"promoNone": "本单暂无命中活动"
-      ,"promoNoneReason": "（下方为未命中原因）"
-      ,"promoBest": "最优"
-      ,"promoScope": "适用 {scope}"
-      ,"promoSkip": "本单不使用优惠"
-      ,"promoSkipDesc": "按原价结算（顾客已另行优惠时用）"
-      ,"promoNoAvailable": "本单没有可用的活动"
-      ,"promoOther": "门店其他活动（不减免本单）"
-      ,"promoNotHit": "本单未命中"
-      ,"promoDefaultHint": "默认自动选用让利最多的一条，可点选其他活动或放弃优惠。"
-      ,"promoNoChange": "本单优惠已随收款生效，不可更改"
-      ,"promoNotUse": "本单不使用优惠活动"
-      ,"promoChosen": "已选用「{name}」−{amount}"
-      ,"promoRecharge": "点击充值 ›"
-      ,"couponTitle": "本单会员券"
-      ,"couponSub": "选择一张券，随首笔收款核销"
-      ,"couponNoUse": "不使用会员券"
-      ,"couponNoUseMeta": "按现有优惠结算"
-      ,"couponThreshold": "满{amount}可用"
-      ,"couponNoThreshold": "无门槛"
-      ,"couponExpire": "有效期至 {date}"
-      ,"couponPermanent": "永久"
-      ,"couponThisOrder": "本单抵 {amount}"
-      ,"couponFoot": "券抵扣与会员折扣、活动优惠可叠加；随首笔收款自动核销。"
-      ,"couponLocked": "本单已用券（随首笔收款核销）。"
-      ,"couponNone": "当前会员没有本单可用的券（无待用券或未达门槛）。"
-      ,"couponNeedMember": "请先选择会员"
-      ,"couponAlreadyPaid": "已有收款记录，券不可再使用"
-      ,"active": "已生效"
-      ,"promoCount": "共 {count} 条可选"
-      ,"otherPromo": "有其他活动"
-      ,"couponUsed": "已核销"
-      ,"couponAvailable": "{count} 张可用"
-      ,"selected": "已选用"
-      ,"rechargeTitle": "会员储值"
-      ,"rechargeCurrent": "{name} · {phone} · 当前余额 {balance}"
-      ,"rechargeLoading": "正在获取储值活动…"
-      ,"rechargeAmount": "实收金额"
-      ,"rechargeAmountPlaceholder": "输入充值金额"
-      ,"paymentMethod": "付款方式"
-      ,"rechargeConfirm": "确认充值"
-      ,"rechargeNote": "充值成功后立即更新余额，可用于本单抵扣"
-      ,"rechargeNoPlans": "本店暂无储值活动，可直接输入金额充值"
-      ,"rechargeGift": "按「{name}」赠送 {gift}，到账 {total}"
-      ,"rechargeNeedMember": "请先输入手机号选择会员，再进行储值"
-      ,"rechargeAmountRequired": "请输入充值金额"
-      ,"rechargeFailed": "充值失败"
-      ,"rechargeSuccess": "充值成功，到账 {amount}"
-      ,"rechargeSuccessGift": "充值成功！到账 {amount}（赠 {gift}）"
-      ,"holdTitle": "挂起本单"
-      ,"holdSubtitle": "不占桌 · 可设提醒"
-      ,"holdOrderInfo": "已点 {count} 道 · 合计 {amount}"
-      ,"holdDishesPrefix": "已点"
-      ,"holdDishesSuffix": "道 · 合计"
-      ,"holdPreview": "挂单号待生成"
-      ,"holdReason": "挂单原因"
-      ,"holdReasonAdding": "客人还在加菜"
-      ,"holdReasonWaiting": "等人到齐"
-      ,"holdReasonAway": "临时离开"
-      ,"holdReasonPayment": "等朋友付款"
-      ,"holdReasonOther": "其它"
-      ,"holdNote": "挂单备注"
-      ,"holdNotePlaceholder": "选填 · 如：客人去车上拿酒，10 分钟回来"
-      ,"holdRemind": "稍后提醒"
-      ,"holdRemindDesc": "到时间后在桌台图上闪烁提示"
-      ,"holdNoRemind": "不提醒"
-      ,"holdTenMinutes": "10 分钟"
-      ,"holdThirtyMinutes": "30 分钟"
-      ,"holdTip": "挂单不占桌、不锁库存；桌台里显示挂单中，随时可取回继续加菜或直接结账，交班时未取回的挂单会列入交班清单"
-      ,"holdRetrieve": "挂单后可在「订单查询 · 待结账」里取回"
-      ,"holdSubmit": "确定挂单"
-      ,"holdSubmitting": "提交中…"
-      ,"holdUnsupported": "该订单不支持挂单（无订单记录）"
-      ,"holdAlreadySettled": "本单已结清，无需挂单"
-      ,"holdReasonRequired": "请选择挂单原因"
-      ,"holdSuccess": "已挂单，可在订单查询·待结账取回"
-      ,"holdFailed": "挂单失败"
-      ,"aaTitle": "AA 分账收款"
-      ,"aaDue": "应收"
-      ,"aaReceived": "已收"
-      ,"aaRemaining": "剩余"
-      ,"aaSplitSettings": "分摊设置"
-      ,"aaSplitHint": "各位收自己那份：现金有多少记多少，差额可用扫码 / 刷卡补收"
-      ,"aaPeople": "就餐人数"
-      ,"aaMode": "分摊方式"
-      ,"aaAverage": "人均均摊"
-      ,"aaCustom": "自定义金额"
-      ,"aaGenerate": "生成待收列表"
-      ,"aaPendingList": "待收列表"
-      ,"aaTail": "尾差结算"
-      ,"aaTailHintDefault": "各位都收清后，才可用扫码 / 银行卡一次结掉分摊尾差。"
-      ,"aaTailNoTail": "无尾差可收"
-      ,"aaPayRecords": "收款记录"
-      ,"aaOnlyTable": "仅桌台订单支持 AA 分账"
-      ,"aaCollected": "已收清 {done}/{total} 位"
-      ,"aaAverageHint": "人均均摊 · 余数补给前几位"
-      ,"aaCustomHint": "可逐行改份额，合计 {amount}"
-      ,"aaAllClear": "AA 各位已全部收清，本单结账完成。"
-      ,"aaTailOnly": "AA 各位都已收清，仅剩分摊尾差 {amount}，点右侧收尾差并结清"
-      ,"aaPartialBanner": "已收清 {done}/{total} 位，还有 {left} 位待收 {amount}，请逐位收款"
-      ,"aaLeftHint": "还有 {count} 位未收清（待收 {amount}），AA 必须逐位收款"
-      ,"aaTailPayHint": "各位都已收清，仅剩分摊尾差 {amount}，用扫码或银行卡一次收清即可结账。"
-      ,"aaNoTailHint": "AA 各位都已收清，本单无尾差。"
-      ,"aaEmptyList": "还没有待收列表，请设置人数后点生成待收列表"
-      ,"aaPaid": "已收 {amount}"
-      ,"aaCleared": "已收清"
-      ,"aaPending": "待收 {amount}"
-      ,"aaSupplement": "补收"
-      ,"aaCollect": "收款"
-      ,"aaNoRecords": "暂无收款记录"
-      ,"aaTransactions": "{count} 笔"
-      ,"aaMemberDeduction": "余额抵 {amount}"
-      ,"aaTailName": "尾差"
-      ,"aaSettled": "本单已结账"
-      ,"aaCannotOneClick": "还有 {count} 位未收清（待收 {amount}），请逐位收款，不能一键结清"
-      ,"aaNoTailNeedRows": "本单没有尾差，请点各行的收款按钮逐位收款"
-      ,"aaShareLabel": "本笔份额 {share} · 本笔待收 {left} · 整单剩余 {remain}"
-      ,"aaCashHint": "现金按实收到多少记多少，多收部分请自行找零"
-      ,"aaPersonTitle": "第 {seq} 位 · {name} 收款"
-      ,"aaBalanceAmount": "本次抵扣金额"
-      ,"aaPayAmount": "本次收款金额"
-      ,"aaCurrentDue": "本笔待收 {amount}"
-      ,"aaOrderRemain": "整单剩余 {amount}"
-      ,"aaConfirmDeduct": "确认抵扣"
-      ,"aaShareInput": "收款金额"
-      ,"aaAmountRequired": "请输入收款金额"
-      ,"aaOverCap": "超过本笔待收 {amount}，请先收清本笔再收下一笔"
-      ,"aaSelectMember": "请先查询并选择会员"
-      ,"aaMemberInsufficient": "会员余额不足（可用 {amount}）"
-      ,"aaPersonPaid": "收款 {amount}"
-      ,"aaAllDone": "AA 全员收清 · 本单已结账完成"
-      ,"aaRemainToast": "还剩 {amount} 待收"
-      ,"aaTooManyPaid": "前 {count} 位已有收款记录，不能再减少人数"
-      ,"aaGeneratedCustom": "已按剩余 {amount} 补全 {count} 位待收"
-      ,"aaGeneratedAverage": "已生成 {count} 位待收，人均 {amount}"
-      ,"aaClose": "关闭"
+      "tablePendingClear": "，桌台已置为待清台",
+      "serviceTitle": "本单服务费",
+      "serviceAdd": "本单加收服务费",
+      "serviceClear": "清空重输（清空后确定 = 免收）",
+      "serviceNoCharge": "免收",
+      "serviceDefault": "默认 {amount}",
+      "serviceLocked": "服务费已随首笔收款生效，本单不可再调整",
+      "serviceConfigured": "店铺默认：{rule} = {amount}",
+      "serviceNoConfig": "本店未设置服务费，可手动输入本单加收金额",
+      "serviceMinMet": "（已达标）",
+      "serviceMinUnmet": "（未达，默认免收）",
+      "serviceAutoOff": "本店已关闭自动加收",
+      "serviceSuccess": "本单服务费 {amount}",
+      "serviceFree": "本单已免收服务费",
+      "promoTitle": "本单优惠活动",
+      "promoMatching": "正在匹配本店活动…",
+      "promoMatchingShort": "正在匹配本店活动，请稍候",
+      "promoLocked": "本单优惠已随收款生效：{name} −{amount}",
+      "promoMatches": "命中 {count} 条 · 自动选用让利最多的一条",
+      "promoNone": "本单暂无命中活动",
+      "promoNoneReason": "（下方为未命中原因）",
+      "promoBest": "最优",
+      "promoScope": "适用 {scope}",
+      "promoSkip": "本单不使用优惠",
+      "promoSkipDesc": "按原价结算（顾客已另行优惠时用）",
+      "promoNoAvailable": "本单没有可用的活动",
+      "promoOther": "门店其他活动（不减免本单）",
+      "promoNotHit": "本单未命中",
+      "promoDefaultHint": "默认自动选用让利最多的一条，可点选其他活动或放弃优惠。",
+      "promoNoChange": "本单优惠已随收款生效，不可更改",
+      "promoNotUse": "本单不使用优惠活动",
+      "promoChosen": "已选用「{name}」−{amount}",
+      "promoRecharge": "点击充值 ›",
+      "couponTitle": "本单会员券",
+      "couponSub": "选择一张券，随首笔收款核销",
+      "couponNoUse": "不使用会员券",
+      "couponNoUseMeta": "按现有优惠结算",
+      "couponThreshold": "满{amount}可用",
+      "couponNoThreshold": "无门槛",
+      "couponExpire": "有效期至 {date}",
+      "couponPermanent": "永久",
+      "couponThisOrder": "本单抵 {amount}",
+      "couponFoot": "券抵扣与会员折扣、活动优惠可叠加；随首笔收款自动核销。",
+      "couponLocked": "本单已用券（随首笔收款核销）。",
+      "couponNone": "当前会员没有本单可用的券（无待用券或未达门槛）。",
+      "couponNeedMember": "请先选择会员",
+      "couponAlreadyPaid": "已有收款记录，券不可再使用",
+      "active": "已生效",
+      "promoCount": "共 {count} 条可选",
+      "otherPromo": "有其他活动",
+      "couponUsed": "已核销",
+      "couponAvailable": "{count} 张可用",
+      "selected": "已选用",
+      "rechargeTitle": "会员储值",
+      "rechargeCurrent": "{name} · {phone} · 当前余额 {balance}",
+      "rechargeLoading": "正在获取储值活动…",
+      "rechargeAmount": "实收金额",
+      "rechargeAmountPlaceholder": "输入充值金额",
+      "paymentMethod": "付款方式",
+      "rechargeConfirm": "确认充值",
+      "rechargeNote": "充值成功后立即更新余额，可用于本单抵扣",
+      "rechargeNoPlans": "本店暂无储值活动，可直接输入金额充值",
+      "rechargeGift": "按「{name}」赠送 {gift}，到账 {total}",
+      "rechargeNeedMember": "请先输入手机号选择会员，再进行储值",
+      "rechargeAmountRequired": "请输入充值金额",
+      "rechargeFailed": "充值失败",
+      "rechargeSuccess": "充值成功，到账 {amount}",
+      "rechargeSuccessGift": "充值成功！到账 {amount}（赠 {gift}）",
+      "holdTitle": "挂起本单",
+      "holdSubtitle": "不占桌 · 可设提醒",
+      "holdOrderInfo": "已点 {count} 道 · 合计 {amount}",
+      "holdDishesPrefix": "已点",
+      "holdDishesSuffix": "道 · 合计",
+      "holdPreview": "挂单号待生成",
+      "holdReason": "挂单原因",
+      "holdReasonAdding": "客人还在加菜",
+      "holdReasonWaiting": "等人到齐",
+      "holdReasonAway": "临时离开",
+      "holdReasonPayment": "等朋友付款",
+      "holdReasonOther": "其它",
+      "holdNote": "挂单备注",
+      "holdNotePlaceholder": "选填 · 如：客人去车上拿酒，10 分钟回来",
+      "holdRemind": "稍后提醒",
+      "holdRemindDesc": "到时间后在桌台图上闪烁提示",
+      "holdNoRemind": "不提醒",
+      "holdTenMinutes": "10 分钟",
+      "holdThirtyMinutes": "30 分钟",
+      "holdTip": "挂单不占桌、不锁库存；桌台里显示挂单中，随时可取回继续加菜或直接结账，交班时未取回的挂单会列入交班清单",
+      "holdRetrieve": "挂单后可在「订单查询 · 待结账」里取回",
+      "holdSubmit": "确定挂单",
+      "holdSubmitting": "提交中…",
+      "holdUnsupported": "该订单不支持挂单（无订单记录）",
+      "holdAlreadySettled": "本单已结清，无需挂单",
+      "holdReasonRequired": "请选择挂单原因",
+      "holdSuccess": "已挂单，可在订单查询·待结账取回",
+      "holdFailed": "挂单失败",
+      "aaTitle": "AA 分账收款",
+      "aaDue": "应收",
+      "aaReceived": "已收",
+      "aaRemaining": "剩余",
+      "aaSplitSettings": "分摊设置",
+      "aaSplitHint": "各位收自己那份：现金有多少记多少，差额可用扫码 / 刷卡补收",
+      "aaPeople": "就餐人数",
+      "aaMode": "分摊方式",
+      "aaAverage": "人均均摊",
+      "aaCustom": "自定义金额",
+      "aaGenerate": "生成待收列表",
+      "aaPendingList": "待收列表",
+      "aaTail": "尾差结算",
+      "aaTailHintDefault": "各位都收清后，才可用扫码 / 银行卡一次结掉分摊尾差。",
+      "aaTailNoTail": "无尾差可收",
+      "aaPayRecords": "收款记录",
+      "aaOnlyTable": "仅桌台订单支持 AA 分账",
+      "aaCollected": "已收清 {done}/{total} 位",
+      "aaAverageHint": "人均均摊 · 余数补给前几位",
+      "aaCustomHint": "可逐行改份额，合计 {amount}",
+      "aaAllClear": "AA 各位已全部收清，本单结账完成。",
+      "aaTailOnly": "AA 各位都已收清，仅剩分摊尾差 {amount}，点右侧收尾差并结清",
+      "aaPartialBanner": "已收清 {done}/{total} 位，还有 {left} 位待收 {amount}，请逐位收款",
+      "aaLeftHint": "还有 {count} 位未收清（待收 {amount}），AA 必须逐位收款",
+      "aaTailPayHint": "各位都已收清，仅剩分摊尾差 {amount}，用扫码或银行卡一次收清即可结账。",
+      "aaNoTailHint": "AA 各位都已收清，本单无尾差。",
+      "aaEmptyList": "还没有待收列表，请设置人数后点生成待收列表",
+      "aaPaid": "已收 {amount}",
+      "aaCleared": "已收清",
+      "aaPending": "待收 {amount}",
+      "aaSupplement": "补收",
+      "aaCollect": "收款",
+      "aaNoRecords": "暂无收款记录",
+      "aaTransactions": "{count} 笔",
+      "aaMemberDeduction": "余额抵 {amount}",
+      "aaTailName": "尾差",
+      "aaSettled": "本单已结账",
+      "aaCannotOneClick": "还有 {count} 位未收清（待收 {amount}），请逐位收款，不能一键结清",
+      "aaNoTailNeedRows": "本单没有尾差，请点各行的收款按钮逐位收款",
+      "aaShareLabel": "本笔份额 {share} · 本笔待收 {left} · 整单剩余 {remain}",
+      "aaCashHint": "现金按实收到多少记多少，多收部分请自行找零",
+      "aaPersonTitle": "第 {seq} 位 · {name} 收款",
+      "aaBalanceAmount": "本次抵扣金额",
+      "aaPayAmount": "本次收款金额",
+      "aaCurrentDue": "本笔待收 {amount}",
+      "aaOrderRemain": "整单剩余 {amount}",
+      "aaConfirmDeduct": "确认抵扣",
+      "aaShareInput": "收款金额",
+      "aaAmountRequired": "请输入收款金额",
+      "aaOverCap": "超过本笔待收 {amount}，请先收清本笔再收下一笔",
+      "aaSelectMember": "请先查询并选择会员",
+      "aaMemberInsufficient": "会员余额不足（可用 {amount}）",
+      "aaPersonPaid": "收款 {amount}",
+      "aaAllDone": "AA 全员收清 · 本单已结账完成",
+      "aaRemainToast": "还剩 {amount} 待收",
+      "aaTooManyPaid": "前 {count} 位已有收款记录，不能再减少人数",
+      "aaGeneratedCustom": "已按剩余 {amount} 补全 {count} 位待收",
+      "aaGeneratedAverage": "已生成 {count} 位待收，人均 {amount}",
+      "aaClose": "关闭"
     },
     "tables": {
       "title": "桌台点餐",
@@ -3497,37 +3511,37 @@
       "booth": "卡座",
       "room": "包间",
       "defaultHall": "大厅",
-      "all": "全部"
-      ,"manageTitle": "桌台管理"
-      ,"backMap": "返回桌台图"
-      ,"selectArea": "选择区域"
-      ,"manageHint": "按区域管理桌台，状态与桌台图实时一致，前台可见"
-      ,"areaCount": "本区 {count} / 共 {total} 桌"
-      ,"emptyManage": "该区域暂无桌台，点击右上角添加桌台创建"
-      ,"tableSettings": "桌台设置"
-      ,"settingsHint": "保存后立即同步桌台图、扫码点餐与预订选桌"
-      ,"areaMove": "改后自动归区"
-      ,"newAreaPlaceholder": "新区域名称"
-      ,"capacityUnit": "人"
-      ,"waiter": "开台服务员"
-      ,"waiterHint": "保留 · 计入班组提成"
-      ,"defaultWaiter": "默认开台人（开台时登录账号）"
-      ,"bookable": "可被预订"
-      ,"bookableHint": "关闭后不进行预订选桌"
-      ,"enabled": "启用状态"
-      ,"enabledHint": "停用后全端隐藏"
-      ,"depositRemoved": "按需求已去掉桌台押金：设置桌台不需要押金，开台时也不再收。"
-      ,"disableTable": "停用桌台"
-      ,"saveSettings": "保存设置"
-      ,"pageSummary": "{area} · 共 {total} 桌 · 使用中 {busy} · 空闲 {idle}"
-      ,"disabledTable": "已停用"
-      ,"reservedAt": "已预订 {time}"
-      ,"diningState": "用餐中"
-      ,"cleaningState": "待清台"
-      ,"editTitle": "桌台设置 - {table}"
-      ,"newTableTitle": "新增桌台"
-      ,"busyAreaLock": "桌台使用中不能修改区域"
-      ,"disableConfirm": "确定停用「{area} - {table}」吗？停用后全端隐藏，可随时重新启用。"
+      "all": "全部",
+      "manageTitle": "桌台管理",
+      "backMap": "返回桌台图",
+      "selectArea": "选择区域",
+      "manageHint": "按区域管理桌台，状态与桌台图实时一致，前台可见",
+      "areaCount": "本区 {count} / 共 {total} 桌",
+      "emptyManage": "该区域暂无桌台，点击右上角添加桌台创建",
+      "tableSettings": "桌台设置",
+      "settingsHint": "保存后立即同步桌台图、扫码点餐与预订选桌",
+      "areaMove": "改后自动归区",
+      "newAreaPlaceholder": "新区域名称",
+      "capacityUnit": "人",
+      "waiter": "开台服务员",
+      "waiterHint": "保留 · 计入班组提成",
+      "defaultWaiter": "默认开台人（开台时登录账号）",
+      "bookable": "可被预订",
+      "bookableHint": "关闭后不进行预订选桌",
+      "enabled": "启用状态",
+      "enabledHint": "停用后全端隐藏",
+      "depositRemoved": "按需求已去掉桌台押金：设置桌台不需要押金，开台时也不再收。",
+      "disableTable": "停用桌台",
+      "saveSettings": "保存设置",
+      "pageSummary": "{area} · 共 {total} 桌 · 使用中 {busy} · 空闲 {idle}",
+      "disabledTable": "已停用",
+      "reservedAt": "已预订 {time}",
+      "diningState": "用餐中",
+      "cleaningState": "待清台",
+      "editTitle": "桌台设置 - {table}",
+      "newTableTitle": "新增桌台",
+      "busyAreaLock": "桌台使用中不能修改区域",
+      "disableConfirm": "确定停用「{area} - {table}」吗？停用后全端隐藏，可随时重新启用。"
     },
     "reserve": {
       "title": "桌台预订 · 付定金",
@@ -4719,7 +4733,9 @@
       "csvPay": "四、支付方式构成",
       "csvPayMethod": "支付方式",
       "csvCount": "笔数",
-      "csvFileName": "营业报表 {from}~{to}"
+      "csvFileName": "营业报表 {from}~{to}",
+      "refund": "退款",
+      "refundFundMode": "退款资金方式"
     },
     "settings": {
       "title": "系统设置",
@@ -5215,13 +5231,13 @@
       "searching": "查询中…",
       "memberNotFound": "未找到会员，可切换「手动登记」",
       "locationRequiredSetting": "请至少保留一个存放位置",
-      "settingsSaved": "柜位设置已保存"
-      ,"bottle": "瓶"
-      ,"can": "罐"
-      ,"box": "盒"
-      ,"piece": "件"
-      ,"item": "个"
-      ,"case": "箱"
+      "settingsSaved": "柜位设置已保存",
+      "bottle": "瓶",
+      "can": "罐",
+      "box": "盒",
+      "piece": "件",
+      "item": "个",
+      "case": "箱"
     },
     "printer": {
       "title": "打印机管理",
@@ -5355,7 +5371,9 @@
       "bluetoothRequired": "请填写蓝牙设备地址",
       "saveFailed": "保存失败",
       "saved": "已保存",
-      "loadFailed": "加载失败"
+      "loadFailed": "加载失败",
+      "boundMachineHint": "仅前台 USB 小票机需要；填写后 local 任务固定投给该收银机，留空则使用最近心跳代理。",
+      "boundMachineCode": "绑定收银机机器码"
     },
     "staff": {
       "title": "员工账号与权限",

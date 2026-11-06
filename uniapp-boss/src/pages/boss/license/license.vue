@@ -99,6 +99,18 @@
 
         <view class="section" v-if="diagnostics && diagnostics.deploymentMode === 'offline'">
           <view class="section-head">
+            <text class="section-title">{{ $t('boss.license.backupTitle') }}</text>
+            <text class="section-sub">{{ $t('boss.license.backupHint') }}</text>
+          </view>
+          <button class="import-btn" :disabled="backingUp" @click="backupNow">
+            {{ backingUp ? $t('boss.license.backingUp') : $t('boss.license.backupNow') }}
+          </button>
+          <text class="backup-result" v-if="backupMessage">{{ backupMessage }}</text>
+          <text class="backup-result" v-if="backupReportText">{{ backupReportText }}</text>
+        </view>
+
+        <view class="section" v-if="diagnostics && diagnostics.deploymentMode === 'offline'">
+          <view class="section-head">
             <text class="section-title">{{ $t('boss.license.offlineImport') }}</text>
             <text class="section-sub">{{ $t('boss.license.offlineHelp') }}</text>
           </view>
@@ -144,6 +156,10 @@ export default {
       importing: false,
       renewing: false,
       requestingCode: false,
+      backingUp: false,
+      backupMessage: '',
+      backupReport: null,
+      backupTimer: null,
       error: '',
       summary: null,
       diagnostics: null,
@@ -191,6 +207,12 @@ export default {
       }
       return keys[this.rental.status] ? this.$t('boss.license.' + keys[this.rental.status]) : this.$t('boss.license.rentalNone')
     },
+    backupReportText() {
+      if (!this.backupReport) return ''
+      return this.backupReport.ok
+        ? this.$t('boss.license.backupSuccess', { container: this.backupReport.container || '' })
+        : this.$t('boss.license.backupFailed')
+    },
     entitlements() {
       return Object.keys(this.source).map((code) => {
         const e = this.source[code]
@@ -209,6 +231,9 @@ export default {
     }
   },
   onLoad() { this.loadData() },
+  onUnload() {
+    if (this.backupTimer) { clearInterval(this.backupTimer); this.backupTimer = null }
+  },
   onPullDownRefresh() {
     this.loadData().finally(() => uni.stopPullDownRefresh())
   },
@@ -224,11 +249,62 @@ export default {
         ])
         this.summary = summary || null
         this.diagnostics = diagnostics || null
+        // Cloud deployments return E_BACKUP_OFFLINE_ONLY; keep the license
+        // page usable and simply hide the offline backup section.
+        try {
+          const backupStatus = await boss.backupStatus()
+          this.backupReport = (backupStatus && backupStatus.report) || null
+        } catch (e) {
+          this.backupReport = null
+        }
       } catch (e) {
         this.error = (e && (e.message || e.errorCode)) || this.$t('boss.license.loginConnectionError')
       } finally {
         this.loading = false
       }
+    },
+    async backupNow() {
+      if (this.backingUp) return
+      this.backingUp = true
+      this.backupMessage = ''
+      try {
+        const startedAt = Date.now()
+        await boss.backupNow()
+        this.backupMessage = this.$t('boss.license.backupQueued')
+        this.pollBackupStatus(0, startedAt)
+      } catch (e) {
+        this.backupMessage = (e && (e.message || e.errorCode)) || this.$t('boss.license.backupFailed')
+      } finally {
+        this.backingUp = false
+      }
+    },
+    pollBackupStatus(attempt, startedAt) {
+      if (this.backupTimer) clearInterval(this.backupTimer)
+      if (attempt >= 30) {
+        this.backupMessage = this.$t('boss.license.backupStillRunning')
+        return
+      }
+      this.backupTimer = setInterval(async () => {
+        try {
+          const status = await boss.backupStatus()
+          const reportAt = status && status.report && status.report.at
+            ? new Date(status.report.at).getTime()
+            : 0
+          if (status && status.available && status.report && reportAt >= startedAt - 2000) {
+            this.backupReport = status.report
+            this.backupMessage = ''
+            clearInterval(this.backupTimer)
+            this.backupTimer = null
+            return
+          }
+        } catch (e) { /* keep polling until the timeout */ }
+        attempt += 1
+        if (attempt >= 30) {
+          clearInterval(this.backupTimer)
+          this.backupTimer = null
+          this.backupMessage = this.$t('boss.license.backupStillRunning')
+        }
+      }, 2000)
     },
     daysLeft(until) {
       if (!until) return null
@@ -373,6 +449,6 @@ export default {
 .kv { display: flex; justify-content: space-between; padding: 9px 0; font-size: 13px; color: #6b7280; }.mono { max-width: 64%; text-align: right; font-family: Consolas, monospace; word-break: break-all; color: #374151; }.copy { color: #2563eb; text-align: right; font-size: 12px; }
 .seat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }.seat-card { padding: 14px; border-radius: 10px; background: #f7f9fc; }.seat-title { color: #6b7280; font-size: 13px; }.seat-num { display: block; margin-top: 5px; font-size: 27px; font-weight: 900; }.seat-total { font-size: 13px; color: #9ca3af; font-weight: 500; }
 .device-actions { display: flex; align-items: center; gap: 10px; }.release { color: #ef4444; font-size: 12px; }.empty { padding: 22px 0; text-align: center; color: #9ca3af; font-size: 13px; }
-.file-pick { display: flex; justify-content: center; margin: 8px 0 12px; padding: 10px; border: 1px dashed #9db7f4; border-radius: 10px; color: #2563eb; font-size: 13px; }.file-pick input { display: none; }.license-input { width: 100%; height: 150px; padding: 10px; box-sizing: border-box; background: #f7f9fc; border-radius: 10px; font-size: 12px; }.import-btn { margin-top: 12px; border-radius: 10px; background: #2563eb; color: #fff; font-size: 14px; }.import-btn[disabled] { opacity: .45; }.foot-note { padding: 18px 8px; color: #9ca3af; font-size: 11px; line-height: 1.6; text-align: center; }
+.file-pick { display: flex; justify-content: center; margin: 8px 0 12px; padding: 10px; border: 1px dashed #9db7f4; border-radius: 10px; color: #2563eb; font-size: 13px; }.file-pick input { display: none; }.license-input { width: 100%; height: 150px; padding: 10px; box-sizing: border-box; background: #f7f9fc; border-radius: 10px; font-size: 12px; }.import-btn { margin-top: 12px; border-radius: 10px; background: #2563eb; color: #fff; font-size: 14px; }.import-btn[disabled] { opacity: .45; }.backup-result { display: block; margin-top: 8px; color: #4b5563; font-size: 12px; line-height: 1.5; word-break: break-all; }.foot-note { padding: 18px 8px; color: #9ca3af; font-size: 11px; line-height: 1.6; text-align: center; }
 .error-card { padding: 24px 18px; border-radius: 14px; background: #fff; text-align: center; }.err-title { font-size: 16px; font-weight: 800; color: #ef4444; }.err-sub { display: block; margin-top: 8px; color: #6b7280; font-size: 13px; }.retry { margin-top: 16px; border-radius: 9px; background: #2563eb; color: white; }
 </style>

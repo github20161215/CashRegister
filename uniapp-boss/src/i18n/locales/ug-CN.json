@@ -2329,7 +2329,9 @@
       "paymentMethod": "پۇل تۆلەش ئۇسۇلى",
       "dish": "تائام",
       "quantity": "سانى",
-      "salesAmount": "سېتىش سوممىسى"
+      "salesAmount": "سېتىش سوممىسى",
+      "salesCount": "سېتىش سانى",
+      "refundCount": "قايتۇرۇش سانى"
     },
     "logs": {
       "title": "مەشغۇلات خاتىرىسى",
@@ -2597,7 +2599,11 @@
       "loginFailed": "كىرىش مەغلۇپ بولدى: {message}",
       "defaultInvalidCredentials": "ھېسابات ياكى پارول خاتا",
       "weekdayFormat": "{month} ئاي {day} كۈنى، {weekday}",
-      "weekdays": "يەكشەنبە,دۈشەنبە,سەيشەنبە,چارشەنبە,پەيشەنبە,جۈمە,شەنبە"
+      "weekdays": "يەكشەنبە,دۈشەنبە,سەيشەنبە,چارشەنبە,پەيشەنبە,جۈمە,شەنبە",
+      "changePasswordRequired": "بىرىنچى قېتىم كىرىشتە پارولنى ئۆزگەرتىش كېرەك. نۆۋەتتىكى پارول:",
+      "changePasswordNew": "يېڭى پارول (8-64 ھەرپ):",
+      "changePasswordSuccess": "پارول ئۆزگەرتىلدى",
+      "changePasswordFailed": "پارول ئۆزگەرتىش مەغلۇپ"
     },
     "binding": {
       "title": "دۇكاننى باغلاش",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "خېرىدار بىكار قىلدى",
       "wrongItem": "خاتا تاماق",
       "dishProblem": "تاماق مەسىلىسى",
-      "other": "باشقا"
+      "other": "باشقا",
+      "tenderedTotal": "خېرىدار تاپشۇرغان پۇل",
+      "discountTotal": "جەمئىي ئىتىبار",
+      "actualIncome": "ھەقىقىي كىرىم",
+      "netIncome": "ساپ كىرىم",
+      "refundItems": "قايتۇرما تائاملار",
+      "noRefundableItems": "قايتۇرغىلى بولىدىغان تائام يوق",
+      "refundQtyRequired": "قىسمەن قايتۇرۇش مىقدارىنى كىرگۈزۈڭ",
+      "payIncome": "كىرگۈزۈلدى",
+      "manualRefund": "نەق پۇل/قولدا قايتۇرۇش",
+      "originUnavailable": "ئەسلى يول بويىچە قايتۇرۇش (ئۇلانمىغان)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "تاماق ئېلىش چاقىرىقى",
@@ -4716,7 +4733,9 @@
       "csvPay": "تۆتىنچى، تۆلەم ئۇسۇلى تەركىبى",
       "csvPayMethod": "تۆلەم ئۇسۇلى",
       "csvCount": "تۆلەم سانى",
-      "csvFileName": "سودا دوكلاتى {from}~{to}"
+      "csvFileName": "سودا دوكلاتى {from}~{to}",
+      "refund": "قايتۇرۇش",
+      "refundFundMode": "قايتۇرۇش مەبلىغى ئۇسۇلى"
     },
     "settings": {
       "title": "سىستېما تەڭشىكى",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "Bluetooth ئۈسكۈنە ئادرېسىنى تولدۇرۇڭ",
       "saveFailed": "ساقلاش مەغلۇپ بولدى",
       "saved": "ساقلاندى",
-      "loadFailed": "يۈكلەش مەغلۇپ بولدى"
+      "loadFailed": "يۈكلەش مەغلۇپ بولدى",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "باغلانغان كاشىيە ماشىنا كودى"
     },
     "staff": {
       "title": "خىزمەتچى ھېساباتى ۋە ھوقۇقى",

@@ -13,6 +13,11 @@ export const boss = {
     return post('tblgoods/boss-login', { phone, password }, { auth: false })
   },
 
+  /** 首次登录/管理员重置后强制改密 */
+  changePassword(oldPassword, newPassword) {
+    return post('tblgoods/change-password', { oldPassword, newPassword })
+  },
+
   /**
    * 发送登录验证码（6 位，5 分钟有效，60 秒内限发一次）
    * 未接短信网关时返回 devCode 便于联调
@@ -463,6 +468,16 @@ export const boss = {
   /** 安装 ID、权益、点位和设备诊断 */
   licenseDiagnostics() {
     return post('tblgoods/license-diagnostics', {})
+  },
+
+  /** 离线安装的手工加密备份（固定脚本，不接受路径参数） */
+  backupNow() {
+    return post('tblgoods/backup-now', {}, { timeout: 60000 })
+  },
+
+  /** 最近一次备份报告 */
+  backupStatus() {
+    return post('tblgoods/backup-status', {}, { timeout: 15000, silent: true })
   },
 
   /** 离线许可证导入 */

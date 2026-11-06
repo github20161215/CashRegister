@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -9,8 +10,10 @@ using System.Net.Sockets;
 using System.Resources;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 
 namespace CashRegister
 {
@@ -53,7 +56,7 @@ namespace CashRegister
             "{\"schemaVersion\":1,\"docType\":\"make\",\"title\":\"制作单\",\"orderNo\":\"20261027001\"," +
             "\"tableNo\":\"A12\",\"pickupNo\":\"\",\"meta\":[{\"label\":\"时间\",\"value\":\"2026-10-27 17:00:00\"}]," +
             "\"items\":[{\"name\":\"宫保鸡丁\",\"spec\":\"大份·微辣\",\"qty\":2,\"price\":28.5,\"amount\":57.0," +
-            "\"addon\":\"加蛋\",\"taste\":\"不要香菜\"}],\"summary\":[],\"printedAt\":\"2026-10-27 17:00:01\"}";
+            "\"addon\":\"加蛋\",\"taste\":\"不要香菜\",\"note\":\"不要葱\"}],\"summary\":[],\"printedAt\":\"2026-10-27 17:00:01\"}";
 
         /// <summary>V-1b：前台结账单（含 meta 两行 + summary + footer）</summary>
         private const string SettleJson =
@@ -72,7 +75,26 @@ namespace CashRegister
                 return ChildDrain(args[1]);
             }
 
+            // 发布包验收：直接从发布目录的 satellite 读取复杂文字资源
+            if (args.Length >= 2 && args[0] == "--probe-resources")
+            {
+                return ProbePublishedResources(args[1]);
+            }
+
+            // 票据视觉验收：把结账单 / 交班单渲染成 PNG（真实 ReceiptPrinter 代码）
+            if (args.Length >= 3 && args[0] == "--render-receipt")
+            {
+                return RenderReceiptSamples(args[1], args[2]);
+            }
+
+            // 本任务证据：退菜单/撤菜单（receipt_json 契约排版，真实 RenderContract）
+            if (args.Length >= 3 && args[0] == "--render-reversal")
+            {
+                return RenderReversalSamples(args[1], args[2]);
+            }
+
             Console.WriteLine("== WP-08 载荷/台账/打印代理真实行为测试 ==");
+            TestComplexScriptRendering();
             TestLocalization();
             TestReceiptJsonDeserialization();
             TestTableOrderItemOrderIdRoundtrip();
@@ -152,6 +174,252 @@ namespace CashRegister
         }
 
         /// <summary>
+        /// 票据视觉验收入口：用生产 ReceiptPrinter.Render / RenderShift 渲染
+        /// 结账单与交班单 PNG，验证票据关键标签在目标语言下的字形表现。
+        /// </summary>
+        private static int RenderReceiptSamples(string locale, string outDir)
+        {
+            if (!L.SetLocale(locale, persist: false))
+            {
+                Console.WriteLine("RENDER FAIL 无法切换语言 " + locale);
+                return 1;
+            }
+            Directory.CreateDirectory(outDir);
+
+            var settle = new ReceiptDto
+            {
+                DocType = "settle",
+                SchemaVersion = 1,
+                ShopName = L.T("BrandName"),
+                Title = "结账单",
+                Address = "Test Road 88",
+                Phone = "021-12345678",
+                OrderNo = "20261030001",
+                PickupNo = "021",
+                TableNo = "A12",
+                People = 2,
+                Waiter = "W01",
+                Operator = "GX1027",
+                OpenTime = "2026-10-30 18:20",
+                Items = new List<ReceiptItemDto>
+                {
+                    new() { Name = "Kung Pao Chicken", Spec = "Large", Qty = 2, Price = 28.5, Amount = 57, Addon = "Egg", Taste = "No coriander" },
+                    new() { Name = "Rice", Qty = 3, Price = 3, Amount = 9 },
+                },
+                Payments = new List<ReceiptPaymentDto>
+                {
+                    new() { Method = L.T("ScanPay"), Amount = 46, ChangeAmount = 0 },
+                    new() { Method = L.T("MemberBalance"), Amount = 20, BalanceUsed = 20 },
+                },
+                TotalAmount = 66,
+                Received = 66,
+                BalanceUsed = 20,
+                Change = 0,
+                Remain = 0,
+                PayMethod = L.T("ScanPay"),
+                Footer = L.T("ThankYou"),
+                PrintedAt = "2026-10-30 18:25:00",
+                Summary = new List<ReceiptSummaryDto>
+                {
+                    new() { Label = L.T("AmountDue"), Value = "66.00" },
+                },
+            };
+
+            var shift = new ShiftDto
+            {
+                Payments = new Dictionary<string, double>
+                {
+                    ["scan"] = 320, ["cash"] = 150, ["card"] = 60,
+                    ["member"] = 38.5, ["group"] = 0,
+                },
+                DoneCount = 12,
+                PendingCount = 1,
+                RefundCount = 0,
+                DiscountTotal = 8,
+                TotalAmount = 568.5,
+                OpeningCash = 200,
+                CashIncome = 320,
+                CashExpense = 20,
+                ExpectedCash = 500,
+                ActualCash = 500,
+                Operator = "GX1027",
+                Details = new List<ShiftOrderDto>
+                {
+                    new() { OrderNo = "20261030001", TableNo = "A12", Time = "18:25", PayMethod = L.T("Cash"), Amount = 66, Settled = true },
+                    new() { OrderNo = "20261030002", TableNo = "B03", Time = "18:40", PayMethod = L.T("ScanPay"), Amount = 88, Settled = true },
+                },
+                Sold = new List<ShiftSoldDto>
+                {
+                    new() { Name = "Kung Pao Chicken", Qty = 6, Amount = 171 },
+                    new() { Name = "Rice", Qty = 9, Amount = 27 },
+                },
+            };
+
+            int failures = 0;
+            failures += RenderOne(outDir, "settle-" + locale + ".png", 576, 2600, 203, g => ReceiptPrinter.Render(g, new RectangleF(0, 0, 576, 2600), settle));
+            failures += RenderOne(outDir, "shift-" + locale + ".png", 576, 3400, 203, g => ReceiptPrinter.RenderShift(g, new RectangleF(0, 0, 576, 3400), shift));
+            Console.WriteLine("RENDER " + (failures == 0 ? "PASS" : "FAIL") + " " + locale + " -> " + outDir);
+            return failures == 0 ? 0 : 1;
+        }
+
+        /// <summary>退菜单、撤菜单真实契约排版（服务端 receipt_json 的同一渲染入口）。</summary>
+        private static int RenderReversalSamples(string locale, string outDir)
+        {
+            if (!L.SetLocale(locale, persist: false))
+            {
+                Console.WriteLine("RENDER FAIL 无法切换语言 " + locale);
+                return 1;
+            }
+            Directory.CreateDirectory(outDir);
+
+            var refund = new ReceiptDto
+            {
+                SchemaVersion = 1,
+                DocType = "refund",
+                ShopName = L.T("BrandName"),
+                Title = "退菜单",
+                Subtitle = "热菜档",
+                OrderNo = "20261031001",
+                TableNo = "A12",
+                Operator = "GX1027",
+                Meta = new List<ReceiptMetaDto>
+                {
+                    new() { Label = "退菜时间", Value = "2026-10-31 12:18:06" },
+                    new() { Label = "操作员", Value = "GX1027" },
+                    new() { Label = "原因", Value = "顾客改单：不要葱" },
+                },
+                Items = new List<ReceiptItemDto>
+                {
+                    new()
+                    {
+                        Name = "宫保鸡丁", Spec = "大份·微辣", Addon = "加蛋", Taste = "不要香菜",
+                        Note = "不要葱", Qty = 1, Price = 28.5, Amount = 28.5,
+                    },
+                },
+                Footer = "后厨请停止制作该菜品",
+                PrintedAt = "2026-10-31 12:18:06",
+            };
+
+            var cancel = new ReceiptDto
+            {
+                SchemaVersion = 1,
+                DocType = "cancel",
+                ShopName = L.T("BrandName"),
+                Title = "撤菜单",
+                Subtitle = "前台",
+                OrderNo = "20261031002",
+                TableNo = "B03",
+                Operator = "GX1027",
+                Meta = new List<ReceiptMetaDto>
+                {
+                    new() { Label = "撤单时间", Value = "2026-10-31 12:26:40" },
+                    new() { Label = "操作员", Value = "GX1027" },
+                    new() { Label = "原因", Value = "客人离店" },
+                },
+                Items = new List<ReceiptItemDto>
+                {
+                    new() { Name = "米饭", Qty = 2, Price = 3, Amount = 6, Note = "少盐" },
+                    new() { Name = "宫保鸡丁", Spec = "大份", Qty = 1, Price = 28.5, Amount = 28.5 },
+                },
+                Footer = "整单作废，后厨立即停止制作",
+                PrintedAt = "2026-10-31 12:26:40",
+            };
+
+            int failures = 0;
+            failures += RenderOne(outDir, "refund-" + locale + ".png", 576, 1500, 203,
+                g => ReceiptPrinter.RenderContract(g, new RectangleF(0, 0, 576, 1500), refund));
+            failures += RenderOne(outDir, "cancel-" + locale + ".png", 576, 1500, 203,
+                g => ReceiptPrinter.RenderContract(g, new RectangleF(0, 0, 576, 1500), cancel));
+            Console.WriteLine("RENDER REVERSAL " + (failures == 0 ? "PASS" : "FAIL") + " " + locale + " -> " + outDir);
+            return failures == 0 ? 0 : 1;
+        }
+
+        private static int RenderOne(string dir, string name, int width, int height, int dpi, Action<Graphics> paint)
+        {
+            try
+            {
+                using var bitmap = new Bitmap(width, height);
+                bitmap.SetResolution(dpi, dpi);
+                using (var graphics = Graphics.FromImage(bitmap))
+                {
+                    graphics.Clear(Color.White);
+                    paint(graphics);
+                }
+                bitmap.Save(Path.Combine(dir, name), System.Drawing.Imaging.ImageFormat.Png);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("RENDER FAIL " + name + " — " + ex.GetType().Name + ": " + ex.Message);
+                return 1;
+            }
+        }
+
+        /// <summary>
+        /// 发布包验收入口：从 <paramref name="releaseDir"/> 下各 locale 的
+        /// CashRegister.resources.dll 读取 AppTitle / CrashBody / ShiftTitle，
+        /// 证明发布包内确实带有对应语言的卫星资源。
+        /// </summary>
+        private static int ProbePublishedResources(string releaseDir)
+        {
+            var probes = new[]
+            {
+                ("ja-JP", new[] { "AppTitle", "CrashBody", "ShiftTitle" }),
+                ("ar-SA", new[] { "AppTitle", "CrashBody", "ShiftTitle" }),
+                ("bo-CN", new[] { "AppTitle", "CrashBody", "ShiftTitle" }),
+                ("zh-CN", new[] { "AppTitle", "CrashBody", "ShiftTitle" }),
+            };
+            int failures = 0;
+            foreach (var (locale, keys) in probes)
+            {
+                try
+                {
+                    Dictionary<string, string> values;
+                    if (locale == "zh-CN")
+                    {
+                        values = ManifestResourceValuesFrom(
+                            Path.Combine(releaseDir, "CashRegister.dll"),
+                            "CashRegister.UiStrings.resources");
+                    }
+                    else
+                    {
+                        string satellite = Path.Combine(releaseDir, locale, "CashRegister.resources.dll");
+                        values = ManifestResourceValuesFrom(
+                            satellite, "CashRegister.UiStrings." + locale + ".resources");
+                    }
+                    string sample = string.Join(" | ", keys.Select(key =>
+                        values.TryGetValue(key, out var value) ? value.Replace("\n", "\\n") : "<missing>"));
+                    bool ok = keys.All(key => values.TryGetValue(key, out var value)
+                                              && !string.IsNullOrWhiteSpace(value));
+                    Console.WriteLine((ok ? "PROBE PASS " : "PROBE FAIL ") + locale + " — " + sample);
+                    if (!ok) failures++;
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("PROBE FAIL " + locale + " — " + ex.GetType().Name + ": " + ex.Message);
+                    failures++;
+                }
+            }
+            Console.WriteLine("PROBE RESULT fail=" + failures);
+            return failures == 0 ? 0 : 1;
+        }
+
+        private static Dictionary<string, string> ManifestResourceValuesFrom(
+            string assemblyPath, string resourceName)
+        {
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            var assembly = System.Reflection.Assembly.LoadFrom(assemblyPath);
+            using Stream stream = assembly.GetManifestResourceStream(resourceName)
+                ?? throw new InvalidOperationException("Missing resource: " + resourceName);
+            using var reader = new ResourceReader(stream);
+            foreach (System.Collections.DictionaryEntry item in reader)
+            {
+                if (item.Key is string key && item.Value is string value) values[key] = value;
+            }
+            return values;
+        }
+
+        /// <summary>
         /// C46-05 子进程入口：在**独立进程**里读 v2 台账并确认全部待发 ack，
         /// 验证「落盘 → 另一进程读取 → 清空」跨进程语义（Mutex + 原子替换 + acks 集合）。
         /// </summary>
@@ -196,6 +464,99 @@ namespace CashRegister
 
         // ==================== ① 反序列化（camelCase → PascalCase，真实值非默认） ====================
 
+        /// <summary>
+        /// 复杂文字渲染门禁：资源键存在不等于票面能画出字。
+        /// 用生产绘制路径把每个资源值画到白底位图，缺字形时 GDI+ 不落任何像素，计数为 0。
+        /// </summary>
+        private static void TestComplexScriptRendering()
+        {
+            var required = new (string Locale, ReceiptScript Script)[]
+            {
+                ("my-MM", ReceiptScript.Myanmar),
+                ("km-KH", ReceiptScript.Khmer),
+                ("lo-LA", ReceiptScript.Lao),
+                ("th-TH", ReceiptScript.Thai),
+                ("bo-CN", ReceiptScript.Tibetan),
+                ("ar-SA", ReceiptScript.Arabic),
+                ("ug-CN", ReceiptScript.Arabic)
+            };
+
+            foreach (var (locale, script) in required)
+            {
+                Check($"FONT 随包字体已加载 {locale} ({script})",
+                    ReceiptFonts.HasBundledFamily(script),
+                    ReceiptPrinter.FontDiagnostics());
+            }
+
+            var gdiExpect = new Dictionary<ReceiptScript, string>
+            {
+                [ReceiptScript.Myanmar] = "Noto Sans Myanmar",
+                [ReceiptScript.Khmer] = "Noto Sans Khmer",
+                [ReceiptScript.Lao] = "Noto Sans Lao",
+                [ReceiptScript.Thai] = "Noto Sans Thai",
+                [ReceiptScript.Tibetan] = "Noto Serif Tibetan",
+                [ReceiptScript.Arabic] = "Noto Sans Arabic"
+            };
+            using (var probeBitmap = new Bitmap(16, 16))
+            using (var probeGraphics = Graphics.FromImage(probeBitmap))
+            using (Font baseFont = ReceiptFonts.Base(8.5f, FontStyle.Regular))
+            {
+                foreach (var pair in gdiExpect)
+                {
+                    Font selected = ReceiptFonts.ResolveForGraphics(baseFont, pair.Key, probeGraphics);
+                    string face = ReceiptFonts.GdiFaceName(selected);
+                    Check($"FONT GDI 实际选用 {pair.Key} 随包字体",
+                        face.IndexOf(pair.Value, StringComparison.OrdinalIgnoreCase) >= 0,
+                        face);
+                }
+            }
+
+            foreach (var (locale, _) in required)
+            {
+                L.SetLocale(locale, persist: false);
+                var values = ManifestResourceValues(locale);
+                var blank = new List<string>();
+                foreach (var pair in values)
+                {
+                    if (string.IsNullOrWhiteSpace(pair.Value)) continue;
+                    if (ReceiptPrinter.CountTextInkPixels(pair.Value, 8.5f, FontStyle.Regular) == 0)
+                        blank.Add(pair.Key);
+                }
+                Check($"FONT {locale} 全部 {values.Count} 键实际绘制有墨迹",
+                    blank.Count == 0,
+                    blank.Count == 0 ? "ink>0" : "blank=" + string.Join(",", blank.Take(10)));
+            }
+
+            // 明确盯住本次阻断涉及的票据标签，避免只测正文资源。
+            L.SetLocale("my-MM", persist: false);
+            string[] myanmarKeys =
+            {
+                "AppTitle", "ShiftTitle", "PaymentSummary", "PaymentMethod",
+                "ThankYou", "Cash", "BankCard", "MemberBalance"
+            };
+            var untranslated = myanmarKeys
+                .Where(key => !ManifestResourceValues("my-MM")[key]
+                    .Any(c => ReceiptFonts.ScriptOf(c) == ReceiptScript.Myanmar))
+                .ToList();
+            var noInk = myanmarKeys
+                .Where(key => ReceiptPrinter.CountTextInkPixels(
+                    ManifestResourceValues("my-MM")[key], 8.5f, FontStyle.Regular) == 0)
+                .ToList();
+            Check("FONT my-MM 票据关键标签含缅甸文且有墨迹",
+                untranslated.Count == 0 && noInk.Count == 0,
+                "notMyanmar=" + string.Join(",", untranslated)
+                + " blank=" + string.Join(",", noInk));
+        }
+
+        /// <summary>23 个产品 locale（zh-CN 为中性资源，其余为 satellite）。</summary>
+        private static readonly string[] AllLocales =
+        {
+            "zh-CN", "zh-TW", "en-US", "es-ES", "ja-JP", "ko-KR", "th-TH",
+            "vi-VN", "ms-MY", "id-ID", "ar-SA", "de-DE", "fr-FR", "pt-BR",
+            "it-IT", "tr-TR", "ug-CN", "ru-RU", "lo-LA", "km-KH", "my-MM",
+            "fil-PH", "bo-CN"
+        };
+
         private static void TestLocalization()
         {
             Environment.SetEnvironmentVariable("LSF_LOCALE", "zh-CN");
@@ -208,13 +569,183 @@ namespace CashRegister
                 Check("I18N-C# 英文资源", L.SetLocale("en-US") && L.T("AppTitle") == "Cashier",
                     L.T("AppTitle"));
 
-                Check("I18N-C# 日语保留 locale 并回退英文",
-                    L.SetLocale("ja-JP") && L.Locale == "ja-JP" && L.T("AppTitle") == "Cashier",
-                    L.Locale + "/" + L.T("AppTitle"));
-                Check("I18N-C# 阿拉伯语 RTL", L.SetLocale("ar-SA") && L.Direction == "rtl",
-                    L.Locale + "/" + L.Direction);
+                var neutralValues = ManifestResourceValues("");
+                var neutralKeys = new HashSet<string>(neutralValues.Keys, StringComparer.Ordinal);
+                int neutralKeyCount = neutralKeys.Count;
+                Check($"I18N-C# 中性资源 {neutralKeyCount} 键", neutralKeyCount > 0, $"keys={neutralKeyCount}");
+
+                var enValues = ManifestResourceValues("en-US");
+                foreach (string locale in AllLocales)
+                {
+                    string culture = locale == "zh-CN" ? "" : locale;
+                    var values = ManifestResourceValues(culture);
+                    var keys = new HashSet<string>(values.Keys, StringComparer.Ordinal);
+                    var empty = neutralKeys
+                        .Where(key => !values.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
+                        .ToList();
+                    Check($"I18N-C# {locale} {neutralKeyCount} 键完整非空",
+                        keys.SetEquals(neutralKeys) && empty.Count == 0,
+                        $"keys={keys.Count} empty={empty.Count}");
+
+                    int placeholderMismatch = 0;
+                    int newlineMismatch = 0;
+                    foreach (string key in neutralKeys)
+                    {
+                        if (!values.TryGetValue(key, out var value)) continue;
+                        if (!SameCounts(PlaceholderCounts(value), PlaceholderCounts(neutralValues[key])))
+                            placeholderMismatch++;
+                        if (value.Count(c => c == '\n') != neutralValues[key].Count(c => c == '\n'))
+                            newlineMismatch++;
+                    }
+                    Check($"I18N-C# {locale} 占位符与换行一致",
+                        placeholderMismatch == 0 && newlineMismatch == 0,
+                        $"placeholder={placeholderMismatch} newline={newlineMismatch}");
+
+                    Check($"I18N-C# {locale} 可加载且 Locale 保持原值",
+                        L.SetLocale(locale, persist: false) && L.Locale == locale,
+                        L.Locale);
+                    Check($"I18N-C# {locale} CurrentCulture/CurrentUICulture 生效",
+                        CultureInfo.CurrentCulture.Name == locale
+                        && CultureInfo.CurrentUICulture.Name == locale,
+                        CultureInfo.CurrentCulture.Name + "/" + CultureInfo.CurrentUICulture.Name);
+                }
+
+                // 退菜单/撤菜单标题必须按 locale 渲染，不能回退中文源文
+                var docTitleProblems = new List<string>();
+                foreach (string locale in AllLocales)
+                {
+                    L.SetLocale(locale, persist: false);
+                    string refundTitle = L.DocTitle("退菜单", "DocRefund");
+                    string cancelTitle = L.DocTitle("撤菜单", "DocCancel");
+                    if (refundTitle != L.T("DocRefund")) docTitleProblems.Add(locale + ":refund");
+                    if (cancelTitle != L.T("DocCancel")) docTitleProblems.Add(locale + ":cancel");
+                    if (locale != "zh-CN" && (refundTitle == "退菜单" || cancelTitle == "撤菜单"))
+                        docTitleProblems.Add(locale + ":zh-fallback");
+                }
+                Check("I18N-C# 23 locale 退菜单/撤菜单标题本地化",
+                    docTitleProblems.Count == 0, string.Join(",", docTitleProblems.Take(5)));
+
+                var metaLabelProblems = new List<string>();
+                foreach (string locale in AllLocales)
+                {
+                    L.SetLocale(locale, persist: false);
+                    var pairs = new[]
+                    {
+                        ("退菜时间", "RefundTimeLabel", "退菜时间"),
+                        ("撤单时间", "CancelTimeLabel", "撤单时间"),
+                        ("原因", "ReasonLabel", "原因"),
+                        ("操作员", "OperatorLabel", "操作员")
+                    };
+                    foreach (var (source, key, sourceText) in pairs)
+                    {
+                        string localized = L.MetaLabel(source);
+                        if (localized != L.T(key)) metaLabelProblems.Add(locale + ":" + key);
+                        // zh-CN/zh-TW 允许与中文源文相同；其余 locale 相同即视为未翻译回退。
+                        if (locale != "zh-CN" && locale != "zh-TW" && localized == sourceText)
+                            metaLabelProblems.Add(locale + ":" + key + ":zh-fallback");
+                    }
+                }
+                Check("I18N-C# 23 locale 退/撤单据 meta 标签本地化",
+                    metaLabelProblems.Count == 0, string.Join(",", metaLabelProblems.Take(5)));
+
+                var subtitleProblems = new List<string>();
+                foreach (string locale in AllLocales)
+                {
+                    L.SetLocale(locale, persist: false);
+                    string subtitle = L.DocSubtitle("前台");
+                    if (subtitle != L.T("FrontDeskLabel")) subtitleProblems.Add(locale + ":label");
+                    if (locale != "zh-CN" && locale != "zh-TW" && subtitle == "前台")
+                        subtitleProblems.Add(locale + ":zh-fallback");
+                }
+                Check("I18N-C# 23 locale 前台副标题本地化",
+                    subtitleProblems.Count == 0, string.Join(",", subtitleProblems.Take(5)));
+
+                // 所有带占位符的键在 23 locale 下都能格式化，且不残留 {n}
+                var placeholderKeys = neutralValues
+                    .Where(kv => PlaceholderCounts(kv.Value).Count > 0)
+                    .Select(kv => kv.Key)
+                    .ToList();
+                var renderedProblems = new List<string>();
+                foreach (string locale in AllLocales)
+                {
+                    L.SetLocale(locale, persist: false);
+                    foreach (string key in placeholderKeys)
+                    {
+                        int maxIndex = PlaceholderCounts(neutralValues[key]).Keys
+                            .Select(token => int.TryParse(token.Trim('{', '}'), out var index) ? index : -1)
+                            .DefaultIfEmpty(-1).Max();
+                        object[] args = Enumerable.Range(0, maxIndex + 1)
+                            .Select(index => (object)("V" + index)).ToArray();
+                        string rendered = L.T(key, args);
+                        if (Regex.IsMatch(rendered, @"\{\d+\}"))
+                            renderedProblems.Add(locale + ":" + key);
+                    }
+                }
+                Check("I18N-C# 23 locale 占位符格式化不残留",
+                    renderedProblems.Count == 0, string.Join(",", renderedProblems.Take(5)));
+
+                // 复杂文字必须显示本语种文字，不能是英文回退
+                var scriptRules = new (string Locale, string Pattern, string Label)[]
+                {
+                    ("ja-JP", "[぀-ヿ]", "日文假名"),
+                    ("ko-KR", "[가-힯]", "韩文"),
+                    ("ru-RU", "[Ѐ-ӿ]", "西里尔"),
+                    ("th-TH", "[฀-๿]", "泰文"),
+                    ("lo-LA", "[຀-໿]", "老挝文"),
+                    ("km-KH", "[ក-៿]", "高棉文"),
+                    ("my-MM", "[က-႟]", "缅甸文"),
+                    ("bo-CN", "[ༀ-࿿]", "藏文"),
+                    ("ar-SA", "[؀-ۿ]", "阿拉伯文"),
+                    ("ug-CN", "[؀-ۿ]", "维吾尔文")
+                };
+                foreach (var rule in scriptRules)
+                {
+                    L.SetLocale(rule.Locale, persist: false);
+                    var values = ManifestResourceValues(rule.Locale);
+                    int hits = values.Values.Count(value => Regex.IsMatch(value, rule.Pattern));
+                    Check($"I18N-C# {rule.Locale} 使用{rule.Label}",
+                        hits >= neutralKeyCount * 0.40, $"hits={hits}/{neutralKeyCount}");
+                }
+
+                L.SetLocale("ja-JP", persist: false);
+                Check("I18N-C# 日语 AppTitle 不是英文回退",
+                    L.T("AppTitle") != enValues["AppTitle"]
+                    && Regex.IsMatch(L.T("AppTitle"), "[぀-ヿ一-龯]"),
+                    L.T("AppTitle"));
+                Check("I18N-C# 日语 AppTitle 非中文源文",
+                    L.T("AppTitle") != neutralValues["AppTitle"], L.T("AppTitle"));
+
+                L.SetLocale("ar-SA", persist: false);
+                Check("I18N-C# 阿拉伯语 RTL", L.Direction == "rtl", L.Locale + "/" + L.Direction);
+                var rtlOptions = L.MessageBoxOptionsForCurrentLocale();
+                Check("I18N-C# 阿拉伯语 MessageBox RTL 选项",
+                    rtlOptions.HasFlag(MessageBoxOptions.RtlReading)
+                    && rtlOptions.HasFlag(MessageBoxOptions.RightAlign),
+                    rtlOptions.ToString());
+                L.SetLocale("ug-CN", persist: false);
+                Check("I18N-C# 维吾尔语 RTL", L.Direction == "rtl", L.Locale + "/" + L.Direction);
+                Check("I18N-C# 维吾尔语 MessageBox RTL 选项",
+                    L.MessageBoxOptionsForCurrentLocale()
+                        .HasFlag(MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign));
+                var directionProblems = new List<string>();
+                foreach (string locale in AllLocales.Where(code => code != "ar-SA" && code != "ug-CN"))
+                {
+                    L.SetLocale(locale, persist: false);
+                    if (L.Direction != "ltr") directionProblems.Add(locale);
+                }
+                Check("I18N-C# 非 RTL locale 方向为 ltr",
+                    directionProblems.Count == 0, string.Join(",", directionProblems));
+                L.SetLocale("en-US", persist: false);
+                Check("I18N-C# 英文 MessageBox 无 RTL 选项",
+                    L.MessageBoxOptionsForCurrentLocale() == default);
+
                 Check("I18N-C# 非法 locale 拒绝并保持原值",
-                    !L.SetLocale("not-a-locale") && L.Locale == "ar-SA", L.Locale);
+                    L.SetLocale("ar-SA", persist: false)
+                    && !L.SetLocale("not-a-locale") && L.Locale == "ar-SA", L.Locale);
+                Check("I18N-C# 空 locale 拒绝",
+                    !L.SetLocale("") && L.Locale == "ar-SA", L.Locale);
+                Check("I18N-C# 非法 locale 不改变 Culture",
+                    CultureInfo.CurrentUICulture.Name == "ar-SA", CultureInfo.CurrentUICulture.Name);
 
                 L.SetLocale("en-US");
                 string crash = L.T("CrashBody", "boom", "trace");
@@ -236,20 +767,18 @@ namespace CashRegister
                     "ColumnQty", "ColumnUnitPrice", "ColumnAmount", "AmountDue",
                     "PaymentDetails", "ShiftTitle", "PaymentSummary", "ThankYou"
                 };
-                foreach (string locale in new[] { "zh-CN", "zh-TW", "en-US" })
+                var receiptProblems = new List<string>();
+                foreach (string locale in AllLocales)
                 {
-                    L.SetLocale(locale);
-                    Check("I18N-C# 票据关键标签非空 " + locale,
-                        receiptKeys.All(key => !string.IsNullOrWhiteSpace(L.T(key))));
+                    L.SetLocale(locale, persist: false);
+                    if (receiptKeys.Any(key => string.IsNullOrWhiteSpace(L.T(key))))
+                        receiptProblems.Add(locale);
                 }
+                Check("I18N-C# 23 locale 票据关键标签非空",
+                    receiptProblems.Count == 0, string.Join(",", receiptProblems));
 
-                var neutralKeys = ManifestResourceKeys("");
-                var englishKeys = ManifestResourceKeys("en-US");
-                var traditionalKeys = ManifestResourceKeys("zh-TW");
-                Check("I18N-C# 三份资源键集合一致",
-                    neutralKeys.SetEquals(englishKeys) && neutralKeys.SetEquals(traditionalKeys)
-                    && neutralKeys.Count > 0,
-                    $"keys={neutralKeys.Count}/{englishKeys.Count}/{traditionalKeys.Count}");
+                TestLocalePersistence();
+                TestResourceFallbackIsEnglish();
 
                 L.SetLocale("zh-TW", persist: false);
                 var api = new ApiClient("http://127.0.0.1:1/");
@@ -264,13 +793,129 @@ namespace CashRegister
             }
         }
 
-        private static HashSet<string> ManifestResourceKeys(string culture)
+        /// <summary>locale.json 持久化 + 新进程从文件恢复。</summary>
+        private static void TestLocalePersistence()
         {
-            var keys = new HashSet<string>(StringComparer.Ordinal);
+            string backup = null;
+            string envBackup = Environment.GetEnvironmentVariable("LSF_LOCALE");
+            try
+            {
+                if (File.Exists(L.LocaleFile))
+                    backup = File.ReadAllText(L.LocaleFile);
+
+                Environment.SetEnvironmentVariable("LSF_LOCALE", null);
+                L.SetLocale("ja-JP", persist: true);
+                Check("I18N-C# locale.json 已写入",
+                    File.Exists(L.LocaleFile)
+                    && File.ReadAllText(L.LocaleFile).Contains("\"ja-JP\""),
+                    L.LocaleFile);
+                Check("I18N-C# 启动解析返回持久化 locale",
+                    L.ResolveLocale() == "ja-JP", L.ResolveLocale());
+
+                // 模拟重启：从磁盘解析出的 code 重新 SetLocale
+                L.SetLocale("zh-CN", persist: false);
+                string restored = L.ResolveLocale();
+                Check("I18N-C# 重启后恢复日语",
+                    L.SetLocale(restored, persist: false)
+                    && L.Locale == "ja-JP" && L.T("AppTitle") == "レジシステム",
+                    L.Locale + "/" + L.T("AppTitle"));
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("LSF_LOCALE", envBackup);
+                try
+                {
+                    if (backup != null) File.WriteAllText(L.LocaleFile, backup);
+                    else if (File.Exists(L.LocaleFile)) File.Delete(L.LocaleFile);
+                }
+                catch { }
+            }
+        }
+
+        /// <summary>
+        /// 缺失键必须回退 en-US，绝不能回退中性简体中文资源。
+        /// 用内存 ResourceManager 构造「只有 en-US 有该键」的场景。
+        /// </summary>
+        private static void TestResourceFallbackIsEnglish()
+        {
+            var enUs = CultureInfo.GetCultureInfo("en-US");
+            var frFr = CultureInfo.GetCultureInfo("fr-FR");
+            var sets = new Dictionary<string, ResourceSet>
+            {
+                ["en-US"] = BuildResourceSet(new Dictionary<string, string>
+                {
+                    ["OnlyEnglish"] = "English fallback",
+                    ["Shared"] = "English shared"
+                }),
+                ["fr-FR"] = BuildResourceSet(new Dictionary<string, string>
+                {
+                    ["Shared"] = "French shared"
+                }),
+                [""] = BuildResourceSet(new Dictionary<string, string>
+                {
+                    ["OnlyChinese"] = "仅中文",
+                    ["Shared"] = "中文共享"
+                })
+            };
+            try
+            {
+                var manager = new DictionaryResourceManager(sets);
+                Check("I18N-C# 缺失键回退 en-US 而不是中文",
+                    L.ResolveText(manager, "OnlyEnglish", frFr, enUs) == "English fallback",
+                    L.ResolveText(manager, "OnlyEnglish", frFr, enUs));
+                Check("I18N-C# 存在键优先使用本语种",
+                    L.ResolveText(manager, "Shared", frFr, enUs) == "French shared",
+                    L.ResolveText(manager, "Shared", frFr, enUs));
+                Check("I18N-C# 不回退中性中文资源",
+                    L.ResolveText(manager, "OnlyChinese", frFr, enUs) == "OnlyChinese",
+                    L.ResolveText(manager, "OnlyChinese", frFr, enUs));
+            }
+            finally
+            {
+                foreach (var set in sets.Values) set.Dispose();
+            }
+        }
+
+        private static ResourceSet BuildResourceSet(Dictionary<string, string> values)
+        {
+            // ResourceWriter 关闭时会同时关闭底层流；先取字节再重新开流。
+            var buffer = new MemoryStream();
+            using (var writer = new ResourceWriter(buffer))
+            {
+                foreach (var pair in values) writer.AddResource(pair.Key, pair.Value);
+            }
+            return new ResourceSet(new MemoryStream(buffer.ToArray()));
+        }
+
+        private sealed class DictionaryResourceManager : ResourceManager
+        {
+            private readonly Dictionary<string, ResourceSet> _sets;
+            public DictionaryResourceManager(Dictionary<string, ResourceSet> sets) => _sets = sets;
+            public override ResourceSet? GetResourceSet(
+                CultureInfo culture, bool createIfNotExists, bool tryParents)
+                => _sets.TryGetValue(culture.Name, out var set) ? set : null;
+        }
+
+        private static Dictionary<string, int> PlaceholderCounts(string text)
+        {
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (Match match in Regex.Matches(text, @"\{[A-Za-z0-9_]+\}"))
+            {
+                counts[match.Value] = counts.TryGetValue(match.Value, out var count) ? count + 1 : 1;
+            }
+            return counts;
+        }
+
+        private static bool SameCounts(Dictionary<string, int> left, Dictionary<string, int> right)
+            => left.Count == right.Count
+               && left.All(pair => right.TryGetValue(pair.Key, out var count) && count == pair.Value);
+
+        private static Dictionary<string, string> ManifestResourceValues(string culture)
+        {
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
             var assembly = string.IsNullOrEmpty(culture)
                 ? typeof(L).Assembly
-                : typeof(L).Assembly.GetSatelliteAssembly(
-                    System.Globalization.CultureInfo.GetCultureInfo(culture));
+                : typeof(L).Assembly.GetSatelliteAssembly(CultureInfo.GetCultureInfo(culture));
             string name = "CashRegister.UiStrings" +
                 (string.IsNullOrEmpty(culture) ? "" : "." + culture) + ".resources";
             using Stream stream = assembly.GetManifestResourceStream(name)
@@ -278,10 +923,13 @@ namespace CashRegister
             using var reader = new ResourceReader(stream);
             foreach (System.Collections.DictionaryEntry item in reader)
             {
-                if (item.Key is string key) keys.Add(key);
+                if (item.Key is string key && item.Value is string value) values[key] = value;
             }
-            return keys;
+            return values;
         }
+
+        private static HashSet<string> ManifestResourceKeys(string culture)
+            => new(ManifestResourceValues(culture).Keys, StringComparer.Ordinal);
 
         private static void TestReceiptJsonDeserialization()
         {
@@ -305,7 +953,8 @@ namespace CashRegister
                 double expect = Math.Round(it.Price * it.Qty, 2);
                 Check("V-1 amount==round(price×qty,2)", Math.Abs(it.Amount - expect) < 0.005,
                     $"amount={it.Amount} expect={expect}");
-                Check("V-1 规格/加料/做法映射", it.Spec == "大份·微辣" && it.Addon == "加蛋" && it.Taste == "不要香菜");
+                Check("V-1 规格/加料/做法/备注映射", it.Spec == "大份·微辣" && it.Addon == "加蛋"
+                    && it.Taste == "不要香菜" && it.Note == "不要葱");
             }
             Check("V-1 后厨类 summary 为空", dto.Summary.Count == 0);
             Check("V-1 printedAt 非空", !string.IsNullOrWhiteSpace(dto.PrintedAt), dto.PrintedAt);

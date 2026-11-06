@@ -14,7 +14,8 @@ final class LicenseImporter
         private readonly LicenseVerifier $verifier,
         private readonly LicensePayloadValidator $validator,
         private readonly FeatureCatalog $catalog,
-        private readonly DeviceFingerprintVerifier $fingerprints
+        private readonly DeviceFingerprintVerifier $fingerprints,
+        private readonly ?LicenseClock $clock = null
     ) {
     }
 
@@ -46,10 +47,15 @@ final class LicenseImporter
         $licenseNo = (string)$payload['licenseNo'];
         $sequence = (int)$payload['sequence'];
         $payloadJson = LicenseCanonicalizer::encode($payload);
-        $now = date('Y-m-d H:i:s');
+        $now = gmdate('Y-m-d H:i:s');
+        $issuedAt = $this->issuedAt($payload);
 
         $this->pdo->beginTransaction();
         try {
+            // Trial/base/entitlement/renewal imports all advance the monotonic
+            // clock; a license issued "in the future" flags an anomaly but is
+            // still recorded so a vendor clock-sync can correct the host time.
+            $this->clock?->observe($issuedAt, true);
             $existing = $this->findExisting($licenseNo, $sequence, $scope);
             if ($existing !== null) {
                 if (!hash_equals((string)$existing['payload_hash'], $verified['payloadHash'])) {
@@ -231,15 +237,32 @@ final class LicenseImporter
         if (!is_string($value) || trim($value) === '') {
             return null;
         }
-        $timestamp = strtotime($value);
-        if ($timestamp === false) {
+        try {
+            // Date-only values are UTC midnight; explicit offsets are honoured
+            // and normalised to UTC (v1.3 §8.4 "统一使用 UTC").
+            $date = (new \DateTimeImmutable($value, new \DateTimeZone('UTC')))
+                ->setTimezone(new \DateTimeZone('UTC'));
+        } catch (\Throwable) {
             throw new LicenseFailure('E_LICENSE_DATE_INVALID', 'Invalid entitlement date');
         }
-        return date('Y-m-d H:i:s', $timestamp);
+        return $date->format('Y-m-d H:i:s');
     }
 
     private function dateTimeOrNow(mixed $value): string
     {
-        return $this->dateTimeOrNull($value) ?? date('Y-m-d H:i:s');
+        return $this->dateTimeOrNull($value) ?? gmdate('Y-m-d H:i:s');
+    }
+
+    private function issuedAt(array $payload): ?\DateTimeImmutable
+    {
+        $value = $payload['issuedAt'] ?? null;
+        if (!is_string($value) || trim($value) === '') {
+            return null;
+        }
+        try {
+            return (new \DateTimeImmutable($value))->setTimezone(new \DateTimeZone('UTC'));
+        } catch (\Throwable) {
+            return null;
+        }
     }
 }

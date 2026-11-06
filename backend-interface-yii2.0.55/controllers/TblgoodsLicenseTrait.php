@@ -10,6 +10,8 @@ use app\services\license\DeviceFingerprintVerifier;
 use app\services\license\DeviceSeatService;
 use app\services\license\FeatureCatalog;
 use app\services\license\LicenseAuditService;
+use app\services\license\LicenseClock;
+use app\services\license\LicenseClockSyncService;
 use app\services\license\LicenseFailure;
 use app\services\license\LicenseImporter;
 use app\services\license\LicensePayloadValidator;
@@ -43,45 +45,66 @@ trait TblgoodsLicenseTrait
             $license = json_decode($license, true);
         }
         if (!is_array($license)) {
-            return $this->bossFail('许可证内容必须是 JSON 对象', 400, [
+            return $this->licenseImportFailure('许可证内容必须是 JSON 对象', [
                 'errorCode' => 'E_LICENSE_PAYLOAD_INVALID',
             ]);
         }
-        $components = $data['hardwareFingerprintComponents']
-            ?? $this->licenseConfig()['hardwareFingerprintComponents']
-            ?? [];
-        if (!is_array($components)) {
-            return $this->bossFail('硬件指纹格式错误', 400, [
-                'errorCode' => 'E_LICENSE_FINGERPRINT_INVALID',
-            ]);
-        }
+        // Hardware fingerprint components are local installation facts. Never
+        // accept them from the request body: an offline admin must not be able
+        // to import a licence issued for different hardware.
+        $config = $this->licenseConfig();
+        $components = (array)($config['hardwareFingerprintComponents'] ?? []);
 
         try {
-            $config = $this->licenseConfig();
+            $pdo = \Yii::$app->db->getMasterPdo();
+            $audit = new LicenseAuditService($pdo);
+            $verifier = new LicenseVerifier((array)$config['publicKeys']);
+            $clock = $this->licenseClock($config, $pdo, $audit);
             if (($license['payload']['documentType'] ?? '') === 'revocation') {
                 $result = (new LicenseRevocationService(
-                    \Yii::$app->db->getMasterPdo(),
-                    new LicenseVerifier((array)$config['publicKeys']),
-                    new LicenseAuditService(\Yii::$app->db->getMasterPdo())
+                    $pdo,
+                    $verifier,
+                    $audit,
+                    $clock
                 ))->import($license, $this->licenseScope());
                 return $this->bossOk(
                     $result,
                     $result['idempotent'] ? '吊销清单已存在' : '吊销清单导入成功'
                 );
             }
+            if (($license['payload']['documentType'] ?? '') === 'clock-sync') {
+                if ($clock === null) {
+                    return $this->licenseImportFailure('授权时钟未初始化，无法导入 clock-sync', [
+                        'errorCode' => 'E_LICENSE_CLOCK_UNAVAILABLE',
+                    ]);
+                }
+                $result = (new LicenseClockSyncService($pdo, $verifier, $clock, $audit))
+                    ->import($license, $this->licenseScope());
+                return $this->bossOk(
+                    $result,
+                    $result['idempotent'] ? '时钟纠偏文件已存在' : '时钟纠偏文件导入成功'
+                );
+            }
+            if ((string)$config['deploymentMode'] === 'offline' && $components === []) {
+                return $this->licenseImportFailure('本机硬件指纹未初始化，无法导入离线许可证', [
+                    'errorCode' => 'E_LICENSE_FINGERPRINT_INVALID',
+                ]);
+            }
             $catalog = $this->licenseCatalog($config);
             $imported = (new LicenseImporter(
-                \Yii::$app->db->getMasterPdo(),
-                new LicenseVerifier((array)$config['publicKeys']),
+                $pdo,
+                $verifier,
                 new LicensePayloadValidator(),
                 $catalog,
-                new DeviceFingerprintVerifier()
+                new DeviceFingerprintVerifier(),
+                $clock
             ))->import($license, $this->licenseScope(), $components);
             return $this->bossOk($imported, $imported['idempotent'] ? '许可证已存在，无需重复导入' : '许可证导入成功');
         } catch (LicenseFailure $e) {
             return $this->licenseFailureResponse($e);
         } catch (\Throwable $e) {
-            return $this->bossFail('许可证导入失败：' . $e->getMessage(), 500);
+            \Yii::$app->response->statusCode = 500;
+            return $this->bossFail('许可证导入失败：' . $e->getMessage(), 500, ['success' => false]);
         }
     }
 
@@ -135,6 +158,10 @@ trait TblgoodsLicenseTrait
                 'hardwareFingerprintComponents' => (array)$config['hardwareFingerprintComponents'],
                 'scope' => $scope->key(),
                 'snapshot' => $snapshot,
+                'effectiveNow' => $snapshot['effectiveNow'] ?? null,
+                'anomalyCount' => $snapshot['clock']['anomalyCount'] ?? 0,
+                'clockSource' => $snapshot['clock']['source'] ?? null,
+                'clockValid' => $snapshot['clock']['stateValid'] ?? null,
                 'usedSeats' => $used,
                 'devices' => $devices,
                 'enforcementEnabled' => (bool)$config['enforcement'],
@@ -144,15 +171,135 @@ trait TblgoodsLicenseTrait
         }
     }
 
+    /**
+     * Manual "backup now" entry for the boss/license page.
+     *
+     * The request cannot choose a script or path: only the fixed offline
+     * backup-now.ps1 under the install root is run. The action is in the
+     * LicenseGate recovery group and still requires the normal manager token.
+     */
+    public function actionBackupNow()
+    {
+        \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        try {
+            $config = $this->licenseConfig();
+            if ((string)($config['deploymentMode'] ?? '') !== 'offline') {
+                \Yii::$app->response->statusCode = 403;
+                return $this->bossFail('仅离线安装支持本机备份', 403, [
+                    'success' => false,
+                    'errorCode' => 'E_BACKUP_OFFLINE_ONLY',
+                ]);
+            }
+            $body = $this->licenseJsonBody();
+            if ($body !== []) {
+                \Yii::$app->response->statusCode = 400;
+                return $this->bossFail('备份接口不接受参数', 400, [
+                    'success' => false,
+                    'errorCode' => 'E_BACKUP_INVALID',
+                ]);
+            }
+            $installRoot = rtrim((string)($config['installRoot'] ?? ''), "\/");
+            $dataRoot = rtrim((string)($config['dataRoot'] ?? ''), "\/");
+            if ($installRoot === '' || $dataRoot === '') {
+                throw new \RuntimeException('offline install/data root is not configured');
+            }
+            if (is_file($dataRoot . '/backups/restore.journal.json')) {
+                \Yii::$app->response->statusCode = 409;
+                return $this->bossFail('存在未完成的恢复，不能备份', 409, [
+                    'success' => false,
+                    'errorCode' => 'E_BACKUP_RESTORE_PENDING',
+                ]);
+            }
+            if (is_file($dataRoot . '/backups/maintenance.flag')) {
+                \Yii::$app->response->statusCode = 409;
+                return $this->bossFail('维护/恢复进行中，不能备份', 409, [
+                    'success' => false,
+                    'errorCode' => 'E_BACKUP_MAINTENANCE',
+                ]);
+            }
+            $script = getenv('LSF_BACKUP_NOW_SCRIPT');
+            if (!is_string($script) || $script === '') {
+                $script = $installRoot . '/server/scripts/backup-now.ps1';
+            }
+            if (!is_file($script)) {
+                \Yii::$app->response->statusCode = 500;
+                return $this->bossFail('备份入口不可用', 500, [
+                    'success' => false,
+                    'errorCode' => 'E_BACKUP_UNAVAILABLE',
+                ]);
+            }
+            $diagnosticsDir = $dataRoot . '/diagnostics';
+            if (!is_dir($diagnosticsDir) && !@mkdir($diagnosticsDir, 0770, true) && !is_dir($diagnosticsDir)) {
+                throw new \RuntimeException('cannot create diagnostics directory');
+            }
+            $logPath = $diagnosticsDir . '/backup-now-' . date('Ymd-His') . '.log';
+            $command = 'cmd.exe /c start "" /B powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass'
+                . ' -File ' . escapeshellarg($script)
+                . ' -InstallRoot ' . escapeshellarg($installRoot)
+                . ' -DataRoot ' . escapeshellarg($dataRoot)
+                . ' -Json > ' . escapeshellarg($logPath) . ' 2>&1';
+            $handle = @popen($command, 'r');
+            if (!is_resource($handle)) {
+                throw new \RuntimeException('cannot start backup process');
+            }
+            @pclose($handle);
+            return $this->bossOk([
+                'queued' => true,
+                'requestedAt' => date('c'),
+                'reportPath' => $diagnosticsDir . '/backup-report.json',
+                'logPath' => $logPath,
+            ], '备份已开始');
+        } catch (\Throwable $e) {
+            \Yii::$app->response->statusCode = 500;
+            return $this->bossFail('备份启动失败: ' . $e->getMessage(), 500, [
+                'success' => false,
+                'errorCode' => 'E_BACKUP_FAILED',
+            ]);
+        }
+    }
+
+    /**
+     * Latest manual/scheduled backup report. Read-only; the request cannot
+     * choose a path.
+     */
+    public function actionBackupStatus()
+    {
+        \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        try {
+            $config = $this->licenseConfig();
+            if ((string)($config['deploymentMode'] ?? '') !== 'offline') {
+                \Yii::$app->response->statusCode = 403;
+                return $this->bossFail('仅离线安装支持本机备份', 403, [
+                    'success' => false,
+                    'errorCode' => 'E_BACKUP_OFFLINE_ONLY',
+                ]);
+            }
+            $dataRoot = rtrim((string)($config['dataRoot'] ?? ''), "\/");
+            $reportPath = $dataRoot . '/diagnostics/backup-report.json';
+            $report = is_file($reportPath)
+                ? json_decode((string)@file_get_contents($reportPath), true)
+                : null;
+            return $this->bossOk([
+                'available' => is_array($report),
+                'report' => is_array($report) ? $report : null,
+            ]);
+        } catch (\Throwable $e) {
+            \Yii::$app->response->statusCode = 500;
+            return $this->bossFail('备份状态读取失败: ' . $e->getMessage(), 500, [
+                'success' => false,
+                'errorCode' => 'E_BACKUP_STATUS',
+            ]);
+        }
+    }
+
     public function actionLicenseRequestCode()
     {
         \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
         $config = $this->licenseConfig();
-        $data = $this->licenseJsonBody();
-        $components = $data['hardwareFingerprintComponents']
-            ?? $config['hardwareFingerprintComponents']
-            ?? [];
-        if (!is_array($components) || $components === []) {
+        // Local installation fingerprint only; ignore any body-supplied values.
+
+        $components = (array)($config['hardwareFingerprintComponents'] ?? []);
+        if ($components === []) {
             return $this->bossFail('缺少硬件指纹组件', 400, [
                 'errorCode' => 'E_LICENSE_FINGERPRINT_INVALID',
             ]);
@@ -282,6 +429,7 @@ trait TblgoodsLicenseTrait
         $config = $this->licenseConfig();
         $pdo = \Yii::$app->db->getMasterPdo();
         $audit = new LicenseAuditService($pdo);
+        $clock = $this->licenseClock($config, $pdo, $audit);
         return new DatabaseLicenseProvider(
             $pdo,
             $this->licenseCatalog($config),
@@ -292,8 +440,12 @@ trait TblgoodsLicenseTrait
             new LicenseRevocationService(
                 $pdo,
                 new LicenseVerifier((array)$config['publicKeys']),
-                $audit
-            )
+                $audit,
+                $clock
+            ),
+            $clock,
+            (array)($config['hardwareFingerprintComponents'] ?? []),
+            new DeviceFingerprintVerifier()
         );
     }
 
@@ -336,9 +488,21 @@ trait TblgoodsLicenseTrait
         return is_array($data) ? $data : [];
     }
 
+    /**
+     * Invalid licence envelopes/payloads are real HTTP 400s, not a 200
+     * envelope carrying code=400.
+     */
+    private function licenseImportFailure(string $message, array $extra = [])
+    {
+        \Yii::$app->response->statusCode = 400;
+        return $this->bossFail($message, 400, array_merge(['success' => false], $extra));
+    }
+
     private function licenseFailureResponse(LicenseFailure $e)
     {
+        \Yii::$app->response->statusCode = 400;
         return $this->bossFail($e->getMessage(), 400, [
+            'success' => false,
             'errorCode' => $e->errorCode(),
             'params' => $e->params(),
         ]);

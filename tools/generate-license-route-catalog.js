@@ -19,8 +19,11 @@ const special = {
   recovery: new Set([
     'license-summary', 'license-rental', 'license-trial-start',
     'license-device-enable', 'license-device-release', 'license-device-replace',
-    'license-import', 'license-request-code', 'license-diagnostics'
+    'license-import', 'license-request-code', 'license-diagnostics', 'change-password', 'backup-now', 'backup-status'
   ]),
+  // v1.3 §7.6: read-only exports survive expired/revoked/clock-anomaly, but
+  // require an authenticated owner/manager/admin token (never device/H5/KDS).
+  exportReadOnly: new Set(['reportexport', 'pos-order-export', 'stock-export']),
   h5Write: new Set(['h5-table-open', 'h5-order-submit']),
   h5Existing: new Set([
     'h5-order-recover', 'h5-table-detail', 'h5-order-status', 'h5-order-pay',
@@ -58,6 +61,7 @@ for (const name of fs.readdirSync(controllerDir)) {
 const groups = {
   exempt: [],
   recovery: [],
+  exportReadOnly: [],
   h5Write: [],
   h5Existing: [],
   kds: [],
@@ -67,6 +71,7 @@ const groups = {
 for (const action of [...actions].sort()) {
   if (special.exempt.has(action)) groups.exempt.push(action)
   else if (special.recovery.has(action)) groups.recovery.push(action)
+  else if (special.exportReadOnly.has(action)) groups.exportReadOnly.push(action)
   else if (special.h5Write.has(action)) groups.h5Write.push(action)
   else if (special.h5Existing.has(action)) {
     groups.h5Existing.push(action)

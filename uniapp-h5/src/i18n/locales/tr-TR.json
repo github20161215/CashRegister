@@ -2329,7 +2329,9 @@
       "paymentMethod": "Ödeme yöntemi",
       "dish": "Yemek",
       "quantity": "Adet",
-      "salesAmount": "Satış tutarı"
+      "salesAmount": "Satış tutarı",
+      "salesCount": "Satış sayısı",
+      "refundCount": "İade sayısı"
     },
     "logs": {
       "title": "İşlem günlüğü",
@@ -2597,7 +2599,11 @@
       "loginFailed": "Giriş başarısız: {message}",
       "defaultInvalidCredentials": "Hesap veya parola yanlış",
       "weekdayFormat": "{weekday}, {day}.{month}",
-      "weekdays": "Pazar,Pazartesi,Salı,Çarşamba,Perşembe,Cuma,Cumartesi"
+      "weekdays": "Pazar,Pazartesi,Salı,Çarşamba,Perşembe,Cuma,Cumartesi",
+      "changePasswordRequired": "İlk girişte parola değişikliği gerekir. Mevcut parolayı girin:",
+      "changePasswordNew": "Yeni parola (8-64 karakter) girin:",
+      "changePasswordSuccess": "Parola değiştirildi",
+      "changePasswordFailed": "Parola değiştirilemedi"
     },
     "binding": {
       "title": "Mağazayı bağla",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "Müşteri iptal etti",
       "wrongItem": "Yanlış yemek",
       "dishProblem": "Yemek sorunu",
-      "other": "Diğer"
+      "other": "Diğer",
+      "tenderedTotal": "Müşteri ödemesi",
+      "discountTotal": "Toplam indirim",
+      "actualIncome": "Gerçek gelir",
+      "netIncome": "Net gelir",
+      "refundItems": "İade kalemleri",
+      "noRefundableItems": "İade edilebilir kalem yok",
+      "refundQtyRequired": "Kısmi iade miktarını girin",
+      "payIncome": "Kaydedildi",
+      "manualRefund": "Nakit/manuel iade",
+      "originUnavailable": "Orijinal kanaldan iade (bağlı değil)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "Alım çağrıları",
@@ -4716,7 +4733,9 @@
       "csvPay": "4. Ödeme dağılımı",
       "csvPayMethod": "Ödeme yöntemi",
       "csvCount": "İşlem sayısı",
-      "csvFileName": "Satis_Raporu_{from}_{to}"
+      "csvFileName": "Satis_Raporu_{from}_{to}",
+      "refund": "İade",
+      "refundFundMode": "İade yöntemi"
     },
     "settings": {
       "title": "Sistem ayarları",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "Bluetooth cihaz adresini girin",
       "saveFailed": "Kaydetme başarısız",
       "saved": "Kaydedildi",
-      "loadFailed": "Yüklenemedi"
+      "loadFailed": "Yüklenemedi",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "Bağlı kasa makine kodu"
     },
     "staff": {
       "title": "Personel hesapları ve yetkileri",

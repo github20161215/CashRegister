@@ -1,0 +1,171 @@
+key,zh_CN,en_US,placeholders,newlines,shared_key,translation
+AppTitle,收银系统,Cashier,,0,,"포스 시스템"
+ErrorTitle,错误,Error,,0,,오류
+CrashTitle,程序崩溃,"Application error",,0,,"응용 프로그램 오류"
+CrashBody,"程序崩溃了：
+{0}
+
+{1}","The application crashed:
+{0}
+
+{1}",{0}x1;{1}x1,3,,"응용 프로그램이 중단되었습니다:
+{0}
+
+{1}"
+WebViewInitFailed,"WebView2 初始化失败：{0}","Unable to initialize WebView2: {0}",{0}x1,0,,"WebView2를 초기화할 수 없습니다: {0}"
+PrintShiftFailed,打印交班单失败：{0},"Unable to print the shift report: {0}",{0}x1,0,,"교대 명세서를 인쇄할 수 없습니다: {0}"
+ServiceConnectionFailed,服务连接失败：,"Service connection failed: ",,0,,"서비스 연결에 실패했습니다: "
+NetworkError,网络异常，请检查收银服务,"Network error. Check the cashier service.",,0,,"네트워크 오류입니다. 포스 서비스를 확인하세요."
+UpdateFailed,升级失败：{0},"Update failed: {0}",{0}x1,0,,"업그레이드 실패: {0}"
+CheckingUpdates,正在检查更新…,"Checking for updates…",,0,cashier.settings.checkingUpdate,"업데이트 확인 중…"
+LatestVersion,当前已是最新版本（{0}）,"You are using the latest version ({0}).",{0}x1,0,,"이미 최신 버전입니다({0})."
+NoIncrementalPackage,没有可用的增量包,"No incremental package is available.",,0,,"사용 가능한 증분 패키지가 없습니다."
+DownloadingVersion,"正在下载 {0}…","Downloading {0}…",{0}x1,0,,"{0} 다운로드 중…"
+PackageSizeMismatch,"安装包大小不符（应为 {0} 字节，实际 {1}），请重试","Package size mismatch (expected {0} bytes, received {1}). Please retry.",{0}x1;{1}x1,0,,"패키지 크기가 일치하지 않습니다(예상 {0}바이트, 실제 {1}바이트). 다시 시도하세요."
+PackageChecksumFailed,"安装包校验失败（md5 不一致），已删除，请重试","Package checksum verification failed (MD5 mismatch). The file was deleted. Please retry.",,0,,"패키지 검증에 실패했습니다(MD5 불일치). 파일이 삭제되었습니다. 다시 시도하세요."
+InstallingRestart,正在安装，程序会自动重启…,"Installing. The application will restart automatically…",,0,,"설치 중입니다. 응용 프로그램이 자동으로 다시 시작됩니다…"
+FeatureInDevelopment,功能开发中,"Feature under development",,0,boss.settings.featurePending,"기능 개발 중"
+FeatureRecharge,储值充值功能开发中,"Stored-value recharge is under development",,0,,"충전 기능은 개발 중입니다"
+FeatureBalanceDeduct,余额扣款功能开发中,"Balance deduction is under development",,0,,"잔액 차감 기능은 개발 중입니다"
+FeaturePointsExchange,积分兑换功能开发中,"Points redemption is under development",,0,,"포인트 교환 기능은 개발 중입니다"
+FeatureSendSms,发送短信功能开发中,"SMS sending is under development",,0,,"SMS 발송 기능은 개발 중입니다"
+FeatureSendCoupon,发券功能开发中,"Coupon issuing is under development",,0,,"쿠폰 발행 기능은 개발 중입니다"
+FeatureQuickCard,快速开卡功能开发中,"Quick card creation is under development",,0,,"빠른 카드 발급 기능은 개발 중입니다"
+FeatureDeposit,新增订金功能开发中,"Deposit creation is under development",,0,,"예약금 생성 기능은 개발 중입니다"
+QuickActionDev,快捷操作：{0}（开发中）,"Quick action: {0} (under development)",{0}x1,0,,"빠른 작업: {0}(개발 중)"
+OnlineOrderDev,"打开线上订单 #{0}（开发中）","Open online order #{0} (under development)",{0}x1,0,,"온라인 주문 #{0} 열기(개발 중)"
+OnlineShopDev,打开线上店铺（开发中）,"Open online shop (under development)",,0,,"온라인 매장 열기(개발 중)"
+SwitchShopDev,切换门店功能开发中,"Shop switching is under development",,0,,"매장 전환 기능은 개발 중입니다"
+CardLoginDev,刷员工卡登录功能开发中,"Employee-card sign-in is under development",,0,,"직원 카드 로그인 기능은 개발 중입니다"
+ScanLoginDev,扫码登录功能开发中,"QR sign-in is under development",,0,,"QR 로그인 기능은 개발 중입니다"
+PageErrorNoDetail,(未提供错误详情),"(No error details provided)",,0,,"(오류 세부 정보 없음)"
+StaffDeleteDisabled,员工账号仅支持停用，不允许删除，请使用「停用」操作,"Employee accounts can only be disabled. Use Disable instead of Delete.",,0,,"직원 계정은 비활성화만 가능합니다. «삭제» 대신 «비활성화»를 사용하세요."
+ServerAddressUpdated,服务器地址已更新,"Server address updated",,0,serverAddr.addressUpdated,"서버 주소가 업데이트되었습니다"
+RestoredTo,"已恢复到 {0}","Restored to {0}",{0}x1,0,,"{0} 위치로 복원했습니다"
+NoCandidateAddresses,候选地址均不可达，请手动填写,"No candidate address is reachable. Enter the address manually.",,0,serverAddr.noCandidate,"후보 주소에 연결할 수 없습니다. 직접 입력하세요"
+ExportFailed,导出失败：{0},"Export failed: {0}",{0}x1,0,,"내보내기 실패: {0}"
+LoadPrinterFailed,加载打印机失败：{0},"Unable to load printers: {0}",{0}x1,0,,"프린터를 불러올 수 없습니다: {0}"
+NoPrinterInstalledTitle,无法打开钱箱,"Unable to open cash drawer",,0,,"금전함을 열 수 없습니다"
+NoPrinterInstalledBody,"系统里没有安装任何打印机。
+
+钱箱是通过小票机（热敏票据打印机）的 RJ11 口打开的，
+请先安装小票机驱动并添加到系统打印机后再试。","No printer is installed on this system.
+
+The cash drawer opens through the RJ11 port on a thermal receipt printer.
+Install the printer driver and add the printer to Windows first.",,3,,"시스템에 프린터가 설치되어 있지 않습니다.
+
+금전함은 영수증 프린터의 RJ11 포트를 통해 열립니다.
+먼저 프린터 드라이버를 설치하고 Windows 프린터에 추가하세요."
+NoPrinterInstalledReply,系统未安装打印机，请先安装小票机驱动,"No printer is installed. Install the receipt printer driver first.",,0,,"프린터가 설치되어 있지 않습니다. 먼저 영수증 프린터 드라이버를 설치하세요."
+CashDrawerCancelled,已取消开钱箱,"Cash drawer opening cancelled",,0,,"금전함 열기가 취소되었습니다"
+CashDrawerOpened,钱箱已打开,"Cash drawer opened",,0,,"금전함이 열렸습니다"
+CashDrawerOpenFailed,打开钱箱失败：{0},"Unable to open the cash drawer: {0}",{0}x1,0,,"금전함을 열 수 없습니다: {0}"
+LocaleSaved,语言已切换,"Language changed",,0,,"언어가 변경되었습니다"
+LocaleInvalid,不支持的语言,"Unsupported language",,0,,"지원하지 않는 언어입니다"
+PickupNo,取餐号,"Pickup number",,0,cashier.orders.pickupNumber,"픽업 번호"
+OrderNoLabel,单号,Order,,0,cashier.tpl.metaOrderNo,주문번호
+TableLabel,桌台,Table,,0,cashier.orders.table,테이블
+OperatorLabel,操作员,Operator,,0,,작업자
+RemarkLabel,备注,Notes,,0,cashier.tpl.metaRemark,비고
+NoItems,（无菜品明细）,"(No items)",,0,,"(메뉴 없음)"
+QtyTotal,数量合计,"Total quantity",,0,,"수량 합계"
+GeneratedAt,"票面生成 {0}","Generated {0}",{0}x1,0,,"출력 생성 {0}"
+PrinterTestPage,打印机测试页,"Printer Test Page",,0,,"프린터 테스트 페이지"
+DeviceName,设备名称,"Device name",,0,cashier.printer.name,기기명
+DeviceType,设备类型,"Device type",,0,cashier.printer.type,"기기 유형"
+ConnectionType,连接方式,Connection,,0,cashier.printer.connection,"연결 방식"
+AddressLabel,通信地址,Address,,0,cashier.printer.address,"통신 주소"
+PaperSize,纸张规格,"Paper size",,0,cashier.printer.paper,"용지 규격"
+OutputChannel,输出通道,"Output channel",,0,,"출력 채널"
+PrintTime,打印时间,"Printed at",,0,,"인쇄 시간"
+TestSuccess1,如您能看清以上内容，,"If this text is clear,",,0,,"이 글이 선명하게 보이면"
+TestSuccess2,说明该打印机连接、走纸均正常。,"the printer connection and paper feed are working.",,0,,"프린터 연결과 용지 공급이 정상입니다."
+TestFooter,"立收富 · 收银系统","Lishoufu · Cashier",,0,,"Lishoufu · 포스 시스템"
+TestNoKeep,"* 测试页无需保留 *","* Test page - do not keep *",,0,,"* 테스트 페이지 - 보관하지 마세요 *"
+BrandName,立收富,Lishoufu,,0,cashier.common.brandName,Lishoufu
+CashierReceipt,收银小票,"Cashier Receipt",,0,,"포스 영수증"
+DocSettle,结账单,"Settlement Receipt",,0,,"결제 영수증"
+DocGuest,点餐单,"Order Receipt",,0,,주문서
+DocMake,制作单,"Cooking Ticket",,0,cashier.tpl.typeKitchen,"조리 전표"
+DocRefund,退菜单,"Refund Ticket",,0,,"반품 전표"
+DocCancel,撤菜单,"Cancellation Ticket",,0,,"취소 전표"
+DocPrep,配菜单,"Prep Ticket",,0,,준비표
+DocServe,传菜单,"Serve Ticket",,0,,서빙표
+DocKitchen,后厨单,"Kitchen Ticket",,0,,주방표
+DocShift,交班单,"Shift Report",,0,,"교대 명세서"
+PhonePrefix,电话：{0},"Phone: {0}",{0}x1,0,,"전화: {0}"
+PickupWait,请凭此号等待叫号取餐,"Please wait for your pickup number to be called",,0,,"번호가 호출될 때까지 기다려 주세요"
+PersonSuffix,"{0} 人","{0} guests",{0}x1,0,,{0}명
+PersonCount,人数,Guests,,0,cashier.orders.people,인원
+OpenTable,开台,Opened,,0,cashier.tables.openTable,"테이블 오픈"
+PlaceOrder,下单,Ordered,,0,waiter.ordering.submitOrder,주문하기
+Waiter,服务员,Server,,0,cashier.orders.server,서버
+Cashier,收银员,Cashier,,0,cashier.staff.roleCashier,계산원
+ItemCount,"项数 {0} 项","{0} lines",{0}x1,0,,"{0}개 항목"
+DishSubtotal,菜品小计,"Dish subtotal",,0,cashier.pay.subtotal,"메뉴 소계"
+Promotion,优惠活动,Promotion,,0,cashier.modules.promo,프로모션
+MemberDiscount,会员折扣,"Member discount",,0,cashier.pay.memberDiscount,"회원 할인"
+MemberSuffix,({0}会员)," ({0} member)",{0}x1,0,," ({0} 회원)"
+Coupon,优惠券,Coupon,,0,boss.promoEdit.typeCoupon,쿠폰
+ServiceFee,服务费,"Service charge",,0,cashier.pay.serviceFee,"서비스 요금"
+Fixed,(固定),(fixed),,0,,(고정)
+PerPerson,(¥{0}/人),(¥{0}/guest),{0}x1,0,,(¥{0}/인)
+TaxIncluded,其中税额（价内）,"Included tax",,0,cashier.pay.taxIncluded,"포함된 세금"
+AmountDue,应收金额,"Amount due",,0,waiter.checkout.payable,"받을 금액"
+PaymentDetails,收款明细,"Payment details",,0,,"수금 내역"
+NotPaid,（尚未收款）,"(Not paid)",,0,,(미수금)
+PaymentFallback,收款,Payment,,0,waiter.settle.paymentReceived,수금
+Change,找零,Change,,0,waiter.paySuccess.change,거스름돈
+ReceivedTotal,实收合计,"Total received",,0,cashier.report.receiptTotal,"실수령 합계"
+BalanceUsed,其中会员余额抵扣,"Member balance applied",,0,,"회원 잔액 차감액"
+RemainDue,尚未收齐，还差,"Remaining amount due",,0,,"남은 금액"
+PaymentMethod,支付方式,"Payment method",,0,cashier.orders.payment,"결제 수단"
+Member,会员,Member,,0,cashier.pay.member,회원
+SettledFooter,本单已结清,"This order is settled",,0,,"이 주문은 결제 완료되었습니다"
+UnsettledFooter,本单未结清,"This order is not settled",,0,,"이 주문은 미결제 상태입니다"
+GuestFooter,"本单为点餐单 · 请核对菜品","Customer order receipt · Please verify your items",,0,,"고객 주문서 · 메뉴를 확인하세요"
+ThankYou,谢谢光临，欢迎再来！,"Thank you. Please visit again!",,0,,"방문해 주셔서 감사합니다. 다시 오세요!"
+KeepReceipt,"* 请保留此单核对账目 *","* Please keep this receipt for verification *",,0,,"* 이 영수증을 보관하여 대조하세요 *"
+ShiftTitle,交班单,"Shift Report",,0,,"교대 명세서"
+StatsDate,"统计日期 {0}","Report date {0}",{0}x1,0,,"집계 날짜 {0}"
+PaymentSummary,收款汇总,"Payment summary",,0,cashier.shift.paymentSummary,"수금 요약"
+ScanPay,扫码支付（微信/支付宝）,"Scan payment (WeChat/Alipay)",,0,,"QR 결제(WeChat/Alipay)"
+Cash,现金,Cash,,0,cashier.shift.cash,현금
+BankCard,银行卡,"Bank card",,0,cashier.shift.bankCard,"은행 카드"
+MemberBalance,会员余额,"Member balance",,0,cashier.shift.memberBalance,"회원 잔액"
+GroupCoupon,团购券核销,"Group voucher",,0,cashier.shift.voucher,"단체 쿠폰"
+Refund,退款,Refund,,0,boss.shifts.payRefund,환불
+DiscountTotal,优惠合计（活动+会员+券）,"Total discounts (promotion + member + coupon)",,0,,"할인 합계(행사 + 회원 + 쿠폰)"
+ShiftReceived,本班次实收合计,"Shift receipts",,0,cashier.shift.shiftTotal,"근무조 실수령 합계"
+DoneCount,"已完成 {0} 单","{0} completed",{0}x1,0,,"완료 {0}건"
+PendingCount,"挂单未结 {0} 单","{0} unsettled",{0}x1,0,,"미결제 {0}건"
+RefundCount,"退款 {0} 单","{0} refunded",{0}x1,0,,"환불 {0}건"
+CashCount,现金清点,"Cash count",,0,cashier.shift.cashCount,"현금 확인"
+OpeningCash,备用金（开班）,"Opening float",,0,cashier.shift.openingCash,"잔돈 준비금"
+CashIncome,现金收入,"Cash received",,0,cashier.shift.cashIncome,"현금 수입"
+CashExpense,现金支出,"Cash paid out",,0,boss.shifts.cashExpense,"현금 지출"
+ExpectedCash,应有现金,"Expected cash",,0,cashier.shift.expectedCash,"예상 현금"
+ActualCash,实点现金,"Counted cash",,0,cashier.shift.actualCash,"실제 확인 현금"
+Variance,差额,Variance,,0,cashier.shift.difference,차액
+OrderDetailsCount,"订单明细（{0} 笔）","Order details ({0})",{0}x1,0,,"주문 내역({0}건)"
+NoPayments,（本班次暂无收款）,"(No payments in this shift)",,0,,"(이번 교대 중 수금 없음)"
+DetailsOmitted,（明细较多，其余略）,"(More details omitted)",,0,,"(내역이 많아 나머지 생략)"
+SettledShort,已结,Settled,,0,boss.shifts.settled,"정산 완료"
+UnsettledShort,未结,Unsettled,,0,boss.shifts.unsettled,미정산
+UnsettledSuffix,(未结清),(Unsettled),,0,,(미결제)
+SoldSummary,"菜品销量汇总（{0} 项）","Dish sales ({0})",{0}x1,0,,"메뉴 판매 집계({0}개)"
+SoldOmitted,（菜品较多，其余略）,"(More dishes omitted)",,0,,"(메뉴가 많아 나머지 생략)"
+SignatureFooter,交接双方签字确认后归档,"File after both parties sign",,0,,"양측 서명 확인 후 보관"
+PrinterUnavailable,打印机不可用：{0},"Printer unavailable: {0}",{0}x1,0,,"프린터를 사용할 수 없습니다: {0}"
+NoReceiptPrinter,未检测到小票打印机，请先安装小票机驱动并添加到系统打印机,"No receipt printer detected. Install the printer driver and add it to Windows printers.",,0,,"영수증 프린터가 감지되지 않았습니다. 드라이버를 설치하고 Windows 프린터에 추가하세요."
+NoPrinterSpecified,未指定打印机,"No printer specified",,0,,"프린터가 지정되지 않았습니다"
+ColumnName,品名,Item,,0,,품명
+ColumnQty,数量,Qty,,0,cashier.storage.quantity,수량
+ColumnUnitPrice,单价,Price,,0,,단가
+ColumnAmount,金额,Amount,,0,cashier.orders.amount,금액
+AddonLabel,加料：{0},"Add-ons: {0}",{0}x1,0,,"추가: {0}"
+TasteLabel,做法：{0},"Preparation: {0}",{0}x1,0,,"조리법: {0}"
+ReasonLabel,原因,Reason,,0,,사유
+RefundTimeLabel,退菜时间,"Refund time",,0,,"반품 시간"
+CancelTimeLabel,撤单时间,"Cancellation time",,0,,"취소 시간"
+FrontDeskLabel,前台,"Front desk",,0,,프런트

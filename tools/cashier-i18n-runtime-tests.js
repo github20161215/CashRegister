@@ -100,8 +100,16 @@ check('英文 RTL 关闭', i18n.applyDocumentLocale() === 'ltr')
 check('切换繁体中文', i18n.setLocale('zh-TW', { notifyHost: false }) && i18n.current() === 'zh-TW')
 check('繁体登录标题', i18n.t('cashier.login.title') === '收銀員登入', i18n.t('cashier.login.title'))
 
-check('日语草案回退英文', i18n.setLocale('ja-JP', { notifyHost: false }) &&
-  i18n.current() === 'ja-JP' && i18n.t('cashier.login.title') === 'Cashier Sign In')
+// 收银端离线包现在打包 released/beta/draft 全部 23 个 locale；
+// 日语等草案语言必须显示本语言，不能再回退英文。
+check('日语草案使用日语资源（不再回退英文）', i18n.setLocale('ja-JP', { notifyHost: false }) &&
+  i18n.current() === 'ja-JP' &&
+  /[぀-ヿ]/.test(i18n.t('cashier.login.title')) &&
+  i18n.t('cashier.login.title') !== 'Cashier Sign In', i18n.t('cashier.login.title'))
+for (const code of ['ug-CN', 'th-TH', 'km-KH', 'my-MM', 'bo-CN']) {
+  const title = i18n.setLocale(code, { notifyHost: false }) ? i18n.t('cashier.login.title') : ''
+  check(`收银端包含 ${code} 资源`, title.length > 0 && title !== 'Cashier Sign In', title)
+}
 check('阿拉伯语 RTL', i18n.setLocale('ar-SA', { notifyHost: false }) &&
   i18n.applyDocumentLocale() === 'rtl')
 check('非法 locale 被拒绝且保持当前值', !i18n.setLocale('xx-YY', { notifyHost: false }) &&

@@ -1,0 +1,171 @@
+key,zh_CN,en_US,placeholders,newlines,shared_key,translation
+AppTitle,收银系统,Cashier,,0,,"Sistema de caja"
+ErrorTitle,错误,Error,,0,,Error
+CrashTitle,程序崩溃,"Application error",,0,,"Error de la aplicación"
+CrashBody,"程序崩溃了：
+{0}
+
+{1}","The application crashed:
+{0}
+
+{1}",{0}x1;{1}x1,3,,"La aplicación se bloqueó:
+{0}
+
+{1}"
+WebViewInitFailed,"WebView2 初始化失败：{0}","Unable to initialize WebView2: {0}",{0}x1,0,,"No se pudo inicializar WebView2: {0}"
+PrintShiftFailed,打印交班单失败：{0},"Unable to print the shift report: {0}",{0}x1,0,,"No se pudo imprimir el parte de turno: {0}"
+ServiceConnectionFailed,服务连接失败：,"Service connection failed: ",,0,,"Error de conexión con el servicio: "
+NetworkError,网络异常，请检查收银服务,"Network error. Check the cashier service.",,0,,"Error de red. Comprueba el servicio de caja."
+UpdateFailed,升级失败：{0},"Update failed: {0}",{0}x1,0,,"Error en la actualización: {0}"
+CheckingUpdates,正在检查更新…,"Checking for updates…",,0,cashier.settings.checkingUpdate,"Buscando actualizaciones…"
+LatestVersion,当前已是最新版本（{0}）,"You are using the latest version ({0}).",{0}x1,0,,"Ya tienes la última versión ({0})."
+NoIncrementalPackage,没有可用的增量包,"No incremental package is available.",,0,,"No hay ningún paquete incremental disponible."
+DownloadingVersion,"正在下载 {0}…","Downloading {0}…",{0}x1,0,,"Descargando {0}…"
+PackageSizeMismatch,"安装包大小不符（应为 {0} 字节，实际 {1}），请重试","Package size mismatch (expected {0} bytes, received {1}). Please retry.",{0}x1;{1}x1,0,,"El tamaño del paquete no coincide (se esperaban {0} bytes y se recibieron {1}). Inténtalo de nuevo."
+PackageChecksumFailed,"安装包校验失败（md5 不一致），已删除，请重试","Package checksum verification failed (MD5 mismatch). The file was deleted. Please retry.",,0,,"Error de verificación del paquete (MD5 no coincide). Se ha eliminado el archivo. Inténtalo de nuevo."
+InstallingRestart,正在安装，程序会自动重启…,"Installing. The application will restart automatically…",,0,,"Instalando. La aplicación se reiniciará automáticamente…"
+FeatureInDevelopment,功能开发中,"Feature under development",,0,boss.settings.featurePending,"Función en desarrollo"
+FeatureRecharge,储值充值功能开发中,"Stored-value recharge is under development",,0,,"La recarga de saldo está en desarrollo"
+FeatureBalanceDeduct,余额扣款功能开发中,"Balance deduction is under development",,0,,"El pago con saldo está en desarrollo"
+FeaturePointsExchange,积分兑换功能开发中,"Points redemption is under development",,0,,"El canje de puntos está en desarrollo"
+FeatureSendSms,发送短信功能开发中,"SMS sending is under development",,0,,"El envío de SMS está en desarrollo"
+FeatureSendCoupon,发券功能开发中,"Coupon issuing is under development",,0,,"La emisión de cupones está en desarrollo"
+FeatureQuickCard,快速开卡功能开发中,"Quick card creation is under development",,0,,"La creación rápida de tarjetas está en desarrollo"
+FeatureDeposit,新增订金功能开发中,"Deposit creation is under development",,0,,"La creación de señales está en desarrollo"
+QuickActionDev,快捷操作：{0}（开发中）,"Quick action: {0} (under development)",{0}x1,0,,"Acción rápida: {0} (en desarrollo)"
+OnlineOrderDev,"打开线上订单 #{0}（开发中）","Open online order #{0} (under development)",{0}x1,0,,"Abrir pedido en línea n.º {0} (en desarrollo)"
+OnlineShopDev,打开线上店铺（开发中）,"Open online shop (under development)",,0,,"Abrir tienda en línea (en desarrollo)"
+SwitchShopDev,切换门店功能开发中,"Shop switching is under development",,0,,"El cambio de tienda está en desarrollo"
+CardLoginDev,刷员工卡登录功能开发中,"Employee-card sign-in is under development",,0,,"El acceso con tarjeta de empleado está en desarrollo"
+ScanLoginDev,扫码登录功能开发中,"QR sign-in is under development",,0,,"El acceso por código QR está en desarrollo"
+PageErrorNoDetail,(未提供错误详情),"(No error details provided)",,0,,"(No se han proporcionado detalles del error)"
+StaffDeleteDisabled,员工账号仅支持停用，不允许删除，请使用「停用」操作,"Employee accounts can only be disabled. Use Disable instead of Delete.",,0,,"Las cuentas de empleado solo se pueden desactivar. Usa «Desactivar» en lugar de «Eliminar»."
+ServerAddressUpdated,服务器地址已更新,"Server address updated",,0,serverAddr.addressUpdated,"Dirección del servidor actualizada"
+RestoredTo,"已恢复到 {0}","Restored to {0}",{0}x1,0,,"Restaurado a {0}"
+NoCandidateAddresses,候选地址均不可达，请手动填写,"No candidate address is reachable. Enter the address manually.",,0,serverAddr.noCandidate,"Ninguna dirección candidata es accesible. Introdúcela manualmente"
+ExportFailed,导出失败：{0},"Export failed: {0}",{0}x1,0,,"Error al exportar: {0}"
+LoadPrinterFailed,加载打印机失败：{0},"Unable to load printers: {0}",{0}x1,0,,"No se pudieron cargar las impresoras: {0}"
+NoPrinterInstalledTitle,无法打开钱箱,"Unable to open cash drawer",,0,,"No se puede abrir el cajón"
+NoPrinterInstalledBody,"系统里没有安装任何打印机。
+
+钱箱是通过小票机（热敏票据打印机）的 RJ11 口打开的，
+请先安装小票机驱动并添加到系统打印机后再试。","No printer is installed on this system.
+
+The cash drawer opens through the RJ11 port on a thermal receipt printer.
+Install the printer driver and add the printer to Windows first.",,3,,"No hay ninguna impresora instalada en el sistema.
+
+El cajón se abre mediante el puerto RJ11 de una impresora térmica de recibos.
+Instala primero el controlador de la impresora y añádela a las impresoras de Windows."
+NoPrinterInstalledReply,系统未安装打印机，请先安装小票机驱动,"No printer is installed. Install the receipt printer driver first.",,0,,"No hay ninguna impresora instalada. Instala primero el controlador de la impresora de recibos."
+CashDrawerCancelled,已取消开钱箱,"Cash drawer opening cancelled",,0,,"Apertura del cajón cancelada"
+CashDrawerOpened,钱箱已打开,"Cash drawer opened",,0,,"Cajón abierto"
+CashDrawerOpenFailed,打开钱箱失败：{0},"Unable to open the cash drawer: {0}",{0}x1,0,,"No se pudo abrir el cajón: {0}"
+LocaleSaved,语言已切换,"Language changed",,0,,"Idioma cambiado"
+LocaleInvalid,不支持的语言,"Unsupported language",,0,,"Idioma no compatible"
+PickupNo,取餐号,"Pickup number",,0,cashier.orders.pickupNumber,"N.º de recogida"
+OrderNoLabel,单号,Order,,0,cashier.tpl.metaOrderNo,"N.º de pedido"
+TableLabel,桌台,Table,,0,cashier.orders.table,Mesa
+OperatorLabel,操作员,Operator,,0,,Operador
+RemarkLabel,备注,Notes,,0,cashier.tpl.metaRemark,Notas
+NoItems,（无菜品明细）,"(No items)",,0,,"(Sin artículos)"
+QtyTotal,数量合计,"Total quantity",,0,,"Cantidad total"
+GeneratedAt,"票面生成 {0}","Generated {0}",{0}x1,0,,"Generado {0}"
+PrinterTestPage,打印机测试页,"Printer Test Page",,0,,"Página de prueba de la impresora"
+DeviceName,设备名称,"Device name",,0,cashier.printer.name,"Nombre del dispositivo"
+DeviceType,设备类型,"Device type",,0,cashier.printer.type,"Tipo de dispositivo"
+ConnectionType,连接方式,Connection,,0,cashier.printer.connection,Conexión
+AddressLabel,通信地址,Address,,0,cashier.printer.address,Dirección
+PaperSize,纸张规格,"Paper size",,0,cashier.printer.paper,"Tamaño del papel"
+OutputChannel,输出通道,"Output channel",,0,,"Canal de salida"
+PrintTime,打印时间,"Printed at",,0,,"Impreso a las"
+TestSuccess1,如您能看清以上内容，,"If this text is clear,",,0,,"Si este texto se ve con claridad,"
+TestSuccess2,说明该打印机连接、走纸均正常。,"the printer connection and paper feed are working.",,0,,"la conexión y el avance del papel funcionan correctamente."
+TestFooter,"立收富 · 收银系统","Lishoufu · Cashier",,0,,"Lishoufu · Sistema de caja"
+TestNoKeep,"* 测试页无需保留 *","* Test page - do not keep *",,0,,"* Página de prueba: no conservar *"
+BrandName,立收富,Lishoufu,,0,cashier.common.brandName,Lishoufu
+CashierReceipt,收银小票,"Cashier Receipt",,0,,"Recibo de caja"
+DocSettle,结账单,"Settlement Receipt",,0,,"Recibo de cobro"
+DocGuest,点餐单,"Order Receipt",,0,,"Recibo de pedido"
+DocMake,制作单,"Cooking Ticket",,0,cashier.tpl.typeKitchen,"Ticket de cocina"
+DocRefund,退菜单,"Refund Ticket",,0,,"Ticket de devolución"
+DocCancel,撤菜单,"Cancellation Ticket",,0,,"Ticket de cancelación"
+DocPrep,配菜单,"Prep Ticket",,0,,"Ticket de preparación"
+DocServe,传菜单,"Serve Ticket",,0,,"Ticket de servicio"
+DocKitchen,后厨单,"Kitchen Ticket",,0,,"Ticket de cocina"
+DocShift,交班单,"Shift Report",,0,,"Parte de turno"
+PhonePrefix,电话：{0},"Phone: {0}",{0}x1,0,,"Teléfono: {0}"
+PickupWait,请凭此号等待叫号取餐,"Please wait for your pickup number to be called",,0,,"Espera a que se anuncie tu número para recoger el pedido"
+PersonSuffix,"{0} 人","{0} guests",{0}x1,0,,"{0} comensales"
+PersonCount,人数,Guests,,0,cashier.orders.people,Comensales
+OpenTable,开台,Opened,,0,cashier.tables.openTable,"Abrir mesa"
+PlaceOrder,下单,Ordered,,0,waiter.ordering.submitOrder,"Realizar pedido"
+Waiter,服务员,Server,,0,cashier.orders.server,Camarero
+Cashier,收银员,Cashier,,0,cashier.staff.roleCashier,Cajero
+ItemCount,"项数 {0} 项","{0} lines",{0}x1,0,,"{0} líneas"
+DishSubtotal,菜品小计,"Dish subtotal",,0,cashier.pay.subtotal,"Subtotal de artículos"
+Promotion,优惠活动,Promotion,,0,cashier.modules.promo,Promociones
+MemberDiscount,会员折扣,"Member discount",,0,cashier.pay.memberDiscount,"Descuento de miembro"
+MemberSuffix,({0}会员)," ({0} member)",{0}x1,0,," ({0} socio)"
+Coupon,优惠券,Coupon,,0,boss.promoEdit.typeCoupon,Cupón
+ServiceFee,服务费,"Service charge",,0,cashier.pay.serviceFee,"Cargo por servicio"
+Fixed,(固定),(fixed),,0,,(fijo)
+PerPerson,(¥{0}/人),(¥{0}/guest),{0}x1,0,,(¥{0}/persona)
+TaxIncluded,其中税额（价内）,"Included tax",,0,cashier.pay.taxIncluded,"Impuesto incluido"
+AmountDue,应收金额,"Amount due",,0,waiter.checkout.payable,"Importe a cobrar"
+PaymentDetails,收款明细,"Payment details",,0,,"Detalle de cobros"
+NotPaid,（尚未收款）,"(Not paid)",,0,,"(No pagado)"
+PaymentFallback,收款,Payment,,0,waiter.settle.paymentReceived,Pago
+Change,找零,Change,,0,waiter.paySuccess.change,Cambio
+ReceivedTotal,实收合计,"Total received",,0,cashier.report.receiptTotal,"Total recibido"
+BalanceUsed,其中会员余额抵扣,"Member balance applied",,0,,"Saldo de miembro aplicado"
+RemainDue,尚未收齐，还差,"Remaining amount due",,0,,"Importe pendiente"
+PaymentMethod,支付方式,"Payment method",,0,cashier.orders.payment,"Forma de pago"
+Member,会员,Member,,0,cashier.pay.member,Miembro
+SettledFooter,本单已结清,"This order is settled",,0,,"Este pedido está pagado"
+UnsettledFooter,本单未结清,"This order is not settled",,0,,"Este pedido no está pagado"
+GuestFooter,"本单为点餐单 · 请核对菜品","Customer order receipt · Please verify your items",,0,,"Recibo de pedido del cliente · Verifica los artículos"
+ThankYou,谢谢光临，欢迎再来！,"Thank you. Please visit again!",,0,,"Gracias por su visita. ¡Vuelva pronto!"
+KeepReceipt,"* 请保留此单核对账目 *","* Please keep this receipt for verification *",,0,,"* Conserve este recibo para comprobar las cuentas *"
+ShiftTitle,交班单,"Shift Report",,0,,"Parte de turno"
+StatsDate,"统计日期 {0}","Report date {0}",{0}x1,0,,"Fecha del informe {0}"
+PaymentSummary,收款汇总,"Payment summary",,0,cashier.shift.paymentSummary,"Resumen de cobros"
+ScanPay,扫码支付（微信/支付宝）,"Scan payment (WeChat/Alipay)",,0,,"Pago por QR (WeChat/Alipay)"
+Cash,现金,Cash,,0,cashier.shift.cash,Efectivo
+BankCard,银行卡,"Bank card",,0,cashier.shift.bankCard,"Tarjeta bancaria"
+MemberBalance,会员余额,"Member balance",,0,cashier.shift.memberBalance,"Saldo de miembro"
+GroupCoupon,团购券核销,"Group voucher",,0,cashier.shift.voucher,"Cupón de grupo"
+Refund,退款,Refund,,0,boss.shifts.payRefund,Reembolso
+DiscountTotal,优惠合计（活动+会员+券）,"Total discounts (promotion + member + coupon)",,0,,"Descuentos totales (promoción + socio + cupón)"
+ShiftReceived,本班次实收合计,"Shift receipts",,0,cashier.shift.shiftTotal,"Cobros del turno"
+DoneCount,"已完成 {0} 单","{0} completed",{0}x1,0,,"{0} completados"
+PendingCount,"挂单未结 {0} 单","{0} unsettled",{0}x1,0,,"{0} pendientes de cobro"
+RefundCount,"退款 {0} 单","{0} refunded",{0}x1,0,,"{0} reembolsados"
+CashCount,现金清点,"Cash count",,0,cashier.shift.cashCount,"Recuento de efectivo"
+OpeningCash,备用金（开班）,"Opening float",,0,cashier.shift.openingCash,"Fondo inicial"
+CashIncome,现金收入,"Cash received",,0,cashier.shift.cashIncome,"Efectivo recibido"
+CashExpense,现金支出,"Cash paid out",,0,boss.shifts.cashExpense,"Salidas de efectivo"
+ExpectedCash,应有现金,"Expected cash",,0,cashier.shift.expectedCash,"Efectivo esperado"
+ActualCash,实点现金,"Counted cash",,0,cashier.shift.actualCash,"Efectivo contado"
+Variance,差额,Variance,,0,cashier.shift.difference,Diferencia
+OrderDetailsCount,"订单明细（{0} 笔）","Order details ({0})",{0}x1,0,,"Detalle del pedido ({0})"
+NoPayments,（本班次暂无收款）,"(No payments in this shift)",,0,,"(Sin cobros en este turno)"
+DetailsOmitted,（明细较多，其余略）,"(More details omitted)",,0,,"(Más detalles omitidos)"
+SettledShort,已结,Settled,,0,boss.shifts.settled,Liquidado
+UnsettledShort,未结,Unsettled,,0,boss.shifts.unsettled,"Sin liquidar"
+UnsettledSuffix,(未结清),(Unsettled),,0,,"(Sin pagar)"
+SoldSummary,"菜品销量汇总（{0} 项）","Dish sales ({0})",{0}x1,0,,"Ventas por plato ({0})"
+SoldOmitted,（菜品较多，其余略）,"(More dishes omitted)",,0,,"(Más platos omitidos)"
+SignatureFooter,交接双方签字确认后归档,"File after both parties sign",,0,,"Archivar tras la firma de ambas partes"
+PrinterUnavailable,打印机不可用：{0},"Printer unavailable: {0}",{0}x1,0,,"Impresora no disponible: {0}"
+NoReceiptPrinter,未检测到小票打印机，请先安装小票机驱动并添加到系统打印机,"No receipt printer detected. Install the printer driver and add it to Windows printers.",,0,,"No se ha detectado ninguna impresora de recibos. Instala el controlador y añádela a las impresoras de Windows."
+NoPrinterSpecified,未指定打印机,"No printer specified",,0,,"No se ha especificado ninguna impresora"
+ColumnName,品名,Item,,0,,Artículo
+ColumnQty,数量,Qty,,0,cashier.storage.quantity,Cantidad
+ColumnUnitPrice,单价,Price,,0,,Precio
+ColumnAmount,金额,Amount,,0,cashier.orders.amount,Importe
+AddonLabel,加料：{0},"Add-ons: {0}",{0}x1,0,,"Extras: {0}"
+TasteLabel,做法：{0},"Preparation: {0}",{0}x1,0,,"Preparación: {0}"
+ReasonLabel,原因,Reason,,0,,Motivo
+RefundTimeLabel,退菜时间,"Refund time",,0,,"Hora de devolución"
+CancelTimeLabel,撤单时间,"Cancellation time",,0,,"Hora de cancelación"
+FrontDeskLabel,前台,"Front desk",,0,,Mostrador

@@ -31,8 +31,8 @@ namespace app\print;
  */
 final class PrintPlanner
 {
-    /** P0 Planner 支持的事件类型（M2 写入侧目前只产生这两类） */
-    public const SUPPORTED_TYPES = ['make', 'rush'];
+    /** Planner 支持的事件类型（退菜单/撤菜单与制作单共用档口路由） */
+    public const SUPPORTED_TYPES = ['make', 'rush', 'refund', 'cancel', 'guest'];
 
     /** P1 规则列存在性缓存（feed_lines / bound_machine_code 属 tbl_printers P1 迁移） */
     private static array $colCache = [];
@@ -77,6 +77,11 @@ final class PrintPlanner
         }
         if (!$lines) {
             return $this->finish($pdo, $eventRow, $now, [], [], 'no_lines');
+        }
+
+        // 客单是前台票：明确解析本店默认「小票机」，绝不走档口/后厨网口兜底。
+        if ($eventType === 'guest') {
+            return $this->planGuest($pdo, $eventRow, $now, $shopCode, $payload, $lines);
         }
 
         // ---- 解析上下文（批量查询，禁止 N+1）----
@@ -201,11 +206,37 @@ final class PrintPlanner
             }
         }
 
+        // 退菜单/撤菜单是「前后台双路由」：后厨档口按分类出票，同时给前台小票机一份。
+        // 前台解析失败只记录 skipped，不阻断后厨出票。
+        if (in_array($eventType, ['refund', 'cancel'], true)) {
+            $front = $this->frontPrinterDestination($pdo, $shopCode);
+            if (isset($front['error'])) {
+                $skipRows['front:' . $front['error']] = [
+                    'target_key' => 'front:' . $front['error'],
+                    'skip_reason' => $front['error'],
+                ];
+            } else {
+                $targets['front:' . $front['printer_id']] = [
+                    'target_key' => 'front:' . $front['printer_id'],
+                    'printer_id' => (int)$front['printer_id'],
+                    'route' => $front['route'],
+                    'copies' => 1,
+                    'ip' => (string)$front['ip'],
+                    'port' => (int)$front['port'],
+                    'local_name' => (string)$front['local_name'],
+                    'target_agent_id' => (string)$front['target_agent_id'],
+                    'stall_name' => '前台',
+                    'lines' => $lines,
+                ];
+            }
+        }
+
         // ---- 生成票面数据骨架（R-3.5：一律走 ReceiptJsonBuilder）----
         $order = ['OrderNo' => $bizNo, 'TableNo' => $tableNo, 'pickupNo' => ''];
         $eventLike = [
             'eventType' => $eventType, 'occurredAt' => (string)($payload['occurredAt'] ?? $now),
             'operatorName' => (string)($payload['operatorName'] ?? ''),
+            'reason' => (string)($payload['reason'] ?? ''),
         ];
         $plannedRows = [];
         $feedCol = self::columnExists($pdo, 'tbl_printers', 'feed_lines');
@@ -234,12 +265,131 @@ final class PrintPlanner
                         'paperWidth' => 80, 'feedLines' => $feed,
                     ])),
                     'payload_format' => 'escpos_raw', 'payload_version' => 1,
+                    // 网口任务必须落实际目标地址；skeleton 里字段名是 ip/port，
+                    // tbl_print_tasks 落库读的是 target_ip/target_port，缺这一步会生成空目标任务。
+                    'target_ip' => (string)($t['ip'] ?? ''),
+                    'target_port' => (int)($t['port'] ?? 0),
                     'target_agent_id' => '',
                 ];
             }
         }
 
         return $this->finish($pdo, $eventRow, $now, $plannedRows, $skipRows, '');
+    }
+
+    /**
+     * 客单规划：只投本店默认小票机（前台），不参与档口矩阵、不使用后厨兜底。
+     */
+    private function planGuest(\PDO $pdo, array $eventRow, string $now, string $shopCode,
+                               array $payload, array $lines): array
+    {
+        $front = $this->frontPrinterDestination($pdo, $shopCode);
+        if (isset($front['error'])) {
+            error_log('PRINT_FRONT_AGENT_MISSING shop=' . $shopCode . ' reason=' . $front['error']);
+            return $this->finish($pdo, $eventRow, $now, [],
+                [['target_key' => 'front:' . $front['error'], 'skip_reason' => $front['error']]],
+                $front['error']);
+        }
+
+        $order = [
+            'OrderNo' => (string)($payload['bizRef']['bizNo'] ?? ''),
+            'TableNo' => (string)($payload['bizRef']['tableNo'] ?? ''),
+            'pickupNo' => '',
+        ];
+        $receipt = ReceiptJsonBuilder::build([
+            'eventType' => 'guest',
+            'occurredAt' => (string)($payload['occurredAt'] ?? $now),
+            'operatorName' => (string)($payload['operatorName'] ?? ''),
+            'reason' => (string)($payload['reason'] ?? ''),
+            'subtitle' => '前台',
+        ], $order, $lines);
+
+        if ($front['route'] === 'local') {
+            $row = [
+                'target_key' => 'printer:' . $front['printer_id'],
+                'printer_id' => (int)$front['printer_id'],
+                'route' => 'local',
+                'copies' => 1,
+                'ip' => '', 'port' => 0,
+                'target_ip' => '', 'target_port' => 0,
+                'local_name' => (string)$front['local_name'],
+                'target_agent_id' => (string)$front['target_agent_id'],
+                'stall_name' => '前台',
+                'payload' => json_encode($receipt, JSON_UNESCAPED_UNICODE),
+                'payload_format' => 'receipt_json',
+                'payload_version' => 1,
+                'feed_lines' => 3,
+            ];
+        } else {
+            $feed = 3;
+            if (self::columnExists($pdo, 'tbl_printers', 'feed_lines')) {
+                $fl = $pdo->prepare('SELECT feed_lines FROM tbl_printers WHERE id = ?');
+                $fl->execute([(int)$front['printer_id']]);
+                $feed = max(0, min(10, (int)($fl->fetchColumn() ?: 3)));
+            }
+            $row = [
+                'target_key' => 'printer:' . $front['printer_id'],
+                'printer_id' => (int)$front['printer_id'],
+                'route' => 'net',
+                'copies' => 1,
+                'ip' => (string)$front['ip'], 'port' => (int)$front['port'],
+                'target_ip' => (string)$front['ip'], 'target_port' => (int)$front['port'],
+                'local_name' => '',
+                'target_agent_id' => '',
+                'stall_name' => '前台',
+                'payload' => base64_encode(EscPosRenderer::render($receipt, [
+                    'paperWidth' => 80, 'feedLines' => $feed,
+                ])),
+                'payload_format' => 'escpos_raw',
+                'payload_version' => 1,
+                'feed_lines' => $feed,
+            ];
+        }
+        return $this->finish($pdo, $eventRow, $now, [$row], [], '');
+    }
+
+    /**
+     * 前台小票机：启用且默认的 type=小票机。
+     * USB/蓝牙必须有本机名 + 10 分钟内的心跳（收银代理在线），否则明确 no_front_agent；
+     * 任何情况下都不回退到后厨网口机。
+     */
+    private function frontPrinterDestination(\PDO $pdo, string $shopCode): array
+    {
+        $hasBind = self::columnExists($pdo, 'tbl_printers', 'bound_machine_code');
+        $st = $pdo->prepare(
+            "SELECT id, name, connection, address, local_name"
+            . ($hasBind ? ", bound_machine_code" : "") . " FROM tbl_printers
+              WHERE shop_code = ? AND enabled = 1 AND type = '小票机'
+              ORDER BY is_default DESC, id ASC LIMIT 1");
+        $st->execute([$shopCode]);
+        $p = $st->fetch(\PDO::FETCH_ASSOC);
+        if (!$p) return ['error' => 'no_front_printer'];
+
+        $conn = (string)$p['connection'];
+        $localName = trim((string)$p['local_name']);
+        if ($conn === '网口') {
+            $net = $this->parseNetAddress((string)$p['address']);
+            if ($net === null) return ['error' => 'no_front_address'];
+            return ['route' => 'net', 'printer_id' => (int)$p['id'],
+                'ip' => $net[0], 'port' => $net[1], 'local_name' => '', 'target_agent_id' => ''];
+        }
+
+        if ($localName === '') return ['error' => 'no_front_local_name'];
+        // 显式绑定优先：USB 小票机绑定哪台收银机，就把 local 任务投给哪台。
+        // 兼容旧配置：未绑定时才用 10 分钟内心跳的代理。
+        $bound = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($p['bound_machine_code'] ?? '')));
+        if ($bound !== '') {
+            return ['route' => 'local', 'printer_id' => (int)$p['id'], 'ip' => '', 'port' => 0,
+                'local_name' => $localName, 'target_agent_id' => $bound];
+        }
+        $hb = $pdo->prepare(
+            'SELECT machine_code FROM tbl_print_agent_heartbeat
+              WHERE shop_code = ? AND last_beat_at >= ? ORDER BY last_beat_at DESC LIMIT 1');
+        $hb->execute([$shopCode, date('Y-m-d H:i:s', time() - 600)]);
+        $agent = (string)($hb->fetchColumn() ?: '');
+        if ($agent === '') return ['error' => 'no_front_agent'];
+        return ['route' => 'local', 'printer_id' => (int)$p['id'], 'ip' => '', 'port' => 0,
+            'local_name' => $localName, 'target_agent_id' => $agent];
     }
 
     // ============================================================

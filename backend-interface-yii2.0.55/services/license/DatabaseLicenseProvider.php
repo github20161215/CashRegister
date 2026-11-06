@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace app\services\license;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use PDO;
 
 final class DatabaseLicenseProvider implements LicenseProviderInterface
@@ -15,7 +17,10 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
         private readonly LicensePayloadValidator $payloadValidator,
         private readonly DeviceSeatService $seats,
         private readonly ?LicenseRentalService $rentals = null,
-        private readonly ?LicenseRevocationService $revocations = null
+        private readonly ?LicenseRevocationService $revocations = null,
+        private readonly ?LicenseClock $clock = null,
+        private readonly array $currentFingerprintComponents = [],
+        private readonly ?DeviceFingerprintVerifier $fingerprints = null
     ) {
     }
 
@@ -23,6 +28,19 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
     {
         $licenses = $this->loadLicenses($scope);
         $hadLicenses = $licenses !== [];
+        // An inactive newest license is an explicit off state. Do not fall
+        // back to an older active row: that would silently resurrect a license
+        // the operator disabled. The snapshot becomes not_activated.
+        if ($licenses !== [] && (string)($licenses[0]['status'] ?? '') === 'inactive') {
+            $licenses = [];
+            $hadLicenses = false;
+        }
+        $issuedAtFloor = $this->latestIssuedAt($licenses);
+        $clockSnapshot = $this->clock?->observe($issuedAtFloor);
+        $nowTs = $clockSnapshot !== null
+            ? (int)strtotime((string)$clockSnapshot['effectiveNow'])
+            : time();
+
         if ($this->revocations !== null) {
             $licenses = array_values(array_filter($licenses, function (array $license) use ($scope): bool {
                 return !$this->revocations->isRevoked($scope, (string)$license['license_no']);
@@ -36,13 +54,41 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
             && $this->revocations->isRevoked($scope, (string)$rental['licenseNo'])) {
             $rental = null;
         }
+
+        $fingerprintMismatch = false;
+        if ($licenses !== [] && $rental === null
+            && $scope->deploymentMode === 'offline'
+            && $this->fingerprints !== null
+            && $this->currentFingerprintComponents !== []) {
+            $matched = [];
+            foreach ($licenses as $license) {
+                $payload = json_decode((string)$license['payload_json'], true);
+                $fingerprint = is_array($payload) ? ($payload['hardwareFingerprint'] ?? null) : null;
+                if (!is_array($fingerprint)
+                    || !$this->fingerprints->verify($this->currentFingerprintComponents, $fingerprint)) {
+                    continue;
+                }
+                $matched[] = $license;
+            }
+            if ($matched === []) {
+                $fingerprintMismatch = true;
+            } else {
+                $licenses = $matched;
+            }
+        }
+
         if ($licenses === [] && $rental === null) {
             return [
                 'scope' => $scope->key(),
-                'status' => $hadLicenses ? 'revoked' : 'not_activated',
+                'status' => $fingerprintMismatch
+                    ? 'fingerprint_mismatch'
+                    : ($hadLicenses ? 'revoked' : 'not_activated'),
                 'license' => null,
                 'entitlements' => [],
                 'catalogVersion' => $this->catalog->version(),
+                'clock' => $clockSnapshot,
+                'fingerprintMatched' => !$fingerprintMismatch,
+                'effectiveNow' => $clockSnapshot['effectiveNow'] ?? gmdate('Y-m-d\TH:i:s\Z'),
             ];
         }
 
@@ -52,7 +98,7 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
             foreach ($this->loadEntitlements((int)$license['id']) as $entitlement) {
                 $entitlement['code'] = (string)$entitlement['entitlement_code'];
                 $entitlement['quantity'] = (int)$entitlement['quantity'];
-                $entitlement['status'] = $this->effectiveStatus($license, $entitlement);
+                $entitlement['status'] = $this->effectiveStatus($license, $entitlement, $nowTs);
                 $entitlement['validUntil'] = $entitlement['valid_until'] ?: $license['valid_until'];
                 $entitlement['sourceSequence'] = (int)$license['sequence'];
                 $rows[] = $entitlement;
@@ -67,9 +113,36 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
             }
         }
 
+        $baseStatus = null;
+        foreach (['base.lifetime', 'base.trial'] as $baseCode) {
+            if (isset($entitlements[$baseCode])) {
+                $baseStatus = (string)$entitlements[$baseCode]['status'];
+                break;
+            }
+        }
+
+        $status = 'active';
+        if ($fingerprintMismatch) {
+            $status = 'fingerprint_mismatch';
+        } elseif ($baseStatus === 'inactive') {
+            // An explicitly inactive base entitlement is not "active with a
+            // missing feature"; it means the license is not activated.
+            $status = 'not_activated';
+        } elseif ($latest !== null && (string)$latest['status'] === 'suspended') {
+            $status = 'suspended';
+        } elseif ($clockSnapshot !== null && ($clockSnapshot['anomaly'] ?? false) === true) {
+            $status = 'clock_anomaly';
+        } elseif (in_array($baseStatus, ['expired', 'revoked', 'suspended'], true)) {
+            $status = (string)$baseStatus;
+        } elseif ($baseStatus === 'grace') {
+            $status = 'grace';
+        } elseif ($rental !== null) {
+            $status = (string)$rental['status'];
+        }
+
         return [
             'scope' => $scope->key(),
-            'status' => $rental !== null ? (string)$rental['status'] : (string)$latest['status'],
+            'status' => $status,
             'license' => $latest !== null ? [
                 'id' => (int)$latest['id'],
                 'licenseNo' => (string)$latest['license_no'],
@@ -91,6 +164,9 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
             'catalogVersion' => $this->catalog->version(),
             'licenseIds' => $ids,
             'rental' => $rental,
+            'clock' => $clockSnapshot,
+            'fingerprintMatched' => !$fingerprintMismatch,
+            'effectiveNow' => $clockSnapshot['effectiveNow'] ?? gmdate('Y-m-d\TH:i:s\Z'),
         ];
     }
 
@@ -107,10 +183,49 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
     public function checkFeature(LicenseScope $scope, string $featureCode): void
     {
         $snapshot = $this->getSnapshot($scope);
+        $status = (string)($snapshot['status'] ?? 'not_activated');
+        if ($status === 'not_activated') {
+            throw new LicenseFailure('E_LICENSE_NOT_ACTIVATED', 'License is not activated', ['status' => $status]);
+        }
+        if ($status === 'revoked') {
+            throw new LicenseFailure('E_LICENSE_REVOKED', 'License is revoked', ['status' => $status]);
+        }
+        if ($status === 'suspended') {
+            throw new LicenseFailure('E_LICENSE_SUSPENDED', 'License is suspended', ['status' => $status]);
+        }
+        if ($status === 'fingerprint_mismatch') {
+            throw new LicenseFailure('E_LICENSE_FINGERPRINT_MISMATCH', 'Hardware fingerprint does not match', ['status' => $status]);
+        }
+        if ($status === 'clock_anomaly') {
+            throw new LicenseFailure('E_LICENSE_CLOCK_ANOMALY', 'License clock anomaly', ['status' => $status]);
+        }
+        if ($status === 'expired') {
+            throw new LicenseFailure('E_LICENSE_EXPIRED', 'License has expired', ['status' => $status]);
+        }
         if (!$this->catalog->check($featureCode, $snapshot['entitlements'])) {
+            foreach ($this->catalog->directRequirements($featureCode) as $code) {
+                $row = $snapshot['entitlements'][$code] ?? null;
+                if (is_array($row) && (string)$row['status'] === 'inactive') {
+                    throw new LicenseFailure('E_LICENSE_NOT_ACTIVATED', 'License entitlement is inactive', [
+                        'feature' => $featureCode,
+                        'entitlement' => $code,
+                        'status' => 'inactive',
+                    ]);
+                }
+                if (is_array($row) && in_array((string)$row['status'], ['expired', 'revoked', 'suspended'], true)) {
+                    $error = 'E_LICENSE_EXPIRED';
+                    if ((string)$row['status'] === 'revoked') $error = 'E_LICENSE_REVOKED';
+                    if ((string)$row['status'] === 'suspended') $error = 'E_LICENSE_SUSPENDED';
+                    throw new LicenseFailure($error, 'License entitlement is not active', [
+                        'feature' => $featureCode,
+                        'entitlement' => $code,
+                        'status' => (string)$row['status'],
+                    ]);
+                }
+            }
             throw new LicenseFailure('E_LICENSE_FEATURE_DENIED', 'License does not permit feature', [
                 'feature' => $featureCode,
-                'status' => $snapshot['status'],
+                'status' => $status,
             ]);
         }
     }
@@ -176,7 +291,7 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
         return $st->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    private function effectiveStatus(array $license, array $entitlement): string
+    private function effectiveStatus(array $license, array $entitlement, int $nowTs): string
     {
         if (in_array($license['status'], ['revoked', 'suspended'], true)) {
             return (string)$license['status'];
@@ -185,13 +300,47 @@ final class DatabaseLicenseProvider implements LicenseProviderInterface
             return (string)$entitlement['status'];
         }
         $until = $entitlement['valid_until'] ?: $license['valid_until'];
-        if (is_string($until) && $until !== '' && strtotime($until) < time()) {
+        $untilTs = $this->utcTimestamp($until);
+        if ($untilTs !== null && $untilTs < $nowTs) {
             $graceDays = max(0, (int)($license['grace_days'] ?? 0));
-            if ($graceDays > 0 && time() <= strtotime($until) + $graceDays * 86400) {
+            if ($graceDays > 0 && $nowTs <= $untilTs + $graceDays * 86400) {
                 return 'grace';
             }
             return 'expired';
         }
         return (string)$entitlement['status'];
+    }
+
+    private function latestIssuedAt(array $licenses): ?DateTimeImmutable
+    {
+        $latest = null;
+        foreach ($licenses as $license) {
+            $payload = json_decode((string)$license['payload_json'], true);
+            $issuedAt = is_array($payload) ? ($payload['issuedAt'] ?? null) : null;
+            if (!is_string($issuedAt) || trim($issuedAt) === '') {
+                continue;
+            }
+            try {
+                $date = (new DateTimeImmutable($issuedAt))->setTimezone(new DateTimeZone('UTC'));
+            } catch (\Throwable) {
+                continue;
+            }
+            if ($latest === null || $date->getTimestamp() > $latest->getTimestamp()) {
+                $latest = $date;
+            }
+        }
+        return $latest;
+    }
+
+    private function utcTimestamp(mixed $value): ?int
+    {
+        if (!is_string($value) || trim($value) === '') {
+            return null;
+        }
+        try {
+            return (new DateTimeImmutable($value, new DateTimeZone('UTC')))->getTimestamp();
+        } catch (\Throwable) {
+            return null;
+        }
     }
 }

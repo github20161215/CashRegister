@@ -2329,7 +2329,9 @@
       "paymentMethod": "Método de pago",
       "dish": "Plato",
       "quantity": "Cantidad",
-      "salesAmount": "Importe de ventas"
+      "salesAmount": "Importe de ventas",
+      "salesCount": "N.º de ventas",
+      "refundCount": "N.º de reembolsos"
     },
     "logs": {
       "title": "Registro de actividad",
@@ -2597,7 +2599,11 @@
       "loginFailed": "Error al iniciar sesión: {message}",
       "defaultInvalidCredentials": "Cuenta o contraseña incorrectas",
       "weekdayFormat": "{weekday}, {month}/{day}",
-      "weekdays": "domingo,lunes,martes,miércoles,jueves,viernes,sábado"
+      "weekdays": "domingo,lunes,martes,miércoles,jueves,viernes,sábado",
+      "changePasswordRequired": "El primer inicio requiere cambiar la contraseña. Introduzca la contraseña actual:",
+      "changePasswordNew": "Introduzca una nueva contraseña (8-64 caracteres):",
+      "changePasswordSuccess": "Contraseña cambiada",
+      "changePasswordFailed": "Error al cambiar la contraseña"
     },
     "binding": {
       "title": "Vincular tienda",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "Cancelado por el cliente",
       "wrongItem": "Plato equivocado",
       "dishProblem": "Problema con el plato",
-      "other": "Otro"
+      "other": "Otro",
+      "tenderedTotal": "Entregado por el cliente",
+      "discountTotal": "Descuentos totales",
+      "actualIncome": "Ingresos reales",
+      "netIncome": "Ingresos netos",
+      "refundItems": "Artículos a reembolsar",
+      "noRefundableItems": "No hay artículos reembolsables",
+      "refundQtyRequired": "Introduce la cantidad del reembolso parcial",
+      "payIncome": "Registrado",
+      "manualRefund": "Reembolso en efectivo/manual",
+      "originUnavailable": "Reembolso por vía original (no conectado)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "Llamada de recogida",
@@ -4716,7 +4733,9 @@
       "csvPay": "4. Mix de pagos",
       "csvPayMethod": "Forma de pago",
       "csvCount": "Operaciones",
-      "csvFileName": "Informe_de_ventas_{from}_{to}"
+      "csvFileName": "Informe_de_ventas_{from}_{to}",
+      "refund": "Reembolso",
+      "refundFundMode": "Método de fondos de reembolso"
     },
     "settings": {
       "title": "Ajustes del sistema",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "Introduce la dirección Bluetooth",
       "saveFailed": "Error al guardar",
       "saved": "Guardado",
-      "loadFailed": "No se pudo cargar"
+      "loadFailed": "No se pudo cargar",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "Código de máquina de caja vinculado"
     },
     "staff": {
       "title": "Cuentas y permisos de empleados",

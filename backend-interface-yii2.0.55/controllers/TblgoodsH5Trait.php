@@ -198,16 +198,22 @@ trait TblgoodsH5Trait
 		// 明细
 		$items = [];
 		foreach ($db->createCommand(
-			'SELECT id, product_id, product_name, price, qty, spec, served_qty, return_qty
+			'SELECT id, product_id, product_name, price, qty, spec, item_note,
+			        served_qty, return_qty, refunded_qty
 			   FROM tbl_order_items WHERE order_id = :o AND shop_code = :c ORDER BY id ASC',
 			[':o' => $orderId, ':c' => $shopCode])->queryAll() as $it) {
+			$effQty = max(0, (int)$it['qty'] - (int)$it['return_qty'] - (int)$it['refunded_qty']);
 			$items[] = [
 				'itemId'    => (int)$it['id'],
 				'productId' => (int)$it['product_id'],
 				'name'      => (string)$it['product_name'],
 				'price'     => round((float)$it['price'], 2),
 				'qty'       => (int)$it['qty'],
+				'effQty'    => $effQty,
+				'returnQty' => (int)$it['return_qty'],
+				'refundedQty' => (int)$it['refunded_qty'],
 				'spec'      => (string)$it['spec'],
+				'itemNote'  => (string)($it['item_note'] ?? ''),
 				'servedQty' => (int)$it['served_qty'],
 				'isGift'    => round((float)$it['price'], 2) <= 0,
 			];
@@ -399,15 +405,37 @@ trait TblgoodsH5Trait
 	}
 
 
-	/** 点餐 H5 基址：优先门店配置 h5_order_url，缺省用当前接口地址 */
+	/**
+	 * 点餐 H5 基址：只使用门店配置的 LAN 地址。
+	 *
+	 * Never fall back to the request host: a cashier/manager opening the boss
+	 * UI on localhost would otherwise generate table QR labels pointing phones
+	 * at themselves. A missing or loopback h5_order_url is a hard failure.
+	 */
 	private function h5OrderBase($shop)
 	{
 		$base = trim((string)$this->shopSetting($shop, 'h5_order_url', ''));
 		if ($base === '') {
-			$base = (string)\Yii::$app->request->getHostInfo();
-			if ($base === '') {
-				$base = 'http://127.0.0.1:8081';
-			}
+			throw new \app\services\license\LicenseFailure(
+				'E_H5_ORDER_URL_NOT_CONFIGURED',
+				'h5_order_url is not configured'
+			);
+		}
+		$parts = parse_url($base);
+		if (!is_array($parts) || !in_array(strtolower((string)($parts['scheme'] ?? '')), ['http', 'https'], true)
+			|| empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+			throw new \app\services\license\LicenseFailure(
+				'E_H5_ORDER_URL_INVALID',
+				'h5_order_url is not a valid http(s) URL'
+			);
+		}
+		$host = rtrim(strtolower((string)$parts['host']), '.');
+		if (str_starts_with($host, '127.') || str_starts_with($host, '169.254.')
+			|| in_array($host, ['localhost', '::1', '[::1]', '::', '[::]', '0.0.0.0'], true)) {
+			throw new \app\services\license\LicenseFailure(
+				'E_H5_ORDER_URL_LOOPBACK',
+				'h5_order_url must be a LAN address, not loopback/link-local'
+			);
 		}
 		$base = rtrim($base, '/');
 		if (substr($base, -10) !== 'index.html') {

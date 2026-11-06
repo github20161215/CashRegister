@@ -2329,7 +2329,9 @@
       "paymentMethod": "Metodo di pagamento",
       "dish": "Piatto",
       "quantity": "Quantità",
-      "salesAmount": "Importo vendite"
+      "salesAmount": "Importo vendite",
+      "salesCount": "Numero vendite",
+      "refundCount": "Numero rimborsi"
     },
     "logs": {
       "title": "Registro attività",
@@ -2597,7 +2599,11 @@
       "loginFailed": "Accesso non riuscito: {message}",
       "defaultInvalidCredentials": "Account o password non validi",
       "weekdayFormat": "{weekday} {day}/{month}",
-      "weekdays": "Domenica,Lunedì,Martedì,Mercoledì,Giovedì,Venerdì,Sabato"
+      "weekdays": "Domenica,Lunedì,Martedì,Mercoledì,Giovedì,Venerdì,Sabato",
+      "changePasswordRequired": "Il primo accesso richiede il cambio password. Inserisci la password attuale:",
+      "changePasswordNew": "Inserisci una nuova password (8-64 caratteri):",
+      "changePasswordSuccess": "Password modificata",
+      "changePasswordFailed": "Modifica password non riuscita"
     },
     "binding": {
       "title": "Collega negozio",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "Annullato dal cliente",
       "wrongItem": "Piatto errato",
       "dishProblem": "Problema con il piatto",
-      "other": "Altro"
+      "other": "Altro",
+      "tenderedTotal": "Importo pagato dal cliente",
+      "discountTotal": "Sconti totali",
+      "actualIncome": "Ricavo effettivo",
+      "netIncome": "Ricavo netto",
+      "refundItems": "Articoli da rimborsare",
+      "noRefundableItems": "Nessun articolo rimborsabile",
+      "refundQtyRequired": "Inserisci la quantità del rimborso parziale",
+      "payIncome": "Registrato",
+      "manualRefund": "Rimborso contanti/manuale",
+      "originUnavailable": "Rimborso sul canale originale (non connesso)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "Chiamate ritiro",
@@ -4716,7 +4733,9 @@
       "csvPay": "4. Mix pagamenti",
       "csvPayMethod": "Metodo di pagamento",
       "csvCount": "Transazioni",
-      "csvFileName": "Report_vendite_{from}_{to}"
+      "csvFileName": "Report_vendite_{from}_{to}",
+      "refund": "Rimborso",
+      "refundFundMode": "Metodo di rimborso"
     },
     "settings": {
       "title": "Impostazioni di sistema",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "Inserisci l'indirizzo Bluetooth",
       "saveFailed": "Salvataggio non riuscito",
       "saved": "Salvato",
-      "loadFailed": "Caricamento non riuscito"
+      "loadFailed": "Caricamento non riuscito",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "Codice macchina cassa associato"
     },
     "staff": {
       "title": "Account dipendenti e permessi",

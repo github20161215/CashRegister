@@ -2329,7 +2329,9 @@
       "paymentMethod": "Paraan ng pagbabayad",
       "dish": "Pagkain",
       "quantity": "Dami",
-      "salesAmount": "Halaga ng benta"
+      "salesAmount": "Halaga ng benta",
+      "salesCount": "Bilang ng benta",
+      "refundCount": "Bilang ng refund"
     },
     "logs": {
       "title": "Log ng aktibidad",
@@ -2597,7 +2599,11 @@
       "loginFailed": "Nabigo ang pag-sign in: {message}",
       "defaultInvalidCredentials": "Mali ang account o password",
       "weekdayFormat": "{weekday}, {month}/{day}",
-      "weekdays": "Linggo,Lunes,Martes,Miyerkules,Huwebes,Biyernes,Sabado"
+      "weekdays": "Linggo,Lunes,Martes,Miyerkules,Huwebes,Biyernes,Sabado",
+      "changePasswordRequired": "Kailangang palitan ang password sa unang login. Ilagay ang kasalukuyang password:",
+      "changePasswordNew": "Ilagay ang bagong password (8-64 character):",
+      "changePasswordSuccess": "Nabago ang password",
+      "changePasswordFailed": "Nabigo ang pagpalit ng password"
     },
     "binding": {
       "title": "I-bind ang tindahan",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "Kinansela ng customer",
       "wrongItem": "Maling pagkain",
       "dishProblem": "Problema sa pagkain",
-      "other": "Iba pa"
+      "other": "Iba pa",
+      "tenderedTotal": "Bayad ng customer",
+      "discountTotal": "Kabuuang diskwento",
+      "actualIncome": "Aktwal na kita",
+      "netIncome": "Netong kita",
+      "refundItems": "Mga item na ire-refund",
+      "noRefundableItems": "Walang maire-refund na item",
+      "refundQtyRequired": "Ilagay ang dami ng partial refund",
+      "payIncome": "Naitala",
+      "manualRefund": "Cash/manwal na refund",
+      "originUnavailable": "Refund sa orihinal na ruta (hindi konektado)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "Tawag sa pagkuha",
@@ -4716,7 +4733,9 @@
       "csvPay": "4. Hati ng paraan ng pagbabayad",
       "csvPayMethod": "Paraan ng pagbabayad",
       "csvCount": "Mga transaksyon",
-      "csvFileName": "Sales_Report_{from}_{to}"
+      "csvFileName": "Sales_Report_{from}_{to}",
+      "refund": "Refund",
+      "refundFundMode": "Paraan ng pondo ng refund"
     },
     "settings": {
       "title": "Mga setting ng system",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "Ilagay ang Bluetooth device address",
       "saveFailed": "Nabigo ang pag-save",
       "saved": "Nai-save",
-      "loadFailed": "Hindi ma-load"
+      "loadFailed": "Hindi ma-load",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "Bound na machine code ng cashier"
     },
     "staff": {
       "title": "Mga account at pahintulot ng employee",

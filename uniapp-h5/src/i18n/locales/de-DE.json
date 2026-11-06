@@ -2329,7 +2329,9 @@
       "paymentMethod": "Zahlungsart",
       "dish": "Gericht",
       "quantity": "Menge",
-      "salesAmount": "Verkaufsbetrag"
+      "salesAmount": "Verkaufsbetrag",
+      "salesCount": "Verkaufsanzahl",
+      "refundCount": "Rückerstattungsanzahl"
     },
     "logs": {
       "title": "Aktivitätsprotokoll",
@@ -2597,7 +2599,11 @@
       "loginFailed": "Anmeldung fehlgeschlagen: {message}",
       "defaultInvalidCredentials": "Ungültiges Konto oder Passwort",
       "weekdayFormat": "{weekday}, {day}.{month}.",
-      "weekdays": "Sonntag,Montag,Dienstag,Mittwoch,Donnerstag,Freitag,Samstag"
+      "weekdays": "Sonntag,Montag,Dienstag,Mittwoch,Donnerstag,Freitag,Samstag",
+      "changePasswordRequired": "Bei der ersten Anmeldung muss das Passwort geändert werden. Aktuelles Passwort eingeben:",
+      "changePasswordNew": "Neues Passwort (8–64 Zeichen) eingeben:",
+      "changePasswordSuccess": "Passwort geändert",
+      "changePasswordFailed": "Passwortänderung fehlgeschlagen"
     },
     "binding": {
       "title": "Shop binden",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "Kunde storniert",
       "wrongItem": "Falsches Gericht",
       "dishProblem": "Problem mit dem Gericht",
-      "other": "Sonstiges"
+      "other": "Sonstiges",
+      "tenderedTotal": "Kundenbetrag",
+      "discountTotal": "Gesamtrabatte",
+      "actualIncome": "Tatsächliche Einnahmen",
+      "netIncome": "Nettoeinnahmen",
+      "refundItems": "Rückerstattungspositionen",
+      "noRefundableItems": "Keine erstattbaren Positionen",
+      "refundQtyRequired": "Menge für Teilerstattung eingeben",
+      "payIncome": "Verbucht",
+      "manualRefund": "Bar-/manuelle Rückerstattung",
+      "originUnavailable": "Rückerstattung über Originalweg (nicht verbunden)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "Abholaufrufe",
@@ -4716,7 +4733,9 @@
       "csvPay": "4. Zahlungsmix",
       "csvPayMethod": "Zahlungsart",
       "csvCount": "Transaktionen",
-      "csvFileName": "Verkaufsbericht_{from}_{to}"
+      "csvFileName": "Verkaufsbericht_{from}_{to}",
+      "refund": "Rückerstattung",
+      "refundFundMode": "Rückerstattungsart"
     },
     "settings": {
       "title": "Systemeinstellungen",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "Bluetooth-Adresse eingeben",
       "saveFailed": "Speichern fehlgeschlagen",
       "saved": "Gespeichert",
-      "loadFailed": "Laden fehlgeschlagen"
+      "loadFailed": "Laden fehlgeschlagen",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "Gebundener Kassen-Maschinencode"
     },
     "staff": {
       "title": "Mitarbeiterkonten und Berechtigungen",

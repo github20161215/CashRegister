@@ -31,6 +31,24 @@
         <view class="btn-orange" style="width: 160px; margin: 18px auto 0; height: 44px;" @click="goMenu">{{ $t('customer.goOrder') }}</view>
       </view>
 
+      <!-- 已下单菜品（只读）：旧菜已在订单里，禁止放进本次购物车 -->
+      <view class="card mt" v-if="st.orderedItems.length" style="padding:12px 16px;">
+        <view class="between" style="margin-bottom:6px;">
+          <text style="font-size:13px;font-weight:600;color:#0F172A;">{{ $t('customer.itemList', { count: st.orderedItems.length }) }}</text>
+          <text class="dim">{{ st.orderedItems.length }}</text>
+        </view>
+        <view v-for="it in st.orderedItems" :key="it.id" style="padding:7px 0;border-top:1px solid #F6F7FA;">
+          <view class="between">
+            <text style="font-size:13px;color:#0F172A;">{{ it.name }}</text>
+            <text style="font-size:13px;color:#EA580C;font-weight:600;">×{{ it.effQty }}</text>
+          </view>
+          <view v-if="it.spec || it.itemNote" class="dim" style="margin-top:2px;">{{ [it.spec, it.itemNote].filter(Boolean).join(' · ') }}</view>
+          <view v-if="it.returnQty > 0 || it.refundedQty > 0" style="font-size:11px;color:#DC2626;margin-top:2px;">
+            {{ $t('kds.work.returnedQty', { count: it.returnQty + it.refundedQty }) }}
+          </view>
+        </view>
+      </view>
+
       <view class="card mt" v-if="st.cart.length">
         <view class="kv"><text class="k">{{ $t('customer.subtotal') }}</text><text class="v">¥{{ st.subtotal.toFixed(2) }}</text></view>
         <view class="kv" v-if="promo.discount > 0">
@@ -77,6 +95,10 @@ export default {
   },
   onLoad() {
     this.refreshPromo()
+    if (this.st.orderId) this.st.loadOrderedItems()
+  },
+  onShow() {
+    if (this.st.orderId) this.st.loadOrderedItems()
   },
   methods: {
     changeQty(i, d) {

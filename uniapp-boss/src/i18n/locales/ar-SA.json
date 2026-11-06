@@ -2329,7 +2329,9 @@
       "paymentMethod": "طريقة الدفع",
       "dish": "الطبق",
       "quantity": "الكمية",
-      "salesAmount": "مبلغ المبيعات"
+      "salesAmount": "مبلغ المبيعات",
+      "salesCount": "عدد المبيعات",
+      "refundCount": "عدد عمليات الاسترداد"
     },
     "logs": {
       "title": "سجل النشاط",
@@ -2597,7 +2599,11 @@
       "loginFailed": "فشل تسجيل الدخول: {message}",
       "defaultInvalidCredentials": "الحساب أو كلمة المرور غير صحيحة",
       "weekdayFormat": "{weekday} {day}/{month}",
-      "weekdays": "الأحد,الاثنين,الثلاثاء,الأربعاء,الخميس,الجمعة,السبت"
+      "weekdays": "الأحد,الاثنين,الثلاثاء,الأربعاء,الخميس,الجمعة,السبت",
+      "changePasswordRequired": "يجب تغيير كلمة المرور عند أول تسجيل دخول. أدخل كلمة المرور الحالية:",
+      "changePasswordNew": "أدخل كلمة مرور جديدة (8-64 حرفًا):",
+      "changePasswordSuccess": "تم تغيير كلمة المرور",
+      "changePasswordFailed": "فشل تغيير كلمة المرور"
     },
     "binding": {
       "title": "ربط المتجر",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "ألغى العميل",
       "wrongItem": "طبق خاطئ",
       "dishProblem": "مشكلة في الطبق",
-      "other": "أخرى"
+      "other": "أخرى",
+      "tenderedTotal": "إجمالي دفع العميل",
+      "discountTotal": "إجمالي الخصومات",
+      "actualIncome": "الإيرادات الفعلية",
+      "netIncome": "صافي الإيرادات",
+      "refundItems": "أصناف الاسترداد",
+      "noRefundableItems": "لا توجد أصناف قابلة للاسترداد",
+      "refundQtyRequired": "أدخل كمية الاسترداد الجزئي",
+      "payIncome": "تم الترحيل",
+      "manualRefund": "استرداد نقدي/يدوي",
+      "originUnavailable": "استرداد عبر المسار الأصلي (غير متصل)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "نداء استلام الطلب",
@@ -4716,7 +4733,9 @@
       "csvPay": "4. مزيج المدفوعات",
       "csvPayMethod": "طريقة الدفع",
       "csvCount": "المعاملات",
-      "csvFileName": "تقرير_المبيعات_{from}_{to}"
+      "csvFileName": "تقرير_المبيعات_{from}_{to}",
+      "refund": "استرداد",
+      "refundFundMode": "طريقة أموال الاسترداد"
     },
     "settings": {
       "title": "إعدادات النظام",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "أدخل عنوان بلوتوث الجهاز",
       "saveFailed": "فشل الحفظ",
       "saved": "تم الحفظ",
-      "loadFailed": "تعذر التحميل"
+      "loadFailed": "تعذر التحميل",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "رمز جهاز الصندوق المرتبط"
     },
     "staff": {
       "title": "حسابات الموظفين والصلاحيات",

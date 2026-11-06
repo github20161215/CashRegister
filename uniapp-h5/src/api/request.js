@@ -72,12 +72,23 @@ function request(options) {
       header,
       timeout: TIMEOUT,
       success: (res) => {
-        if (res.statusCode >= 200 && res.statusCode < 400) {
-          resolve(res.data)
-        } else {
-          uni.showToast({ title: translate('network.requestFailedStatus', { status: res.statusCode }), icon: 'none' })
-          reject(res)
+        const body = res.data
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          resolve(body)
+          return
         }
+        // 401/403 是业务拒绝（登录失效、强制改密、许可证门禁、导出角色），
+        // 必须展示后端 errorCode/message，不能当作网络故障。
+        if (res.statusCode === 401 || res.statusCode === 403) {
+          const msg = (body && (body.message || body.errorCode))
+            ? String(body.message || body.errorCode)
+            : translate('network.sessionExpiredRelogin')
+          uni.showToast({ title: msg, icon: 'none' })
+          reject({ statusCode: res.statusCode, body })
+          return
+        }
+        uni.showToast({ title: translate('network.requestFailedStatus', { status: res.statusCode }), icon: 'none' })
+        reject(res)
       },
       fail: (err) => {
         const msg = (err.errMsg || '').indexOf('timeout') > -1

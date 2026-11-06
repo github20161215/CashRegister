@@ -262,6 +262,7 @@ export default {
         // 规格 / 加料 / SKU 只上送 ID，金额一律由服务端重算（前端价不采信）
         const items = this.st.cart.map(i => ({
           productId: i.productId, qty: i.qty, spec: i.spec || '',
+          remark: i.remark || '',
           specItemIds: i.specItemIds || [],
           addonItemIds: i.addonItemIds || [],
           skuId: i.skuId || 0
@@ -346,6 +347,7 @@ export default {
           paid: !!(payResult && payResult.success)
         }
         this.st.clearCart()
+        await this.st.loadOrderedItems()
         this.st.refreshTable()
         uni.redirectTo({ url: '/pages/h5/order-success/order-success?orderId=' + this.st.orderId })
       } catch (e) {

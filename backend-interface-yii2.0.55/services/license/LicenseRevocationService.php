@@ -11,7 +11,8 @@ final class LicenseRevocationService
     public function __construct(
         private readonly PDO $pdo,
         private readonly LicenseVerifier $verifier,
-        private readonly LicenseAuditService $audit
+        private readonly LicenseAuditService $audit,
+        private readonly ?LicenseClock $clock = null
     ) {
     }
 
@@ -129,6 +130,8 @@ final class LicenseRevocationService
                 ':updated' => $now,
                 ':scope' => $scopeKey,
             ]);
+            // v1.3 §8.4: revocation imports also advance the clock anchors.
+            $this->clock?->observe(null, true);
             $this->audit->record(null, 'license_revocation_imported', $scope, '', '', null, [
                 'sequence' => $sequence,
                 'licenseNos' => array_keys($licenseNos),

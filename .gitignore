@@ -19,7 +19,7 @@ backend-interface-yii2.0.55/web/assets/
 # 文档/临时
 文档/
 **/docs/
-# 版本化根 docs 目录，但仅白名单两份正式交付物（其余 docs 内容仍忽略）
+# 版本化根 docs 目录，仅白名单正式交付物可提交（其余 docs 内容仍忽略）
 /docs/
 !/docs/
 docs/*
@@ -27,6 +27,10 @@ docs/*
 !docs/立收富-P0编码清单-v1.3-2026-10-27.md
 !docs/立收富-多语言与在线离线授权解决方案-v1.2-2026-10-28.md
 !docs/立收富-多语言与授权开发文档-v1.2-2026-10-28.md
+!docs/立收富-打印与退单错误码清单-v1.0-2026-10-31.md
+!docs/收银机一体离线包方案-v1.1-2026-10-31.md
+!docs/收银机一体离线包方案-v1.2-2026-10-31.md
+!docs/收银机一体离线包方案-v1.3-2026-10-31.md
 temp-mock/
 work/
 *.log
@@ -91,3 +95,24 @@ Desktop.ini
 # 测试工程构建产物（tools/PrintPayloadTests 等）
 tools/**/bin/
 tools/**/obj/
+
+# Offline package build cache/staging (binaries; scripts/docs stay versioned)
+offline/cache/
+offline/staging/
+
+# Vendor license public keys (supplied by the authorized packaging step)
+offline/license/public-keys.json
+# OFF-07 updater build outputs
+offline/updater/**/bin/
+offline/updater/**/obj/
+offline/updater/dist/
+offline/updater/**/TestResults/
+offline/updater/**/.vs/
+offline/updater/**/*.user
+offline/updater/**/*.pfx
+offline/updater/**/*.pem
+offline/updater/**/*.key
+offline/updater/**/*.cer
+offline/updater/**/*.nupkg
+offline/updater/**/*.zip
+offline/updater/**/*.lsfbak

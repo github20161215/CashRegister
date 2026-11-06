@@ -257,7 +257,7 @@ $expiredPayload['entitlements'][0]['validUntil'] = $expiredUntil;
 $expiredPayload['entitlements'][1]['validUntil'] = $expiredUntil;
 $expiredScope = new LicenseScope('cloud', 'S-EXPIRED', '');
 $imports->import(LicenseIssuer::sign($expiredPayload, 'db-test-key', $private), $expiredScope, $components);
-expectFailure('Provider：超过宽限期后拒绝', 'E_LICENSE_FEATURE_DENIED', static function () use (
+expectFailure('Provider：超过宽限期后拒绝', 'E_LICENSE_EXPIRED', static function () use (
     $provider, $expiredScope
 ): void {
     $provider->checkFeature($expiredScope, 'scan_order.shop');

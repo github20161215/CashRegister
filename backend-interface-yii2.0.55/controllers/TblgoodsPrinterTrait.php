@@ -600,6 +600,13 @@ trait TblgoodsPrinterTrait
 	private function stallKitchenPrint($db, $shopCode, $order, $newItems, $device = '', $guestOnly = false)
 	{
 		try {
+			// 扫码/点餐宝客单没有本地小票机：走 guest 打印事件，由 Planner 明确路由到
+			// 「本店启用且默认的小票机」。绝不能再用 kitchenFallbackTarget 的任意网口机兜底，
+			// 否则客单会落到后厨 192.168.1.5:9100（本次问题 4 的根因）。
+			if ($guestOnly) {
+				$this->enqueueGuestPrintEvent($db, $shopCode, $order, $device);
+				return;
+			}
 			list(, $byCat) = $this->stallMapLoad($db, $shopCode);
 			$catName = [];
 			foreach ($db->createCommand(
@@ -747,18 +754,9 @@ trait TblgoodsPrinterTrait
 					$okStalls[] = (string)$j['label'];
 				}
 			}
-			// 手机/平板端下单的整单客单：档口都没勾「客单」时，用本店默认网口机补一张，
-			// 否则服务员在平板上点完单，顾客手上什么凭证都没有。
-			if ($autoGuest && $fullItems && $fb) {
-				$gerr = '';
-				$glayout = $this->ticketLayout($db, $shopCode, 0, 'guest');
-				if ($this->dispatchNetPrint($shopCode, 'guest', (string)$order['OrderNo'],
-					(int)$fb['printer_id'], $fb['ip'], $fb['port'],
-					$this->buildEscPosReceipt($this->guestTicketBody('前台', $order, $fullItems, $glayout)), $gerr, 1)) {
-					$okStalls[] = '客单（整单）';
-				} else {
-					$fails[] = '客单（' . $gerr . '）';
-				}
+			// 手机/平板端下单的整单客单：同样走前台事件，不再用后厨网口机兜底。
+			if ($autoGuest && $fullItems) {
+				$this->enqueueGuestPrintEvent($db, $shopCode, $order, $device);
 			}
 			if ($okStalls || $fails) {
 				$this->writeOpLog('', '档口出单', (string)$order['TableNo'],
@@ -767,6 +765,70 @@ trait TblgoodsPrinterTrait
 			}
 		} catch (\Exception $e) {
 			// 厨打失败不影响下单
+		}
+	}
+
+
+	/**
+	 * 扫码/点餐宝客单：落 guest 打印事件，由 PrintPlanner 路由到前台小票机。
+	 * 事件写失败只记日志，不影响已经提交的订单（客单可补打）。
+	 */
+	private function enqueueGuestPrintEvent($db, $shopCode, $order, $device)
+	{
+		try {
+			$items = $db->createCommand(
+				'SELECT id, product_id, product_name, price, qty, spec, item_note, sku_name
+				   FROM tbl_order_items WHERE order_id = :o AND shop_code = :c ORDER BY id ASC',
+				[':o' => (int)$order['Id'], ':c' => (string)$shopCode])->queryAll();
+			if (!$items) return;
+			$traceOf = $this->productTraceMap($db, $shopCode, array_column($items, 'product_id'));
+			$lines = [];
+			$lineIds = [];
+			foreach ($items as $it) {
+				if ((int)$it['product_id'] <= 0) continue;
+				$lineIds[] = (int)$it['id'];
+				$pid = (int)$it['product_id'];
+				$lines[] = [
+					'lineId' => (int)$it['id'],
+					'productId' => $pid,
+					'name' => (string)$it['product_name'],
+					'spec' => (string)$it['spec'],
+					'itemNote' => (string)($it['item_note'] ?? ''),
+					'skuName' => (string)($it['sku_name'] ?? ''),
+					'qty' => max(1, (int)$it['qty']),
+					'stallId' => 0,
+					'categoryId' => (int)($traceOf[$pid]['categoryId'] ?? 0),
+					'setParentLineId' => 0,
+					'unitPrice' => round((float)$it['price'], 2),
+					'price' => round((float)$it['price'], 2),
+				];
+			}
+			if (!$lines) return;
+			sort($lineIds);
+			$requestId = 'evt_guest_' . sha1($shopCode . '|' . (int)$order['Id'] . '|' . implode(',', $lineIds));
+			$event = [
+				'requestId' => $requestId,
+				'shopCode' => (string)$shopCode,
+				'eventType' => 'guest',
+				'sourceCode' => $this->sourceFromDevice($device),
+				'device' => mb_substr((string)$device, 0, 60),
+				'bizRef' => [
+					'bizType' => 'order',
+					'bizNo' => (string)$order['OrderNo'],
+					'orderId' => (int)$order['Id'],
+					'tableNo' => (string)$order['TableNo'],
+				],
+				'lines' => $lines,
+				'operatorName' => (string)($order['Waiter'] ?? $order['Cashier'] ?? ''),
+				'occurredAt' => date('Y-m-d H:i:s'),
+			];
+			$payloadJson = json_encode($event, JSON_UNESCAPED_UNICODE);
+			$this->appendPrintEvent($db, $shopCode, $event, hash('sha256', $payloadJson));
+		} catch (\Throwable $e) {
+			// 唯一键=同一单已入队；其它异常留痕供排查，不阻断下单
+			if (strpos($e->getMessage(), 'SQLSTATE[23000]') === false) {
+				\Yii::warning('客单打印事件写入失败：' . $e->getMessage(), 'print');
+			}
 		}
 	}
 
@@ -861,8 +923,9 @@ trait TblgoodsPrinterTrait
 		}
 
 		$eventType = trim((string)($data['eventType'] ?? ''));
-		if ($eventType !== 'rush') {
-			return $this->clientActionError(400, 'E_BAD_TYPE', 'P0 print-event 仅接受 eventType=rush');
+		if (!in_array($eventType, ['rush', 'refund', 'cancel'], true)) {
+			return $this->clientActionError(400, 'E_BAD_TYPE',
+				'print-event 仅接受 eventType=rush/refund/cancel');
 		}
 		$requestId = trim((string)($data['requestId'] ?? ''));
 		if ($requestId === '' || strlen($requestId) > 64) {
@@ -882,9 +945,13 @@ trait TblgoodsPrinterTrait
 		}
 
 		$lineIds = [];
+		$lineQty = [];
 		foreach ((array)($data['lines'] ?? []) as $line) {
 			$lid = (int)(is_array($line) ? ($line['lineId'] ?? 0) : 0);
-			if ($lid > 0) $lineIds[$lid] = $lid;
+			if ($lid > 0) {
+				$lineIds[$lid] = $lid;
+				$lineQty[$lid] = max(0, (int)($line['qty'] ?? 0));
+			}
 		}
 		$lineIds = array_values($lineIds);
 		if (!$lineIds || count($lineIds) > 200) {
@@ -934,8 +1001,15 @@ trait TblgoodsPrinterTrait
 		if (!$order) {
 			return $this->clientActionError(400, 'E_PARAM_INVALID', '订单不存在或不属于本店');
 		}
-		if ((string)$order['Status'] !== '进行中') {
+		$orderStatus = (string)$order['Status'];
+		if ($eventType === 'rush' && $orderStatus !== '进行中') {
 			return $this->clientActionError(400, 'E_PARAM_INVALID', '仅进行中订单可催菜');
+		}
+		if ($eventType === 'refund' && !in_array($orderStatus, ['进行中', '已结账'], true)) {
+			return $this->clientActionError(400, 'E_PARAM_INVALID', '仅进行中/已结账订单可退菜');
+		}
+		if ($eventType === 'cancel' && !in_array($orderStatus, ['进行中', '已作废', '已取消'], true)) {
+			return $this->clientActionError(400, 'E_PARAM_INVALID', '仅进行中/已作废订单可撤单');
 		}
 
 		$ph = [];
@@ -945,7 +1019,7 @@ trait TblgoodsPrinterTrait
 			$binds[':l' . $i] = $lid;
 		}
 		$rows = $db->createCommand(
-			'SELECT id, product_id, product_name, price, qty, return_qty, spec,
+			'SELECT id, product_id, product_name, price, qty, return_qty, refunded_qty, spec, item_note,
 			        combo_id, sku_name, spec_item_ids, addon_item_ids
 			   FROM tbl_order_items
 			  WHERE shop_code = :c AND order_id = :o AND id IN (' . implode(',', $ph) . ')
@@ -977,10 +1051,18 @@ trait TblgoodsPrinterTrait
 		$addonNameMap = $this->addonItemNameMap($shop);
 		$eventLines = [];
 		foreach ($rows as $row) {
-			$qty = max(0, (int)$row['qty'] - (int)($row['return_qty'] ?? 0));
+			$available = max(0, (int)$row['qty'] - (int)($row['return_qty'] ?? 0)
+				- (int)($row['refunded_qty'] ?? 0));
+			$wantQty = $lineQty[(int)$row['id']] ?? 0;
+			// 退/撤单必须明确本次数量且不得超过剩余有效数量；催菜沿用剩余量。
+			if ($eventType !== 'rush' && $wantQty > $available) {
+				return $this->clientActionError(400, 'E_PARAM_INVALID',
+					'明细 ' . (int)$row['id'] . ' 本次数量 ' . $wantQty . ' 超过剩余有效数量 ' . $available);
+			}
+			$qty = $eventType === 'rush' || $wantQty <= 0 ? $available : $wantQty;
 			if ($qty <= 0) {
 				return $this->clientActionError(400, 'E_PARAM_INVALID',
-					'明细 ' . (int)$row['id'] . ' 已无可催数量');
+					'明细 ' . (int)$row['id'] . ' 已无有效数量');
 			}
 			$parts = $this->orderItemSpecParts((string)$row['spec'],
 				(string)($row['spec_item_ids'] ?? ''), (string)($row['addon_item_ids'] ?? ''),
@@ -994,6 +1076,7 @@ trait TblgoodsPrinterTrait
 				'addon' => (string)$parts['addon'],
 				'taste' => (string)$parts['taste'],
 				'skuName' => (string)($row['sku_name'] ?? ''),
+				'itemNote' => (string)($row['item_note'] ?? ''),
 				'qty' => $qty,
 				'stallId' => 0,
 				'categoryId' => (int)($trace[$pid]['categoryId'] ?? 0),
@@ -1005,10 +1088,14 @@ trait TblgoodsPrinterTrait
 		$ctx = $this->posTableCtx($data);
 		$device = (string)($data['device'] ?? '');
 		$sourceCode = $this->machineCode() !== '' ? 'pos' : $this->sourceFromDevice($device);
+		$reason = mb_substr(trim((string)($data['reason'] ?? '')), 0, 200);
+		if (in_array($eventType, ['refund', 'cancel'], true) && $reason === '') {
+			$reason = $eventType === 'cancel' ? '手动撤单' : '顾客退菜';
+		}
 		$event = [
 			'requestId' => $requestId,
 			'shopCode' => $shop,
-			'eventType' => 'rush',
+			'eventType' => $eventType,
 			'sourceCode' => $sourceCode,
 			'device' => mb_substr($device, 0, 60),
 			'bizRef' => [
@@ -1018,6 +1105,7 @@ trait TblgoodsPrinterTrait
 				'tableNo' => (string)$order['TableNo'],
 			],
 			'lines' => $eventLines,
+			'reason' => $reason,
 			'operatorName' => (string)($ctx['opName'] ?? ''),
 			'occurredAt' => date('Y-m-d H:i:s'),
 		];
@@ -1030,12 +1118,13 @@ trait TblgoodsPrinterTrait
 				(string)($ctx['opNo'] ?? ''),
 				'提交打印事件',
 				'订单 ' . (string)$order['OrderNo'],
-				'eventType=rush · lines=' . count($eventLines) . ' · eventId=' . $eventId,
+				'eventType=' . $eventType . ' · lines=' . count($eventLines) . ' · eventId=' . $eventId,
 				'', $device, (string)($ctx['opName'] ?? '')
 			);
+			$typeText = ['rush' => '催菜', 'refund' => '退菜', 'cancel' => '撤单'][$eventType] ?? $eventType;
 			return [
 				'success' => true,
-				'message' => '催菜事件已提交',
+				'message' => $typeText . '事件已提交',
 				'data' => ['eventId' => $eventId, 'planStatus' => 'pending', 'duplicate' => false],
 			];
 		} catch (\Throwable $e) {
@@ -1366,7 +1455,7 @@ trait TblgoodsPrinterTrait
 		$db = \Yii::$app->db;
 		$printMode = $this->printModeIsCloud((string)$shopCode) ? 'cloud' : 'direct';
 		$rows = $db->createCommand(
-			"SELECT id, name, type, connection, address, local_name, paper_spec, `extra`,
+			"SELECT id, name, type, connection, address, local_name, bound_machine_code, paper_spec, `extra`,
 			        status, status_detail, offline_minutes, is_default, today_prints, prints_date,
 			        enabled, last_online_at, last_check_at
 			   FROM tbl_printers
@@ -1393,6 +1482,7 @@ trait TblgoodsPrinterTrait
 				'connection'     => (string)$r['connection'],
 				'address'        => (string)$r['address'],
 				'localName'      => (string)$r['local_name'],
+				'boundMachineCode' => (string)($r['bound_machine_code'] ?? ''),
 				'paperSpec'      => (string)$r['paper_spec'],
 				'extra'          => (string)$r['extra'],
 				'status'         => $enabled ? (string)$r['status'] : '停用',
@@ -1534,6 +1624,7 @@ trait TblgoodsPrinterTrait
 
 		$address   = trim((string)($data['address'] ?? ''));
 		$localName = trim((string)($data['localName'] ?? ''));
+		$boundMachine = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($data['boundMachineCode'] ?? '')));
 
 		if ($conn === '网口') {
 			if (!$this->parseNetAddress($address)) {
@@ -1559,6 +1650,7 @@ trait TblgoodsPrinterTrait
 			'connection' => $conn,
 			'address'    => mb_substr($address, 0, 100),
 			'local_name' => mb_substr($localName, 0, 120),
+			'bound_machine_code' => $conn === 'USB' ? mb_substr($boundMachine, 0, 64) : '',
 			'paper_spec' => mb_substr(trim((string)($data['paperSpec'] ?? '')), 0, 30),
 			'extra'      => mb_substr(trim((string)($data['extra'] ?? '')), 0, 100),
 			'enabled'    => !empty($data['enabled']) ? 1 : 0,

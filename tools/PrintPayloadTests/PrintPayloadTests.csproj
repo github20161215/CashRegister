@@ -20,6 +20,7 @@
     <Compile Include="..\..\CashRegister\PrintLedger.cs" Link="PrintLedger.cs" />
     <Compile Include="..\..\CashRegister\PrintPayloadGuard.cs" Link="PrintPayloadGuard.cs" />
     <Compile Include="..\..\CashRegister\ReceiptPrinter.cs" Link="ReceiptPrinter.cs" />
+    <Compile Include="..\..\CashRegister\ReceiptFonts.cs" Link="ReceiptFonts.cs" />
     <Compile Include="..\..\CashRegister\CashDrawer.cs" Link="CashDrawer.cs" />
     <!-- C44-07：PrintAgent 与其可替换依赖（IPrintAgentApi/IPrintTransport/IPrintLedgerStore）
          必须真实编译执行——上一轮仅测纯函数，导致执行顺序与失败后台账完全未覆盖 -->
@@ -37,15 +38,17 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="..\..\CashRegister\UiStrings.resx"
-                      Link="UiStrings.resx"
-                      LogicalName="CashRegister.UiStrings.resources" />
-    <EmbeddedResource Include="..\..\CashRegister\UiStrings.en-US.resx"
-                      Link="UiStrings.en-US.resx"
-                      LogicalName="CashRegister.UiStrings.en-US.resources" />
-    <EmbeddedResource Include="..\..\CashRegister\UiStrings.zh-TW.resx"
-                      Link="UiStrings.zh-TW.resx"
-                      LogicalName="CashRegister.UiStrings.zh-TW.resources" />
+    <!-- 23 份 UiStrings 资源全部嵌入：中性 zh-CN + 22 个文化 satellite。
+         文件名后缀由 AssignCulture 识别，生成 CashRegister.resources.dll。 -->
+    <EmbeddedResource Include="..\..\CashRegister\UiStrings*.resx">
+      <Link>%(Filename)%(Extension)</Link>
+      <LogicalName>CashRegister.%(Filename).resources</LogicalName>
+    </EmbeddedResource>
+    <!-- 票据复杂文字字体：测试进程也按发布目录结构加载 -->
+    <Content Include="..\..\CashRegister\Fonts\**\*">
+      <Link>Fonts\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
 </Project>

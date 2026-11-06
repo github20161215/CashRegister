@@ -106,6 +106,29 @@ console.log('== 收银端：反向乱序（催菜响应先到，下单在途不�
   eq('下单重试复用同一 ID', slots.take('order', () => 'pos_ORDER_B'), 'pos_ORDER_A')
 }
 
+console.log('== 收银端：撤单 cancel 槽闭环（C50-01）==')
+{
+  const slots = CORE.createPendingActionSlots(['order', 'rush', 'cancel'])
+  const cancelId = slots.take('cancel', () => 'pos_CANCEL_1')
+  eq('撤单槽生成独立 ID', cancelId, 'pos_CANCEL_1')
+  // 成功回执：清 cancel 槽
+  slots.resolve('cancel', { success: true, httpStatus: 200, code: '', networkError: false })
+  eq('撤单成功清 cancel 槽', slots.peek('cancel'), '')
+  // 下一次撤单换新 ID
+  eq('撤单成功后新动作换新 ID', slots.take('cancel', () => 'pos_CANCEL_2'), 'pos_CANCEL_2')
+  // 网络异常：保留，重试复用
+  slots.resolve('cancel', { success: false, httpStatus: 0, code: '', networkError: true })
+  eq('撤单网络异常保留 cancel 槽', slots.peek('cancel'), 'pos_CANCEL_2')
+  eq('撤单网络重试复用同一 ID', slots.take('cancel', () => 'pos_CANCEL_NEW'), 'pos_CANCEL_2')
+  // 明确 4xx：清槽
+  slots.resolve('cancel', { success: false, httpStatus: 400, code: 'E_ORDER_STATUS', networkError: false })
+  eq('撤单明确 4xx 失败清 cancel 槽', slots.peek('cancel'), '')
+  // 不影响 order/rush 槽
+  slots.take('order', () => 'pos_ORDER_C'); slots.take('rush', () => 'pos_RUSH_C')
+  slots.resolve('cancel', { success: true, httpStatus: 200, code: '', networkError: false })
+  eq('撤单清槽不影响其他动作槽', [slots.peek('order'), slots.peek('rush')], ['pos_ORDER_C', 'pos_RUSH_C'])
+}
+
 console.log('== 收银端：409 在途并发（E_ACTION_IN_FLIGHT 保留）==')
 {
   const slots = CORE.createPendingActionSlots(['order', 'rush'])
@@ -237,6 +260,10 @@ console.log('== M5 客户端接线：载荷变化换 ID / 混合催菜分域 =='
   eq('收银端混合催菜使用共用分区函数', diancan.includes('partitionRushSelection(list)'), true)
   eq('收银端 print-event 使用基础 ID + #evt', diancan.includes("requestId: baseId + '#evt'"), true)
   eq('收银端两分区动作回执分开处理', diancan.includes("'rush-kds'") && diancan.includes("'rush-event'"), true)
+  const form1 = fs.readFileSync(path.join(ROOT, 'CashRegister', 'Form1.cs'), 'utf8')
+  const api = fs.readFileSync(path.join(ROOT, 'CashRegister', 'ApiClient.cs'), 'utf8')
+  eq('撤单回执携带 cancel 槽', diancan.includes("d.actionKind === 'cancel'") && form1.includes('actionKind: "cancel"'), true)
+  eq('撤单走原始回执保留 HTTP 状态', api.includes('TableOrderCancelRawAsync') && form1.includes('TableOrderCancelRawAsync'), true)
   eq('H5 载荷变化会清 submitActionId', h5.includes('submitFingerprint') && h5.includes('JSON.stringify(payload)'), true)
   eq('点餐宝载荷变化会清 submitActionId', waiter.includes('submitFingerprint') && waiter.includes('JSON.stringify(payload)'), true)
   eq('KDS 不同动作使用独立在途键（不互相顶键）', kds.includes('pendingFlagActionIds') && kds.includes('JSON.stringify([flag'), true)

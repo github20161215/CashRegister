@@ -1,0 +1,171 @@
+key,zh_CN,en_US,placeholders,newlines,shared_key,translation
+AppTitle,收银系统,Cashier,,0,,"Sistema ng kahera"
+ErrorTitle,错误,Error,,0,,Error
+CrashTitle,程序崩溃,"Application error",,0,,"Error ng application"
+CrashBody,"程序崩溃了：
+{0}
+
+{1}","The application crashed:
+{0}
+
+{1}",{0}x1;{1}x1,3,,"Nag-crash ang application:
+{0}
+
+{1}"
+WebViewInitFailed,"WebView2 初始化失败：{0}","Unable to initialize WebView2: {0}",{0}x1,0,,"Hindi ma-initialize ang WebView2: {0}"
+PrintShiftFailed,打印交班单失败：{0},"Unable to print the shift report: {0}",{0}x1,0,,"Hindi mai-print ang shift report: {0}"
+ServiceConnectionFailed,服务连接失败：,"Service connection failed: ",,0,,"Nabigo ang koneksyon sa serbisyo: "
+NetworkError,网络异常，请检查收银服务,"Network error. Check the cashier service.",,0,,"Error sa network. Suriin ang serbisyo ng kahera."
+UpdateFailed,升级失败：{0},"Update failed: {0}",{0}x1,0,,"Nabigo ang update: {0}"
+CheckingUpdates,正在检查更新…,"Checking for updates…",,0,cashier.settings.checkingUpdate,"Sinusuri ang mga update…"
+LatestVersion,当前已是最新版本（{0}）,"You are using the latest version ({0}).",{0}x1,0,,"Ginagamit mo na ang pinakabagong bersyon ({0})."
+NoIncrementalPackage,没有可用的增量包,"No incremental package is available.",,0,,"Walang available na incremental package."
+DownloadingVersion,"正在下载 {0}…","Downloading {0}…",{0}x1,0,,"Dina-download ang {0}…"
+PackageSizeMismatch,"安装包大小不符（应为 {0} 字节，实际 {1}），请重试","Package size mismatch (expected {0} bytes, received {1}). Please retry.",{0}x1;{1}x1,0,,"Hindi tugma ang laki ng package (inaasahang {0} bytes, natanggap {1}). Subukan muli."
+PackageChecksumFailed,"安装包校验失败（md5 不一致），已删除，请重试","Package checksum verification failed (MD5 mismatch). The file was deleted. Please retry.",,0,,"Nabigo ang pag-verify ng package (hindi tugma ang MD5). Na-delete ang file. Subukan muli."
+InstallingRestart,正在安装，程序会自动重启…,"Installing. The application will restart automatically…",,0,,"Nag-i-install. Awtomatikong magre-restart ang application…"
+FeatureInDevelopment,功能开发中,"Feature under development",,0,boss.settings.featurePending,"Ginagawa pa ang feature"
+FeatureRecharge,储值充值功能开发中,"Stored-value recharge is under development",,0,,"Kasalukuyang ginagawa ang pag-top up ng balanse"
+FeatureBalanceDeduct,余额扣款功能开发中,"Balance deduction is under development",,0,,"Kasalukuyang ginagawa ang pagbawas sa balanse"
+FeaturePointsExchange,积分兑换功能开发中,"Points redemption is under development",,0,,"Kasalukuyang ginagawa ang pagpapalit ng puntos"
+FeatureSendSms,发送短信功能开发中,"SMS sending is under development",,0,,"Kasalukuyang ginagawa ang pagpapadala ng SMS"
+FeatureSendCoupon,发券功能开发中,"Coupon issuing is under development",,0,,"Kasalukuyang ginagawa ang pagbibigay ng kupon"
+FeatureQuickCard,快速开卡功能开发中,"Quick card creation is under development",,0,,"Kasalukuyang ginagawa ang mabilis na paggawa ng card"
+FeatureDeposit,新增订金功能开发中,"Deposit creation is under development",,0,,"Kasalukuyang ginagawa ang paggawa ng deposit"
+QuickActionDev,快捷操作：{0}（开发中）,"Quick action: {0} (under development)",{0}x1,0,,"Mabilisang aksyon: {0} (ginagawa pa)"
+OnlineOrderDev,"打开线上订单 #{0}（开发中）","Open online order #{0} (under development)",{0}x1,0,,"Buksan ang online order #{0} (ginagawa pa)"
+OnlineShopDev,打开线上店铺（开发中）,"Open online shop (under development)",,0,,"Buksan ang online shop (ginagawa pa)"
+SwitchShopDev,切换门店功能开发中,"Shop switching is under development",,0,,"Kasalukuyang ginagawa ang pagpalit ng tindahan"
+CardLoginDev,刷员工卡登录功能开发中,"Employee-card sign-in is under development",,0,,"Kasalukuyang ginagawa ang pag-login gamit ang employee card"
+ScanLoginDev,扫码登录功能开发中,"QR sign-in is under development",,0,,"Kasalukuyang ginagawa ang QR login"
+PageErrorNoDetail,(未提供错误详情),"(No error details provided)",,0,,"(Walang ibinigay na detalye ng error)"
+StaffDeleteDisabled,员工账号仅支持停用，不允许删除，请使用「停用」操作,"Employee accounts can only be disabled. Use Disable instead of Delete.",,0,,"Maaring i-disable lamang ang employee account. Gamitin ang «I-disable» sa halip na «I-delete»."
+ServerAddressUpdated,服务器地址已更新,"Server address updated",,0,serverAddr.addressUpdated,"Na-update ang address ng server"
+RestoredTo,"已恢复到 {0}","Restored to {0}",{0}x1,0,,"Naibalik sa {0}"
+NoCandidateAddresses,候选地址均不可达，请手动填写,"No candidate address is reachable. Enter the address manually.",,0,serverAddr.noCandidate,"Walang maabot na candidate address. Manu-manong ilagay"
+ExportFailed,导出失败：{0},"Export failed: {0}",{0}x1,0,,"Nabigo ang export: {0}"
+LoadPrinterFailed,加载打印机失败：{0},"Unable to load printers: {0}",{0}x1,0,,"Hindi ma-load ang mga printer: {0}"
+NoPrinterInstalledTitle,无法打开钱箱,"Unable to open cash drawer",,0,,"Hindi mabuksan ang cash drawer"
+NoPrinterInstalledBody,"系统里没有安装任何打印机。
+
+钱箱是通过小票机（热敏票据打印机）的 RJ11 口打开的，
+请先安装小票机驱动并添加到系统打印机后再试。","No printer is installed on this system.
+
+The cash drawer opens through the RJ11 port on a thermal receipt printer.
+Install the printer driver and add the printer to Windows first.",,3,,"Walang naka-install na printer sa system.
+
+Binubuksan ang cash drawer sa pamamagitan ng RJ11 port ng thermal receipt printer.
+Mag-install muna ng printer driver at idagdag ang printer sa Windows printers."
+NoPrinterInstalledReply,系统未安装打印机，请先安装小票机驱动,"No printer is installed. Install the receipt printer driver first.",,0,,"Walang naka-install na printer. Mag-install muna ng receipt printer driver."
+CashDrawerCancelled,已取消开钱箱,"Cash drawer opening cancelled",,0,,"Kinansela ang pagbukas ng cash drawer"
+CashDrawerOpened,钱箱已打开,"Cash drawer opened",,0,,"Nabuksan ang cash drawer"
+CashDrawerOpenFailed,打开钱箱失败：{0},"Unable to open the cash drawer: {0}",{0}x1,0,,"Hindi mabuksan ang cash drawer: {0}"
+LocaleSaved,语言已切换,"Language changed",,0,,"Napalitan ang wika"
+LocaleInvalid,不支持的语言,"Unsupported language",,0,,"Hindi suportadong wika"
+PickupNo,取餐号,"Pickup number",,0,cashier.orders.pickupNumber,"Pickup no."
+OrderNoLabel,单号,Order,,0,cashier.tpl.metaOrderNo,"Order No."
+TableLabel,桌台,Table,,0,cashier.orders.table,Mesa
+OperatorLabel,操作员,Operator,,0,,Operator
+RemarkLabel,备注,Notes,,0,cashier.tpl.metaRemark,"Mga tala"
+NoItems,（无菜品明细）,"(No items)",,0,,"(Walang item)"
+QtyTotal,数量合计,"Total quantity",,0,,"Kabuuang dami"
+GeneratedAt,"票面生成 {0}","Generated {0}",{0}x1,0,,"Nilikha {0}"
+PrinterTestPage,打印机测试页,"Printer Test Page",,0,,"Test page ng printer"
+DeviceName,设备名称,"Device name",,0,cashier.printer.name,"Pangalan ng device"
+DeviceType,设备类型,"Device type",,0,cashier.printer.type,"Uri ng device"
+ConnectionType,连接方式,Connection,,0,cashier.printer.connection,"Paraan ng koneksyon"
+AddressLabel,通信地址,Address,,0,cashier.printer.address,Address
+PaperSize,纸张规格,"Paper size",,0,cashier.printer.paper,"Laki ng papel"
+OutputChannel,输出通道,"Output channel",,0,,"Output channel"
+PrintTime,打印时间,"Printed at",,0,,"Oras ng pag-print"
+TestSuccess1,如您能看清以上内容，,"If this text is clear,",,0,,"Kung malinaw mong nababasa ang teksto,"
+TestSuccess2,说明该打印机连接、走纸均正常。,"the printer connection and paper feed are working.",,0,,"maayos ang koneksyon at pagpapakain ng papel ng printer."
+TestFooter,"立收富 · 收银系统","Lishoufu · Cashier",,0,,"Lishoufu · Sistema ng kahera"
+TestNoKeep,"* 测试页无需保留 *","* Test page - do not keep *",,0,,"* Test page - hindi kailangang itago *"
+BrandName,立收富,Lishoufu,,0,cashier.common.brandName,Lishoufu
+CashierReceipt,收银小票,"Cashier Receipt",,0,,"Resibo ng kahera"
+DocSettle,结账单,"Settlement Receipt",,0,,"Resibo ng bayad"
+DocGuest,点餐单,"Order Receipt",,0,,"Resibo ng order"
+DocMake,制作单,"Cooking Ticket",,0,cashier.tpl.typeKitchen,"Kitchen ticket"
+DocRefund,退菜单,"Refund Ticket",,0,,"Resibo ng refund"
+DocCancel,撤菜单,"Cancellation Ticket",,0,,"Resibo ng pagkansela"
+DocPrep,配菜单,"Prep Ticket",,0,,"Ticket ng paghahanda"
+DocServe,传菜单,"Serve Ticket",,0,,"Ticket ng pagseserbisyo"
+DocKitchen,后厨单,"Kitchen Ticket",,0,,"Ticket ng kusina"
+DocShift,交班单,"Shift Report",,0,,"Shift report"
+PhonePrefix,电话：{0},"Phone: {0}",{0}x1,0,,"Telepono: {0}"
+PickupWait,请凭此号等待叫号取餐,"Please wait for your pickup number to be called",,0,,"Hintayin ang pagtawag ng inyong numero para kunin ang order"
+PersonSuffix,"{0} 人","{0} guests",{0}x1,0,,"{0} katao"
+PersonCount,人数,Guests,,0,cashier.orders.people,Bisita
+OpenTable,开台,Opened,,0,cashier.tables.openTable,"Magbukas ng mesa"
+PlaceOrder,下单,Ordered,,0,waiter.ordering.submitOrder,"Ipadala ang order"
+Waiter,服务员,Server,,0,cashier.orders.server,Server
+Cashier,收银员,Cashier,,0,cashier.staff.roleCashier,Cashier
+ItemCount,"项数 {0} 项","{0} lines",{0}x1,0,,"{0} item"
+DishSubtotal,菜品小计,"Dish subtotal",,0,cashier.pay.subtotal,"Subtotal ng item"
+Promotion,优惠活动,Promotion,,0,cashier.modules.promo,"Mga promo"
+MemberDiscount,会员折扣,"Member discount",,0,cashier.pay.memberDiscount,"Diskwento ng miyembro"
+MemberSuffix,({0}会员)," ({0} member)",{0}x1,0,," ({0} miyembro)"
+Coupon,优惠券,Coupon,,0,boss.promoEdit.typeCoupon,Kupon
+ServiceFee,服务费,"Service charge",,0,cashier.pay.serviceFee,"Service charge"
+Fixed,(固定),(fixed),,0,,(fixed)
+PerPerson,(¥{0}/人),(¥{0}/guest),{0}x1,0,,(¥{0}/katao)
+TaxIncluded,其中税额（价内）,"Included tax",,0,cashier.pay.taxIncluded,"Kasamang buwis"
+AmountDue,应收金额,"Amount due",,0,waiter.checkout.payable,"Halagang babayaran"
+PaymentDetails,收款明细,"Payment details",,0,,"Detalye ng bayad"
+NotPaid,（尚未收款）,"(Not paid)",,0,,"(Hindi pa bayad)"
+PaymentFallback,收款,Payment,,0,waiter.settle.paymentReceived,Bayad
+Change,找零,Change,,0,waiter.paySuccess.change,Sukli
+ReceivedTotal,实收合计,"Total received",,0,cashier.report.receiptTotal,"Kabuuang natanggap"
+BalanceUsed,其中会员余额抵扣,"Member balance applied",,0,,"Ginamit ang balanse ng miyembro"
+RemainDue,尚未收齐，还差,"Remaining amount due",,0,,"Natitirang halaga"
+PaymentMethod,支付方式,"Payment method",,0,cashier.orders.payment,"Paraan ng pagbabayad"
+Member,会员,Member,,0,cashier.pay.member,Miyembro
+SettledFooter,本单已结清,"This order is settled",,0,,"Bayad na ang order na ito"
+UnsettledFooter,本单未结清,"This order is not settled",,0,,"Hindi pa bayad ang order na ito"
+GuestFooter,"本单为点餐单 · 请核对菜品","Customer order receipt · Please verify your items",,0,,"Resibo ng order ng customer · Suriin ang mga item"
+ThankYou,谢谢光临，欢迎再来！,"Thank you. Please visit again!",,0,,"Salamat sa pagbisita. Bumalik po kayo!"
+KeepReceipt,"* 请保留此单核对账目 *","* Please keep this receipt for verification *",,0,,"* Itago ang resibong ito para sa pag-check ng bayad *"
+ShiftTitle,交班单,"Shift Report",,0,,"Shift report"
+StatsDate,"统计日期 {0}","Report date {0}",{0}x1,0,,"Petsa ng report {0}"
+PaymentSummary,收款汇总,"Payment summary",,0,cashier.shift.paymentSummary,"Buod ng bayad"
+ScanPay,扫码支付（微信/支付宝）,"Scan payment (WeChat/Alipay)",,0,,"QR payment (WeChat/Alipay)"
+Cash,现金,Cash,,0,cashier.shift.cash,Cash
+BankCard,银行卡,"Bank card",,0,cashier.shift.bankCard,"Bank card"
+MemberBalance,会员余额,"Member balance",,0,cashier.shift.memberBalance,"Balance ng miyembro"
+GroupCoupon,团购券核销,"Group voucher",,0,cashier.shift.voucher,"Group voucher"
+Refund,退款,Refund,,0,boss.shifts.payRefund,Refund
+DiscountTotal,优惠合计（活动+会员+券）,"Total discounts (promotion + member + coupon)",,0,,"Kabuuang diskwento (promo + miyembro + kupon)"
+ShiftReceived,本班次实收合计,"Shift receipts",,0,cashier.shift.shiftTotal,"Mga natanggap sa shift"
+DoneCount,"已完成 {0} 单","{0} completed",{0}x1,0,,"{0} tapos na"
+PendingCount,"挂单未结 {0} 单","{0} unsettled",{0}x1,0,,"{0} hindi pa bayad"
+RefundCount,"退款 {0} 单","{0} refunded",{0}x1,0,,"{0} na-refund"
+CashCount,现金清点,"Cash count",,0,cashier.shift.cashCount,"Bilang ng cash"
+OpeningCash,备用金（开班）,"Opening float",,0,cashier.shift.openingCash,"Opening float"
+CashIncome,现金收入,"Cash received",,0,cashier.shift.cashIncome,"Natanggap na cash"
+CashExpense,现金支出,"Cash paid out",,0,boss.shifts.cashExpense,"Cash na lumabas"
+ExpectedCash,应有现金,"Expected cash",,0,cashier.shift.expectedCash,"Inaasahang cash"
+ActualCash,实点现金,"Counted cash",,0,cashier.shift.actualCash,"Binilang na cash"
+Variance,差额,Variance,,0,cashier.shift.difference,Pagkakaiba
+OrderDetailsCount,"订单明细（{0} 笔）","Order details ({0})",{0}x1,0,,"Detalye ng order ({0})"
+NoPayments,（本班次暂无收款）,"(No payments in this shift)",,0,,"(Walang bayad sa shift na ito)"
+DetailsOmitted,（明细较多，其余略）,"(More details omitted)",,0,,"(Hindi na isinama ang iba pang detalye)"
+SettledShort,已结,Settled,,0,boss.shifts.settled,"Bayad na"
+UnsettledShort,未结,Unsettled,,0,boss.shifts.unsettled,"Hindi pa bayad"
+UnsettledSuffix,(未结清),(Unsettled),,0,,"(Hindi pa bayad)"
+SoldSummary,"菜品销量汇总（{0} 项）","Dish sales ({0})",{0}x1,0,,"Benta ng mga putahe ({0})"
+SoldOmitted,（菜品较多，其余略）,"(More dishes omitted)",,0,,"(Hindi na isinama ang iba pang putahe)"
+SignatureFooter,交接双方签字确认后归档,"File after both parties sign",,0,,"I-file pagkatapos pumirma ang dalawang panig"
+PrinterUnavailable,打印机不可用：{0},"Printer unavailable: {0}",{0}x1,0,,"Hindi available ang printer: {0}"
+NoReceiptPrinter,未检测到小票打印机，请先安装小票机驱动并添加到系统打印机,"No receipt printer detected. Install the printer driver and add it to Windows printers.",,0,,"Walang natukoy na receipt printer. Mag-install ng driver at idagdag ang printer sa Windows printers."
+NoPrinterSpecified,未指定打印机,"No printer specified",,0,,"Walang tinukoy na printer"
+ColumnName,品名,Item,,0,,Pangalan
+ColumnQty,数量,Qty,,0,cashier.storage.quantity,Dami
+ColumnUnitPrice,单价,Price,,0,,Presyo
+ColumnAmount,金额,Amount,,0,cashier.orders.amount,Halaga
+AddonLabel,加料：{0},"Add-ons: {0}",{0}x1,0,,"Mga dagdag: {0}"
+TasteLabel,做法：{0},"Preparation: {0}",{0}x1,0,,"Paghahanda: {0}"
+ReasonLabel,原因,Reason,,0,,Dahilan
+RefundTimeLabel,退菜时间,"Refund time",,0,,"Oras ng refund"
+CancelTimeLabel,撤单时间,"Cancellation time",,0,,"Oras ng pagkansela"
+FrontDeskLabel,前台,"Front desk",,0,,Harapan

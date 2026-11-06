@@ -92,6 +92,30 @@
           <text class="pl-amt">{{ fmtInt(p.amount) }}</text>
         </view>
       </view>
+      <view class="pay-refund" v-if="refundList.length">
+        <text class="pay-section-title refund-title">{{ $t('boss.recon.refund') }}</text>
+        <view class="pl-item refund" v-for="p in refundList" :key="'rf-' + p.key">
+          <view class="dot" style="background:#DC2626"></view>
+          <text class="pl-name">{{ $t('boss.dashboard.' + p.nameKey) }}</text>
+          <text class="pl-amt refund-amt">-¥{{ fmtInt(p.amount) }}</text>
+        </view>
+      </view>
+      <view class="pay-refund pay-fund-mode" v-if="fundModeList.length">
+        <text class="pay-section-title refund-title">{{ $t('cashier.report.refundFundMode') }} {{ fmtSigned(-Math.abs(fundModeTotal)) }}</text>
+        <view class="pl-item refund" v-for="p in fundModeList" :key="'fm-' + p.key">
+          <view class="dot" style="background:#DC2626"></view>
+          <text class="pl-name">{{ $t(p.labelKey) }}</text>
+          <text class="pl-amt refund-amt">{{ fmtSigned(-Math.abs(p.amount)) }}{{ p.count ? ' · ' + $t('boss.recon.transactionCount', { count: p.count }) : '' }}</text>
+        </view>
+      </view>
+      <view class="pay-net" v-if="netList.length">
+        <text class="pay-section-title">{{ $t('cashier.orders.netIncome') }} {{ fmtSigned(netTotal) }}</text>
+        <view class="pl-item" v-for="p in netList" :key="'net-' + p.key">
+          <view class="dot" style="background:#64748B"></view>
+          <text class="pl-name">{{ $t('boss.dashboard.' + p.nameKey) }}</text>
+          <text class="pl-amt" :class="{ 'refund-amt': p.amount < 0 }">{{ fmtSigned(p.amount) }}</text>
+        </view>
+      </view>
     </view>
 
     <!-- 常用功能 -->
@@ -122,6 +146,11 @@ export default {
       today: { revenue: 0, orders: 0, avgPrice: 0, refunds: 0, revYesterday: 0, growth: null },
       week: [],
       payments: {},
+      salesPayments: {},
+      refundPayments: {},
+      refundByFundMode: {},
+      refundByFundModeCounts: {},
+      netPayments: {},
       payMeta: [
         { key: 'scan',   nameKey: 'payScan', color: '#2563EB' },
         { key: 'cash',   nameKey: 'payCash', color: '#10B981' },
@@ -138,14 +167,44 @@ export default {
     }
   },
   computed: {
-    /** 支付构成（过滤 0 项并算占比；全 0 则空数组显示占位） */
+    /** 销售构成：只用 SalesPayments 画正向销售图，不用净额 */
     payList() {
       const items = this.payMeta
-        .map(m => ({ ...m, amount: Number(this.payments[m.key] || 0) }))
+        .map(m => ({ ...m, amount: Number(this.salesPayments[m.key] || 0) }))
         .filter(m => m.amount > 0.004)
       const total = items.reduce((s, m) => s + m.amount, 0)
       if (!items.length) return []
       return items.map(m => ({ ...m, pct: Math.max(8, Math.round(m.amount / total * 100)) }))
+    },
+    /** 退款构成：独立列出，红色负数；不参与销售占比 */
+    refundList() {
+      return this.payMeta
+        .map(m => ({ ...m, amount: Number(this.refundPayments[m.key] || 0) }))
+        .filter(m => Math.abs(m.amount) > 0.004)
+    },
+    /** 退款资金方式：部分+全额，金额与笔数同口径 */
+    fundModeList() {
+      return [
+        { key: 'cash', labelKey: 'boss.dashboard.payCash' },
+        { key: 'member', labelKey: 'boss.dashboard.payMember' },
+        { key: 'origin', labelKey: 'cashier.orders.originalRoute' }
+      ].map(m => ({
+        ...m,
+        amount: Number(this.refundByFundMode[m.key] || 0),
+        count: Number(this.refundByFundModeCounts[m.key] || 0)
+      })).filter(m => Math.abs(m.amount) > 0.004 || m.count > 0)
+    },
+    fundModeTotal() {
+      return this.fundModeList.reduce((s, m) => s + Number(m.amount || 0), 0)
+    },
+    /** 净额：只做列表/总额，不画 100% 饼图；允许负值 */
+    netList() {
+      return this.payMeta
+        .map(m => ({ ...m, amount: Number(this.netPayments[m.key] || 0) }))
+        .filter(m => Math.abs(m.amount) > 0.004)
+    },
+    netTotal() {
+      return this.netList.reduce((s, m) => s + Number(m.amount || 0), 0)
     }
   },
   onLoad() {
@@ -177,6 +236,10 @@ export default {
       const v = Number(n || 0)
       return v % 1 === 0 ? String(v) : v.toFixed(1)
     },
+    fmtSigned(n) {
+      const v = Number(n || 0)
+      return (v < 0 ? '-¥' : '¥') + this.fmtInt(Math.abs(v))
+    },
     /** 柱高：最大值 104px，零值 8px */
     barH(amount) {
       const max = Math.max(...this.week.map(d => d.amount), 1)
@@ -203,6 +266,11 @@ export default {
         }
         this.week = (d.Week || []).map(w => ({ date: w.Date, label: w.Label, amount: Number(w.Amount || 0) }))
         this.payments = d.Payments || {}
+        this.salesPayments = d.SalesPayments || d.Payments || {}
+        this.refundPayments = d.RefundPayments || {}
+        this.refundByFundMode = d.RefundByFundMode || {}
+        this.refundByFundModeCounts = d.RefundByFundModeCounts || {}
+        this.netPayments = d.NetPayments || d.Payments || {}
       } catch (e) {
         console.error('经营总览加载失败:', e)
         uni.showToast({ title: this.$t('boss.dashboard.loadFailed'), icon: 'none' })
@@ -534,6 +602,21 @@ export default {
   color: #1F2937;
   margin-left: 5px;
 }
+.pay-section-title {
+  display: block;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px dashed #E2E8F0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748B;
+}
+
+.pay-section-title.refund-title { color: #DC2626; }
+.pay-refund .pl-item,
+.pay-net .pl-item { width: 50%; }
+.pl-item.refund .pl-name { color: #DC2626; }
+.refund-amt { color: #DC2626 !important; }
 
 /* ===== 常用功能 ===== */
 .quick-grid {

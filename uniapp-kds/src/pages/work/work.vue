@@ -8,7 +8,7 @@
           <view class="tb-tab" v-for="t in visibleTabs" :key="t.key"
             :class="{ on: tab === t.key }" @click="switchTab(t.key)">
             <text>{{ $t('kds.work.' + t.nameKey) }}</text>
-            <text class="tb-badge" :class="{ on: tab === t.key }">{{ counts[t.countKey] || 0 }}</text>
+            <text class="tb-badge" :class="{ on: tab === t.key }">{{ tabCounts[t.countKey] || 0 }}</text>
           </view>
         </view>
       </view>
@@ -29,19 +29,19 @@
       </view>
       <view class="chips">
         <view class="chip" :class="{ on: filter === 'all' }" @click="filter = 'all'">
-          <text>{{ $t('kds.work.all') }} {{ filteredByTab.length }}</text>
+          <text>{{ $t('kds.work.all') }} {{ filterCounts.all }}</text>
         </view>
         <view class="chip" :class="{ on: filter === 'call' }" @click="filter = 'call'">
-          <text>{{ $t('kds.work.call') }} {{ counts.call || 0 }}</text>
+          <text>{{ $t('kds.work.call') }} {{ filterCounts.call }}</text>
         </view>
         <view class="chip" :class="{ on: filter === 'cook' }" @click="filter = 'cook'">
-          <text>{{ $t('kds.work.start') }} {{ counts.cookFlag || 0 }}</text>
+          <text>{{ $t('kds.work.start') }} {{ filterCounts.cookFlag }}</text>
         </view>
         <view class="chip" :class="{ on: filter === 'rush' }" @click="filter = 'rush'">
-          <text>{{ $t('kds.work.rush') }} {{ counts.rush || 0 }}</text>
+          <text>{{ $t('kds.work.rush') }} {{ filterCounts.rush }}</text>
         </view>
         <view class="chip" :class="{ on: filter === 'pack' }" @click="filter = 'pack'">
-          <text>{{ $t('kds.work.pack') }} {{ counts.pack || 0 }}</text>
+          <text>{{ $t('kds.work.pack') }} {{ filterCounts.pack }}</text>
         </view>
       </view>
       <view class="bulk-print" v-if="tab !== 'done' && filteredCards.length"
@@ -67,7 +67,7 @@
     <scroll-view class="grid-scroll" scroll-y>
       <view class="grid">
         <view class="card" v-for="c in shownCards" :key="c.key"
-          :class="[c.level, { done: c.isDone, returned: c.returned }]" @click="onCardTap(c)">
+          :class="[c.level, { done: c.isDone, returned: c.fullyReturned }]" @click="onCardTap(c)">
           <view class="level-bar" v-if="!c.isDone"></view>
           <view class="cd-top">
             <text class="cd-name">{{ c.name }}</text>
@@ -95,7 +95,7 @@
               <text class="flag cook" v-if="c.cookFlag">{{ $t('kds.work.start') }}</text>
               <text class="flag rush" v-if="c.rushFlag">{{ $t('kds.work.rush') }}</text>
               <text class="flag pack" v-if="c.packed">{{ $t('kds.work.pack') }}</text>
-              <text class="flag ret" v-if="c.returned">{{ $t('kds.work.returnedQty', { count: c.returnQty }) }}</text>
+              <text class="flag ret" v-if="c.returnQty > 0">{{ $t('kds.work.returnedQty', { count: c.returnQty }) }}</text>
               <text class="flag printed" v-if="isPrinted(c)">{{ $t('kds.work.printed') }}</text>
             </view>
             <view class="cd-actions">
@@ -202,12 +202,12 @@
               <view class="ri-name">{{ r.name }}</view>
               <view class="ri-sub">{{ [r.spec, r.taste, r.addon].filter(Boolean).join(' · ') || $t('kds.work.noSpecTaste') }}</view>
             </view>
-            <text class="ri-qty">×{{ r.returnQty }}</text>
+            <text class="ri-qty">×{{ r.lastReturnQty || r.returnQty }}</text>
           </view>
         </view>
         <view class="ret-meta">
           <view class="rm-cell"><view class="ds-label">{{ $t('kds.work.returnedBy') }}</view><view class="ds-val">{{ $t('kds.work.cashierStaff') }}</view></view>
-          <view class="rm-cell"><view class="ds-label">{{ $t('kds.work.returnReason') }}</view><view class="ds-val">—</view></view>
+          <view class="rm-cell"><view class="ds-label">{{ $t('kds.work.returnReason') }}</view><view class="ds-val">{{ returnAlert.reason || '—' }}</view></view>
           <view class="rm-cell"><view class="ds-label">{{ $t('kds.work.operationDevice') }}</view><view class="ds-val">{{ $t('kds.work.cashierSystem') }}</view></view>
         </view>
         <view class="dt-tip blue">
@@ -295,12 +295,18 @@ export default {
     detailSpecList() { return splitTags(this.detail && this.detail.spec) },
     detailAddonList() { return splitTags(this.detail && this.detail.addon) },
     detailTasteList() { return splitTags(this.detail && this.detail.taste) },
-    filteredByTab() {
-      const st = this.currentTabDef.state
-      return this.tickets.filter((t) => t.state === st && !t.returned)
+    /** 当前页签的票行：整票退完的（剩余量 0）不再进入待处理卡片 */
+    tabTickets() {
+      const def = this.currentTabDef
+      return this.tickets.filter((t) =>
+        t.state === def.state && (def.key === 'done' || !t.fullyReturned))
+    },
+    /** 当前页签完整卡片投影（未应用关键字/筛选，供计数与筛选用同一份数据） */
+    tabCards() {
+      return this.cardsForTab(this.currentTabDef)
     },
     filteredCards() {
-      let rows = this.filteredByTab
+      let rows = this.tabCards
       const kw = String(this.keyword).trim().toLowerCase()
       if (kw) {
         rows = rows.filter((t) =>
@@ -312,84 +318,26 @@ export default {
       else if (this.filter === 'pack') rows = rows.filter((t) => t.packed)
       return rows
     },
-    /** 合并相同菜 → 卡片 */
     shownCards() {
-      const rows = this.filteredCards.slice()
-      if (this.sortBy === 'table') {
-        rows.sort((a, b) => String(a.tableNo).localeCompare(String(b.tableNo)) || a.orderTime.localeCompare(b.orderTime))
-      } else {
-        rows.sort((a, b) => b.waitMin - a.waitMin)
+      return this.filteredCards
+    },
+    /** 顶部页签数字：每个页签都用各自页签的卡片投影计算，切过去能看到多少就是多少 */
+    tabCounts() {
+      const out = {}
+      for (const def of this.visibleTabs) out[def.countKey] = this.cardsForTab(def).length
+      return out
+    },
+    /** 筛选数字：与当前页签卡片同一份投影，避免后端票行数与合并卡片数不一致 */
+    filterCounts() {
+      const cards = this.tabCards
+      const out = { all: cards.length, call: 0, cookFlag: 0, rush: 0, pack: 0 }
+      for (const c of cards) {
+        if (c.callFlag) out.call++
+        if (c.cookFlag) out.cookFlag++
+        if (c.rushFlag) out.rush++
+        if (c.packed) out.pack++
       }
-      const confKey = this.tab + 'Conf'
-      const conf = (this.device && this.device[confKey]) || {}
-      const mergeSame = conf.mergeSameOrder !== false
-      const mergeCross = conf.mergeCrossOrder === true
-      const noMerge = (conf.noMergeList || [])
-      const isDone = this.tab === 'done'
-
-      const cards = []
-      const keyMap = {}
-      for (const t of rows) {
-        const fiveKey = [t.spec, t.taste, t.addon, t.itemNote, t.packed ? '1' : '0'].join('|')
-        const noMergeThis = noMerge.indexOf(t.name) >= 0
-        let mergeKey = null
-        if (!isDone && !noMergeThis) {
-          if (mergeSame && mergeCross) mergeKey = 'x' + t.name + '|' + fiveKey + '|' + t.orderType
-          else if (mergeSame) mergeKey = 's' + t.orderId + '|' + t.name + '|' + fiveKey
-        }
-        if (mergeKey && keyMap[mergeKey]) {
-          const card = keyMap[mergeKey]
-          card.qty += isDone ? (t.doneQty || t.totalQty) : t.leftQty
-          card.ids.push(t.id)
-          card.minWait = Math.min(card.minWait, t.waitMin)
-          card.rushFlag = card.rushFlag || t.rushFlag
-          card.callFlag = card.callFlag || t.callFlag
-          card.cookFlag = card.cookFlag || t.cookFlag
-        } else {
-          const card = {
-            key: mergeKey || 'u' + t.id,
-            ids: [t.id],
-            name: t.name,
-            qty: isDone ? (t.doneQty || t.totalQty) : t.leftQty,
-            spec: t.spec,
-            taste: t.taste,
-            addon: t.addon,
-            itemNote: t.itemNote,
-            orderRemark: t.orderRemark,
-            note: t.itemNote || t.orderRemark || '',
-            tableNo: t.tableNo,
-            orderType: t.orderType,
-            packed: t.packed,
-            callFlag: t.callFlag,
-            cookFlag: t.cookFlag,
-            rushFlag: t.rushFlag,
-            returned: t.returned,
-            returnQty: t.returnQty,
-            state: t.state,
-            waitMin: t.waitMin,
-            minWait: t.waitMin,
-            orderTime: t.orderTime,
-            orderTimeText: this.fmtOrderTime(t.orderTime),
-            isDone,
-            doneText: isDone ? this.doneStageText(t) : '',
-            level: isDone ? '' : this.levelOf(t),
-            overText: isDone ? '' : this.overTextOf(t),
-            tags: this.tagsOf(t)
-          }
-          // 不合并的票按份拆卡：一张票 3 份 → 3 张卡片，每张划 1 份。
-          // 只有「未进入合并键」的卡才拆（mergeKey 为空 = 设置里关了合并，或该菜在 noMergeList 里），
-          // 已完成页签保持原样，不做拆分。
-          if (!mergeKey && !isDone && card.qty > 1) {
-            for (let n = 1; n <= card.qty; n++) {
-              cards.push(Object.assign({}, card, { key: card.key + '-' + n, qty: 1 }))
-            }
-          } else {
-            cards.push(card)
-            if (mergeKey) keyMap[mergeKey] = card
-          }
-        }
-      }
-      return cards
+      return out
     },
     waitSecText() {
       const t = this.detail
@@ -522,6 +470,96 @@ export default {
       return splitTags(t.spec).concat(splitTags(t.taste), splitTags(t.addon))
     },
 
+    /** 指定页签的卡片投影：票行 → 合并/拆份后的最终卡片 */
+    cardsForTab(def) {
+      const conf = (this.device && this.device[def.key + 'Conf']) || {}
+      const rows = this.tickets.filter((t) =>
+        t.state === def.state && (def.key === 'done' || !t.fullyReturned))
+      return this.buildCards(rows, def.key === 'done', conf)
+    },
+    /** 合并相同菜 → 卡片。计数与展示都必须走这里，禁止再各算一套。 */
+    buildCards(rows, isDone, conf) {
+      const sorted = rows.slice()
+      if (this.sortBy === 'table') {
+        sorted.sort((a, b) => String(a.tableNo).localeCompare(String(b.tableNo)) || a.orderTime.localeCompare(b.orderTime))
+      } else {
+        sorted.sort((a, b) => b.waitMin - a.waitMin)
+      }
+      const mergeSame = conf.mergeSameOrder !== false
+      const mergeCross = conf.mergeCrossOrder === true
+      const noMerge = (conf.noMergeList || [])
+
+      const cards = []
+      const keyMap = {}
+      for (const t of sorted) {
+        const fiveKey = [t.spec, t.taste, t.addon, t.itemNote, t.packed ? '1' : '0'].join('|')
+        const noMergeThis = noMerge.indexOf(t.name) >= 0
+        let mergeKey = null
+        if (!isDone && !noMergeThis) {
+          if (mergeSame && mergeCross) mergeKey = 'x' + t.name + '|' + fiveKey + '|' + t.orderType
+          else if (mergeSame) mergeKey = 's' + t.orderId + '|' + t.name + '|' + fiveKey
+        }
+        if (mergeKey && keyMap[mergeKey]) {
+          const card = keyMap[mergeKey]
+          card.qty += isDone ? (t.doneQty || t.totalQty) : t.leftQty
+          card.ids.push(t.id)
+          card.minWait = Math.min(card.minWait, t.waitMin)
+          card.rushFlag = card.rushFlag || t.rushFlag
+          card.callFlag = card.callFlag || t.callFlag
+          card.cookFlag = card.cookFlag || t.cookFlag
+          card.returnQty += t.returnQty || 0
+          card.lastReturnQty = Math.max(card.lastReturnQty, t.lastReturnQty || 0)
+          if (!card.returnReason && t.returnReason) card.returnReason = t.returnReason
+        } else {
+          const card = {
+            key: mergeKey || 'u' + t.id,
+            ids: [t.id],
+            name: t.name,
+            qty: isDone ? (t.doneQty || t.totalQty) : t.leftQty,
+            spec: t.spec,
+            taste: t.taste,
+            addon: t.addon,
+            itemNote: t.itemNote,
+            orderRemark: t.orderRemark,
+            note: t.itemNote || t.orderRemark || '',
+            tableNo: t.tableNo,
+            orderType: t.orderType,
+            packed: t.packed,
+            callFlag: t.callFlag,
+            cookFlag: t.cookFlag,
+            rushFlag: t.rushFlag,
+            returned: t.returned,
+            returnQty: t.returnQty || 0,
+            lastReturnQty: t.lastReturnQty || 0,
+            returnReason: t.returnReason || '',
+            fullyReturned: t.fullyReturned,
+            state: t.state,
+            waitMin: t.waitMin,
+            minWait: t.waitMin,
+            orderTime: t.orderTime,
+            orderTimeText: this.fmtOrderTime(t.orderTime),
+            isDone,
+            doneText: isDone ? this.doneStageText(t) : '',
+            level: isDone ? '' : this.levelOf(t),
+            overText: isDone ? '' : this.overTextOf(t),
+            tags: this.tagsOf(t)
+          }
+          // 不合并的票按份拆卡：一张票 3 份 → 3 张卡片，每张划 1 份。
+          // 只有「未进入合并键」的卡才拆（mergeKey 为空 = 设置里关了合并，或该菜在 noMergeList 里），
+          // 已完成页签保持原样，不做拆分。
+          if (!mergeKey && !isDone && card.qty > 1) {
+            for (let n = 1; n <= card.qty; n++) {
+              cards.push(Object.assign({}, card, { key: card.key + '-' + n, qty: 1 }))
+            }
+          } else {
+            cards.push(card)
+            if (mergeKey) keyMap[mergeKey] = card
+          }
+        }
+      }
+      return cards
+    },
+
     async poll() {
       try {
         const res = await api.poll()
@@ -543,6 +581,7 @@ export default {
               tableNo: res.returns[0].tableNo,
               orderNo: res.returns[0].orderNo,
               timeText: (res.serverTime || '').slice(11, 19),
+              reason: (res.returns.find((r) => r.returnReason) || {}).returnReason || '',
               items: res.returns,
               ids: res.returns.map((r) => r.id)
             }
@@ -573,7 +612,7 @@ export default {
      */
     onCardTap(c) {
       if (c.isDone) { this.openDetail(c); return }
-      if (c.returned) { uni.showToast({ title: this.$t('kds.work.returnedNoProcess'), icon: 'none' }); return }
+      if (c.fullyReturned) { uni.showToast({ title: this.$t('kds.work.returnedNoProcess'), icon: 'none' }); return }
       const self = this
       const stage = this.currentTabDef.stage
       const nextDef = this.nextTabOf(stage)
@@ -689,7 +728,7 @@ export default {
     // ==================== 打印 ====================
     /** 卡片下方快捷打印（打印该卡剩余未划数量） */
     printCard(c) {
-      if (c.returned) { uni.showToast({ title: this.$t('kds.work.returnedNoPrint'), icon: 'none' }); return }
+      if (c.fullyReturned) { uni.showToast({ title: this.$t('kds.work.returnedNoPrint'), icon: 'none' }); return }
       this.doPrint(c.ids.map((id) => ({ id })), this.currentTabDef.stage || 'prep', false)
     },
     /** 详情弹窗打印 */
@@ -700,7 +739,7 @@ export default {
     },
     /** 顶部批量补打（当前页签全部筛选结果） */
     async printBatch() {
-      const rows = this.filteredCards.filter((t) => !t.returned)
+      const rows = this.filteredCards.filter((t) => !t.fullyReturned)
       if (!rows.length) { uni.showToast({ title: this.$t('kds.work.noPrintable'), icon: 'none' }); return }
       const self = this
       uni.showModal({

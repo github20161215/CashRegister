@@ -23,6 +23,9 @@
       "upload-image"
     ],
     "recovery": [
+      "backup-now",
+      "backup-status",
+      "change-password",
       "license-device-enable",
       "license-device-release",
       "license-device-replace",
@@ -32,6 +35,11 @@
       "license-request-code",
       "license-summary",
       "license-trial-start"
+    ],
+    "exportReadOnly": [
+      "pos-order-export",
+      "reportexport",
+      "stock-export"
     ],
     "h5Write": [
       "h5-order-submit",
@@ -204,7 +212,6 @@
       "pickup-serve",
       "pos-member-lookup",
       "pos-order-detail",
-      "pos-order-export",
       "pos-order-hold",
       "pos-order-list",
       "pos-order-pay",
@@ -238,7 +245,6 @@
       "recall",
       "recharge",
       "refund",
-      "reportexport",
       "reportsummary",
       "reservation-cancel",
       "reservation-list",
@@ -290,7 +296,6 @@
       "stock-count-list",
       "stock-count-save",
       "stock-count-submit",
-      "stock-export",
       "stock-flow-list",
       "stock-list",
       "stock-products",

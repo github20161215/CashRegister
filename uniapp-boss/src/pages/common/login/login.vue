@@ -260,6 +260,11 @@ export default {
         storage.set('boss_phone', this.phone)
         storage.set('boss_login_mode', this.mode)
 
+        if (res.mustChangePassword) {
+          await this.forcePasswordChange()
+          return
+        }
+
         uni.showToast({ title: this.$t('boss.login.loginSuccess'), icon: 'success' })
         setTimeout(() => {
           uni.reLaunch({ url: '/pages/boss/dashboard/dashboard' })

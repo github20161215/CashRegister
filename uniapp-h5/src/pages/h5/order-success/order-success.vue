@@ -77,7 +77,7 @@
       <view class="card mt">
         <view class="ctitle">{{ $t('customer.itemList', { count: d.items.length }) }}</view>
         <view class="kv" v-for="(it, i) in d.items" :key="i">
-          <text class="k">{{ it.name }}<text v-if="it.isGift" class="tag tag-orange" style="margin-left: 5px;">{{ $t('customer.gift') }}</text></text>
+          <text class="k">{{ it.name }}<text v-if="it.isGift" class="tag tag-orange" style="margin-left: 5px;">{{ $t('customer.gift') }}</text><text v-if="it.itemNote" class="dim" style="margin-left: 6px;">· {{ it.itemNote }}</text></text>
           <text class="v">× {{ it.qty }}<text style="margin-left: 8px;" :class="{ dim: it.isGift }">{{ it.isGift ? $t('customer.gift') : '¥' + it.price.toFixed(2) }}</text></text>
         </view>
       </view>

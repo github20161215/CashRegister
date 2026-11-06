@@ -16,6 +16,7 @@ use Yii;
  * @property string|null $shop_code 所属门店编号
  * @property string $status 正常/停用
  * @property string|null $last_login_at 最后登录时间
+ * @property int $must_change_password
  * @property string|null $created_at
  */
 class TblCashiers extends \yii\db\ActiveRecord
@@ -41,6 +42,7 @@ class TblCashiers extends \yii\db\ActiveRecord
             [['status'], 'default', 'value' => '正常'],
             [['employee_no', 'name', 'password_hash'], 'required'],
             [['last_login_at', 'created_at'], 'safe'],
+            [['must_change_password'], 'integer'],
             [['employee_no', 'shop_code'], 'string', 'max' => 30],
             [['name'], 'string', 'max' => 50],
             [['phone', 'role', 'status'], 'string', 'max' => 20],
@@ -65,6 +67,7 @@ class TblCashiers extends \yii\db\ActiveRecord
             'status' => 'Status',
             'last_login_at' => 'Last Login At',
             'created_at' => 'Created At',
+            'must_change_password' => 'Must Change Password',
         ];
     }
 

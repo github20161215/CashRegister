@@ -23,5 +23,7 @@ return [
     ],
     'windows' => [
         'opcache',
+        // OFF-04: DPAPI LocalMachine for license/clock.key.
+        'ffi',
     ],
 ];

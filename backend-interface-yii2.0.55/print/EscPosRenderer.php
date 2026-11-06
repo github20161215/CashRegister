@@ -86,6 +86,8 @@ final class EscPosRenderer
                 $v = trim((string)($it[$k] ?? ''));
                 if ($v !== '') $extra[] = $v;
             }
+            $note = trim((string)($it['note'] ?? ''));
+            if ($note !== '') $extra[] = '备注:' . $note;
             if ($kitchen) {
                 // 后厨类（与 legacy kitchenTicketBody 同版式）：份数 x 菜名（规格），整宽折行
                 $line = $qty . ' x ' . $name;

@@ -63,6 +63,24 @@ final class FeatureCatalog
         return true;
     }
 
+    /**
+     * Direct (non-virtual) entitlement codes referenced by a feature. Used to
+     * return an accurate expired/revoked error instead of a generic denial.
+     *
+     * @return list<string>
+     */
+    public function directRequirements(string $featureCode): array
+    {
+        $feature = $this->catalog['features'][$featureCode] ?? null;
+        if (!is_array($feature)) {
+            return [];
+        }
+        return array_values(array_unique(array_merge(
+            (array)($feature['requiresAll'] ?? []),
+            (array)($feature['requiresAny'] ?? [])
+        )));
+    }
+
     private function matches(string $code, array $entitlements): bool
     {
         $virtual = $this->catalog['virtualEntitlements'][$code] ?? null;

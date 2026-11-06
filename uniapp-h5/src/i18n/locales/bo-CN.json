@@ -2329,7 +2329,9 @@
       "paymentMethod": "དངུལ་སྤྲོད་ཐབས",
       "dish": "ཟས་མཆོག",
       "quantity": "གྲངས",
-      "salesAmount": "ཕྱིར་འཚོང་དངུལ"
+      "salesAmount": "ཕྱིར་འཚོང་དངུལ",
+      "salesCount": "བཙོངས་ཚོད་",
+      "refundCount": "ཕྱིར་སྤྲོད་ཚོད་"
     },
     "logs": {
       "title": "བྱ་བའི་ཟིན་ཐོ",
@@ -2597,7 +2599,11 @@
       "loginFailed": "ནང་འཛུལ་ཕམ་སོང་། {message}",
       "defaultInvalidCredentials": "ཐོ་ཁོངས་སམ་གསང་ཚིག་ནོར་འདུག",
       "weekdayFormat": "{weekday}། ཟླ་ {month} ཚེས་ {day}",
-      "weekdays": "གཟའ་ཉི་མ,གཟའ་ཟླ་བ,གཟའ་མིག་དམར,གཟའ་ལྷག་པ,གཟའ་ཕུར་བུ,གཟའ་པ་སངས,གཟའ་སྤེན་པ"
+      "weekdays": "གཟའ་ཉི་མ,གཟའ་ཟླ་བ,གཟའ་མིག་དམར,གཟའ་ལྷག་པ,གཟའ་ཕུར་བུ,གཟའ་པ་སངས,གཟའ་སྤེན་པ",
+      "changePasswordRequired": "ཐོག་མའི་ནང་འཛུལ་དུས་གསང་ཚིག་བསྒྱུར་དགོས། ད་ལྟའི་གསང་ཚིག་འཇུག་རོགས:",
+      "changePasswordNew": "གསང་ཚིག་གསར་པ (8-64) འཇུག་རོགས:",
+      "changePasswordSuccess": "གསང་ཚིག་བསྒྱུར་ཟིན",
+      "changePasswordFailed": "གསང་ཚིག་བསྒྱུར་མ་ཐུབ"
     },
     "binding": {
       "title": "ཚོང་ཁང་སྦྲེལ་བ།",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "མཁོ་མང་གིས་ཕྱིར་འདོར།",
       "wrongItem": "ཟས་ནོར་བ།",
       "dishProblem": "ཟས་རིགས་ཀྱི་གནད་དོན།",
-      "other": "གཞན།"
+      "other": "གཞན།",
+      "tenderedTotal": "སྒོ་ཚོང་གིས་སྤྲད་པའི་དངུལ་",
+      "discountTotal": "སྤྲོད་ཆད་ཁྱོན་",
+      "actualIncome": "དངོས་རྣམས་ཀྱི་ཡོང་འབབ་",
+      "netIncome": "བཙན་གྱི་ཡོང་འབབ་",
+      "refundItems": "ཕྱིར་སྤྲོད་རྒྱུའི་རྣམ་གྲངས་",
+      "noRefundableItems": "ཕྱིར་སྤྲོད་རུང་བའི་རྣམ་གྲངས་མེད་",
+      "refundQtyRequired": "ཕྱིར་སྤྲོད་ཆ་ཤས་ཀྱི་གྲངས་འབོར་འཇུག་རོགས་",
+      "payIncome": "ཐོ་འགོད་བྱས་",
+      "manualRefund": "དངུལ་དམར་/ལག་བཟོའི་ཕྱིར་སྤྲོད་",
+      "originUnavailable": "ཐོག་མའི་ལམ་ནས་ཕྱིར་སྤྲོད (མ་སྦྲེལ་བ་)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "ལེན་པའི་ཨང་འབོད།",
@@ -4716,7 +4733,9 @@
       "csvPay": "༤། དངུལ་སྤྲོད་ཀྱི་བགོ་ཚད།",
       "csvPayMethod": "དངུལ་སྤྲོད་ཐབས་ལམ།",
       "csvCount": "ཐེངས།",
-      "csvFileName": "ཚོང་ལས་སྙན་ཐོ། {from}~{to}"
+      "csvFileName": "ཚོང་ལས་སྙན་ཐོ། {from}~{to}",
+      "refund": "ཕྱིར་སྤྲོད",
+      "refundFundMode": "ཕྱིར་སྤྲོད་དངུལ་གྱི་ཐབས་ལམ"
     },
     "settings": {
       "title": "རིམ་ལུགས་སྒྲིག་བཀོད།",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "བླུ་ཐུའུ་ཐབས་ཆས་ཀྱི་ཁ་བྱང་འཇུག་རོགས།",
       "saveFailed": "ཉར་མ་ཐུབ",
       "saved": "ཉར་ཟིན",
-      "loadFailed": "ཕབ་ལེན་མ་བྱུང"
+      "loadFailed": "ཕབ་ལེན་མ་བྱུང",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "མཐུད་པའི་དངུལ་ཁང་གི་འཕྲུལ་ཆས་ཀྱི་ཨང་རྟགས་"
     },
     "staff": {
       "title": "ལས་མིའི་རྩིས་ཐོ་དང་དབང་ཆ།",

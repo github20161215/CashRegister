@@ -115,7 +115,7 @@ function request(options) {
       method: options.method || 'GET',
       data: options.data || {},
       header,
-      timeout: TIMEOUT,
+      timeout: options.timeout || TIMEOUT,
       success: (res) => {
         const data = res.data
         if (!data || typeof data !== 'object') {

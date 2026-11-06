@@ -68,14 +68,28 @@ function request(options) {
       header,
       timeout: TIMEOUT,
       success: (res) => {
-        if (res.statusCode >= 200 && res.statusCode < 400) {
+        const body = res.data
+        if (res.statusCode >= 200 && res.statusCode < 300) {
           rememberCandidate()
-          resolve(res.data)
-        } else if (res.statusCode === 401 || res.statusCode === 403) {
+          resolve(body)
+        } else if (res.statusCode === 401) {
           uni.showToast({ title: translate('network.sessionExpiredRelogin'), icon: 'none' })
           uni.removeStorageSync('user_info')
           setTimeout(() => uni.reLaunch({ url: '/pages/common/login/login' }), 1200)
           reject(res)
+        } else if (res.statusCode === 403) {
+          // License/password/role denials are business rejections. Only a 403
+          // without an errorCode is treated as an expired session.
+          const errorCode = body && body.errorCode ? String(body.errorCode) : ''
+          if (errorCode !== '') {
+            uni.showToast({ title: String((body && body.message) || errorCode), icon: 'none' })
+            reject(res)
+          } else {
+            uni.showToast({ title: translate('network.sessionExpiredRelogin'), icon: 'none' })
+            uni.removeStorageSync('user_info')
+            setTimeout(() => uni.reLaunch({ url: '/pages/common/login/login' }), 1200)
+            reject(res)
+          }
         } else {
           uni.showToast({ title: translate('network.requestFailedStatus', { status: res.statusCode }), icon: 'none' })
           reject(res)

@@ -71,8 +71,10 @@ trait TblgoodsKdsTrait
 	{
 		$done = (int)$r['done_qty'];
 		$total = (int)$r['total_qty'];
-		$returned = (int)$r['returned'];
-		$left = max(0, $total - $done);
+		$returnQty = max(0, min($total, (int)($r['return_qty'] ?? 0)));
+		// 剩余量必须同时扣掉已退数量：只扣 done_qty 会把部分退菜当成整票已处理，
+		// 前端随后按 returned 隐藏卡片，导致未退的菜一起消失。
+		$left = max(0, $total - $done - $returnQty);
 		$orderTime = (string)($r['order_time'] ?? '');
 		$waitMin = $orderTime !== '' ? max(0, (int)floor((time() - strtotime($orderTime)) / 60)) : 0;
 		return [
@@ -83,7 +85,7 @@ trait TblgoodsKdsTrait
 			'name'        => (string)$r['product_name'],
 			'totalQty'    => $total,
 			'doneQty'     => $done,
-			'leftQty'     => $returned ? 0 : $left,
+			'leftQty'     => $left,
 			'spec'        => (string)$r['spec'],
 			'taste'       => (string)$r['taste'],
 			'addon'       => (string)$r['addon'],
@@ -99,8 +101,13 @@ trait TblgoodsKdsTrait
 			'callFlag'    => (bool)$r['call_flag'],
 			'cookFlag'    => (bool)$r['cook_flag'],
 			'rushFlag'    => (bool)$r['rush_flag'],
-			'returned'    => (bool)$r['returned'],
-			'returnQty'   => (int)$r['return_qty'],
+			// returned 仅表示「发生/发生过退菜」，供提示和退菜弹窗使用；
+			// 是否整票退回由 fullyReturned 单独表达，禁止再用 returned 隐藏整张卡片。
+			'returned'      => $returnQty > 0,
+			'returnQty'     => $returnQty,
+			'fullyReturned' => $left === 0,
+			'lastReturnQty' => max(0, (int)($r['last_return_qty'] ?? 0)),
+			'returnReason'  => (string)($r['return_reason'] ?? ''),
 			'orderTime'   => $orderTime,
 			'waitMin'     => $waitMin,
 		];
@@ -376,7 +383,7 @@ trait TblgoodsKdsTrait
 			"SELECT o.Id, o.OrderNo, o.TableNo, o.Status, o.Time, o.Remark, o.Dishes
 			   FROM tbl_orders o
 			  WHERE o.shop_code = :c
-			    AND o.Status NOT IN ('已作废', '已取消', '已退款')
+			    AND o.Status NOT IN ('已作废', '已取消', '已退款', '已退单')
 			    AND o.Time REGEXP '^20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$'
 			    AND ( o.Time >= :s
 			          OR ( o.Status = '进行中'
@@ -406,7 +413,7 @@ trait TblgoodsKdsTrait
 			$bind[':o' . $i] = $oid;
 		}
 		$items = $db->createCommand(
-			'SELECT id, order_id, product_id, product_name, qty, spec, return_qty,
+			'SELECT id, order_id, product_id, product_name, qty, spec, item_note, return_qty, refunded_qty,
 			        sku_name, spec_item_ids, addon_item_ids
 			   FROM tbl_order_items WHERE shop_code = :c AND order_id IN (' . implode(',', $ph) . ')',
 			$bind)->queryAll();
@@ -431,7 +438,7 @@ trait TblgoodsKdsTrait
 				$bind2[':i' . $i] = (int)$it['id'];
 			}
 			foreach ($db->createCommand(
-				'SELECT id, item_id, total_qty, returned, return_qty FROM tbl_kds_tickets
+				'SELECT id, item_id, total_qty, returned, return_qty, return_notified, item_note FROM tbl_kds_tickets
 				  WHERE shop_code = :c AND item_id IN (' . implode(',', $ph2) . ')', $bind2)->queryAll() as $t) {
 				$existMap[(int)$t['item_id']] = $t;
 			}
@@ -466,26 +473,40 @@ trait TblgoodsKdsTrait
 				// 规格 / 加料 / 做法拆开存票：后厨屏三块分区展示，加料混在规格括号里会被漏看
 				$parts = $this->orderItemSpecParts((string)$it['spec'], (string)($it['spec_item_ids'] ?? ''),
 					(string)($it['addon_item_ids'] ?? ''), (string)($it['sku_name'] ?? ''), $specNameMap, $addonNameMap);
+				$initTotal = max(1, (int)$it['qty']);
+				$initReturn = max(0, min($initTotal, (int)$it['return_qty'] + (int)($it['refunded_qty'] ?? 0)));
 				$db->createCommand()->insert('tbl_kds_tickets', [
 					'shop_code' => $shop, 'order_id' => $oid, 'order_no' => (string)$o['OrderNo'],
 					'item_id' => $itemId, 'product_id' => $pid, 'product_name' => (string)$it['product_name'],
-					'total_qty' => max(1, (int)$it['qty']), 'done_qty' => 0,
+					'total_qty' => $initTotal, 'done_qty' => 0,
 					'spec' => $parts['spec'], 'taste' => $parts['taste'], 'addon' => $parts['addon'],
+					'item_note' => mb_substr((string)($it['item_note'] ?? ''), 0, 200),
 					'order_remark' => mb_substr((string)$o['Remark'], 0, 200),
 					'table_no' => $tableNo, 'order_type' => $orderType, 'source' => $src,
 					'stall_id' => $stallCache[$pid], 'state' => $firstState,
+					'return_qty' => $initReturn, 'returned' => $initReturn > 0 ? 1 : 0,
+					'return_notified' => 0, 'last_return_qty' => $initReturn,
 					'order_time' => $tOrderTime,
 				])->execute();
 			} else {
-				$rq = (int)$it['return_qty'];
 				$newTotal = max(1, (int)$it['qty']);
+				$oldReturn = max(0, (int)$exist['return_qty']);
+				$rq = max(0, min($newTotal, (int)$it['return_qty'] + (int)($it['refunded_qty'] ?? 0)));
 				$need = [];
-				if ($rq > 0 && !(int)$exist['returned']) {
-					$need['returned'] = 1;
+				// 每次退菜都要同步：此前只在第一次退菜时写 return_qty，
+				// 后续部分退菜永远不落票，KDS 剩余量就跟订单对不上。
+				if ($rq !== $oldReturn || (bool)$exist['returned'] !== ($rq > 0)) {
 					$need['return_qty'] = $rq;
+					$need['returned'] = $rq > 0 ? 1 : 0;
+					$need['return_notified'] = 0;
+					$need['last_return_qty'] = max(0, $rq - $oldReturn);
 				}
 				if ($newTotal > (int)$exist['total_qty']) {
 					$need['total_qty'] = $newTotal;
+				}
+				$note = mb_substr((string)($it['item_note'] ?? ''), 0, 200);
+				if ($note !== (string)$exist['item_note']) {
+					$need['item_note'] = $note;
 				}
 				if ($need) {
 					$db->createCommand()->update('tbl_kds_tickets', $need, ['id' => (int)$exist['id']])->execute();
@@ -495,7 +516,8 @@ trait TblgoodsKdsTrait
 
 		// 5) 查询全部相关票行（档口过滤：未分配档口的菜品所有屏可见）
 		$stallFilter = array_values(array_filter(explode(',', (string)$device['stalls']), 'strlen'));
-		$where = 'shop_code = :c AND order_time >= :s';
+		$where = 't.shop_code = :c AND t.order_time >= :s
+		          AND o.Status NOT IN (\'已作废\', \'已取消\', \'已退款\', \'已退单\')';
 		$bind3 = [':c' => $shop, ':s' => $since];
 		if ($stallFilter) {
 			$ph3 = [];
@@ -503,24 +525,34 @@ trait TblgoodsKdsTrait
 				$ph3[] = ':st' . $i;
 				$bind3[':st' . $i] = (int)$sid;
 			}
-			$where .= ' AND (stall_id IN (' . implode(',', $ph3) . ') OR stall_id = 0)';
+			$where .= ' AND (t.stall_id IN (' . implode(',', $ph3) . ') OR t.stall_id = 0)';
 		}
+		// 已作废/已退单的订单可能已不在订单查询里，但历史票行还在 —— 必须按订单状态
+		// 再过滤一次，否则结账后退单的票会永远留在 KDS 屏上。
 		$tickets = $db->createCommand(
-			"SELECT * FROM tbl_kds_tickets WHERE {$where} ORDER BY order_time ASC, id ASC", $bind3)->queryAll();
+			"SELECT t.* FROM tbl_kds_tickets t
+			   JOIN tbl_orders o ON o.Id = t.order_id
+			  WHERE {$where} ORDER BY t.order_time ASC, t.id ASC", $bind3)->queryAll();
 
+		// counts 只统计「仍会在卡片区出现」的票：部分退菜按剩余量继续显示，
+		// 整票退完且无待处理量的不再计入待配/待制作；前端顶部数字另由同一份卡片
+		// 投影计算（合并卡片后会与票行数不同），此处保证接口口径不把退掉的票算回来。
 		$counts = ['prep' => 0, 'cook' => 0, 'serve' => 0, 'done' => 0, 'call' => 0, 'cookFlag' => 0, 'rush' => 0, 'pack' => 0];
 		$returns = [];
 		$list = [];
 		foreach ($tickets as $r) {
 			$row = $this->kdsTicketRow($r);
-			if ($row['state'] === 'pending_prep') $counts['prep']++;
-			elseif ($row['state'] === 'pending_cook') $counts['cook']++;
-			elseif ($row['state'] === 'pending_serve') $counts['serve']++;
-			elseif ($row['state'] === 'done') $counts['done']++;
-			if ($row['callFlag']) $counts['call']++;
-			if ($row['cookFlag']) $counts['cookFlag']++;
-			if ($row['rushFlag']) $counts['rush']++;
-			if ($row['packed']) $counts['pack']++;
+			$active = !$row['fullyReturned'];
+			if ($active) {
+				if ($row['state'] === 'pending_prep') $counts['prep']++;
+				elseif ($row['state'] === 'pending_cook') $counts['cook']++;
+				elseif ($row['state'] === 'pending_serve') $counts['serve']++;
+				if ($row['callFlag']) $counts['call']++;
+				if ($row['cookFlag']) $counts['cookFlag']++;
+				if ($row['rushFlag']) $counts['rush']++;
+				if ($row['packed']) $counts['pack']++;
+			}
+			if ($row['state'] === 'done') $counts['done']++;
 			if ($row['returned'] && !(int)$r['return_notified']) {
 				$returns[] = $row;
 			}
@@ -564,12 +596,16 @@ trait TblgoodsKdsTrait
 			$qty = (int)($it['qty'] ?? 0);
 			if ($id <= 0 || $qty <= 0) continue;
 			$row = $db->createCommand(
-				'SELECT id, total_qty, done_qty, state FROM tbl_kds_tickets WHERE id = :i AND shop_code = :c LIMIT 1',
+				'SELECT id, total_qty, done_qty, return_qty, state FROM tbl_kds_tickets WHERE id = :i AND shop_code = :c LIMIT 1',
 				[':i' => $id, ':c' => $shop])->queryOne();
 			if (!$row || $row['state'] !== $fromState) continue;
-			$newDone = min((int)$row['total_qty'], (int)$row['done_qty'] + $qty);
+			// 可划数量 = 未退数量。已退的份数不能继续被划菜/推进环节，否则 KDS
+			// 会把退掉的菜重新算成已制作，数量和订单又对不上。
+			$effective = max(0, (int)$row['total_qty'] - (int)$row['return_qty']);
+			if ($effective <= 0) continue;
+			$newDone = min($effective, (int)$row['done_qty'] + $qty);
 			$upd = ['done_qty' => $newDone];
-			if ($newDone >= (int)$row['total_qty']) {
+			if ($newDone >= $effective) {
 				$upd['state'] = $nextState;
 				$upd['last_stage'] = $stage;
 				// done_qty 是「本环节已划数量」（remaining = total_qty - done_qty），
@@ -613,10 +649,11 @@ trait TblgoodsKdsTrait
 			$id = (int)($it['id'] ?? 0);
 			if ($id <= 0) continue;
 			$row = $db->createCommand(
-				'SELECT id, state, last_stage FROM tbl_kds_tickets WHERE id = :i AND shop_code = :c LIMIT 1',
+				'SELECT id, state, last_stage, total_qty, return_qty FROM tbl_kds_tickets WHERE id = :i AND shop_code = :c LIMIT 1',
 				[':i' => $id, ':c' => $shop])->queryOne();
 			if (!$row) continue;
 			if ($row['state'] === $to) continue;
+			if ((int)$row['total_qty'] - (int)$row['return_qty'] <= 0) continue;
 			$db->createCommand()->update('tbl_kds_tickets', ['state' => $to, 'done_qty' => 0], ['id' => $id])->execute();
 			$affected++;
 		}
@@ -910,7 +947,7 @@ trait TblgoodsKdsTrait
 		foreach ($tickets as $t) {
 			$id  = (int)$t['id'];
 			$qty = $want[$id] === -1
-				? max(1, (int)$t['total_qty'] - (int)$t['done_qty'])     // 剩余未划数量
+				? max(0, (int)$t['total_qty'] - (int)$t['done_qty'] - (int)$t['return_qty'])     // 剩余未划且未退数量
 				: $want[$id];
 			if ($qty <= 0) continue;
 			$sid = (int)$t['stall_id'];

@@ -2329,7 +2329,9 @@
             "paymentMethod": "ငွေပေးချေ နည်းလမ်း",
             "dish": "ဟင်းပွဲ",
             "quantity": "အရေအတွက်",
-            "salesAmount": "အရောင်း ပမာဏ"
+            "salesAmount": "အရောင်း ပမာဏ",
+            "salesCount": "ရောင်းချမှုအရေအတွက်",
+            "refundCount": "ပြန်အမ်းမှုအရေအတွက်"
         },
         "logs": {
             "title": "လုပ်ဆောင်မှု မှတ်တမ်း",
@@ -2597,7 +2599,11 @@
             "loginFailed": "ဝင်ရောက်မှု မအောင်မြင်- {message}",
             "defaultInvalidCredentials": "အကောင့် သို့မဟုတ် စကားဝှက် မှားနေသည်",
             "weekdayFormat": "{month}/{day} {weekday}",
-            "weekdays": "တနင်္ဂနွေ,တနင်္လာ,အင်္ဂါ,ဗုဒ္ဓဟူး,ကြာသပတေး,သောကြာ,စနေ"
+            "weekdays": "တနင်္ဂနွေ,တနင်္လာ,အင်္ဂါ,ဗုဒ္ဓဟူး,ကြာသပတေး,သောကြာ,စနေ",
+            "changePasswordRequired": "ပထမဆုံးဝင်ရောက်မှု စကားဝှက်ပြောင်းရန်လိုသည်။ လက်ရှိစကားဝှက် ထည့်ပါ:",
+            "changePasswordNew": "စကားဝှက်အသစ် (8-64 လုံး) ထည့်ပါ:",
+            "changePasswordSuccess": "စကားဝှက် ပြောင်းပြီးပါပြီ",
+            "changePasswordFailed": "စကားဝှက် ပြောင်း၍မရပါ"
         },
         "binding": {
             "title": "ဆိုင် ချိတ်ဆက်ရန်",
@@ -2837,7 +2843,18 @@
             "clientCancelled": "ဖောက်သည် ပယ်ဖျက်",
             "wrongItem": "ဟင်းပွဲ မှားတည်ခင်း",
             "dishProblem": "ဟင်းပွဲ ပြဿနာ",
-            "other": "အခြား"
+            "other": "အခြား",
+            "tenderedTotal": "ဖောက်သည်ပေးချေငွေ",
+            "discountTotal": "စုစုပေါင်းလျှော့စျေး",
+            "actualIncome": "အမှန်တကယ်ဝင်ငွေ",
+            "netIncome": "အသားတင်ဝင်ငွေ",
+            "refundItems": "ပြန်အမ်းပစ္စည်းများ",
+            "noRefundableItems": "ပြန်အမ်းနိုင်သောပစ္စည်းမရှိ",
+            "refundQtyRequired": "အပိုင်းအစပြန်အမ်းအရေအတွက်ထည့်ပါ",
+            "payIncome": "မှတ်တမ်းတင်ပြီး",
+            "manualRefund": "ငွေသား/လက်ဖြင့်ပြန်အမ်း",
+            "originUnavailable": "မူလလမ်းကြောင်းပြန်အမ်း (မချိတ်ဆက်ရသေး)",
+            "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
         },
         "call": {
             "title": "အစားအသောက် လာယူရန် ခေါ်ဆိုခြင်း",
@@ -4716,7 +4733,9 @@
             "csvPay": "၄။ ငွေရှင်းနည်း ဖွဲ့စည်းမှု",
             "csvPayMethod": "ငွေရှင်းနည်း",
             "csvCount": "အရေအတွက်",
-            "csvFileName": "အရောင်းအစီရင်ခံစာ {from}~{to}"
+            "csvFileName": "အရောင်းအစီရင်ခံစာ {from}~{to}",
+            "refund": "ပြန်အမ်းငွေ",
+            "refundFundMode": "ငွေပြန်အမ်းနည်းလမ်း"
         },
         "settings": {
             "title": "စနစ် ဆက်တင်",
@@ -5352,7 +5371,9 @@
             "bluetoothRequired": "ဘလူးတုသ် စက်လိပ်စာ ဖြည့်ပါ",
             "saveFailed": "သိမ်းမှု မအောင်မြင်",
             "saved": "သိမ်းပြီး",
-            "loadFailed": "ဖွင့်မရပါ"
+            "loadFailed": "ဖွင့်မရပါ",
+            "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+            "boundMachineCode": "ချိတ်ဆက်ထားသော ငွေကိုင်စက်ကုဒ်"
         },
         "staff": {
             "title": "ဝန်ထမ်း အကောင့်နှင့် ခွင့်ပြုချက်",

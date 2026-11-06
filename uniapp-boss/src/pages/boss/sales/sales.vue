@@ -88,6 +88,30 @@
             <text class="pl-pct">{{ seg.pctLabel }}</text>
           </view>
         </view>
+        <view class="pay-refund" v-if="refundList.length">
+          <text class="pay-section-title refund-title">{{ $t('boss.recon.refund') }}</text>
+          <view class="pl-item refund" v-for="(seg, i) in refundList" :key="'rf-' + i">
+            <view class="dot" style="background:#DC2626"></view>
+            <text class="pl-name">{{ $t('boss.sales.' + seg.nameKey) }}</text>
+            <text class="pl-pct refund-amt">-¥{{ fmtMain(seg.amount) }}</text>
+          </view>
+        </view>
+        <view class="pay-refund pay-fund-mode" v-if="fundModeList.length">
+          <text class="pay-section-title refund-title">{{ $t('cashier.report.refundFundMode') }} {{ fmtSigned(-Math.abs(fundModeTotal)) }}</text>
+          <view class="pl-item refund" v-for="p in fundModeList" :key="'fm-' + p.key">
+            <view class="dot" style="background:#DC2626"></view>
+            <text class="pl-name">{{ $t(p.labelKey) }}</text>
+            <text class="pl-pct refund-amt">{{ fmtSigned(-Math.abs(p.amount)) }}{{ p.count ? ' · ' + $t('boss.recon.transactionCount', { count: p.count }) : '' }}</text>
+          </view>
+        </view>
+        <view class="pay-net" v-if="netList.length">
+          <text class="pay-section-title">{{ $t('cashier.orders.netIncome') }} {{ fmtSigned(netTotal) }}</text>
+          <view class="pl-item" v-for="(seg, i) in netList" :key="'net-' + i">
+            <view class="dot" style="background:#64748B"></view>
+            <text class="pl-name">{{ $t('boss.sales.' + seg.nameKey) }}</text>
+            <text class="pl-pct" :class="{ 'refund-amt': seg.amount < 0 }">{{ fmtSigned(seg.amount) }}</text>
+          </view>
+        </view>
       </view>
 
       <!-- 分布图 -->
@@ -134,7 +158,8 @@ export default {
       dateTo: '',
       d: {
         Revenue: 0, Received: 0, Growth: null, Orders: 0,
-        AvgPrice: 0, AvgDishes: 0, Payments: {}, DistLabel: '', Dist: []
+        AvgPrice: 0, AvgDishes: 0, Payments: {}, SalesPayments: {}, RefundPayments: {}, NetPayments: {},
+        RefundByFundMode: {}, RefundByFundModeCounts: {}, DistLabel: '', Dist: []
       }
     }
   },
@@ -150,14 +175,23 @@ export default {
       return label && label !== '时段分布' ? label : this.$t('boss.sales.distDefault')
     },
     payTotal() {
-      const p = this.d.Payments || {}
+      const p = this.salesPayments
       return (p.scan || 0) + (p.cash || 0) + (p.card || 0) + (p.member || 0) + (p.group || 0)
+    },
+    salesPayments() {
+      return this.d.SalesPayments || this.d.Payments || {}
+    },
+    refundPayments() {
+      return this.d.RefundPayments || {}
+    },
+    netPayments() {
+      return this.d.NetPayments || this.d.Payments || {}
     },
     paySegs() {
       return this.payLegend.filter(s => s.pct > 0)
     },
     payLegend() {
-      const p = this.d.Payments || {}
+      const p = this.salesPayments
       const total = this.payTotal
       return Object.keys(PAY_COLORS).map(k => {
         const v = p[k] || 0
@@ -170,6 +204,39 @@ export default {
           pctLabel: total > 0 ? (v > 0 ? pct + '%' : '0%') : '—'
         }
       })
+    },
+    refundList() {
+      return Object.keys(PAY_COLORS).map(k => ({
+        key: k, nameKey: PAY_COLORS[k].nameKey, amount: Number(this.refundPayments[k] || 0)
+      })).filter(x => Math.abs(x.amount) > 0.004)
+    },
+    refundByFundMode() {
+      return this.d.RefundByFundMode || {}
+    },
+    refundByFundModeCounts() {
+      return this.d.RefundByFundModeCounts || {}
+    },
+    fundModeList() {
+      return [
+        { key: 'cash', labelKey: 'boss.sales.payCash' },
+        { key: 'member', labelKey: 'boss.sales.payMember' },
+        { key: 'origin', labelKey: 'cashier.orders.originalRoute' }
+      ].map(m => ({
+        ...m,
+        amount: Number(this.refundByFundMode[m.key] || 0),
+        count: Number(this.refundByFundModeCounts[m.key] || 0)
+      })).filter(m => Math.abs(m.amount) > 0.004 || m.count > 0)
+    },
+    fundModeTotal() {
+      return this.fundModeList.reduce((s, m) => s + Number(m.amount || 0), 0)
+    },
+    netList() {
+      return Object.keys(PAY_COLORS).map(k => ({
+        key: k, nameKey: PAY_COLORS[k].nameKey, amount: Number(this.netPayments[k] || 0)
+      })).filter(x => Math.abs(x.amount) > 0.004)
+    },
+    netTotal() {
+      return this.netList.reduce((s, x) => s + Number(x.amount || 0), 0)
     },
     distBars() {
       const list = this.d.Dist || []
@@ -193,6 +260,10 @@ export default {
     },
     fmtMain(n) {
       return Number(n || 0).toLocaleString(this.$i18n.locale || 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    },
+    fmtSigned(n) {
+      const v = Number(n || 0)
+      return (v < 0 ? '-¥' : '¥') + this.fmtMain(Math.abs(v))
     },
     async loadData() {
       const p = { range: this.range }
@@ -355,6 +426,26 @@ export default {
     .pl-pct { margin-left: auto; font-size: 13px; font-weight: 600; color: #0F172A; }
   }
 }
+.pay-section-title {
+  display: block;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px dashed #E2E8F0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748B;
+}
+.pay-section-title.refund-title { color: #DC2626; }
+.pay-refund .pl-item,
+.pay-net .pl-item {
+  width: 50%;
+  display: flex; align-items: center; gap: 7px;
+  padding: 5px 0;
+  .dot { width: 9px; height: 9px; border-radius: 3px; }
+  .pl-name { font-size: 13px; color: #475569; }
+  .pl-pct { margin-left: auto; font-size: 13px; font-weight: 600; color: #0F172A; }
+}
+.refund-amt { color: #DC2626 !important; }
 
 /* ===== 柱状图 ===== */
 .chart {

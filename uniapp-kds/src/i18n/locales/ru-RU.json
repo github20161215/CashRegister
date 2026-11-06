@@ -2329,7 +2329,9 @@
       "paymentMethod": "Способ оплаты",
       "dish": "Блюдо",
       "quantity": "Количество",
-      "salesAmount": "Сумма продаж"
+      "salesAmount": "Сумма продаж",
+      "salesCount": "Количество продаж",
+      "refundCount": "Количество возвратов"
     },
     "logs": {
       "title": "Журнал действий",
@@ -2597,7 +2599,11 @@
       "loginFailed": "Ошибка входа: {message}",
       "defaultInvalidCredentials": "Неверная учётная запись или пароль",
       "weekdayFormat": "{weekday}, {day}.{month}",
-      "weekdays": "воскресенье,понедельник,вторник,среда,четверг,пятница,суббота"
+      "weekdays": "воскресенье,понедельник,вторник,среда,четверг,пятница,суббота",
+      "changePasswordRequired": "При первом входе нужно сменить пароль. Введите текущий пароль:",
+      "changePasswordNew": "Введите новый пароль (8–64 символа):",
+      "changePasswordSuccess": "Пароль изменён",
+      "changePasswordFailed": "Не удалось изменить пароль"
     },
     "binding": {
       "title": "Привязка магазина",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "Отменено клиентом",
       "wrongItem": "Не то блюдо",
       "dishProblem": "Проблема с блюдом",
-      "other": "Другое"
+      "other": "Другое",
+      "tenderedTotal": "Сумма от клиента",
+      "discountTotal": "Всего скидок",
+      "actualIncome": "Фактический доход",
+      "netIncome": "Чистый доход",
+      "refundItems": "Позиции возврата",
+      "noRefundableItems": "Нет позиций для возврата",
+      "refundQtyRequired": "Введите количество для частичного возврата",
+      "payIncome": "Проведено",
+      "manualRefund": "Возврат наличными/вручную",
+      "originUnavailable": "Возврат по исходному каналу (не подключён)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "Вызов на выдачу",
@@ -4716,7 +4733,9 @@
       "csvPay": "4. Структура платежей",
       "csvPayMethod": "Способ оплаты",
       "csvCount": "Операций",
-      "csvFileName": "Отчет_о_продажах_{from}_{to}"
+      "csvFileName": "Отчет_о_продажах_{from}_{to}",
+      "refund": "Возврат",
+      "refundFundMode": "Способ возврата"
     },
     "settings": {
       "title": "Системные настройки",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "Введите адрес Bluetooth",
       "saveFailed": "Ошибка сохранения",
       "saved": "Сохранено",
-      "loadFailed": "Не удалось загрузить"
+      "loadFailed": "Не удалось загрузить",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "Код привязанной кассы"
     },
     "staff": {
       "title": "Учётные записи и права сотрудников",

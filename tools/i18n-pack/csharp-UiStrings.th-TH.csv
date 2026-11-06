@@ -1,0 +1,171 @@
+key,zh_CN,en_US,placeholders,newlines,shared_key,translation
+AppTitle,收银系统,Cashier,,0,,ระบบเครื่องคิดเงิน
+ErrorTitle,错误,Error,,0,,ข้อผิดพลาด
+CrashTitle,程序崩溃,"Application error",,0,,โปรแกรมขัดข้อง
+CrashBody,"程序崩溃了：
+{0}
+
+{1}","The application crashed:
+{0}
+
+{1}",{0}x1;{1}x1,3,,"โปรแกรมขัดข้อง:
+{0}
+
+{1}"
+WebViewInitFailed,"WebView2 初始化失败：{0}","Unable to initialize WebView2: {0}",{0}x1,0,,"ไม่สามารถเริ่มต้น WebView2: {0}"
+PrintShiftFailed,打印交班单失败：{0},"Unable to print the shift report: {0}",{0}x1,0,,"พิมพ์ใบส่งมอบกะไม่สำเร็จ: {0}"
+ServiceConnectionFailed,服务连接失败：,"Service connection failed: ",,0,,"เชื่อมต่อบริการไม่สำเร็จ: "
+NetworkError,网络异常，请检查收银服务,"Network error. Check the cashier service.",,0,,"เครือข่ายขัดข้อง โปรดตรวจสอบบริการเครื่องคิดเงิน"
+UpdateFailed,升级失败：{0},"Update failed: {0}",{0}x1,0,,"อัปเกรดไม่สำเร็จ: {0}"
+CheckingUpdates,正在检查更新…,"Checking for updates…",,0,cashier.settings.checkingUpdate,กำลังตรวจหาการอัปเดต…
+LatestVersion,当前已是最新版本（{0}）,"You are using the latest version ({0}).",{0}x1,0,,"คุณใช้เวอร์ชันล่าสุดแล้ว ({0})"
+NoIncrementalPackage,没有可用的增量包,"No incremental package is available.",,0,,ไม่มีแพ็กเกจอัปเดตแบบเพิ่มเติม
+DownloadingVersion,"正在下载 {0}…","Downloading {0}…",{0}x1,0,,"กำลังดาวน์โหลด {0}…"
+PackageSizeMismatch,"安装包大小不符（应为 {0} 字节，实际 {1}），请重试","Package size mismatch (expected {0} bytes, received {1}). Please retry.",{0}x1;{1}x1,0,,"ขนาดแพ็กเกจไม่ตรง (ควรเป็น {0} ไบต์ แต่ได้รับ {1} ไบต์) โปรดลองใหม่"
+PackageChecksumFailed,"安装包校验失败（md5 不一致），已删除，请重试","Package checksum verification failed (MD5 mismatch). The file was deleted. Please retry.",,0,,"ตรวจสอบแพ็กเกจไม่ผ่าน (MD5 ไม่ตรง) ไฟล์ถูกลบแล้ว โปรดลองใหม่"
+InstallingRestart,正在安装，程序会自动重启…,"Installing. The application will restart automatically…",,0,,"กำลังติดตั้ง โปรแกรมจะรีสตาร์ทอัตโนมัติ…"
+FeatureInDevelopment,功能开发中,"Feature under development",,0,boss.settings.featurePending,ฟีเจอร์อยู่ระหว่างพัฒนา
+FeatureRecharge,储值充值功能开发中,"Stored-value recharge is under development",,0,,ฟีเจอร์เติมเงินกำลังพัฒนา
+FeatureBalanceDeduct,余额扣款功能开发中,"Balance deduction is under development",,0,,ฟีเจอร์หักยอดเงินกำลังพัฒนา
+FeaturePointsExchange,积分兑换功能开发中,"Points redemption is under development",,0,,ฟีเจอร์แลกแต้มกำลังพัฒนา
+FeatureSendSms,发送短信功能开发中,"SMS sending is under development",,0,,"ฟีเจอร์ส่ง SMS กำลังพัฒนา"
+FeatureSendCoupon,发券功能开发中,"Coupon issuing is under development",,0,,ฟีเจอร์ออกคูปองกำลังพัฒนา
+FeatureQuickCard,快速开卡功能开发中,"Quick card creation is under development",,0,,ฟีเจอร์เปิดบัตรด่วนกำลังพัฒนา
+FeatureDeposit,新增订金功能开发中,"Deposit creation is under development",,0,,ฟีเจอร์สร้างเงินมัดจำกำลังพัฒนา
+QuickActionDev,快捷操作：{0}（开发中）,"Quick action: {0} (under development)",{0}x1,0,,"การดำเนินการด่วน: {0} (กำลังพัฒนา)"
+OnlineOrderDev,"打开线上订单 #{0}（开发中）","Open online order #{0} (under development)",{0}x1,0,,"เปิดออเดอร์ออนไลน์ #{0} (กำลังพัฒนา)"
+OnlineShopDev,打开线上店铺（开发中）,"Open online shop (under development)",,0,,"เปิดร้านค้าออนไลน์ (กำลังพัฒนา)"
+SwitchShopDev,切换门店功能开发中,"Shop switching is under development",,0,,ฟีเจอร์สลับสาขากำลังพัฒนา
+CardLoginDev,刷员工卡登录功能开发中,"Employee-card sign-in is under development",,0,,ฟีเจอร์เข้าสู่ระบบด้วยบัตรพนักงานกำลังพัฒนา
+ScanLoginDev,扫码登录功能开发中,"QR sign-in is under development",,0,,"ฟีเจอร์เข้าสู่ระบบด้วย QR กำลังพัฒนา"
+PageErrorNoDetail,(未提供错误详情),"(No error details provided)",,0,,(ไม่มีรายละเอียดข้อผิดพลาด)
+StaffDeleteDisabled,员工账号仅支持停用，不允许删除，请使用「停用」操作,"Employee accounts can only be disabled. Use Disable instead of Delete.",,0,,"บัญชีพนักงานทำได้เพียงปิดใช้งานเท่านั้น โปรดใช้ «ปิดใช้งาน» แทน «ลบ»"
+ServerAddressUpdated,服务器地址已更新,"Server address updated",,0,serverAddr.addressUpdated,อัปเดตที่อยู่เซิร์ฟเวอร์แล้ว
+RestoredTo,"已恢复到 {0}","Restored to {0}",{0}x1,0,,"คืนค่าเป็น {0} แล้ว"
+NoCandidateAddresses,候选地址均不可达，请手动填写,"No candidate address is reachable. Enter the address manually.",,0,serverAddr.noCandidate,"ไม่สามารถเข้าถึงที่อยู่ตัวเลือกได้ โปรดกรอกเอง"
+ExportFailed,导出失败：{0},"Export failed: {0}",{0}x1,0,,"ส่งออกไม่สำเร็จ: {0}"
+LoadPrinterFailed,加载打印机失败：{0},"Unable to load printers: {0}",{0}x1,0,,"โหลดเครื่องพิมพ์ไม่สำเร็จ: {0}"
+NoPrinterInstalledTitle,无法打开钱箱,"Unable to open cash drawer",,0,,ไม่สามารถเปิดลิ้นชักเงินได้
+NoPrinterInstalledBody,"系统里没有安装任何打印机。
+
+钱箱是通过小票机（热敏票据打印机）的 RJ11 口打开的，
+请先安装小票机驱动并添加到系统打印机后再试。","No printer is installed on this system.
+
+The cash drawer opens through the RJ11 port on a thermal receipt printer.
+Install the printer driver and add the printer to Windows first.",,3,,"ระบบไม่ได้ติดตั้งเครื่องพิมพ์ใด ๆ
+
+ลิ้นชักเงินเปิดผ่านพอร์ต RJ11 ของเครื่องพิมพ์ใบเสร็จแบบความร้อน
+โปรดติดตั้งไดรเวอร์เครื่องพิมพ์และเพิ่มเข้าเครื่องพิมพ์ของ Windows ก่อน"
+NoPrinterInstalledReply,系统未安装打印机，请先安装小票机驱动,"No printer is installed. Install the receipt printer driver first.",,0,,"ยังไม่ได้ติดตั้งเครื่องพิมพ์ โปรดติดตั้งไดรเวอร์เครื่องพิมพ์ใบเสร็จก่อน"
+CashDrawerCancelled,已取消开钱箱,"Cash drawer opening cancelled",,0,,ยกเลิกการเปิดลิ้นชักเงินแล้ว
+CashDrawerOpened,钱箱已打开,"Cash drawer opened",,0,,เปิดลิ้นชักเงินแล้ว
+CashDrawerOpenFailed,打开钱箱失败：{0},"Unable to open the cash drawer: {0}",{0}x1,0,,"เปิดลิ้นชักเงินไม่สำเร็จ: {0}"
+LocaleSaved,语言已切换,"Language changed",,0,,เปลี่ยนภาษาแล้ว
+LocaleInvalid,不支持的语言,"Unsupported language",,0,,ไม่รองรับภาษานี้
+PickupNo,取餐号,"Pickup number",,0,cashier.orders.pickupNumber,หมายเลขรับอาหาร
+OrderNoLabel,单号,Order,,0,cashier.tpl.metaOrderNo,เลขที่ออเดอร์
+TableLabel,桌台,Table,,0,cashier.orders.table,โต๊ะ
+OperatorLabel,操作员,Operator,,0,,ผู้ดำเนินการ
+RemarkLabel,备注,Notes,,0,cashier.tpl.metaRemark,หมายเหตุ
+NoItems,（无菜品明细）,"(No items)",,0,,(ไม่มีรายการอาหาร)
+QtyTotal,数量合计,"Total quantity",,0,,รวมจำนวน
+GeneratedAt,"票面生成 {0}","Generated {0}",{0}x1,0,,"สร้างใบเสร็จ {0}"
+PrinterTestPage,打印机测试页,"Printer Test Page",,0,,หน้าทดสอบเครื่องพิมพ์
+DeviceName,设备名称,"Device name",,0,cashier.printer.name,ชื่ออุปกรณ์
+DeviceType,设备类型,"Device type",,0,cashier.printer.type,ประเภทอุปกรณ์
+ConnectionType,连接方式,Connection,,0,cashier.printer.connection,วิธีเชื่อมต่อ
+AddressLabel,通信地址,Address,,0,cashier.printer.address,ที่อยู่สื่อสาร
+PaperSize,纸张规格,"Paper size",,0,cashier.printer.paper,ขนาดกระดาษ
+OutputChannel,输出通道,"Output channel",,0,,ช่องทางส่งออก
+PrintTime,打印时间,"Printed at",,0,,เวลาพิมพ์
+TestSuccess1,如您能看清以上内容，,"If this text is clear,",,0,,หากคุณอ่านข้อความนี้ได้ชัดเจน
+TestSuccess2,说明该打印机连接、走纸均正常。,"the printer connection and paper feed are working.",,0,,แสดงว่าการเชื่อมต่อและการป้อนกระดาษของเครื่องพิมพ์ทำงานปกติ
+TestFooter,"立收富 · 收银系统","Lishoufu · Cashier",,0,,"Lishoufu · ระบบเครื่องคิดเงิน"
+TestNoKeep,"* 测试页无需保留 *","* Test page - do not keep *",,0,,"* หน้าทดสอบ - ไม่ต้องเก็บไว้ *"
+BrandName,立收富,Lishoufu,,0,cashier.common.brandName,Lishoufu
+CashierReceipt,收银小票,"Cashier Receipt",,0,,ใบเสร็จเครื่องคิดเงิน
+DocSettle,结账单,"Settlement Receipt",,0,,ใบเสร็จชำระเงิน
+DocGuest,点餐单,"Order Receipt",,0,,ใบสั่งอาหาร
+DocMake,制作单,"Cooking Ticket",,0,cashier.tpl.typeKitchen,ใบสั่งทำ
+DocRefund,退菜单,"Refund Ticket",,0,,ใบคืนสินค้า
+DocCancel,撤菜单,"Cancellation Ticket",,0,,ใบยกเลิก
+DocPrep,配菜单,"Prep Ticket",,0,,ใบเตรียมอาหาร
+DocServe,传菜单,"Serve Ticket",,0,,ใบเสิร์ฟอาหาร
+DocKitchen,后厨单,"Kitchen Ticket",,0,,ใบสั่งครัว
+DocShift,交班单,"Shift Report",,0,,ใบส่งมอบกะ
+PhonePrefix,电话：{0},"Phone: {0}",{0}x1,0,,"โทรศัพท์: {0}"
+PickupWait,请凭此号等待叫号取餐,"Please wait for your pickup number to be called",,0,,โปรดรอเรียกหมายเลขเพื่อรับอาหาร
+PersonSuffix,"{0} 人","{0} guests",{0}x1,0,,"{0} ท่าน"
+PersonCount,人数,Guests,,0,cashier.orders.people,จำนวนคน
+OpenTable,开台,Opened,,0,cashier.tables.openTable,เปิดโต๊ะ
+PlaceOrder,下单,Ordered,,0,waiter.ordering.submitOrder,สั่งอาหาร
+Waiter,服务员,Server,,0,cashier.orders.server,พนักงานเสิร์ฟ
+Cashier,收银员,Cashier,,0,cashier.staff.roleCashier,พนักงานคิดเงิน
+ItemCount,"项数 {0} 项","{0} lines",{0}x1,0,,"{0} รายการ"
+DishSubtotal,菜品小计,"Dish subtotal",,0,cashier.pay.subtotal,ยอดอาหารรวม
+Promotion,优惠活动,Promotion,,0,cashier.modules.promo,โปรโมชั่น
+MemberDiscount,会员折扣,"Member discount",,0,cashier.pay.memberDiscount,ส่วนลดสมาชิก
+MemberSuffix,({0}会员)," ({0} member)",{0}x1,0,," ({0} สมาชิก)"
+Coupon,优惠券,Coupon,,0,boss.promoEdit.typeCoupon,คูปอง
+ServiceFee,服务费,"Service charge",,0,cashier.pay.serviceFee,ค่าบริการ
+Fixed,(固定),(fixed),,0,,(คงที่)
+PerPerson,(¥{0}/人),(¥{0}/guest),{0}x1,0,,(¥{0}/ท่าน)
+TaxIncluded,其中税额（价内）,"Included tax",,0,cashier.pay.taxIncluded,"ภาษีที่รวมอยู่ (ราคารวมภาษี)"
+AmountDue,应收金额,"Amount due",,0,waiter.checkout.payable,ยอดที่ต้องเรียกเก็บ
+PaymentDetails,收款明细,"Payment details",,0,,รายละเอียดการรับเงิน
+NotPaid,（尚未收款）,"(Not paid)",,0,,(ยังไม่ชำระเงิน)
+PaymentFallback,收款,Payment,,0,waiter.settle.paymentReceived,รับเงิน
+Change,找零,Change,,0,waiter.paySuccess.change,เงินทอน
+ReceivedTotal,实收合计,"Total received",,0,cashier.report.receiptTotal,รวมรับจริง
+BalanceUsed,其中会员余额抵扣,"Member balance applied",,0,,หักจากยอดเงินสมาชิก
+RemainDue,尚未收齐，还差,"Remaining amount due",,0,,ยอดค้างชำระ
+PaymentMethod,支付方式,"Payment method",,0,cashier.orders.payment,วิธีชำระเงิน
+Member,会员,Member,,0,cashier.pay.member,สมาชิก
+SettledFooter,本单已结清,"This order is settled",,0,,รายการนี้ชำระครบแล้ว
+UnsettledFooter,本单未结清,"This order is not settled",,0,,รายการนี้ยังชำระไม่ครบ
+GuestFooter,"本单为点餐单 · 请核对菜品","Customer order receipt · Please verify your items",,0,,"ใบสั่งอาหารของลูกค้า · โปรดตรวจสอบรายการ"
+ThankYou,谢谢光临，欢迎再来！,"Thank you. Please visit again!",,0,,"ขอบคุณที่มาใช้บริการ หวังได้พบกันอีก!"
+KeepReceipt,"* 请保留此单核对账目 *","* Please keep this receipt for verification *",,0,,"* โปรดเก็บใบเสร็จนี้ไว้ตรวจสอบยอด *"
+ShiftTitle,交班单,"Shift Report",,0,,ใบส่งมอบกะ
+StatsDate,"统计日期 {0}","Report date {0}",{0}x1,0,,"วันที่รายงาน {0}"
+PaymentSummary,收款汇总,"Payment summary",,0,cashier.shift.paymentSummary,สรุปการรับเงิน
+ScanPay,扫码支付（微信/支付宝）,"Scan payment (WeChat/Alipay)",,0,,"ชำระผ่าน QR (WeChat/Alipay)"
+Cash,现金,Cash,,0,cashier.shift.cash,เงินสด
+BankCard,银行卡,"Bank card",,0,cashier.shift.bankCard,บัตรธนาคาร
+MemberBalance,会员余额,"Member balance",,0,cashier.shift.memberBalance,ยอดเงินสมาชิก
+GroupCoupon,团购券核销,"Group voucher",,0,cashier.shift.voucher,ใช้คูปองกลุ่ม
+Refund,退款,Refund,,0,boss.shifts.payRefund,คืนเงิน
+DiscountTotal,优惠合计（活动+会员+券）,"Total discounts (promotion + member + coupon)",,0,,"ส่วนลดรวม (โปรโมชัน + สมาชิก + คูปอง)"
+ShiftReceived,本班次实收合计,"Shift receipts",,0,cashier.shift.shiftTotal,ยอดรับจริงในกะนี้
+DoneCount,"已完成 {0} 单","{0} completed",{0}x1,0,,"เสร็จสิ้น {0} ออเดอร์"
+PendingCount,"挂单未结 {0} 单","{0} unsettled",{0}x1,0,,"ค้างชำระ {0} ออเดอร์"
+RefundCount,"退款 {0} 单","{0} refunded",{0}x1,0,,"คืนเงิน {0} ออเดอร์"
+CashCount,现金清点,"Cash count",,0,cashier.shift.cashCount,นับเงินสด
+OpeningCash,备用金（开班）,"Opening float",,0,cashier.shift.openingCash,"เงินทอนเริ่มต้น (เปิดกะ)"
+CashIncome,现金收入,"Cash received",,0,cashier.shift.cashIncome,เงินสดรับ
+CashExpense,现金支出,"Cash paid out",,0,boss.shifts.cashExpense,เงินสดจ่าย
+ExpectedCash,应有现金,"Expected cash",,0,cashier.shift.expectedCash,เงินสดที่ควรมี
+ActualCash,实点现金,"Counted cash",,0,cashier.shift.actualCash,เงินสดที่นับได้
+Variance,差额,Variance,,0,cashier.shift.difference,ส่วนต่าง
+OrderDetailsCount,"订单明细（{0} 笔）","Order details ({0})",{0}x1,0,,"รายละเอียดออเดอร์ ({0})"
+NoPayments,（本班次暂无收款）,"(No payments in this shift)",,0,,(ไม่มีรายรับในกะนี้)
+DetailsOmitted,（明细较多，其余略）,"(More details omitted)",,0,,"(มีรายละเอียดมาก ที่เหลือละไว้)"
+SettledShort,已结,Settled,,0,boss.shifts.settled,ชำระแล้ว
+UnsettledShort,未结,Unsettled,,0,boss.shifts.unsettled,ยังไม่ชำระ
+UnsettledSuffix,(未结清),(Unsettled),,0,,(ยังไม่ชำระครบ)
+SoldSummary,"菜品销量汇总（{0} 项）","Dish sales ({0})",{0}x1,0,,"สรุปยอดขายอาหาร ({0} รายการ)"
+SoldOmitted,（菜品较多，其余略）,"(More dishes omitted)",,0,,"(มีอาหารมาก ที่เหลือละไว้)"
+SignatureFooter,交接双方签字确认后归档,"File after both parties sign",,0,,จัดเก็บหลังคู่สัญญาทั้งสองฝ่ายลงนาม
+PrinterUnavailable,打印机不可用：{0},"Printer unavailable: {0}",{0}x1,0,,"เครื่องพิมพ์ใช้งานไม่ได้: {0}"
+NoReceiptPrinter,未检测到小票打印机，请先安装小票机驱动并添加到系统打印机,"No receipt printer detected. Install the printer driver and add it to Windows printers.",,0,,"ไม่พบเครื่องพิมพ์ใบเสร็จ โปรดติดตั้งไดรเวอร์และเพิ่มเข้าเครื่องพิมพ์ของ Windows"
+NoPrinterSpecified,未指定打印机,"No printer specified",,0,,ไม่ได้ระบุเครื่องพิมพ์
+ColumnName,品名,Item,,0,,ชื่อรายการ
+ColumnQty,数量,Qty,,0,cashier.storage.quantity,จำนวน
+ColumnUnitPrice,单价,Price,,0,,ราคาต่อหน่วย
+ColumnAmount,金额,Amount,,0,cashier.orders.amount,ยอดเงิน
+AddonLabel,加料：{0},"Add-ons: {0}",{0}x1,0,,"เพิ่มเติม: {0}"
+TasteLabel,做法：{0},"Preparation: {0}",{0}x1,0,,"วิธีทำ: {0}"
+ReasonLabel,原因,Reason,,0,,เหตุผล
+RefundTimeLabel,退菜时间,"Refund time",,0,,เวลาคืนสินค้า
+CancelTimeLabel,撤单时间,"Cancellation time",,0,,เวลายกเลิก
+FrontDeskLabel,前台,"Front desk",,0,,หน้าร้าน

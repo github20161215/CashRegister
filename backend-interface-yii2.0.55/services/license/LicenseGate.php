@@ -32,6 +32,28 @@ final class LicenseGate
                 throw new LicenseFailure('E_H5_SESSION_SCOPE', 'H5 session belongs to another shop');
             }
         }
+        if (($route['kind'] ?? '') === 'exportReadOnly') {
+            // Exact whitelist (OFF-04 review): only a genuine license history
+            // may export data. Never-activated, suspended and fingerprint
+            // mismatches are rejected like business routes.
+            $snapshot = $this->provider->getSnapshot($scope);
+            $status = (string)($snapshot['status'] ?? '');
+            if ($status === 'not_activated') {
+                throw new LicenseFailure('E_LICENSE_NOT_ACTIVATED', 'License is not activated');
+            }
+            if ($status === 'suspended') {
+                throw new LicenseFailure('E_LICENSE_SUSPENDED', 'License is suspended');
+            }
+            if ($status === 'fingerprint_mismatch') {
+                throw new LicenseFailure('E_LICENSE_FINGERPRINT_MISMATCH', 'Hardware fingerprint does not match');
+            }
+            if (!in_array($status, ['active', 'grace', 'expired', 'revoked', 'clock_anomaly'], true)) {
+                throw new LicenseFailure('E_LICENSE_STATUS_UNKNOWN', 'License status does not permit export', [
+                    'status' => $status,
+                ]);
+            }
+            return $route;
+        }
         if (is_string($route['feature'] ?? null) && $route['feature'] !== '') {
             $this->provider->checkFeature($scope, $route['feature']);
         }

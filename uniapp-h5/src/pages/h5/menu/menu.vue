@@ -16,6 +16,26 @@
       </view>
     </view>
 
+    <!-- 已下单菜品（只读）：再次扫码时展示旧菜，绝不回填购物车 -->
+    <view v-if="st.orderedItems.length" style="margin:10px 12px 0;padding:10px 12px;background:#fff;border:1px solid #EDF1F7;border-radius:12px;">
+      <view style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+        <text style="font-size:13px;font-weight:600;color:#0F172A;">{{ $t('customer.itemList', { count: st.orderedItems.length }) }}</text>
+        <text style="font-size:11px;color:#8A94A6;">{{ st.orderedItems.length }}</text>
+      </view>
+      <view v-for="it in st.orderedItems" :key="it.id" style="padding:5px 0;border-top:1px solid #F6F7FA;">
+        <view style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <text style="font-size:13px;color:#0F172A;">{{ it.name }}</text>
+          <text style="font-size:13px;color:#EA580C;font-weight:600;">×{{ it.effQty }}</text>
+        </view>
+        <view v-if="it.spec || it.itemNote" style="font-size:11px;color:#8A94A6;margin-top:2px;">
+          {{ [it.spec, it.itemNote].filter(Boolean).join(' · ') }}
+        </view>
+        <view v-if="it.returnQty > 0 || it.refundedQty > 0" style="font-size:11px;color:#DC2626;margin-top:2px;">
+          {{ $t('kds.work.returnedQty', { count: it.returnQty + it.refundedQty }) }}
+        </view>
+      </view>
+    </view>
+
     <!-- 分类 + 菜品 -->
     <view class="main" v-if="st.categories.length">
       <scroll-view scroll-y class="catnav">
@@ -142,7 +162,8 @@ export default {
     this.boot()
   },
   onShow() {
-    // 从详情/购物车回来时，菜单数量徽标随 store 自动更新
+    // 从详情/购物车回来时，菜单数量徽标随 store 自动更新；顺手刷新只读的已下单菜品
+    if (this.st.orderId) this.st.loadOrderedItems()
   },
   methods: {
     async boot() {

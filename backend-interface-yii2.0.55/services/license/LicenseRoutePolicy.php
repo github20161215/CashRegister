@@ -26,6 +26,9 @@ final class LicenseRoutePolicy
         if ($this->has('recovery', $actionId)) {
             return ['kind' => 'recovery', 'feature' => null];
         }
+        if ($this->has('exportReadOnly', $actionId)) {
+            return ['kind' => 'exportReadOnly', 'feature' => null];
+        }
         if ($this->has('h5Write', $actionId)) {
             return [
                 'kind' => 'h5Write',

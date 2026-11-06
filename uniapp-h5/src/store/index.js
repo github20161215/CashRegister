@@ -51,6 +51,8 @@ export const useOrderStore = defineStore('order', {
     menuLoaded: false,
     // 购物车 [{productId,name,category,price,qty,spec,remark}]
     cart: [],
+    // 本桌已下单菜品（只读展示，绝不自动塞回 cart，避免再次提交重复下单）
+    orderedItems: [],
     // 最近一次下单结果（下单成功页用）
     lastSubmit: null
   }),
@@ -155,6 +157,36 @@ export const useOrderStore = defineStore('order', {
       } catch (e) { /* 页面即将跳转，刷新失败不阻塞 */ }
     },
 
+    /**
+     * 拉取本桌已下单菜品（只读）。再次扫码时用来展示旧菜，
+     * 禁止写回 cart：历史行已在订单里，回填购物车会导致再次提交重复下单。
+     */
+    async loadOrderedItems() {
+      if (!this.orderId) {
+        this.orderedItems = []
+        return []
+      }
+      try {
+        const d = await tableApi.orderDetail({ orderId: this.orderId })
+        const list = d && d.data && Array.isArray(d.data.items) ? d.data.items : []
+        this.orderedItems = list.map((it) => ({
+          id: Number(it.id) || 0,
+          productId: Number(it.productId) || 0,
+          name: String(it.name || ''),
+          price: Number(it.price) || 0,
+          qty: Number(it.qty) || 0,
+          effQty: Number(it.effQty) || 0,
+          returnQty: Number(it.returnQty) || 0,
+          refundedQty: Number(it.refundedQty) || 0,
+          spec: String(it.spec || it.specText || ''),
+          itemNote: String(it.itemNote || '')
+        }))
+        return this.orderedItems
+      } catch (e) {
+        return this.orderedItems
+      }
+    },
+
     /** 确保订单存在：桌台空闲 → 开台；已有进行中订单 → 续点。返回 {ok, orderId, message} */
     async ensureOrder() {
       if (this.orderId) {
@@ -163,7 +195,10 @@ export const useOrderStore = defineStore('order', {
           const d = await tableApi.orderDetail({ orderId: this.orderId })
           const st = d && d.data && d.data.order && d.data.order.status
           if (d && d.data && d.data.orderKey) this.orderKey = String(d.data.orderKey)
-          if (st === '进行中') return { ok: true, orderId: this.orderId, continued: true }
+          if (st === '进行中') {
+            await this.loadOrderedItems()
+            return { ok: true, orderId: this.orderId, continued: true }
+          }
         } catch (e) { /* 订单已结束则重新开台 */ }
         this.orderId = 0
         this.orderKey = ''
@@ -176,6 +211,7 @@ export const useOrderStore = defineStore('order', {
         this.orderId = Number(recovered.data.orderId)
         this.orderKey = String(recovered.data.orderKey || '')
         this.tableState = 'dining'
+        await this.loadOrderedItems()
         return { ok: true, orderId: this.orderId, continued: true }
       }
 
@@ -184,6 +220,7 @@ export const useOrderStore = defineStore('order', {
         this.orderId = Number(res.data.orderId)
         this.orderKey = String(res.data.orderKey || '')
         this.tableState = 'dining'
+        this.orderedItems = []
         return { ok: true, orderId: this.orderId }
       }
       return { ok: false, message: (res && res.message) || '开台失败，请联系服务员' }

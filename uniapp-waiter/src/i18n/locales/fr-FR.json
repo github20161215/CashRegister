@@ -2329,7 +2329,9 @@
       "paymentMethod": "Moyen de paiement",
       "dish": "Plat",
       "quantity": "Quantité",
-      "salesAmount": "Montant des ventes"
+      "salesAmount": "Montant des ventes",
+      "salesCount": "Nombre de ventes",
+      "refundCount": "Nombre de remboursements"
     },
     "logs": {
       "title": "Journal d'activité",
@@ -2597,7 +2599,11 @@
       "loginFailed": "Échec de connexion : {message}",
       "defaultInvalidCredentials": "Compte ou mot de passe incorrect",
       "weekdayFormat": "{weekday} {day}/{month}",
-      "weekdays": "dimanche,lundi,mardi,mercredi,jeudi,vendredi,samedi"
+      "weekdays": "dimanche,lundi,mardi,mercredi,jeudi,vendredi,samedi",
+      "changePasswordRequired": "La première connexion exige un changement de mot de passe. Saisissez le mot de passe actuel :",
+      "changePasswordNew": "Saisissez un nouveau mot de passe (8-64 caractères) :",
+      "changePasswordSuccess": "Mot de passe modifié",
+      "changePasswordFailed": "Échec de la modification"
     },
     "binding": {
       "title": "Associer la boutique",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "Annulé par le client",
       "wrongItem": "Mauvais plat",
       "dishProblem": "Problème de plat",
-      "other": "Autre"
+      "other": "Autre",
+      "tenderedTotal": "Montant remis par le client",
+      "discountTotal": "Remises totales",
+      "actualIncome": "Revenu réel",
+      "netIncome": "Revenu net",
+      "refundItems": "Articles à rembourser",
+      "noRefundableItems": "Aucun article remboursable",
+      "refundQtyRequired": "Saisir la quantité du remboursement partiel",
+      "payIncome": "Comptabilisé",
+      "manualRefund": "Remboursement espèces/manuel",
+      "originUnavailable": "Remboursement par voie d’origine (non connecté)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "Appel de retrait",
@@ -4716,7 +4733,9 @@
       "csvPay": "4. Répartition des paiements",
       "csvPayMethod": "Moyen de paiement",
       "csvCount": "Transactions",
-      "csvFileName": "Rapport_ventes_{from}_{to}"
+      "csvFileName": "Rapport_ventes_{from}_{to}",
+      "refund": "Remboursement",
+      "refundFundMode": "Mode de remboursement"
     },
     "settings": {
       "title": "Paramètres du système",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "Saisissez l'adresse Bluetooth",
       "saveFailed": "Échec de l'enregistrement",
       "saved": "Enregistré",
-      "loadFailed": "Impossible de charger"
+      "loadFailed": "Impossible de charger",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "Code machine de caisse lié"
     },
     "staff": {
       "title": "Comptes et permissions des employés",

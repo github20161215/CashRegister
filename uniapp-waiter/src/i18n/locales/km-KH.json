@@ -2329,7 +2329,9 @@
       "paymentMethod": "វិធីទូទាត់",
       "dish": "ម្ហូប",
       "quantity": "ចំនួន",
-      "salesAmount": "ទឹកប្រាក់លក់"
+      "salesAmount": "ទឹកប្រាក់លក់",
+      "salesCount": "ចំនួនលក់",
+      "refundCount": "ចំនួនសងប្រាក់វិញ"
     },
     "logs": {
       "title": "កំណត់ហេតុសកម្មភាព",
@@ -2597,7 +2599,11 @@
       "loginFailed": "ចូលបរាជ័យ៖ {message}",
       "defaultInvalidCredentials": "គណនី ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ",
       "weekdayFormat": "{month}/{day} {weekday}",
-      "weekdays": "ថ្ងៃអាទិត្យ,ថ្ងៃចន្ទ,ថ្ងៃអង្គារ,ថ្ងៃពុធ,ថ្ងៃព្រហស្បតិ៍,ថ្ងៃសុក្រ,ថ្ងៃសៅរ៍"
+      "weekdays": "ថ្ងៃអាទិត្យ,ថ្ងៃចន្ទ,ថ្ងៃអង្គារ,ថ្ងៃពុធ,ថ្ងៃព្រហស្បតិ៍,ថ្ងៃសុក្រ,ថ្ងៃសៅរ៍",
+      "changePasswordRequired": "ការចូលដំបូងត្រូវប្តូរពាក្យសម្ងាត់។ បញ្ចូលពាក្យសម្ងាត់បច្ចុប្បន្ន:",
+      "changePasswordNew": "បញ្ចូលពាក្យសម្ងាត់ថ្មី (8-64 តួ):",
+      "changePasswordSuccess": "បានប្តូរពាក្យសម្ងាត់",
+      "changePasswordFailed": "ប្តូរពាក្យសម្ងាត់បរាជ័យ"
     },
     "binding": {
       "title": "ភ្ជាប់ហាង",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "អតិថិជនបានបោះបង់",
       "wrongItem": "ខុសមុខម្ហូប",
       "dishProblem": "បញ្ហាមុខម្ហូប",
-      "other": "ផ្សេងៗ"
+      "other": "ផ្សេងៗ",
+      "tenderedTotal": "អតិថិជនបានបង់",
+      "discountTotal": "បញ្ចុះតម្លៃសរុប",
+      "actualIncome": "ចំណូលពិត",
+      "netIncome": "ចំណូលសុទ្ធ",
+      "refundItems": "ទំនិញសងប្រាក់វិញ",
+      "noRefundableItems": "គ្មានទំនិញអាចសងវិញ",
+      "refundQtyRequired": "បញ្ចូលចំនួនសងមួយផ្នែក",
+      "payIncome": "បានកត់ត្រា",
+      "manualRefund": "សងប្រាក់សុទ្ធ/ដោយដៃ",
+      "originUnavailable": "សងតាមផ្លូវដើម (មិនបានភ្ជាប់)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "ហៅយកអាហារ",
@@ -4716,7 +4733,9 @@
       "csvPay": "4. សមាមាត្រវិធីបង់ប្រាក់",
       "csvPayMethod": "វិធីបង់ប្រាក់",
       "csvCount": "ចំនួនប្រតិបត្តិការ",
-      "csvFileName": "របាយការណ៍លក់_{from}_{to}"
+      "csvFileName": "របាយការណ៍លក់_{from}_{to}",
+      "refund": "ការសងប្រាក់វិញ",
+      "refundFundMode": "វិធីសាស្ត្រមូលនិធិសងប្រាក់វិញ"
     },
     "settings": {
       "title": "ការកំណត់ប្រព័ន្ធ",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "សូមបញ្ចូលអាសយដ្ឋានឧបករណ៍ប៊្លូធូស",
       "saveFailed": "រក្សាទុកបរាជ័យ",
       "saved": "បានរក្សាទុក",
-      "loadFailed": "ផ្ទុកបរាជ័យ"
+      "loadFailed": "ផ្ទុកបរាជ័យ",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "លេខកូដម៉ាស៊ីនគិតលុយដែលភ្ជាប់"
     },
     "staff": {
       "title": "គណនី និងសិទ្ធិបុគ្គលិក",

@@ -21,12 +21,12 @@ namespace app\print;
 final class ReceiptJsonBuilder
 {
     /** §3.1 后厨类（summary 为空数组） */
-    public const KITCHEN_TYPES = ['make', 'rush', 'refund', 'transfer', 'start', 'merge', 'table_change'];
+    public const KITCHEN_TYPES = ['make', 'rush', 'refund', 'cancel', 'transfer', 'start', 'merge', 'table_change'];
 
     /** 单据类型 → 票面标题（契约 §3.1/§3.2 中文名） */
     private const TITLES = [
-        'make' => '制作单', 'rush' => '催菜单', 'refund' => '退菜单', 'transfer' => '转菜单',
-        'start' => '起菜单', 'merge' => '并台单', 'table_change' => '转台单',
+        'make' => '制作单', 'rush' => '催菜单', 'refund' => '退菜单', 'cancel' => '撤菜单',
+        'transfer' => '转菜单', 'start' => '起菜单', 'merge' => '并台单', 'table_change' => '转台单',
         'settle' => '结账单', 'prebill' => '预结单', 'guest' => '客单',
         'deposit' => '订金收据', 'recharge' => '充值单（储值凭证）',
         'shift' => '交班单', 'storage' => '寄存单（商品寄存凭证）',
@@ -34,8 +34,8 @@ final class ReceiptJsonBuilder
 
     /** meta 时间项 label 按单据类型对齐（契约 §9.2：催菜=催菜时间 等） */
     private const TIME_LABELS = [
-        'make' => '时间', 'rush' => '催菜时间', 'refund' => '退菜时间', 'transfer' => '转菜时间',
-        'start' => '起菜时间', 'merge' => '并台时间', 'table_change' => '转台时间',
+        'make' => '时间', 'rush' => '催菜时间', 'refund' => '退菜时间', 'cancel' => '撤单时间',
+        'transfer' => '转菜时间', 'start' => '起菜时间', 'merge' => '并台时间', 'table_change' => '转台时间',
         'settle' => '结账时间', 'prebill' => '预结时间', 'guest' => '时间',
         'deposit' => '订金时间', 'recharge' => '充值时间',
         'shift' => '交班时间', 'storage' => '寄存时间',
@@ -43,7 +43,7 @@ final class ReceiptJsonBuilder
 
     /** 订单类单据：orderNo 必填（deposit/recharge/shift/storage 走 bizNo，不在此列） */
     public const ORDER_TYPES = [
-        'make', 'rush', 'refund', 'transfer', 'start', 'merge', 'table_change',
+        'make', 'rush', 'refund', 'cancel', 'transfer', 'start', 'merge', 'table_change',
         'settle', 'prebill', 'guest',
     ];
 
@@ -101,11 +101,13 @@ final class ReceiptJsonBuilder
                 'price'  => $price,
                 'amount' => $amount,
             ];
-            // 可选补充字段：有值才带（加料/口味/SKU 名）
+            // 可选补充字段：有值才带（加料/口味/SKU 名/菜品备注）
             foreach (['addon', 'taste', 'skuName'] as $optKey) {
                 $v = trim((string)($l[$optKey] ?? ''));
                 if ($v !== '') $it[$optKey] = $v;
             }
+            $note = trim((string)($l['itemNote'] ?? ($l['note'] ?? '')));
+            if ($note !== '') $it['note'] = $note;
             $items[] = $it;
         }
 
@@ -120,6 +122,8 @@ final class ReceiptJsonBuilder
         $meta[] = ['label' => self::TIME_LABELS[$docType] ?? '时间', 'value' => $occurredAt];
         $operator = trim((string)($event['operatorName'] ?? ''));
         if ($operator !== '') $meta[] = ['label' => '操作员', 'value' => $operator];
+        $reason = trim((string)($event['reason'] ?? ''));
+        if ($reason !== '') $meta[] = ['label' => '原因', 'value' => $reason];
 
         $out = [
             'schemaVersion' => 1,

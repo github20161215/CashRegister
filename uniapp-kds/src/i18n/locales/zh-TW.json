@@ -1744,7 +1744,9 @@
       "paymentMethod": "付款方式",
       "dish": "菜品",
       "quantity": "銷量",
-      "salesAmount": "銷售額"
+      "salesAmount": "銷售額",
+      "salesCount": "銷售筆數",
+      "refundCount": "退款筆數"
     },
     "logs": {
       "title": "操作日誌",
@@ -2395,7 +2397,7 @@
     "regular": "一般",
     "cartEmpty": "還沒有選菜品，去菜單看看",
     "goOrder": "去點餐",
-    "syncHint": "已選菜品會即時同步到收銀台，服務人員也能看到；下單前都可以隨時增減。",
+    "syncHint": "菜品價格以下單時伺服器校驗為準；若與收銀機連線中斷，訂單不會遺失，恢復後自動補單並補列印廚房小票。",
     "memberLoginTitle": "登入立收富會員",
     "memberLoginSubtitle": "餘額可直接折抵這一單，還能累積點數、享會員價",
     "phone": "手機號碼",
@@ -2509,7 +2511,6 @@
     "kitchenPrintDesc": "由主收銀機分發廚房列印；售完狀態 30 秒內回寫點餐菜單",
     "processing": "處理中",
     "completed": "已完成",
-    "syncHint": "菜品價格以下單時伺服器校驗為準；若與收銀機連線中斷，訂單不會遺失，恢復後自動補單並補列印廚房小票。",
     "shopDefault": "門店",
     "scannedIdentified": "已掃碼識別",
     "closedNow": "目前休息中",
@@ -2523,8 +2524,7 @@
     "hoursRange": "營業時間為 {hours}",
     "storeNotOpen": "門店暫未開始營業",
     "canBrowseBefore": "可以先逛菜單加入購物車，開餐後一鍵提交",
-    "closedHint": "本頁由收銀機「系統設定 · 營業時間」驅動：營業時段為 {hours}，時段外掃碼自動進入本頁；恢復營業後重新整理即可正常下單。逛菜單、會員登入不受影響，僅「提交訂單」關閉。"
-    ,
+    "closedHint": "本頁由收銀機「系統設定 · 營業時間」驅動：營業時段為 {hours}，時段外掃碼自動進入本頁；恢復營業後重新整理即可正常下單。逛菜單、會員登入不受影響，僅「提交訂單」關閉。",
     "validation": {
       "invalidOption": "「{name}」包含無效的選項，請重新選擇",
       "required": "請選擇「{name}」",
@@ -2632,7 +2632,11 @@
       "loginFailed": "登入失敗：{message}",
       "defaultInvalidCredentials": "帳號或密碼錯誤",
       "weekdayFormat": "{month} 月 {day} 日 {weekday}",
-      "weekdays": "星期日,星期一,星期二,星期三,星期四,星期五,星期六"
+      "weekdays": "星期日,星期一,星期二,星期三,星期四,星期五,星期六",
+      "changePasswordRequired": "首次登入必須修改密碼。請輸入目前密碼：",
+      "changePasswordNew": "請輸入新密碼（8~64 位）：",
+      "changePasswordSuccess": "密碼已修改",
+      "changePasswordFailed": "密碼修改失敗"
     },
     "binding": {
       "title": "綁定門店",
@@ -2727,7 +2731,7 @@
       "bankCard": "銀行卡",
       "memberBalance": "會員餘額",
       "voucher": "團購券",
-      "refund": "退款",
+      "refund": "退單",
       "amountRange": "金額區間",
       "minimum": "最低",
       "maximum": "最高",
@@ -2784,7 +2788,6 @@
       "pickupNo": "取餐號 {number}",
       "personCount": "{count} 人",
       "reprint": "補印小票",
-      "refund": "退單",
       "noDishes": "（無菜品記錄）",
       "dishDetails": "菜品明細",
       "paymentRecords": "收款記錄（{count} 筆）",
@@ -2840,7 +2843,18 @@
       "clientCancelled": "顧客取消",
       "wrongItem": "上錯菜",
       "dishProblem": "菜品問題",
-      "other": "其它"
+      "other": "其它",
+      "tenderedTotal": "顧客實交",
+      "discountTotal": "優惠合計",
+      "actualIncome": "實際收入",
+      "netIncome": "淨收入",
+      "refundItems": "退款菜品",
+      "noRefundableItems": "沒有可退款菜品",
+      "refundQtyRequired": "請填寫部分退款的菜品數量",
+      "payIncome": "入帳",
+      "manualRefund": "現金/人工退款",
+      "originUnavailable": "原路退回（未接入）",
+      "refundItemsHint": "不勾選=整單退款；勾選後可部分退款"
     },
     "call": {
       "title": "叫號取餐",
@@ -3096,51 +3110,51 @@
       "remarkSaved": "備註將在下單時一併儲存",
       "selectDish": "請先選擇菜品",
       "alreadyHasDishes": "本單已有菜品，請用「去結帳」按菜品結算",
-      "nothingToPay": "尚無可結算的菜品"
-      ,"crossOrderRush": "一次催菜只能選擇同一訂單的菜品，請分開操作"
-      ,"orderNotLoaded": "訂單資訊尚未載入完成，請稍後重試"
-      ,"rushRetry": "{message}，可重試失敗分區"
-      ,"rushSuccess": "催菜成功"
-      ,"rushPartial": "部分催菜成功，失敗分區請重新操作"
-      ,"rushFailed": "催菜失敗"
-      ,"rushBlocksReturn": "催菜正在處理，請等待目前批次完成後再退菜"
-      ,"allReturned": "選中的菜品已全部退完或已上桌，不能退菜"
-      ,"returnPrompt": "將退掉：{items}\n請輸入退菜密碼授權"
-      ,"returnWarning": "將退掉：{items}\n退菜會沖減訂單金額與廚房票，操作不可撤銷。"
-      ,"confirmReturn": "確認退菜"
-      ,"moveTitle": "轉台：選擇目標空閒桌台"
-      ,"mergeTitle": "併台：選擇要併入的桌台（用餐中）"
-      ,"loadingTables": "正在讀取桌台…"
-      ,"noIdleTables": "沒有空閒桌台"
-      ,"noDiningTables": "沒有可併入的用餐中桌台"
-      ,"moving": "正在轉台…"
-      ,"merging": "正在併台…"
-      ,"noActiveOrder": "沒有進行中的訂單"
-      ,"cancelOrderTitle": "確認取消訂單"
-      ,"cancelTableTitle": "確認撤台"
-      ,"cancelWarning": "訂單 #{number} 將整單作廢，菜品、廚房票和取餐隊列一併撤銷。{table}{irreversible}"
-      ,"releaseTable": "\n桌台將釋放為空閒。"
-      ,"irreversibleLine": "\n操作不可撤銷。"
-      ,"noPrebillItems": "尚無已下單的菜品，無法列印預結單"
-      ,"prebillTitle": "預結單"
-      ,"invalidReturnPassword": "請輸入 4-8 位數字退菜密碼"
-      ,"saveChanges": "儲存修改"
-      ,"dishUnavailable": "菜品已下架，無法修改做法"
-      ,"multiSelect": "可多選"
-      ,"required": "必選"
-      ,"optional": "選填"
-      ,"priceDetermining": "決定價格"
-      ,"upTo": "最多 {count} 樣"
-      ,"requiredCount": "必選 {count} 樣"
-      ,"selectedCount": "已選 {count}"
-      ,"unlimited": "不限"
-      ,"unitPrice": "單價 {amount}"
-      ,"stockCount": "庫存 {count}"
-      ,"comboPriceUnmatched": "未匹配到組合價，暫按菜品價"
-      ,"includedExtra": "含加價 {amount}"
-      ,"mustSelectCount": "「{name}」要選 {count} 樣"
-      ,"pleaseSelectDish": "請先選菜"
-      ,"comboIncluded": "含：{items}"
+      "nothingToPay": "尚無可結算的菜品",
+      "crossOrderRush": "一次催菜只能選擇同一訂單的菜品，請分開操作",
+      "orderNotLoaded": "訂單資訊尚未載入完成，請稍後重試",
+      "rushRetry": "{message}，可重試失敗分區",
+      "rushSuccess": "催菜成功",
+      "rushPartial": "部分催菜成功，失敗分區請重新操作",
+      "rushFailed": "催菜失敗",
+      "rushBlocksReturn": "催菜正在處理，請等待目前批次完成後再退菜",
+      "allReturned": "選中的菜品已全部退完或已上桌，不能退菜",
+      "returnPrompt": "將退掉：{items}\n請輸入退菜密碼授權",
+      "returnWarning": "將退掉：{items}\n退菜會沖減訂單金額與廚房票，操作不可撤銷。",
+      "confirmReturn": "確認退菜",
+      "moveTitle": "轉台：選擇目標空閒桌台",
+      "mergeTitle": "併台：選擇要併入的桌台（用餐中）",
+      "loadingTables": "正在讀取桌台…",
+      "noIdleTables": "沒有空閒桌台",
+      "noDiningTables": "沒有可併入的用餐中桌台",
+      "moving": "正在轉台…",
+      "merging": "正在併台…",
+      "noActiveOrder": "沒有進行中的訂單",
+      "cancelOrderTitle": "確認取消訂單",
+      "cancelTableTitle": "確認撤台",
+      "cancelWarning": "訂單 #{number} 將整單作廢，菜品、廚房票和取餐隊列一併撤銷。{table}{irreversible}",
+      "releaseTable": "\n桌台將釋放為空閒。",
+      "irreversibleLine": "\n操作不可撤銷。",
+      "noPrebillItems": "尚無已下單的菜品，無法列印預結單",
+      "prebillTitle": "預結單",
+      "invalidReturnPassword": "請輸入 4-8 位數字退菜密碼",
+      "saveChanges": "儲存修改",
+      "dishUnavailable": "菜品已下架，無法修改做法",
+      "multiSelect": "可多選",
+      "required": "必選",
+      "optional": "選填",
+      "priceDetermining": "決定價格",
+      "upTo": "最多 {count} 樣",
+      "requiredCount": "必選 {count} 樣",
+      "selectedCount": "已選 {count}",
+      "unlimited": "不限",
+      "unitPrice": "單價 {amount}",
+      "stockCount": "庫存 {count}",
+      "comboPriceUnmatched": "未匹配到組合價，暫按菜品價",
+      "includedExtra": "含加價 {amount}",
+      "mustSelectCount": "「{name}」要選 {count} 樣",
+      "pleaseSelectDish": "請先選菜",
+      "comboIncluded": "含：{items}"
     },
     "pay": {
       "title": "結帳",
@@ -3249,161 +3263,161 @@
       "payFailed": "收款失敗",
       "unknownError": "未知錯誤",
       "quickMember": "快捷收款 · 直接輸入實收金額",
-      "tablePendingClear": "，桌台已設為待清桌"
-      ,"serviceTitle": "本單服務費"
-      ,"serviceAdd": "本單加收服務費"
-      ,"serviceClear": "清空重輸（清空後確定 = 免收）"
-      ,"serviceNoCharge": "免收"
-      ,"serviceDefault": "預設 {amount}"
-      ,"serviceLocked": "服務費已隨首筆收款生效，本單不可再調整"
-      ,"serviceConfigured": "門店預設：{rule} = {amount}"
-      ,"serviceNoConfig": "本店未設定服務費，可手動輸入本單加收金額"
-      ,"serviceMinMet": "（已達標）"
-      ,"serviceMinUnmet": "（未達，預設免收）"
-      ,"serviceAutoOff": "本店已關閉自動加收"
-      ,"serviceSuccess": "本單服務費 {amount}"
-      ,"serviceFree": "本單已免收服務費"
-      ,"promoTitle": "本單優惠活動"
-      ,"promoMatching": "正在匹配本店活動…"
-      ,"promoMatchingShort": "正在匹配本店活動，請稍候"
-      ,"promoLocked": "本單優惠已隨收款生效：{name} −{amount}"
-      ,"promoMatches": "命中 {count} 條 · 自動選用讓利最多的一條"
-      ,"promoNone": "本單暫無命中活動"
-      ,"promoNoneReason": "（下方為未命中原因）"
-      ,"promoBest": "最優"
-      ,"promoScope": "適用 {scope}"
-      ,"promoSkip": "本單不使用優惠"
-      ,"promoSkipDesc": "按原價結算（顧客已另行優惠時使用）"
-      ,"promoNoAvailable": "本單沒有可用的活動"
-      ,"promoOther": "門店其他活動（不減免本單）"
-      ,"promoNotHit": "本單未命中"
-      ,"promoDefaultHint": "預設自動選用讓利最多的一條，可點選其他活動或放棄優惠。"
-      ,"promoNoChange": "本單優惠已隨收款生效，不可更改"
-      ,"promoNotUse": "本單不使用優惠活動"
-      ,"promoChosen": "已選用「{name}」−{amount}"
-      ,"promoRecharge": "點擊儲值 ›"
-      ,"couponTitle": "本單會員券"
-      ,"couponSub": "選擇一張券，隨首筆收款核銷"
-      ,"couponNoUse": "不使用會員券"
-      ,"couponNoUseMeta": "按現有優惠結算"
-      ,"couponThreshold": "滿{amount}可用"
-      ,"couponNoThreshold": "無門檻"
-      ,"couponExpire": "有效期至 {date}"
-      ,"couponPermanent": "永久"
-      ,"couponThisOrder": "本單抵 {amount}"
-      ,"couponFoot": "券抵扣與會員折扣、活動優惠可疊加；隨首筆收款自動核銷。"
-      ,"couponLocked": "本單已用券（隨首筆收款核銷）。"
-      ,"couponNone": "目前會員沒有本單可用的券（無待用券或未達門檻）。"
-      ,"couponNeedMember": "請先選擇會員"
-      ,"couponAlreadyPaid": "已有收款記錄，券不可再使用"
-      ,"active": "已生效"
-      ,"promoCount": "共 {count} 條可選"
-      ,"otherPromo": "有其他活動"
-      ,"couponUsed": "已核銷"
-      ,"couponAvailable": "{count} 張可用"
-      ,"selected": "已選用"
-      ,"rechargeTitle": "會員儲值"
-      ,"rechargeCurrent": "{name} · {phone} · 目前餘額 {balance}"
-      ,"rechargeLoading": "正在取得儲值活動…"
-      ,"rechargeAmount": "實收金額"
-      ,"rechargeAmountPlaceholder": "輸入充值金額"
-      ,"paymentMethod": "付款方式"
-      ,"rechargeConfirm": "確認充值"
-      ,"rechargeNote": "充值成功後立即更新餘額，可用於本單抵扣"
-      ,"rechargeNoPlans": "本店暫無儲值活動，可直接輸入金額充值"
-      ,"rechargeGift": "按「{name}」贈送 {gift}，到帳 {total}"
-      ,"rechargeNeedMember": "請先輸入手機號選擇會員，再進行儲值"
-      ,"rechargeAmountRequired": "請輸入充值金額"
-      ,"rechargeFailed": "充值失敗"
-      ,"rechargeSuccess": "充值成功，到帳 {amount}"
-      ,"rechargeSuccessGift": "充值成功！到帳 {amount}（贈 {gift}）"
-      ,"holdTitle": "掛起本單"
-      ,"holdSubtitle": "不佔桌 · 可設提醒"
-      ,"holdOrderInfo": "已點 {count} 道 · 合計 {amount}"
-      ,"holdDishesPrefix": "已點"
-      ,"holdDishesSuffix": "道 · 合計"
-      ,"holdPreview": "掛單號待產生"
-      ,"holdReason": "掛單原因"
-      ,"holdReasonAdding": "客人還在加菜"
-      ,"holdReasonWaiting": "等人到齊"
-      ,"holdReasonAway": "臨時離開"
-      ,"holdReasonPayment": "等朋友付款"
-      ,"holdReasonOther": "其它"
-      ,"holdNote": "掛單備註"
-      ,"holdNotePlaceholder": "選填 · 如：客人去車上拿酒，10 分鐘回來"
-      ,"holdRemind": "稍後提醒"
-      ,"holdRemindDesc": "到時間後在桌台圖上閃爍提示"
-      ,"holdNoRemind": "不提醒"
-      ,"holdTenMinutes": "10 分鐘"
-      ,"holdThirtyMinutes": "30 分鐘"
-      ,"holdTip": "掛單不佔桌、不鎖庫存；桌台顯示掛單中，可隨時取回繼續加菜或直接結帳，交班時未取回的掛單會列入交班清單"
-      ,"holdRetrieve": "掛單後可在「訂單查詢 · 待結帳」取回"
-      ,"holdSubmit": "確定掛單"
-      ,"holdSubmitting": "提交中…"
-      ,"holdUnsupported": "該訂單不支援掛單（無訂單記錄）"
-      ,"holdAlreadySettled": "本單已結清，無需掛單"
-      ,"holdReasonRequired": "請選擇掛單原因"
-      ,"holdSuccess": "已掛單，可在訂單查詢·待結帳取回"
-      ,"holdFailed": "掛單失敗"
-      ,"aaTitle": "AA 分帳收款"
-      ,"aaDue": "應收"
-      ,"aaReceived": "已收"
-      ,"aaRemaining": "剩餘"
-      ,"aaSplitSettings": "分攤設定"
-      ,"aaSplitHint": "各位收自己那份：現金有多少記多少，差額可用掃碼 / 刷卡補收"
-      ,"aaPeople": "用餐人數"
-      ,"aaMode": "分攤方式"
-      ,"aaAverage": "人均均攤"
-      ,"aaCustom": "自訂金額"
-      ,"aaGenerate": "產生待收列表"
-      ,"aaPendingList": "待收列表"
-      ,"aaTail": "尾差結算"
-      ,"aaTailHintDefault": "各位都收清後，才可用掃碼 / 銀行卡一次結掉分攤尾差。"
-      ,"aaTailNoTail": "無尾差可收"
-      ,"aaPayRecords": "收款記錄"
-      ,"aaOnlyTable": "僅桌台訂單支援 AA 分帳"
-      ,"aaCollected": "已收清 {done}/{total} 位"
-      ,"aaAverageHint": "人均均攤 · 餘數補給前幾位"
-      ,"aaCustomHint": "可逐行改份額，合計 {amount}"
-      ,"aaAllClear": "AA 各位已全部收清，本單結帳完成。"
-      ,"aaTailOnly": "AA 各位都已收清，僅剩分攤尾差 {amount}。"
-      ,"aaPartialBanner": "已收清 {done}/{total} 位，還有 {left} 位待收 {amount}"
-      ,"aaLeftHint": "還有 {count} 位未收清（待收 {amount}），必須逐位收款"
-      ,"aaTailPayHint": "各位都已收清，僅剩分攤尾差 {amount}，用掃碼或銀行卡一次收清即可。"
-      ,"aaNoTailHint": "AA 各位都已收清，本單無尾差。"
-      ,"aaEmptyList": "尚無待收列表，請設定人數後產生待收列表"
-      ,"aaPaid": "已收 {amount}"
-      ,"aaCleared": "已收清"
-      ,"aaPending": "待收 {amount}"
-      ,"aaSupplement": "補收"
-      ,"aaCollect": "收款"
-      ,"aaNoRecords": "暫無收款記錄"
-      ,"aaTransactions": "{count} 筆"
-      ,"aaMemberDeduction": "餘額抵 {amount}"
-      ,"aaTailName": "尾差"
-      ,"aaSettled": "本單已結帳"
-      ,"aaCannotOneClick": "還有 {count} 位未收清（待收 {amount}），請逐位收款"
-      ,"aaNoTailNeedRows": "本單沒有尾差，請逐位收款"
-      ,"aaShareLabel": "本筆份額 {share} · 本筆待收 {left} · 整單剩餘 {remain}"
-      ,"aaCashHint": "現金按實收記帳，多收部分請自行找零"
-      ,"aaPersonTitle": "第 {seq} 位 · {name} 收款"
-      ,"aaBalanceAmount": "本次抵扣金額"
-      ,"aaPayAmount": "本次收款金額"
-      ,"aaCurrentDue": "本筆待收 {amount}"
-      ,"aaOrderRemain": "整單剩餘 {amount}"
-      ,"aaConfirmDeduct": "確認抵扣"
-      ,"aaShareInput": "收款金額"
-      ,"aaAmountRequired": "請輸入收款金額"
-      ,"aaOverCap": "超過本筆待收 {amount}，請先收清本筆"
-      ,"aaSelectMember": "請先查詢並選擇會員"
-      ,"aaMemberInsufficient": "會員餘額不足（可用 {amount}）"
-      ,"aaPersonPaid": "收款 {amount}"
-      ,"aaAllDone": "AA 全員收清 · 本單已結帳完成"
-      ,"aaRemainToast": "還剩 {amount} 待收"
-      ,"aaTooManyPaid": "前 {count} 位已有收款記錄，不能再減少人數"
-      ,"aaGeneratedCustom": "已按剩餘 {amount} 補全 {count} 位待收"
-      ,"aaGeneratedAverage": "已產生 {count} 位待收，人均 {amount}"
-      ,"aaClose": "關閉"
+      "tablePendingClear": "，桌台已設為待清桌",
+      "serviceTitle": "本單服務費",
+      "serviceAdd": "本單加收服務費",
+      "serviceClear": "清空重輸（清空後確定 = 免收）",
+      "serviceNoCharge": "免收",
+      "serviceDefault": "預設 {amount}",
+      "serviceLocked": "服務費已隨首筆收款生效，本單不可再調整",
+      "serviceConfigured": "門店預設：{rule} = {amount}",
+      "serviceNoConfig": "本店未設定服務費，可手動輸入本單加收金額",
+      "serviceMinMet": "（已達標）",
+      "serviceMinUnmet": "（未達，預設免收）",
+      "serviceAutoOff": "本店已關閉自動加收",
+      "serviceSuccess": "本單服務費 {amount}",
+      "serviceFree": "本單已免收服務費",
+      "promoTitle": "本單優惠活動",
+      "promoMatching": "正在匹配本店活動…",
+      "promoMatchingShort": "正在匹配本店活動，請稍候",
+      "promoLocked": "本單優惠已隨收款生效：{name} −{amount}",
+      "promoMatches": "命中 {count} 條 · 自動選用讓利最多的一條",
+      "promoNone": "本單暫無命中活動",
+      "promoNoneReason": "（下方為未命中原因）",
+      "promoBest": "最優",
+      "promoScope": "適用 {scope}",
+      "promoSkip": "本單不使用優惠",
+      "promoSkipDesc": "按原價結算（顧客已另行優惠時使用）",
+      "promoNoAvailable": "本單沒有可用的活動",
+      "promoOther": "門店其他活動（不減免本單）",
+      "promoNotHit": "本單未命中",
+      "promoDefaultHint": "預設自動選用讓利最多的一條，可點選其他活動或放棄優惠。",
+      "promoNoChange": "本單優惠已隨收款生效，不可更改",
+      "promoNotUse": "本單不使用優惠活動",
+      "promoChosen": "已選用「{name}」−{amount}",
+      "promoRecharge": "點擊儲值 ›",
+      "couponTitle": "本單會員券",
+      "couponSub": "選擇一張券，隨首筆收款核銷",
+      "couponNoUse": "不使用會員券",
+      "couponNoUseMeta": "按現有優惠結算",
+      "couponThreshold": "滿{amount}可用",
+      "couponNoThreshold": "無門檻",
+      "couponExpire": "有效期至 {date}",
+      "couponPermanent": "永久",
+      "couponThisOrder": "本單抵 {amount}",
+      "couponFoot": "券抵扣與會員折扣、活動優惠可疊加；隨首筆收款自動核銷。",
+      "couponLocked": "本單已用券（隨首筆收款核銷）。",
+      "couponNone": "目前會員沒有本單可用的券（無待用券或未達門檻）。",
+      "couponNeedMember": "請先選擇會員",
+      "couponAlreadyPaid": "已有收款記錄，券不可再使用",
+      "active": "已生效",
+      "promoCount": "共 {count} 條可選",
+      "otherPromo": "有其他活動",
+      "couponUsed": "已核銷",
+      "couponAvailable": "{count} 張可用",
+      "selected": "已選用",
+      "rechargeTitle": "會員儲值",
+      "rechargeCurrent": "{name} · {phone} · 目前餘額 {balance}",
+      "rechargeLoading": "正在取得儲值活動…",
+      "rechargeAmount": "實收金額",
+      "rechargeAmountPlaceholder": "輸入充值金額",
+      "paymentMethod": "付款方式",
+      "rechargeConfirm": "確認充值",
+      "rechargeNote": "充值成功後立即更新餘額，可用於本單抵扣",
+      "rechargeNoPlans": "本店暫無儲值活動，可直接輸入金額充值",
+      "rechargeGift": "按「{name}」贈送 {gift}，到帳 {total}",
+      "rechargeNeedMember": "請先輸入手機號選擇會員，再進行儲值",
+      "rechargeAmountRequired": "請輸入充值金額",
+      "rechargeFailed": "充值失敗",
+      "rechargeSuccess": "充值成功，到帳 {amount}",
+      "rechargeSuccessGift": "充值成功！到帳 {amount}（贈 {gift}）",
+      "holdTitle": "掛起本單",
+      "holdSubtitle": "不佔桌 · 可設提醒",
+      "holdOrderInfo": "已點 {count} 道 · 合計 {amount}",
+      "holdDishesPrefix": "已點",
+      "holdDishesSuffix": "道 · 合計",
+      "holdPreview": "掛單號待產生",
+      "holdReason": "掛單原因",
+      "holdReasonAdding": "客人還在加菜",
+      "holdReasonWaiting": "等人到齊",
+      "holdReasonAway": "臨時離開",
+      "holdReasonPayment": "等朋友付款",
+      "holdReasonOther": "其它",
+      "holdNote": "掛單備註",
+      "holdNotePlaceholder": "選填 · 如：客人去車上拿酒，10 分鐘回來",
+      "holdRemind": "稍後提醒",
+      "holdRemindDesc": "到時間後在桌台圖上閃爍提示",
+      "holdNoRemind": "不提醒",
+      "holdTenMinutes": "10 分鐘",
+      "holdThirtyMinutes": "30 分鐘",
+      "holdTip": "掛單不佔桌、不鎖庫存；桌台顯示掛單中，可隨時取回繼續加菜或直接結帳，交班時未取回的掛單會列入交班清單",
+      "holdRetrieve": "掛單後可在「訂單查詢 · 待結帳」取回",
+      "holdSubmit": "確定掛單",
+      "holdSubmitting": "提交中…",
+      "holdUnsupported": "該訂單不支援掛單（無訂單記錄）",
+      "holdAlreadySettled": "本單已結清，無需掛單",
+      "holdReasonRequired": "請選擇掛單原因",
+      "holdSuccess": "已掛單，可在訂單查詢·待結帳取回",
+      "holdFailed": "掛單失敗",
+      "aaTitle": "AA 分帳收款",
+      "aaDue": "應收",
+      "aaReceived": "已收",
+      "aaRemaining": "剩餘",
+      "aaSplitSettings": "分攤設定",
+      "aaSplitHint": "各位收自己那份：現金有多少記多少，差額可用掃碼 / 刷卡補收",
+      "aaPeople": "用餐人數",
+      "aaMode": "分攤方式",
+      "aaAverage": "人均均攤",
+      "aaCustom": "自訂金額",
+      "aaGenerate": "產生待收列表",
+      "aaPendingList": "待收列表",
+      "aaTail": "尾差結算",
+      "aaTailHintDefault": "各位都收清後，才可用掃碼 / 銀行卡一次結掉分攤尾差。",
+      "aaTailNoTail": "無尾差可收",
+      "aaPayRecords": "收款記錄",
+      "aaOnlyTable": "僅桌台訂單支援 AA 分帳",
+      "aaCollected": "已收清 {done}/{total} 位",
+      "aaAverageHint": "人均均攤 · 餘數補給前幾位",
+      "aaCustomHint": "可逐行改份額，合計 {amount}",
+      "aaAllClear": "AA 各位已全部收清，本單結帳完成。",
+      "aaTailOnly": "AA 各位都已收清，僅剩分攤尾差 {amount}。",
+      "aaPartialBanner": "已收清 {done}/{total} 位，還有 {left} 位待收 {amount}",
+      "aaLeftHint": "還有 {count} 位未收清（待收 {amount}），必須逐位收款",
+      "aaTailPayHint": "各位都已收清，僅剩分攤尾差 {amount}，用掃碼或銀行卡一次收清即可。",
+      "aaNoTailHint": "AA 各位都已收清，本單無尾差。",
+      "aaEmptyList": "尚無待收列表，請設定人數後產生待收列表",
+      "aaPaid": "已收 {amount}",
+      "aaCleared": "已收清",
+      "aaPending": "待收 {amount}",
+      "aaSupplement": "補收",
+      "aaCollect": "收款",
+      "aaNoRecords": "暫無收款記錄",
+      "aaTransactions": "{count} 筆",
+      "aaMemberDeduction": "餘額抵 {amount}",
+      "aaTailName": "尾差",
+      "aaSettled": "本單已結帳",
+      "aaCannotOneClick": "還有 {count} 位未收清（待收 {amount}），請逐位收款",
+      "aaNoTailNeedRows": "本單沒有尾差，請逐位收款",
+      "aaShareLabel": "本筆份額 {share} · 本筆待收 {left} · 整單剩餘 {remain}",
+      "aaCashHint": "現金按實收記帳，多收部分請自行找零",
+      "aaPersonTitle": "第 {seq} 位 · {name} 收款",
+      "aaBalanceAmount": "本次抵扣金額",
+      "aaPayAmount": "本次收款金額",
+      "aaCurrentDue": "本筆待收 {amount}",
+      "aaOrderRemain": "整單剩餘 {amount}",
+      "aaConfirmDeduct": "確認抵扣",
+      "aaShareInput": "收款金額",
+      "aaAmountRequired": "請輸入收款金額",
+      "aaOverCap": "超過本筆待收 {amount}，請先收清本筆",
+      "aaSelectMember": "請先查詢並選擇會員",
+      "aaMemberInsufficient": "會員餘額不足（可用 {amount}）",
+      "aaPersonPaid": "收款 {amount}",
+      "aaAllDone": "AA 全員收清 · 本單已結帳完成",
+      "aaRemainToast": "還剩 {amount} 待收",
+      "aaTooManyPaid": "前 {count} 位已有收款記錄，不能再減少人數",
+      "aaGeneratedCustom": "已按剩餘 {amount} 補全 {count} 位待收",
+      "aaGeneratedAverage": "已產生 {count} 位待收，人均 {amount}",
+      "aaClose": "關閉"
     },
     "tables": {
       "title": "桌台點餐",
@@ -3497,37 +3511,37 @@
       "booth": "卡座",
       "room": "包間",
       "defaultHall": "大廳",
-      "all": "全部"
-      ,"manageTitle": "桌台管理"
-      ,"backMap": "返回桌台圖"
-      ,"selectArea": "選擇區域"
-      ,"manageHint": "按區域管理桌台，狀態與桌台圖即時一致"
-      ,"areaCount": "本區 {count} / 共 {total} 桌"
-      ,"emptyManage": "此區域暫無桌台，請點擊右上方新增桌台"
-      ,"tableSettings": "桌台設定"
-      ,"settingsHint": "儲存後立即同步桌台圖、掃碼點餐與預訂選桌"
-      ,"areaMove": "修改後自動歸區"
-      ,"newAreaPlaceholder": "新區域名稱"
-      ,"capacityUnit": "人"
-      ,"waiter": "開桌服務人員"
-      ,"waiterHint": "保留 · 計入班組提成"
-      ,"defaultWaiter": "預設開桌人（開桌時登入帳號）"
-      ,"bookable": "可被預訂"
-      ,"bookableHint": "關閉後不進行預訂選桌"
-      ,"enabled": "啟用狀態"
-      ,"enabledHint": "停用後全端隱藏"
-      ,"depositRemoved": "已移除桌台押金：設定桌台不需要押金。"
-      ,"disableTable": "停用桌台"
-      ,"saveSettings": "儲存設定"
-      ,"pageSummary": "{area} · 共 {total} 桌 · 使用中 {busy} · 空閒 {idle}"
-      ,"disabledTable": "已停用"
-      ,"reservedAt": "已預訂 {time}"
-      ,"diningState": "用餐中"
-      ,"cleaningState": "待清桌"
-      ,"editTitle": "桌台設定 - {table}"
-      ,"newTableTitle": "新增桌台"
-      ,"busyAreaLock": "桌台使用中不能修改區域"
-      ,"disableConfirm": "確定停用「{area} - {table}」嗎？停用後全端隱藏，可隨時重新啟用。"
+      "all": "全部",
+      "manageTitle": "桌台管理",
+      "backMap": "返回桌台圖",
+      "selectArea": "選擇區域",
+      "manageHint": "按區域管理桌台，狀態與桌台圖即時一致",
+      "areaCount": "本區 {count} / 共 {total} 桌",
+      "emptyManage": "此區域暫無桌台，請點擊右上方新增桌台",
+      "tableSettings": "桌台設定",
+      "settingsHint": "儲存後立即同步桌台圖、掃碼點餐與預訂選桌",
+      "areaMove": "修改後自動歸區",
+      "newAreaPlaceholder": "新區域名稱",
+      "capacityUnit": "人",
+      "waiter": "開桌服務人員",
+      "waiterHint": "保留 · 計入班組提成",
+      "defaultWaiter": "預設開桌人（開桌時登入帳號）",
+      "bookable": "可被預訂",
+      "bookableHint": "關閉後不進行預訂選桌",
+      "enabled": "啟用狀態",
+      "enabledHint": "停用後全端隱藏",
+      "depositRemoved": "已移除桌台押金：設定桌台不需要押金。",
+      "disableTable": "停用桌台",
+      "saveSettings": "儲存設定",
+      "pageSummary": "{area} · 共 {total} 桌 · 使用中 {busy} · 空閒 {idle}",
+      "disabledTable": "已停用",
+      "reservedAt": "已預訂 {time}",
+      "diningState": "用餐中",
+      "cleaningState": "待清桌",
+      "editTitle": "桌台設定 - {table}",
+      "newTableTitle": "新增桌台",
+      "busyAreaLock": "桌台使用中不能修改區域",
+      "disableConfirm": "確定停用「{area} - {table}」嗎？停用後全端隱藏，可隨時重新啟用。"
     },
     "reserve": {
       "title": "桌台預訂 · 付訂金",
@@ -4719,7 +4733,9 @@
       "csvPay": "四、支付方式組成",
       "csvPayMethod": "支付方式",
       "csvCount": "筆數",
-      "csvFileName": "營業報表 {from}~{to}"
+      "csvFileName": "營業報表 {from}~{to}",
+      "refund": "退款",
+      "refundFundMode": "退款資金方式"
     },
     "settings": {
       "title": "系統設定",
@@ -5215,13 +5231,13 @@
       "searching": "查詢中…",
       "memberNotFound": "未找到會員，可切換「手動登記」",
       "locationRequiredSetting": "請至少保留一個存放位置",
-      "settingsSaved": "櫃位設定已儲存"
-      ,"bottle": "瓶"
-      ,"can": "罐"
-      ,"box": "盒"
-      ,"piece": "件"
-      ,"item": "個"
-      ,"case": "箱"
+      "settingsSaved": "櫃位設定已儲存",
+      "bottle": "瓶",
+      "can": "罐",
+      "box": "盒",
+      "piece": "件",
+      "item": "個",
+      "case": "箱"
     },
     "printer": {
       "title": "印表機管理",
@@ -5355,7 +5371,9 @@
       "bluetoothRequired": "請填寫藍牙設備位址",
       "saveFailed": "儲存失敗",
       "saved": "已儲存",
-      "loadFailed": "載入失敗"
+      "loadFailed": "載入失敗",
+      "boundMachineHint": "僅前台 USB 小票機需要；填寫後 local 任務固定投給該收銀機，留空則使用最近心跳代理。",
+      "boundMachineCode": "綁定收銀機機器碼"
     },
     "staff": {
       "title": "員工帳號與權限",

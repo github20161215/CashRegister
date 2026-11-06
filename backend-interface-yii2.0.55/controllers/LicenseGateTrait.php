@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace app\controllers;
 
+use app\services\license\ClockKey;
 use app\services\license\DatabaseLicenseProvider;
 use app\services\license\DeviceFingerprintVerifier;
 use app\services\license\DeviceSeatService;
 use app\services\license\FeatureCatalog;
 use app\services\license\H5SessionService;
 use app\services\license\LicenseAuditService;
+use app\services\license\LicenseClock;
+use app\services\license\LicenseFailure;
 use app\services\license\LicenseGate;
 use app\services\license\LicensePayloadValidator;
 use app\services\license\LicenseRentalService;
@@ -26,8 +29,9 @@ trait LicenseGateTrait
     protected function checkLicenseAdminGate(string $actionId): bool
     {
         $adminActions = [
-            'license-import', 'license-request-code', 'license-rental', 'license-trial-start',
-            'license-device-enable', 'license-device-release', 'license-device-replace',
+            'license-import', 'license-request-code', 'license-diagnostics', 'license-rental', 'backup-now', 'backup-status',
+            'license-trial-start', 'license-device-enable', 'license-device-release',
+            'license-device-replace',
         ];
         if (!in_array($actionId, $adminActions, true)) {
             return true;
@@ -40,7 +44,7 @@ trait LicenseGateTrait
                 $token = is_array($body) ? trim((string)($body['token'] ?? '')) : '';
             }
             if ($token === '') {
-                throw new LicenseFailure('E_LICENSE_ADMIN_REQUIRED', 'License administration requires a manager token');
+                throw new LicenseFailure('E_AUTH_REQUIRED', 'License administration requires a manager token');
             }
             $row = \Yii::$app->db->createCommand(
                 "SELECT role FROM tbl_cashiers
@@ -61,16 +65,17 @@ trait LicenseGateTrait
 
     protected function checkLicenseGate(string $actionId): bool
     {
-        if (getenv('LICENSE_ENFORCEMENT') !== '1') {
+        $config = require \Yii::getAlias('@app/config/license.php');
+        if (!(bool)($config['enforcement'] ?? false)) {
             return true;
         }
 
-        $config = require \Yii::getAlias('@app/config/license.php');
         $pdo = \Yii::$app->db->getMasterPdo();
         $catalog = new FeatureCatalog($config['featureCatalog']);
         $verifier = new LicenseVerifier((array)$config['publicKeys']);
         $validator = new LicensePayloadValidator();
         $audit = new LicenseAuditService($pdo);
+        $clock = $this->licenseClock($config, $pdo, $audit);
         $seats = new DeviceSeatService($pdo, $audit);
         $rentals = new LicenseRentalService(
             $pdo,
@@ -80,7 +85,7 @@ trait LicenseGateTrait
             $audit,
             (string)($config['rentalDeviceId'] ?? '')
         );
-        $revocations = new LicenseRevocationService($pdo, $verifier, $audit);
+        $revocations = new LicenseRevocationService($pdo, $verifier, $audit, $clock);
         $provider = new DatabaseLicenseProvider(
             $pdo,
             $catalog,
@@ -88,7 +93,10 @@ trait LicenseGateTrait
             $validator,
             $seats,
             $rentals,
-            $revocations
+            $revocations,
+            $clock,
+            (array)($config['hardwareFingerprintComponents'] ?? []),
+            new DeviceFingerprintVerifier()
         );
         try {
             $policy = new LicenseRoutePolicy((string)$config['routeCatalog']);
@@ -97,6 +105,12 @@ trait LicenseGateTrait
         } catch (\Throwable $e) {
             return $this->licenseGateFailure($e);
         }
+
+        // exempt/recovery routes do not need a license scope or tenant lookup.
+        if (in_array((string)($route['kind'] ?? ''), ['exempt', 'recovery'], true)) {
+            return true;
+        }
+
         $sessionToken = trim((string)\Yii::$app->request->headers->get('X-H5-Session', ''));
         $h5 = null;
         $sessionShopCode = null;
@@ -117,13 +131,13 @@ trait LicenseGateTrait
                 return $this->licenseGateFailure($e);
             }
         }
-        $scope = new LicenseScope(
-            (string)$config['deploymentMode'],
-            $sessionShopCode ?? (string)$this->licenseRequestShopCode(),
-            (string)$config['installationId']
-        );
 
         try {
+            $scope = new LicenseScope(
+                (string)$config['deploymentMode'],
+                $sessionShopCode ?? (string)$this->licenseRequestShopCode(),
+                (string)$config['installationId']
+            );
             (new LicenseGate($policy, $provider, $h5))->authorize(
                 $actionId,
                 $channel,
@@ -136,6 +150,32 @@ trait LicenseGateTrait
         }
     }
 
+    private function licenseClock(array $config, \PDO $pdo, LicenseAuditService $audit): ?LicenseClock
+    {
+        // Cloud deployments use signed rental leases; the offline clock keys
+        // are installer-generated and do not exist there.
+        if ((string)($config['deploymentMode'] ?? '') !== 'offline') {
+            return null;
+        }
+        $installationId = (string)($config['installationId'] ?? '');
+        $statePath = (string)($config['clockStateFile'] ?? '');
+        $keyPath = (string)($config['clockKeyFile'] ?? '');
+        if ($installationId === '' || $statePath === '' || $keyPath === '') {
+            return null;
+        }
+        $key = ['key' => '', 'keyId' => ''];
+        if (is_file($keyPath)) {
+            try {
+                $key = ClockKey::load($keyPath);
+            } catch (\Throwable) {
+                // Fail closed: a damaged/missing key is a clock anomaly, not a
+                // reason to mint a new key or skip the clock.
+                $key = ['key' => '', 'keyId' => ''];
+            }
+        }
+        return new LicenseClock($pdo, $installationId, $statePath, $key, $audit);
+    }
+
     private function licenseRequestChannel(string $actionId): string
     {
         if (str_starts_with($actionId, 'h5-')) {
@@ -145,7 +185,13 @@ trait LicenseGateTrait
             && trim((string)\Yii::$app->request->headers->get('X-H5-Session', '')) !== '') {
             return 'h5';
         }
-        if ($this->hasValidKdsDevice() && (
+        // Classify KDS actions by the KDS credential headers even when the token
+        // is stale. Previously an invalid token fell through to "cashier" and a
+        // kds-* action had no route policy (HTTP 500 E_LICENSE_ROUTE_UNMAPPED).
+        // The license gate still evaluates kds.basic; AuthGate rejects the token.
+        $kdsHeadersPresent = trim((string)\Yii::$app->request->headers->get('X-Kds-Token', '')) !== ''
+            && trim((string)\Yii::$app->request->headers->get('X-Machine-Code', '')) !== '';
+        if (($this->hasValidKdsDevice() || $kdsHeadersPresent) && (
             str_starts_with($actionId, 'kds-')
             || $actionId === 'printerslist'
             || str_starts_with($actionId, 'printer-')
@@ -187,10 +233,23 @@ trait LicenseGateTrait
         $code = $e instanceof \app\services\license\LicenseFailure
             ? $e->errorCode()
             : 'E_LICENSE_GATE_INTERNAL';
+        $authErrors = [
+            'E_AUTH_REQUIRED', 'E_UNAUTHORIZED', 'E_TOKEN_EXPIRED',
+            'E_H5_SESSION_REQUIRED', 'E_H5_SESSION_EXPIRED', 'E_KDS_TOKEN_REQUIRED',
+        ];
+        $serverErrors = [
+            'E_LICENSE_ROUTE_UNMAPPED', 'E_LICENSE_GATE_INTERNAL', 'E_H5_SESSION_UNAVAILABLE',
+            'E_LICENSE_CLOCK_DB', 'E_LICENSE_CLOCK_KEY_MISSING', 'E_LICENSE_CLOCK_KEY_INVALID',
+            'E_LICENSE_CLOCK_STATE',
+        ];
+        $status = in_array($code, $authErrors, true)
+            ? 401
+            : (in_array($code, $serverErrors, true) ? 500 : 403);
+        \Yii::$app->response->statusCode = $status;
         \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
         \Yii::$app->response->data = [
             'success' => false,
-            'code' => 403,
+            'code' => $status,
             'errorCode' => $code,
             'messageKey' => 'errors.license.denied',
             'message' => $e->getMessage(),

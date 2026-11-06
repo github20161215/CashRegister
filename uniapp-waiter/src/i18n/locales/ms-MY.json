@@ -2329,7 +2329,9 @@
       "paymentMethod": "Kaedah bayaran",
       "dish": "Hidangan",
       "quantity": "Kuantiti",
-      "salesAmount": "Nilai jualan"
+      "salesAmount": "Nilai jualan",
+      "salesCount": "Bilangan jualan",
+      "refundCount": "Bilangan bayaran balik"
     },
     "logs": {
       "title": "Log aktiviti",
@@ -2597,7 +2599,11 @@
       "loginFailed": "Log masuk gagal: {message}",
       "defaultInvalidCredentials": "Akaun atau kata laluan salah",
       "weekdayFormat": "{weekday}, {month}/{day}",
-      "weekdays": "Ahad,Isnin,Selasa,Rabu,Khamis,Jumaat,Sabtu"
+      "weekdays": "Ahad,Isnin,Selasa,Rabu,Khamis,Jumaat,Sabtu",
+      "changePasswordRequired": "Log masuk pertama mesti tukar kata laluan. Masukkan kata laluan semasa:",
+      "changePasswordNew": "Masukkan kata laluan baharu (8-64 aksara):",
+      "changePasswordSuccess": "Kata laluan ditukar",
+      "changePasswordFailed": "Gagal tukar kata laluan"
     },
     "binding": {
       "title": "Pautkan Kedai",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "Pelanggan batalkan",
       "wrongItem": "Hidangan salah",
       "dishProblem": "Isu hidangan",
-      "other": "Lain-lain"
+      "other": "Lain-lain",
+      "tenderedTotal": "Pelanggan bayar",
+      "discountTotal": "Jumlah diskaun",
+      "actualIncome": "Pendapatan sebenar",
+      "netIncome": "Pendapatan bersih",
+      "refundItems": "Item bayaran balik",
+      "noRefundableItems": "Tiada item boleh dibayar balik",
+      "refundQtyRequired": "Masukkan kuantiti bayaran balik sebahagian",
+      "payIncome": "Direkod",
+      "manualRefund": "Bayaran balik tunai/manual",
+      "originUnavailable": "Bayaran balik laluan asal (belum disambung)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "Panggilan Pengambilan",
@@ -4716,7 +4733,9 @@
       "csvPay": "4. Campuran Pembayaran",
       "csvPayMethod": "Kaedah Pembayaran",
       "csvCount": "Transaksi",
-      "csvFileName": "Sales_Report_{from}_{to}"
+      "csvFileName": "Sales_Report_{from}_{to}",
+      "refund": "Bayaran balik",
+      "refundFundMode": "Kaedah dana bayaran balik"
     },
     "settings": {
       "title": "Tetapan Sistem",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "Masukkan alamat peranti Bluetooth",
       "saveFailed": "Gagal menyimpan",
       "saved": "Disimpan",
-      "loadFailed": "Gagal memuatkan"
+      "loadFailed": "Gagal memuatkan",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "Kod mesin juruwang terikat"
     },
     "staff": {
       "title": "Akaun & Kebenaran Pekerja",

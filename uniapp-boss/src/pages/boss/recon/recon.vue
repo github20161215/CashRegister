@@ -58,13 +58,37 @@
         </view>
       </view>
 
-      <!-- 支付渠道明细（当日有数据时展示） -->
-      <view class="card" v-if="(d.Channels || []).length">
-        <text class="card-title">{{ $t('boss.recon.channelsTitle', { date: d.Date }) }}</text>
-        <view class="ch-row" v-for="(c, i) in d.Channels" :key="i">
+      <!-- 支付渠道：销售 / 退款 / 净额 三段分别展示，退款用独立 refundCount -->
+      <view class="card" v-if="(d.SalesChannels || []).length">
+        <text class="card-title">{{ $t('boss.recon.salesAmount') }}</text>
+        <view class="ch-row" v-for="(c, i) in d.SalesChannels" :key="'s-' + i">
           <text class="ch-name">{{ payMethodLabel(c.method) }}</text>
-          <text class="ch-count">{{ $t('boss.recon.transactionCount', { count: c.count }) }}</text>
+          <text class="ch-count">{{ $t('boss.recon.transactionCount', { count: c.salesCount != null ? c.salesCount : c.count }) }}</text>
           <text class="ch-amt">¥{{ fmt(c.amount) }}</text>
+        </view>
+      </view>
+      <view class="card" v-if="(d.RefundChannels || []).length">
+        <text class="card-title refund-title">{{ $t('boss.recon.refund') }}</text>
+        <view class="ch-row" v-for="(c, i) in d.RefundChannels" :key="'r-' + i">
+          <text class="ch-name">{{ payMethodLabel(c.method) }}</text>
+          <text class="ch-count">{{ $t('boss.recon.transactionCount', { count: c.refundCount != null ? c.refundCount : c.count }) }}</text>
+          <text class="ch-amt refund-amt">-¥{{ fmt(c.amount) }}</text>
+        </view>
+      </view>
+      <view class="card fund-mode-card" v-if="fundModeList.length">
+        <text class="card-title refund-title">{{ $t('cashier.report.refundFundMode') }} · -¥{{ fmt(fundModeTotal) }}</text>
+        <view class="ch-row" v-for="(c, i) in fundModeList" :key="'fm-' + i">
+          <text class="ch-name">{{ $t(c.labelKey) }}</text>
+          <text class="ch-count">{{ $t('boss.recon.transactionCount', { count: c.count }) }}</text>
+          <text class="ch-amt refund-amt">-¥{{ fmt(c.amount) }}</text>
+        </view>
+      </view>
+      <view class="card" v-if="(d.Channels || []).length">
+        <text class="card-title">{{ $t('cashier.orders.netIncome') }}</text>
+        <view class="ch-row" v-for="(c, i) in d.Channels" :key="'n-' + i">
+          <text class="ch-name">{{ payMethodLabel(c.method) }}</text>
+          <text class="ch-count">{{ $t('boss.recon.transactionCount', { count: (c.salesCount || 0) + (c.refundCount || 0) }) }}</text>
+          <text class="ch-amt" :class="{ 'refund-amt': Number(c.net != null ? c.net : c.amount) < 0 }">{{ fmtSigned(c.net != null ? c.net : c.amount) }}</text>
         </view>
       </view>
 
@@ -87,7 +111,7 @@ export default {
   data() {
     return {
       date: '',
-      d: { Channels: [], Shifts: [], Dishes: [] },
+      d: { Channels: [], SalesChannels: [], RefundChannels: [], RefundByFundMode: {}, RefundByFundModeCounts: {}, Shifts: [], Dishes: [] },
       exports: [
         { key: 'shift', nameKey: 'shiftName', descKey: 'shiftDesc', icon: 'clock', bg: '#EFF6FF' },
         { key: 'daily', nameKey: 'dailyName', descKey: 'dailyDesc', icon: 'book', bg: '#EFF6FF' },
@@ -99,6 +123,24 @@ export default {
   onLoad() {
     this.date = this.today()
     this.loadData()
+  },
+  computed: {
+    fundModeList() {
+      const amounts = this.d.RefundByFundMode || {}
+      const counts = this.d.RefundByFundModeCounts || {}
+      return [
+        { key: 'cash', labelKey: 'boss.recon.cash' },
+        { key: 'member', labelKey: 'boss.dashboard.payMember' },
+        { key: 'origin', labelKey: 'cashier.orders.originalRoute' }
+      ].map(m => ({
+        ...m,
+        amount: Number(amounts[m.key] || 0),
+        count: Number(counts[m.key] || 0)
+      })).filter(m => Math.abs(m.amount) > 0.004 || m.count > 0)
+    },
+    fundModeTotal() {
+      return this.fundModeList.reduce((s, m) => s + Number(m.amount || 0), 0)
+    }
   },
   methods: {
     goBack() { goBackOr('/pages/boss/dashboard/dashboard') },
@@ -137,6 +179,10 @@ export default {
     },
     fmt(n) {
       return Number(n || 0).toLocaleString(this.$i18n.locale || 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    },
+    fmtSigned(n) {
+      const v = Number(n || 0)
+      return (v < 0 ? '-¥' : '¥') + this.fmt(Math.abs(v))
     },
     fmtShort(n) {
       const v = Number(n || 0)
@@ -186,14 +232,20 @@ export default {
           [this.$t('boss.recon.refund'), d.Refund || 0],
           [this.$t('boss.recon.discount'), d.Discount || 0],
           [],
-          [this.$t('boss.recon.paymentChannel'), this.$t('boss.recon.count'), this.$t('boss.recon.amount')],
-          ...(d.Channels || []).map(c => [this.payMethodLabel(c.method), c.count, c.amount])
+          [this.$t('boss.recon.salesAmount'), this.$t('boss.recon.count'), this.$t('boss.recon.amount')],
+          ...(d.SalesChannels || []).map(c => [this.payMethodLabel(c.method), c.salesCount || 0, c.amount]),
+          [this.$t('boss.recon.refund'), this.$t('boss.recon.count'), this.$t('boss.recon.amount')],
+          ...(d.RefundChannels || []).map(c => [this.payMethodLabel(c.method), c.refundCount || 0, -Math.abs(c.amount)]),
+          [this.$t('cashier.report.refundFundMode'), this.$t('boss.recon.count'), this.$t('boss.recon.amount')],
+          ...this.fundModeList.map(c => [this.$t(c.labelKey), c.count, -Math.abs(c.amount)]),
+          [this.$t('cashier.orders.netIncome'), this.$t('boss.recon.count'), this.$t('boss.recon.amount')],
+          ...(d.Channels || []).map(c => [this.payMethodLabel(c.method), (c.salesCount || 0) + (c.refundCount || 0), c.net != null ? c.net : c.amount])
         ])
       } else if (r.key === 'channel') {
         if (!(d.Channels || []).length) return uni.showToast({ title: this.$t('boss.recon.noFlow'), icon: 'none' })
         this.downloadCsv(`${this.$t('boss.recon.channelFile')}_${date}.csv`, [
-          [this.$t('boss.recon.paymentMethod'), this.$t('boss.recon.count'), this.$t('boss.recon.amount')],
-          ...d.Channels.map(c => [this.payMethodLabel(c.method), c.count, c.amount])
+          [this.$t('boss.recon.paymentMethod'), this.$t('boss.recon.salesCount'), this.$t('boss.recon.refundCount'), this.$t('cashier.orders.netIncome')],
+          ...d.Channels.map(c => [this.payMethodLabel(c.method), c.salesCount || 0, c.refundCount || 0, c.net != null ? c.net : c.amount])
         ])
       } else if (r.key === 'dish') {
         if (!(d.Dishes || []).length) return uni.showToast({ title: this.$t('boss.recon.noDishes'), icon: 'none' })
@@ -312,8 +364,10 @@ export default {
     .ch-name { flex: 1; font-size: 14px; color: #334155; }
     .ch-count { font-size: 12px; color: #94A3B8; margin-right: 14px; }
     .ch-amt { font-size: 14px; font-weight: 600; color: #0F172A; }
+    .ch-amt.refund-amt, .refund-amt { color: #DC2626; }
   }
 }
+.card-title.refund-title { color: #DC2626; }
 
 .notice {
   display: flex;

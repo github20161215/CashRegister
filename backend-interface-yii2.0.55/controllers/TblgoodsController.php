@@ -136,6 +136,15 @@ class TblgoodsController extends \yii\web\Controller
 
 
 	/**
+	 * 只读导出（v1.3 §7.6）：过期/吊销/时钟异常时仍允许老板/店长/管理员取回数据；
+	 * 无证、普通员工、H5/KDS/仅绑定设备一律拒绝。
+	 */
+	protected function exportReadOnlyRoutes()
+	{
+		return ['reportexport', 'pos-order-export', 'stock-export'];
+	}
+
+	/**
 	 * L2 必须登录令牌：资金冲退 / 员工权限 / 系统配置 / 打印档口配置 / 库存写 / 会员卡务。
 	 * 收银端与点餐宝登录后自动携带 token，正常业务不受影响。
 	 * （含 ProductController 的写操作 id，两控制器共用本清单）
@@ -149,7 +158,7 @@ class TblgoodsController extends \yii\web\Controller
 			'staff-create', 'staff-delete', 'staff-toggle', 'staff-reset-pwd', 'staff-perms-save',
 			'role-delete', 'role-save', 'level-save', 'level-reset',
 			// License administration
-			'license-import', 'license-request-code', 'license-diagnostics', 'license-rental',
+			'license-import', 'license-request-code', 'license-diagnostics', 'license-rental', 'backup-now', 'backup-status', 'change-password',
 			'boss-i18n-save',
 			'license-device-enable', 'license-device-release', 'license-device-replace',
 			// 系统设置
@@ -182,6 +191,35 @@ class TblgoodsController extends \yii\web\Controller
 	 * 跨域放行：老板助手 H5、点餐 H5 等网页端与收银服务不同源，
 	 * 浏览器会先发 OPTIONS 预检，这里统一放行并带上常用请求头。
 	 */
+
+	/**
+	 * 首次登录/管理员重置后必须改密。除登录、改密和 license recovery 外，
+	 * 所有携带 must_change_password=1 的员工 token 一律 403。
+	 */
+	private function enforcePasswordChange(string $actionId): bool
+	{
+		$allowed = ['login', 'boss-login', 'change-password', 'ping'];
+		if (in_array($actionId, $allowed, true) || str_starts_with($actionId, 'license-')) {
+			return true;
+		}
+		$header = (string)\Yii::$app->request->headers->get('Authorization', '');
+		$token = trim(preg_replace('/^Bearer\s+/i', '', $header));
+		if ($token === '') return true;
+		$row = \Yii::$app->db->createCommand(
+			'SELECT id, must_change_password FROM tbl_cashiers WHERE token=:t AND status=:s LIMIT 1',
+			[':t' => $token, ':s' => '正常']
+		)->queryOne();
+		if (!$row || (int)($row['must_change_password'] ?? 0) !== 1) return true;
+		$res = \Yii::$app->response;
+		$res->statusCode = 403;
+		$res->format = \yii\web\Response::FORMAT_JSON;
+		$res->data = [
+			'success' => false, 'code' => 403, 'errorCode' => 'E_PASSWORD_CHANGE_REQUIRED',
+			'message' => '首次登录或管理员重置后必须修改密码',
+		];
+		return false;
+	}
+
 	public function beforeAction($action)
 	{
 		$res = \Yii::$app->response;
@@ -198,6 +236,9 @@ class TblgoodsController extends \yii\web\Controller
 
 		// ===== 接口鉴权防火墙（三级：公开白名单 / 设备绑定 / 登录令牌） =====
 		if (!$this->authGate($action->id)) {
+			return false;
+		}
+		if (!$this->enforcePasswordChange($action->id)) {
 			return false;
 		}
 		if (!$this->checkLicenseAdminGate($action->id)) {

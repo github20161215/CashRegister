@@ -180,10 +180,21 @@ CREATE TABLE IF NOT EXISTS `tbl_cashiers` (
   `permissions` text COLLATE utf8mb4_unicode_ci COMMENT '权限JSON',
   `token` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '登录令牌',
   `token_expires_at` datetime DEFAULT NULL COMMENT '令牌过期时间',
+  `must_change_password` tinyint(1) NOT NULL DEFAULT '0' COMMENT '首次登录必须修改密码',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_employee_no` (`employee_no`),
   KEY `idx_shop_code` (`shop_code`)
 ) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='收银员表';
+
+-- ---------------------------- schema_migrations ----------------------------
+CREATE TABLE IF NOT EXISTS `schema_migrations` (
+  `filename` varchar(191) NOT NULL,
+  `sha256` char(64) NOT NULL DEFAULT '',
+  `size` bigint unsigned NOT NULL DEFAULT 0,
+  `kind` varchar(16) NOT NULL DEFAULT 'migration',
+  `applied_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`filename`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='离线包显式迁移/校验和';
 
 -- ---------------------------- tbl_combo_groups ----------------------------
 CREATE TABLE IF NOT EXISTS `tbl_combo_groups` (
@@ -470,6 +481,9 @@ CREATE TABLE IF NOT EXISTS `tbl_kds_tickets` (
   `rush_at` datetime DEFAULT NULL,
   `returned` tinyint NOT NULL DEFAULT '0',
   `return_qty` int NOT NULL DEFAULT '0',
+  `last_return_qty` int NOT NULL DEFAULT '0' COMMENT '最近一次退菜数量',
+  `return_reason` varchar(200) NOT NULL DEFAULT '' COMMENT '最近一次退菜原因',
+  `return_at` datetime DEFAULT NULL COMMENT '最近一次退菜时间',
   `return_notified` tinyint NOT NULL DEFAULT '0',
   `order_time` datetime DEFAULT NULL,
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
@@ -643,6 +657,8 @@ CREATE TABLE IF NOT EXISTS `tbl_order_items` (
   `addon_item_ids` varchar(200) NOT NULL DEFAULT '' COMMENT '加料项ID快照，逗号分隔',
   `served_qty` int NOT NULL DEFAULT '0' COMMENT '已上份数',
   `return_qty` int NOT NULL DEFAULT '0',
+  `refunded_qty` int NOT NULL DEFAULT '0' COMMENT '已退款数量（结账后部分/整单退款累计）',
+  `item_note` varchar(200) NOT NULL DEFAULT '' COMMENT '顾客菜品备注（独立字段，不拼 spec）',
   PRIMARY KEY (`id`),
   KEY `idx_order_id` (`order_id`),
   KEY `idx_product_id` (`product_id`)
@@ -699,6 +715,8 @@ CREATE TABLE IF NOT EXISTS `tbl_order_refunds` (
   `order_id` int NOT NULL DEFAULT '0',
   `order_no` varchar(100) NOT NULL DEFAULT '',
   `amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '退款金额=实收',
+  `refund_type` varchar(10) NOT NULL DEFAULT 'full' COMMENT 'full整单/partial部分',
+  `items_json` text COMMENT '退款明细快照 JSON',
   `reason` varchar(20) NOT NULL DEFAULT '' COMMENT '顾客取消/上错菜/菜品问题/其它',
   `reason_text` varchar(200) NOT NULL DEFAULT '' COMMENT '其它原因说明',
   `fund_mode` varchar(10) NOT NULL DEFAULT 'origin' COMMENT 'origin原路/cash退现金/balance转储值',
@@ -715,6 +733,25 @@ CREATE TABLE IF NOT EXISTS `tbl_order_refunds` (
   KEY `idx_order` (`order_id`),
   KEY `idx_status` (`status`)
 ) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='订单退单/审批记录';
+
+-- ---------------------------- tbl_order_refund_items ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_order_refund_items` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(30) NOT NULL DEFAULT '',
+  `refund_id` int unsigned NOT NULL COMMENT 'tbl_order_refunds.id',
+  `order_id` int NOT NULL DEFAULT '0',
+  `order_item_id` int unsigned NOT NULL DEFAULT '0',
+  `product_id` int unsigned NOT NULL DEFAULT '0',
+  `product_name` varchar(100) NOT NULL DEFAULT '',
+  `qty` int NOT NULL DEFAULT '0' COMMENT '本次退款数量',
+  `refund_amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '本次退款金额',
+  `stock_return_qty` int NOT NULL DEFAULT '0' COMMENT '本次实际回库数量',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_refund_item` (`refund_id`,`order_item_id`),
+  KEY `idx_order` (`shop_code`,`order_id`),
+  KEY `idx_item` (`order_item_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='订单退款明细（部分退款按订单行）';
 
 -- ---------------------------- tbl_orders ----------------------------
 CREATE TABLE IF NOT EXISTS `tbl_orders` (
@@ -969,6 +1006,7 @@ CREATE TABLE IF NOT EXISTS `tbl_printers` (
   `connection` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '连接方式：USB/网口/蓝牙',
   `address` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '地址（MAC/IP）',
   `local_name` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '对应的本机系统打印机名（USB 走系统驱动时用）',
+  `bound_machine_code` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '绑定的收银机机器码（USB local 任务目标代理）',
   `paper_spec` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '纸张规格，如 80mm 热敏',
   `extra` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '附加信息，如刀切正常',
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '在线' COMMENT '在线/离线',
@@ -1981,5 +2019,33 @@ CREATE TABLE IF NOT EXISTS `tbl_license_revocation_state` (
   `updated_at` datetime NOT NULL,
   PRIMARY KEY (`scope_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='吊销文件单调序号';
+
+CREATE TABLE IF NOT EXISTS `tbl_license_clock_syncs` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `scope_key` varchar(140) NOT NULL,
+  `deployment_mode` varchar(16) NOT NULL,
+  `shop_code` varchar(32) NOT NULL DEFAULT '',
+  `installation_id` varchar(64) NOT NULL DEFAULT '',
+  `sequence` bigint unsigned NOT NULL,
+  `trusted_utc` datetime NOT NULL,
+  `nonce_hash` char(64) NOT NULL,
+  `key_id` varchar(40) NOT NULL,
+  `payload_json` mediumtext NOT NULL,
+  `payload_hash` char(64) NOT NULL,
+  `signature` varchar(512) NOT NULL,
+  `imported_at` datetime NOT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_clock_sync_scope_sequence` (`scope_key`,`sequence`),
+  KEY `idx_clock_sync_scope_nonce` (`scope_key`,`nonce_hash`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='厂商签名时钟纠偏文件';
+
+CREATE TABLE IF NOT EXISTS `tbl_license_clock_sync_state` (
+  `scope_key` varchar(140) NOT NULL,
+  `last_sequence` bigint unsigned NOT NULL DEFAULT 0,
+  `last_nonce_hash` char(64) NOT NULL DEFAULT '',
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`scope_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='时钟纠偏文件单调序号';
 
 SET FOREIGN_KEY_CHECKS = 1;

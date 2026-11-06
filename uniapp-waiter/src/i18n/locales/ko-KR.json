@@ -2329,7 +2329,9 @@
       "paymentMethod": "결제 수단",
       "dish": "메뉴",
       "quantity": "수량",
-      "salesAmount": "매출액"
+      "salesAmount": "매출액",
+      "salesCount": "판매 건수",
+      "refundCount": "환불 건수"
     },
     "logs": {
       "title": "작업 로그",
@@ -2597,7 +2599,11 @@
       "loginFailed": "로그인 실패: {message}",
       "defaultInvalidCredentials": "계정 또는 비밀번호가 올바르지 않습니다",
       "weekdayFormat": "{month}월 {day}일 {weekday}",
-      "weekdays": "일요일,월요일,화요일,수요일,목요일,금요일,토요일"
+      "weekdays": "일요일,월요일,화요일,수요일,목요일,금요일,토요일",
+      "changePasswordRequired": "첫 로그인 시 비밀번호를 변경해야 합니다. 현재 비밀번호 입력:",
+      "changePasswordNew": "새 비밀번호(8~64자) 입력:",
+      "changePasswordSuccess": "비밀번호가 변경되었습니다",
+      "changePasswordFailed": "비밀번호 변경 실패"
     },
     "binding": {
       "title": "매장 연결",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "고객 취소",
       "wrongItem": "잘못 나간 메뉴",
       "dishProblem": "메뉴 문제",
-      "other": "기타"
+      "other": "기타",
+      "tenderedTotal": "고객 결제액",
+      "discountTotal": "총 할인",
+      "actualIncome": "실제 수입",
+      "netIncome": "순 수입",
+      "refundItems": "환불 품목",
+      "noRefundableItems": "환불 가능한 품목 없음",
+      "refundQtyRequired": "부분 환불 수량을 입력하세요",
+      "payIncome": "입금",
+      "manualRefund": "현금/수동 환불",
+      "originUnavailable": "원결제수단 환불(미연동)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "픽업 호출",
@@ -4716,7 +4733,9 @@
       "csvPay": "4. 결제 수단 구성",
       "csvPayMethod": "결제 수단",
       "csvCount": "건수",
-      "csvFileName": "매출보고서_{from}_{to}"
+      "csvFileName": "매출보고서_{from}_{to}",
+      "refund": "환불",
+      "refundFundMode": "환불 자금 방식"
     },
     "settings": {
       "title": "시스템 설정",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "블루투스 주소를 입력하세요",
       "saveFailed": "저장 실패",
       "saved": "저장됨",
-      "loadFailed": "불러오지 못했습니다"
+      "loadFailed": "불러오지 못했습니다",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "연결된 POS 단말 코드"
     },
     "staff": {
       "title": "직원 계정과 권한",

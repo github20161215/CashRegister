@@ -36,7 +36,7 @@ final class LicenseAuditService
             ':before_json' => $before === null ? null : json_encode($before, JSON_UNESCAPED_UNICODE),
             ':after_json' => $after === null ? null : json_encode($after, JSON_UNESCAPED_UNICODE),
             ':error_code' => $errorCode,
-            ':created_at' => date('Y-m-d H:i:s'),
+            ':created_at' => gmdate('Y-m-d H:i:s'),
         ]);
     }
 }

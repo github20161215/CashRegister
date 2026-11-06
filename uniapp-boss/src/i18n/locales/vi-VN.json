@@ -2329,7 +2329,9 @@
       "paymentMethod": "Phương thức thanh toán",
       "dish": "Món",
       "quantity": "Số lượng",
-      "salesAmount": "Doanh số"
+      "salesAmount": "Doanh số",
+      "salesCount": "Số lượt bán",
+      "refundCount": "Số lượt hoàn tiền"
     },
     "logs": {
       "title": "Nhật ký thao tác",
@@ -2597,7 +2599,11 @@
       "loginFailed": "Đăng nhập thất bại: {message}",
       "defaultInvalidCredentials": "Sai tài khoản hoặc mật khẩu",
       "weekdayFormat": "{weekday}, {day}/{month}",
-      "weekdays": "Chủ nhật,Thứ hai,Thứ ba,Thứ tư,Thứ năm,Thứ sáu,Thứ bảy"
+      "weekdays": "Chủ nhật,Thứ hai,Thứ ba,Thứ tư,Thứ năm,Thứ sáu,Thứ bảy",
+      "changePasswordRequired": "Đăng nhập lần đầu phải đổi mật khẩu. Nhập mật khẩu hiện tại:",
+      "changePasswordNew": "Nhập mật khẩu mới (8-64 ký tự):",
+      "changePasswordSuccess": "Đã đổi mật khẩu",
+      "changePasswordFailed": "Đổi mật khẩu thất bại"
     },
     "binding": {
       "title": "Liên kết cửa hàng",
@@ -2837,7 +2843,18 @@
       "clientCancelled": "Khách hủy",
       "wrongItem": "Sai món",
       "dishProblem": "Vấn đề món ăn",
-      "other": "Khác"
+      "other": "Khác",
+      "tenderedTotal": "Khách đã trả",
+      "discountTotal": "Tổng giảm giá",
+      "actualIncome": "Thu nhập thực tế",
+      "netIncome": "Thu nhập ròng",
+      "refundItems": "Món hoàn tiền",
+      "noRefundableItems": "Không có món có thể hoàn",
+      "refundQtyRequired": "Nhập số lượng hoàn một phần",
+      "payIncome": "Đã ghi nhận",
+      "manualRefund": "Hoàn tiền mặt/thủ công",
+      "originUnavailable": "Hoàn về kênh gốc (chưa kết nối)",
+      "refundItemsHint": "Leave unchecked for a full refund; check items for a partial refund"
     },
     "call": {
       "title": "Gọi số nhận món",
@@ -4716,7 +4733,9 @@
       "csvPay": "4. Cơ cấu thanh toán",
       "csvPayMethod": "Phương thức thanh toán",
       "csvCount": "Số lượt",
-      "csvFileName": "Bao_cao_ban_hang_{from}_{to}"
+      "csvFileName": "Bao_cao_ban_hang_{from}_{to}",
+      "refund": "Hoàn tiền",
+      "refundFundMode": "Phương thức hoàn tiền"
     },
     "settings": {
       "title": "Cài đặt hệ thống",
@@ -5352,7 +5371,9 @@
       "bluetoothRequired": "Nhập địa chỉ Bluetooth",
       "saveFailed": "Lưu thất bại",
       "saved": "Đã lưu",
-      "loadFailed": "Không tải được"
+      "loadFailed": "Không tải được",
+      "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
+      "boundMachineCode": "Mã máy thu ngân được liên kết"
     },
     "staff": {
       "title": "Tài khoản và quyền nhân viên",
