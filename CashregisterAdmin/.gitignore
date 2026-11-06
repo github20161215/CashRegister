@@ -1,0 +1,4 @@
+# Local typo/misnamed environment file must never be committed.
+.evn
+.env
+.env.*

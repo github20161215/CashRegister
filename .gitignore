@@ -49,6 +49,9 @@ deploy/docker/php/*
 !/deploy/docker/php/Dockerfile
 deploy/docker/.env*
 CashRegister/deploy/
+# Admin deployment templates are source-controlled; secrets remain excluded.
+!CashregisterAdmin/deploy/
+!CashregisterAdmin/deploy/**
 
 # 数据库备份
 **/dbBAK/
