@@ -140,6 +140,17 @@ body {
 .legend-left { display: flex; align-items: center; gap: 8px; }
 .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
 .legend-percent { font-weight: 600; }
+.legend-section-title {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed #e5e7eb;
+    font-size: 12px;
+    font-weight: 600;
+    color: #64748b;
+}
+.legend-section-title:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.legend-section-title.refund-title { color: #dc2626; }
+.legend-refund { color: #dc2626; }
 
 /* TOP 5 */
 .top-list { display: flex; flex-direction: column; gap: 12px; }

@@ -134,7 +134,7 @@ function renderReport(data) {
     else foot.hidden = true;
 
     // ---- 支付构成 ----
-    renderPaymentChart(data.Payments || {});
+    renderPaymentChart(data);
 
     // ---- TOP5 ----
     renderTopList(data.TopProducts || []);
@@ -226,20 +226,29 @@ function renderRevenueChart(hourly, isToday) {
     });
 }
 
-// 支付方式占比
-function renderPaymentChart(payments) {
+// 支付方式：Sales 画正向销售图，Refund 单独红色负数，Net 只做净额列表
+function renderPaymentChart(data) {
     const dom = document.getElementById('paymentChart');
     if (paymentChart) paymentChart.dispose();
     paymentChart = echarts.init(dom);
 
-    const data = [
-        { name: T('cashier.pay.payScan', null, '扫码支付'), value: payments.scan || 0, color: '#1677ff' },
-        { name: T('cashier.pay.payCard', null, '银行卡'), value: payments.card || 0, color: '#10b981' },
-        { name: T('cashier.pay.payCash', null, '现金'), value: payments.cash || 0, color: '#faad14' },
-        { name: T('cashier.pay.member', null, '会员余额') + ' / ' + T('cashier.pay.payVoucher', null, '团购券'), value: (payments.member || 0) + (payments.group || 0), color: '#8b5cf6' }
-    ].filter(d => d.value > 0.004);
-
-    const total = data.reduce((sum, d) => sum + d.value, 0);
+    const sales = (data && (data.SalesPayments || data.Payments)) || {};
+    const refunds = (data && data.RefundPayments) || {};
+    const net = (data && (data.NetPayments || data.Payments)) || {};
+    const fundModes = (data && data.RefundByFundMode) || {};
+    const fundModeCounts = (data && data.RefundByFundModeCounts) || {};
+    const labels = {
+        scan: T('cashier.pay.payScan', null, '扫码支付'),
+        card: T('cashier.pay.payCard', null, '银行卡'),
+        cash: T('cashier.pay.payCash', null, '现金'),
+        member: T('cashier.pay.member', null, '会员余额') + ' / ' + T('cashier.pay.payVoucher', null, '团购券'),
+        group: T('cashier.pay.payVoucher', null, '团购券')
+    };
+    const colors = { scan: '#1677ff', card: '#10b981', cash: '#faad14', member: '#8b5cf6', group: '#ef4444' };
+    const salesData = Object.keys(labels).map(k => ({ key: k, name: labels[k], value: Number(sales[k] || 0), color: colors[k] }))
+        .filter(d => d.value > 0.004);
+    const salesTotal = salesData.reduce((sum, d) => sum + d.value, 0);
+    const netTotal = Object.keys(labels).reduce((sum, k) => sum + Number(net[k] || 0), 0);
 
     paymentChart.setOption({
         tooltip: { trigger: 'item', formatter: '{b}: ¥{c} ({d}%)' },
@@ -248,33 +257,81 @@ function renderPaymentChart(payments) {
             radius: ['60%', '85%'],
             avoidLabelOverlap: false,
             label: { show: false },
-            data: data.map(d => ({ name: d.name, value: d.value, itemStyle: { color: d.color } }))
+            data: salesData.map(d => ({ name: d.name, value: d.value, itemStyle: { color: d.color } }))
         }],
         graphic: [{
             type: 'text', left: 'center', top: '42%',
-            style: { text: T('cashier.report.receiptTotal', null, '实收合计'), fontSize: 12, fill: '#999', textAlign: 'center' }
+            style: { text: T('cashier.report.revenue', null, '营业额'), fontSize: 12, fill: '#999', textAlign: 'center' }
         }, {
             type: 'text', left: 'center', top: '52%',
-            style: { text: money(total), fontSize: 20, fontWeight: 'bold', fill: '#333', textAlign: 'center' }
+            style: { text: money(salesTotal), fontSize: 20, fontWeight: 'bold', fill: '#333', textAlign: 'center' }
         }]
     });
 
-    // 图例
     const legend = document.getElementById('paymentLegend');
-    if (!data.length) {
+    const moneySigned = (v) => (Number(v) < 0 ? '-¥' : '¥') + money(Math.abs(Number(v) || 0));
+    const refundRows = Object.keys(labels).map(k => ({ key: k, name: labels[k], value: Number(refunds[k] || 0) }))
+        .filter(x => Math.abs(x.value) > 0.004);
+    const fundModeRows = [
+        { key: 'cash', name: T('cashier.pay.payCash', null, '现金') },
+        { key: 'member', name: T('boss.dashboard.payMember', null, '会员余额') },
+        { key: 'origin', name: T('cashier.orders.originalRoute', null, '原路退回') }
+    ].map(d => ({ ...d, value: Number(fundModes[d.key] || 0), count: Number(fundModeCounts[d.key] || 0) }))
+        .filter(x => Math.abs(x.value) > 0.004 || x.count > 0);
+    const fundModeTotal = fundModeRows.reduce((sum, d) => sum + d.value, 0);
+    const netRows = Object.keys(labels).map(k => ({ key: k, name: labels[k], value: Number(net[k] || 0) }))
+        .filter(x => Math.abs(x.value) > 0.004);
+    if (!salesData.length && !refundRows.length && !fundModeRows.length && !netRows.length) {
         legend.innerHTML = '<div class="legend-empty">' +
             T('cashier.report.noPayments', null, '当前区间暂无收款流水') + '</div>';
         return;
     }
-    legend.innerHTML = data.map(d => `
-        <div class="legend-item">
-            <div class="legend-left">
-                <span class="legend-dot" style="background:${d.color}"></span>
-                <span>${esc(d.name)}</span>
+    let html = '';
+    if (salesData.length) {
+        html += '<div class="legend-section-title">' + esc(T('cashier.report.revenue', null, '营业额')) +
+            ' · ¥' + money(salesTotal) + '</div>';
+        html += salesData.map(d => `
+            <div class="legend-item">
+                <div class="legend-left">
+                    <span class="legend-dot" style="background:${d.color}"></span>
+                    <span>${esc(d.name)}</span>
+                </div>
+                <span class="legend-percent">${((d.value / salesTotal) * 100).toFixed(1)}%</span>
             </div>
-            <span class="legend-percent">${((d.value / total) * 100).toFixed(1)}%</span>
-        </div>
-    `).join('');
+        `).join('');
+    }
+    if (refundRows.length) {
+        html += '<div class="legend-section-title refund-title">' + esc(T('cashier.report.refund', null, '退款')) + '</div>';
+        html += refundRows.map(d => `
+            <div class="legend-item legend-refund">
+                <div class="legend-left"><span class="legend-dot" style="background:#dc2626"></span><span>${esc(d.name)}</span></div>
+                <span class="legend-percent" style="color:#dc2626">${moneySigned(-Math.abs(d.value))}</span>
+            </div>
+        `).join('');
+    }
+    if (fundModeRows.length) {
+        html += '<div class="legend-section-title refund-title fund-mode-title">' + esc(T('cashier.report.refundFundMode', null, '退款资金方式')) +
+            ' · ' + moneySigned(-Math.abs(fundModeTotal)) + '</div>';
+        html += fundModeRows.map(d => {
+            const countText = d.count > 0 ? T('boss.recon.transactionCount', { count: d.count }, '{count} 笔') : '';
+            return `
+            <div class="legend-item legend-refund fund-mode-row">
+                <div class="legend-left"><span class="legend-dot" style="background:#dc2626"></span><span>${esc(d.name)}</span></div>
+                <span class="legend-percent" style="color:#dc2626">${moneySigned(-Math.abs(d.value))}${countText ? ' · ' + esc(countText) : ''}</span>
+            </div>`;
+        }).join('');
+    }
+    if (netRows.length) {
+        html += '<div class="legend-section-title">' + esc(T('cashier.orders.netIncome', null, '净收入')) +
+            ' · ' + moneySigned(netTotal) + '</div>';
+        html += netRows.map(d => `
+            <div class="legend-item">
+                <div class="legend-left"><span class="legend-dot" style="background:#64748b"></span><span>${esc(d.name)}</span></div>
+                <span class="legend-percent" style="color:${d.value < 0 ? '#dc2626' : '#0f172a'}">${moneySigned(d.value)}</span>
+            </div>
+        `).join('');
+    }
+    legend.innerHTML = html;
 }
 
 // TOP 5

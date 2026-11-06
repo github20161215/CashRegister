@@ -114,6 +114,8 @@ function clearError(input) {
 }
 
 // ===== 登录 =====
+let pendingLogin = null;
+
 function doLogin() {
     const employeeNo = App.empInput.value.trim();
     const password = App.pwdInput.value;
@@ -383,6 +385,15 @@ App.onMessage((event) => {
         case 'loginResult':
             setLoading(false);
             if (msg.data && msg.data.success) {
+                if (msg.data.mustChangePassword) {
+                    pendingLogin = msg.data;
+                    const oldPwd = window.prompt(T('cashier.login.changePasswordRequired', null, '首次登录必须修改密码。请输入当前密码：'), '');
+                    if (!oldPwd) { setLoading(false); return; }
+                    const newPwd = window.prompt(T('cashier.login.changePasswordNew', null, '请输入新密码（8~64 位）：'), '');
+                    if (!newPwd) { setLoading(false); return; }
+                    App.post({ action: 'changePassword', data: { oldPassword: oldPwd, newPassword: newPwd } });
+                    return;
+                }
                 // 保存当前登录用户信息，供主界面使用
                 App.setUser({
                     employeeNo: msg.data.employeeNo || employeeNoSaved(),
@@ -401,6 +412,20 @@ App.onMessage((event) => {
                 showToast(T('cashier.login.loginFailed', {
                     message: msg.data?.message || T('cashier.login.defaultInvalidCredentials', null, '账号或密码错误')
                 }, '登录失败：' + (msg.data?.message || '账号或密码错误')), 'error', 3000);
+            }
+            break;
+
+        case 'changePasswordResult':
+            setLoading(false);
+            if (msg.data && msg.data.success) {
+                showToast(T('cashier.login.changePasswordSuccess', null, '密码已修改'), 'success', 1200);
+                setTimeout(() => {
+                    const p = pendingLogin || {};
+                    App.setUser({ employeeNo: p.employeeNo || employeeNoSaved(), name: p.name || '', role: p.role || '收银员', loginAt: new Date().toISOString() });
+                    App.navTo('main');
+                }, 800);
+            } else {
+                showToast((msg.data && (msg.data.message || msg.data.errorCode)) || T('cashier.login.changePasswordFailed', null, '密码修改失败'), 'error', 3000);
             }
             break;
 

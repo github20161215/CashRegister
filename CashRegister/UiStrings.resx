@@ -74,6 +74,8 @@
   <data name="DocSettle"><value>结账单</value></data>
   <data name="DocGuest"><value>点餐单</value></data>
   <data name="DocMake"><value>制作单</value></data>
+  <data name="DocRefund"><value>退菜单</value></data>
+  <data name="DocCancel"><value>撤菜单</value></data>
   <data name="DocPrep"><value>配菜单</value></data>
   <data name="DocServe"><value>传菜单</value></data>
   <data name="DocKitchen"><value>后厨单</value></data>
@@ -150,4 +152,8 @@
   <data name="ColumnAmount"><value>金额</value></data>
   <data name="AddonLabel"><value>加料：{0}</value></data>
   <data name="TasteLabel"><value>做法：{0}</value></data>
+  <data name="ReasonLabel"><value>原因</value></data>
+  <data name="RefundTimeLabel"><value>退菜时间</value></data>
+  <data name="CancelTimeLabel"><value>撤单时间</value></data>
+  <data name="FrontDeskLabel"><value>前台</value></data>
 </root>

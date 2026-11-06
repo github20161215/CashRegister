@@ -123,6 +123,12 @@
                 <div class="hint" data-i18n="cashier.printer.localHint">列表来自本机系统已安装的打印机（Windows 打印队列实时枚举）。</div>
             </div>
 
+            <div class="form-group" id="grpBound">
+                <label data-i18n="cashier.printer.boundMachineCode">绑定收银机机器码</label>
+                <input type="text" id="formBoundMachine" maxlength="64" placeholder="A07C95D85FF052D5B6C1345A63F7A3C8">
+                <div class="hint" data-i18n="cashier.printer.boundMachineHint">仅前台 USB 小票机需要；填写后 local 任务固定投给该收银机，留空则使用最近心跳代理。</div>
+            </div>
+
             <div class="form-group" id="grpNet">
                 <label><span data-i18n="cashier.printer.address">通信地址</span> <i>*</i></label>
                 <input type="text" id="formAddress" maxlength="100" placeholder="如 192.168.1.143:9100（不填端口默认 9100）" data-i18n-placeholder="cashier.printer.addressPlaceholder">

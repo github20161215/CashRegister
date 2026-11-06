@@ -135,6 +135,12 @@ namespace CashRegister
             return await response.Content.ReadFromJsonAsync<SaveResultDto>();
         }
 
+        // C50-01：撤单回执必须携带 HTTP 状态与 code，供页面按 cancel 槽精确清幂等键
+        public Task<(string Body, int Status)> TableOrderCancelRawAsync(object data)
+        {
+            return PostRawWithStatusAsync("table-order-cancel", data);
+        }
+
         //后厨：等叫 / 起菜 / 催菜 标记（收银端催菜用）
         //C40-04：改走 PostRawWithStatusAsync（Form1.kdsFlag 分支自行解析 code + HTTP status），
         //原来的强类型反序列化拿不到状态码，409 在途状态无法透传给前端保留幂等键
@@ -755,6 +761,13 @@ namespace CashRegister
                 SetAuthToken(result.Token);
             }
             return result;
+        }
+
+        /// <summary>首次登录/重置后的强制改密。</summary>
+        public async Task<Dictionary<string, object>> ChangePasswordAsync(string oldPassword, string newPassword)
+        {
+            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/change-password", new { oldPassword, newPassword });
+            return await response.Content.ReadFromJsonAsync<Dictionary<string, object>>();
         }
 
         /// <summary>

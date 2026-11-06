@@ -67,11 +67,18 @@
         },
         refundOrderId: 0,
         refundAmount: 0,
-        fundMode: 'origin',
+        refundItems: [],
+        refundActionId: '',
+        approveActionId: '',
+        approveKey: '',
+        fundMode: 'cash',
         busy: false                 // 防重复提交
     };
 
     function $(id) { return document.getElementById(id); }
+    function newPosActionId(kind) {
+        return 'pos_' + kind + '_' + Date.now().toString(16) + '_' + Math.random().toString(16).slice(2, 10);
+    }
     function money(n) { return '¥' + (Math.round((Number(n) || 0) * 100) / 100).toFixed(2); }
     function esc(s) { return App.escapeHtml ? App.escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s); }
 
@@ -353,7 +360,8 @@
         var fee = Number(d.serviceFee) || 0;
         var totalDue = round2(Number(d.amount) + fee
             - (Number(d.promoAmount) || 0) - (Number(d.memberDiscount) || 0) - (Number(d.couponDiscount) || 0));
-        if (Number(d.settledAmount) > 0.001) totalDue = round2(Number(d.settledAmount));
+        if (d.payableTotal != null) totalDue = round2(Number(d.payableTotal));
+        else if (Number(d.settledAmount) > 0.001) totalDue = round2(Number(d.settledAmount));
         html += '<div class="dp-amounts">';
         html += arow(T('cashier.orders.subtotal', null, '菜品小计'), money(d.subtotal));
         if (fee > 0.005) html += arow(T('cashier.orders.serviceFee', null, '服务费'), '+' + money(fee));
@@ -366,6 +374,25 @@
             name: esc(d.couponName || T('cashier.orders.couponFallback', null, '券'))
         }, '优惠券（' + (d.couponName || '券') + '）'), '-' + money(d.couponDiscount), 'red');
         html += arow(T('cashier.orders.totalDue', null, '应收合计'), money(totalDue), 'big blue');
+        // 顾客实交 / 找零 / 实际收入分开显示：实交含找零，实际收入=净收款+会员抵扣，
+        // 有退款时再显示退款合计和净收入，禁止把三者混成一个数字。
+        if (d.tenderedTotal != null) {
+            html += arow(T('cashier.orders.tenderedTotal', null, '顾客实交'), money(d.tenderedTotal));
+            html += arow(T('cashier.pay.change', null, '应找零'), money(d.changeTotal || 0));
+        }
+        if (Number(d.balanceUsedTotal) > 0.001) {
+            html += arow(T('cashier.pay.balanceDeduction', null, '会员余额抵扣'), money(d.balanceUsedTotal));
+        }
+        if (d.discountTotal != null) {
+            html += arow(T('cashier.orders.discountTotal', null, '优惠合计'), '-' + money(d.discountTotal), 'red');
+        }
+        if (d.actualIncome != null) {
+            html += arow(T('cashier.orders.actualIncome', null, '实际收入'), money(d.actualIncome), 'big');
+        }
+        if (Number(d.refundedTotal) > 0.001) {
+            html += arow(T('cashier.orders.refundedAmountHeader', null, '已退金额'), '-' + money(d.refundedTotal), 'red');
+            if (d.netIncome != null) html += arow(T('cashier.orders.netIncome', null, '净收入'), money(d.netIncome), 'big');
+        }
         html += '</div>';
 
         // ---- 菜品明细 ----
@@ -379,8 +406,14 @@
             html += '<div class="dp-card"><div class="dp-card-title">' +
                 T('cashier.orders.paymentRecords', { count: d.payments.length }, '收款记录（' + d.payments.length + ' 笔）') + '</div>';
             d.payments.forEach(function (p) {
+                var tendered = p.tenderedAmount != null ? Number(p.tenderedAmount) : Number(p.amount) + Number(p.changeAmount || 0);
+                var income = p.actualIncome != null ? Number(p.actualIncome) : Number(p.amount) + Number(p.balanceUsed || 0);
                 html += '<div class="dish-row"><span>' + esc(payName(p.method)) +
-                    (p.payerName ? ' · ' + esc(p.payerName) : '') + ' <small>' + esc((p.paidAt || '').substring(5, 16)) + '</small></span><b>' + money(p.amount + p.balanceUsed) + '</b></div>';
+                    (p.payerName ? ' · ' + esc(p.payerName) : '') + ' <small>' + esc((p.paidAt || '').substring(5, 16)) + '</small>' +
+                    '<br><small>' + T('cashier.orders.tenderedTotal', null, '顾客实交') + ' ' + money(tendered) +
+                    ' · ' + T('cashier.pay.change', null, '应找零') + ' ' + money(p.changeAmount || 0) +
+                    ' · ' + T('cashier.orders.payIncome', null, '入账') + ' ' + money(income) +
+                    '</small></span><b>' + money(income) + '</b></div>';
             });
             html += '</div>';
         }
@@ -532,16 +565,44 @@
         if (!d) return;
         if (d.status !== '已结账') { App.toast(T('cashier.orders.onlySettled', null, '仅已结账订单可以退单'), 'warn'); return; }
         state.refundOrderId = d.id;
+        state.refundActionId = newPosActionId('refund');
         state.refundAmount = (d.payments && d.payments.length)
             ? d.payments.reduce(function (s, p) { return s + p.amount + p.balanceUsed; }, 0)
             : d.amount;
+        // 部分退款：列出剩余可退行；不勾选任何行 = 整单退款（服务端按剩余实收计算）
+        state.refundItems = (d.items || []).filter(function (it) { return Number(it.effectiveQty) > 0; });
+        var rfBox = $('rfItems');
+        if (rfBox) {
+            if (!state.refundItems.length) {
+                rfBox.innerHTML = '<div style="padding:8px 0;color:#8A94A6;font-size:12px;">' +
+                    T('cashier.orders.noRefundableItems', null, '没有可退款菜品') + '</div>';
+            } else {
+                rfBox.innerHTML = state.refundItems.map(function (it, i) {
+                    return '<label style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #F6F7FA;">' +
+                        '<input type="checkbox" data-rf-check="' + i + '" style="flex:none;">' +
+                        '<span style="flex:1;min-width:0;">' + esc(it.name) +
+                        (it.itemNote ? ' <small style="color:#8A94A6;">· ' + esc(it.itemNote) + '</small>' : '') +
+                        '<small style="color:#8A94A6;">（' + T('cashier.dining.canReturn', { count: it.effectiveQty }, '可退 ' + it.effectiveQty + ' 份') + '）</small></span>' +
+                        '<input type="number" data-rf-qty="' + i + '" min="1" max="' + Number(it.effectiveQty) + '" value="1" disabled ' +
+                        'style="width:56px;flex:none;padding:4px 6px;border:1px solid #E2E8F0;border-radius:6px;">' +
+                        '</label>';
+                }).join('');
+                rfBox.querySelectorAll('[data-rf-check]').forEach(function (cb) {
+                    cb.addEventListener('change', function () {
+                        var i = cb.getAttribute('data-rf-check');
+                        var qty = rfBox.querySelector('[data-rf-qty="' + i + '"]');
+                        if (qty) qty.disabled = !cb.checked;
+                    });
+                });
+            }
+        }
         $('rfOrderNo').textContent = '#' + d.orderNo;
         $('rfTable').textContent = (d.tableNo || '—') + ' · ' +
             T('cashier.orders.personCount', { count: d.people || 0 }, (d.people || 0) + ' 人');
         $('rfAmount').textContent = money(state.refundAmount);
         $('rfRemark').value = '';
-        state.fundMode = 'origin';
-        document.querySelectorAll('#fundTabs .chip').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-fund') === 'origin'); });
+        state.fundMode = 'cash';
+        document.querySelectorAll('#fundTabs .chip').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-fund') === 'cash'); });
         // 权限提示：店长及以上直接退款，收银员走审批
         var tip = $('rfPermTip'), bottom = $('rfBottomTip');
         if (canApprove()) {
@@ -571,16 +632,37 @@
             if (!reasonText) { App.toast(T('cashier.orders.otherReasonRequired', null, '选择「其它」时请在备注中说明原因'), 'warn'); return; }
         }
         if (!reason) { App.toast(T('cashier.orders.reasonRequired', null, '请选择退单原因'), 'warn'); return; }
+        // 勾选行 = 部分退款；未勾选 = 整单退款
+        var lines = [];
+        var rfBox = $('rfItems');
+        if (rfBox) {
+            rfBox.querySelectorAll('[data-rf-check]:checked').forEach(function (cb) {
+                var idx = Number(cb.getAttribute('data-rf-check'));
+                var qtyEl = rfBox.querySelector('[data-rf-qty="' + idx + '"]');
+                var qty = qtyEl ? Math.floor(Number(qtyEl.value) || 0) : 0;
+                var it = state.refundItems[idx];
+                if (!it || qty <= 0) return;
+                if (qty > Number(it.effectiveQty)) qty = Number(it.effectiveQty);
+                lines.push({ itemId: it.id, qty: qty });
+            });
+            if (rfBox.querySelector('[data-rf-check]:checked') && !lines.length) {
+                App.toast(T('cashier.orders.refundQtyRequired', null, '请填写部分退款的菜品数量'), 'warn');
+                return;
+            }
+        }
         state.busy = true;
         App.post({
             action: 'ordersRefund',
             data: {
                 orderId: state.refundOrderId,
+                items: lines,
                 reason: reason,
                 reasonText: reasonText,
                 fundMode: state.fundMode,
                 remark: ($('rfRemark').value || '').trim(),
-                operatorNo: App.operatorNo()
+                operatorNo: App.operatorNo(),
+                // 同一退单弹窗的网络重试复用同一动作 ID；服务端返回首次响应快照。
+                clientActionId: state.refundActionId || (state.refundActionId = newPosActionId('refund'))
             }
         });
         setTimeout(function () { state.busy = false; }, 5000);
@@ -591,7 +673,18 @@
         if (!approve && !confirm(T('cashier.orders.rejectConfirm', null, '确定驳回该退单申请？'))) return;
         if (approve && !confirm(T('cashier.orders.approveConfirm', null, '确定批准退款？批准后立即执行退款，不可撤销。'))) return;
         state.busy = true;
-        App.post({ action: 'ordersRefundApprove', data: { id: refundId, approve: approve, operatorNo: App.operatorNo() } });
+        var key = refundId + ':' + (approve ? '1' : '0');
+        if (state.approveKey !== key) {
+            state.approveKey = key;
+            state.approveActionId = newPosActionId('approve');
+        }
+        App.post({
+            action: 'ordersRefundApprove',
+            data: {
+                id: refundId, approve: approve, operatorNo: App.operatorNo(),
+                clientActionId: state.approveActionId || (state.approveActionId = newPosActionId('approve'))
+            }
+        });
         setTimeout(function () { state.busy = false; }, 5000);
     };
 
@@ -901,6 +994,7 @@
                 state.busy = false;
                 closeRefund();
                 if (ok) {
+                    state.refundActionId = '';
                     App.toast(message || T('cashier.orders.refundSuccess', null, '退单成功'), 'success', 3000);
                     loadList(1);
                     if (state.detailId === (data && data.orderId)) state.detailId = null;
@@ -913,6 +1007,8 @@
             case 'ordersRefundApproveResult':
                 state.busy = false;
                 if (ok) {
+                    state.approveActionId = '';
+                    state.approveKey = '';
                     App.toast(message || T('cashier.orders.processed', null, '已处理'), 'success', 3000);
                     state.detailId = null;
                     renderDetailEmpty();

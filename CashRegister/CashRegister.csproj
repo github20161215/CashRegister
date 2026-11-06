@@ -31,6 +31,8 @@
 	 </Content>
 	 <!-- 自动升级脚本：UpdateService 从 exe 旁读取，必须随构建复制（否则新环境一键升级缺脚本） -->
 	 <None Include="upgrade.ps1" CopyToOutputDirectory="PreserveNewest" />
+	 <!-- 复杂文字字体（缅甸/高棉/老挝/泰/藏/阿拉伯）：随包分发，不依赖门店机系统字体 -->
+	 <None Update="Fonts\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

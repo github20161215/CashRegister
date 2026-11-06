@@ -593,6 +593,7 @@
         $('formType').value = p && TYPES.indexOf(p.type) > 0 ? p.type : '小票机';
         $('formConn').value = p ? (p.connection === '网口' ? '网口' : (p.connection === '蓝牙' ? '蓝牙' : 'USB')) : 'USB';
         $('formAddress').value = p ? (p.address || '') : '';
+        $('formBoundMachine').value = p ? (p.boundMachineCode || '') : '';
         $('formPaper').value = p ? (p.paperSpec || '') : '80mm 热敏';
         $('formExtra').value = p ? (p.extra || '') : '';
         $('formDefault').checked = p ? !!p.isDefault : false;
@@ -629,6 +630,7 @@
     window.onConnChange = function () {
         var conn = $('formConn').value;
         $('grpLocal').hidden = conn !== 'USB';
+        $('grpBound').hidden = conn !== 'USB';
         $('grpNet').hidden = conn === 'USB';
         if (conn === '网口') {
             $('formAddress').placeholder = T('cashier.printer.addressPlaceholder', null, '如 192.168.1.143:9100（不填端口默认 9100）');
@@ -651,6 +653,7 @@
             connection: conn,
             address: $('formAddress').value.trim(),
             localName: conn === 'USB' ? $('formLocal').value : '',
+            boundMachineCode: conn === 'USB' ? $('formBoundMachine').value.trim() : '',
             paperSpec: $('formPaper').value.trim(),
             extra: $('formExtra').value.trim(),
             isDefault: $('formDefault').checked,

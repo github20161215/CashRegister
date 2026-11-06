@@ -74,6 +74,8 @@
   <data name="DocSettle"><value>Settlement Receipt</value></data>
   <data name="DocGuest"><value>Order Receipt</value></data>
   <data name="DocMake"><value>Cooking Ticket</value></data>
+  <data name="DocRefund"><value>Refund Ticket</value></data>
+  <data name="DocCancel"><value>Cancellation Ticket</value></data>
   <data name="DocPrep"><value>Prep Ticket</value></data>
   <data name="DocServe"><value>Serve Ticket</value></data>
   <data name="DocKitchen"><value>Kitchen Ticket</value></data>
@@ -150,4 +152,8 @@
   <data name="ColumnAmount"><value>Amount</value></data>
   <data name="AddonLabel"><value>Add-ons: {0}</value></data>
   <data name="TasteLabel"><value>Preparation: {0}</value></data>
+  <data name="ReasonLabel"><value>Reason</value></data>
+  <data name="RefundTimeLabel"><value>Refund time</value></data>
+  <data name="CancelTimeLabel"><value>Cancellation time</value></data>
+  <data name="FrontDeskLabel"><value>Front desk</value></data>
 </root>

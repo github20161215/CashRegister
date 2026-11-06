@@ -20,8 +20,8 @@ namespace CashRegister
             }
             catch (Exception ex)
             {
-                MessageBox.Show(L.T("CrashBody", ex.Message, ex.StackTrace),
-                                L.T("CrashTitle"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                L.ShowMessage(L.T("CrashBody", ex.Message, ex.StackTrace),
+                              L.T("CrashTitle"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
     }

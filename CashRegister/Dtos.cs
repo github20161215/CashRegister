@@ -1131,6 +1131,7 @@ namespace CashRegister
         // 登录会话令牌（后端签发 7 天有效；ApiClient 自动随每个请求以 Bearer 头携带，
         // 用于后端 L2 高危接口（退款/员工/配置等）的鉴权）
         public string Token { get; set; } = string.Empty;
+        public bool MustChangePassword { get; set; }
     }
     // 系统设置
     public class SettingsDataDto
@@ -1297,6 +1298,8 @@ namespace CashRegister
         public string Addon { get; set; } = string.Empty;
         /// <summary>做法/口味备注，如「不要香菜·少油」</summary>
         public string Taste { get; set; } = string.Empty;
+        /// <summary>顾客菜品备注（item_note，独立于规格/做法）</summary>
+        public string Note { get; set; } = string.Empty;
         public double Price { get; set; }
         public double Qty { get; set; }
         /// <summary>行金额 = round(price × qty, 2)（契约 §6.3 items[].amount；旧本地调用方不填，默认 0）</summary>

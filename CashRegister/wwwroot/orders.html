@@ -141,6 +141,9 @@
                     <div><small data-i18n="cashier.orders.receivedAmount">实收金额</small><b class="danger" id="rfAmount">¥0.00</b></div>
                 </div>
 
+                <div class="f-label"><span data-i18n="cashier.orders.refundItems">退款菜品</span> <small data-i18n="cashier.orders.refundItemsHint">不勾选=整单退款；勾选后可部分退款</small></div>
+                <div id="rfItems" style="max-height:180px;overflow:auto;border:1px solid #EDF1F7;border-radius:10px;padding:6px 10px;margin-bottom:12px;"></div>
+
                 <div class="f-label"><span data-i18n="cashier.orders.refundReason">退单原因</span> <i>*</i></div>
                 <div class="reason-grid" id="reasonGrid">
                     <label class="reason on"><input type="radio" name="rfReason" value="顾客取消" checked><b data-i18n="cashier.orders.customerCancelled">顾客取消</b><small data-i18n="cashier.orders.customerCancelledDesc">下单后未出餐即取消</small></label>
@@ -151,8 +154,8 @@
 
                 <div class="f-label"><span data-i18n="cashier.orders.fundHandling">资金处理</span> <i>*</i></div>
                 <div class="fund-tabs" id="fundTabs">
-                    <button class="chip on" data-fund="origin" data-i18n="cashier.orders.originalRoute">原路返回</button>
-                    <button class="chip" data-fund="cash" data-i18n="cashier.orders.refundCash">退现金</button>
+                    <button class="chip" data-fund="origin" disabled data-i18n="cashier.orders.originUnavailable">原路退回（未接入）</button>
+                    <button class="chip on" data-fund="cash" data-i18n="cashier.orders.manualRefund">现金/人工退款</button>
                     <button class="chip" data-fund="balance" data-i18n="cashier.orders.toBalance">转储值</button>
                 </div>
 

@@ -20,7 +20,7 @@
     //（否则两动作互相顶键，一方超时重试会带着另一方的载荷 400 E_ACTION_CONFLICT）。
     // C41-01/C41-04：槽管理与保键判定收敛到四端共用的 IdempotencyCore 纯函数，
     // 清槽依据「回执自带 actionKind」而不是全局 lastAction，响应乱序不会清错槽。
-    var slots = window.IdempotencyCore.createPendingActionSlots(['order', 'rush']);
+    var slots = window.IdempotencyCore.createPendingActionSlots(['order', 'rush', 'cancel']);
 
     function newClientActionId() {
         try {
@@ -70,6 +70,7 @@
         selected: {},           // 已下单区勾选的明细行 itemId → 1
         rushBatch: null,        // 一次催菜动作的 kds / print-event 两个独立分区
         orderFingerprint: '',   // 下单幂等键对应的载荷指纹；购物车变化时必须换新 ID
+        returnActionIds: {},    // 收银端退菜：orderId:itemId:qty → 稳定 clientActionId（网络重试复用）
         tables: [],             // 桌台列表（转台/并台选目标用）
         pickMode: '',           // '' | move | merge
         lastAction: '',         // 最近一次桌台类写操作，用于回执后决定去留
@@ -186,11 +187,12 @@
                 //   ① 网络异常合成的回执（networkError=true，请求未到达/未确认）；
                 //   ② HTTP 5xx（服务端临时故障，同 ID 原样重发）；
                 //   ③ 409 E_ACTION_IN_FLIGHT（并发在途，退避重试）。
-                // C41-01：按回执自带 actionKind 精确清槽（rush=催菜、order=下单/加菜/备注），
+                // C41-01：按回执自带 actionKind 精确清槽（rush=催菜、order=下单/加菜/备注、cancel=撤单），
                 // 不再用全局 lastAction 推断——两个请求响应乱序到达时各清各的槽。
                 // C# 与本页同包发布（wwwroot 随 exe 升级），不存在 actionKind 缺失的版本差；
                 // 无 actionKind 的回执（转台/并台/退菜等不持幂等键的操作）不做任何清槽。
-                var kind = (d.actionKind === 'rush' || d.actionKind === 'order') ? d.actionKind : '';
+                var kind = (d.actionKind === 'rush' || d.actionKind === 'order' || d.actionKind === 'cancel')
+                    ? d.actionKind : '';
                 if (kind) {
                     slots.resolve(kind, d);
                     if (kind === 'order' && slots.peek('order') === '') state.orderFingerprint = '';
@@ -215,6 +217,16 @@
                 // 退菜要重算金额；催菜只刷标记
                 if (d.success && state.lastAction === 'orderItemReturn') {
                     state.lastAction = '';
+                    // 服务端返回本次退菜明细：成功后释放对应幂等键；失败/超时保留供原样重试。
+                    if (d.data && Array.isArray(d.data.items)) {
+                        d.data.items.forEach(function (row) {
+                            var itemId = String(row.itemId || row.item_id || '');
+                            Object.keys(state.returnActionIds).forEach(function (key) {
+                                var parts = key.split(':');
+                                if (parts.length === 3 && parts[1] === itemId) delete state.returnActionIds[key];
+                            });
+                        });
+                    }
                     reloadOrderDetail();
                 } else if (d.success && state.lastAction === 'kdsFlag') {
                     state.lastAction = '';
@@ -686,13 +698,19 @@
         (function next() {
             if (i >= seq.length) return; // 每笔退菜成功后已各自刷新明细，不再补发空请求（空 data 必报「桌台尚未开台」）
             var it = seq[i++];
+            var returnQty = returnableQty(it);
+            var returnOrderId = (state.order && state.order.id) || 0;
+            var actionKey = returnOrderId + ':' + Number(it.id) + ':' + returnQty;
+            if (!state.returnActionIds[actionKey]) state.returnActionIds[actionKey] = newClientActionId();
             var payload = {
-                orderId: (state.order && state.order.id) || 0,
+                orderId: returnOrderId,
                 itemId: Number(it.id),
-                qty: returnableQty(it),
+                qty: returnQty,
                 reason: '点餐页手动退菜',
                 operatorNo: App.operatorNo ? App.operatorNo() : '',
-                device: '收银机'
+                device: '收银机',
+                // 稳定幂等键：同一订单行/数量网络重试复用；服务端同事务写快照
+                clientActionId: state.returnActionIds[actionKey]
             };
             if (pwd) payload.returnPassword = pwd;   // 只在内存里带到本次请求，不落 localStorage
             state.lastAction = 'orderItemReturn';
@@ -772,7 +790,9 @@
                     data: {
                         orderId: Number(state.order.id),
                         tableId: (state.table && state.table.tableId) || 0,
-                        reason: quick ? '收银点餐手动取消' : '点餐页手动撤台'
+                        reason: quick ? '收银点餐手动取消' : '点餐页手动撤台',
+                        // 网络重试复用同一动作 ID，服务端同事务写幂等快照
+                        clientActionId: takeClientActionId('cancel')
                     }
                 });
             });

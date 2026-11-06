@@ -1,6 +1,7 @@
 using Microsoft.Web.WebView2.Core;
 using System;
 using System.Drawing.Printing;
+using System.Globalization;
 using System.IO;
 using System.Net.NetworkInformation;
 using System.Text.Json;
@@ -124,7 +125,7 @@ namespace CashRegister
             catch (Exception ex)
             {
                 Log("WebView2 初始化失败: " + ex.Message);
-                MessageBox.Show(L.T("WebViewInitFailed", ex.Message), L.T("ErrorTitle"),
+                L.ShowMessage(L.T("WebViewInitFailed", ex.Message), L.T("ErrorTitle"),
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
@@ -297,22 +298,30 @@ namespace CashRegister
             try { hasNetwork = NetworkInterface.GetIsNetworkAvailable(); }
             catch { hasNetwork = true; }   // 探测本身异常时不误报"断网"
 
-            bool serviceOk = false;
+            // Offline installs use 127.0.0.1 and must remain usable even when
+            // Windows has no WLAN/Ethernet interface up. The backend probe is
+            // authoritative; GetIsNetworkAvailable() only distinguishes a
+            // failed remote/LAN connection from a machine with no network.
+            bool serviceOk = await api.PingAsync(2000);
+            string state;
             string detail;
-
-            if (hasNetwork)
+            if (serviceOk)
             {
-                serviceOk = await api.PingAsync(2000);
-                detail = serviceOk
+                state = "online";
+                detail = hasNetwork
                     ? "本机网络与收银服务均正常"
-                    : "本机有网络，但连接不上收银服务（localhost:8081），请检查服务是否已启动";
+                    : "本机收银服务正常（当前离线单机模式）";
+            }
+            else if (!hasNetwork)
+            {
+                state = "offline";
+                detail = "本机网络已断开，且收银服务不可达";
             }
             else
             {
-                detail = "本机网络已断开，请检查网线或 WiFi";
+                state = "service-offline";
+                detail = "本机有网络，但连接不上收银服务（localhost:8081），请检查服务是否已启动";
             }
-
-            string state = !hasNetwork ? "offline" : (serviceOk ? "online" : "service-offline");
 
             // 状态没变化就不重复推送
             if (_lastNetState == state) return;
@@ -332,7 +341,7 @@ namespace CashRegister
                         network = hasNetwork,
                         service = serviceOk,
                         detail,
-                        checkedAt = DateTime.Now.ToString("HH:mm:ss")
+                        checkedAt = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
                     }
                 };
                 webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(msg, JsonOpts));
@@ -1152,10 +1161,29 @@ namespace CashRegister
 
                 //桌台：撤台（进行中订单整单作废）
                 case "cancelTableOrder":
-                    var tableCancelResult = await api.TableOrderCancelAsync(JsonSerializer.Deserialize<Dictionary<string, object>>(
-                        root.GetProperty("data").GetRawText())!);
-                    await PostTableResult(tableCancelResult);
+                {
+                    // C50-01：撤单也持 cancel 幂等槽，必须回传 HTTP 状态/code，
+                    // 页面据此在成功或明确 4xx 失败后清槽；5xx/网络异常保留原键重试。
+                    SaveResultDto tableCancelResult;
+                    bool cancelNetworkError = false;
+                    int cancelHttpStatus = 0;
+                    try
+                    {
+                        var (cancelRaw, cancelStatus) = await api.TableOrderCancelRawAsync(
+                            JsonSerializer.Deserialize<Dictionary<string, object>>(
+                                root.GetProperty("data").GetRawText())!);
+                        tableCancelResult = ParseSaveResult(cancelRaw, cancelStatus, out cancelNetworkError);
+                        cancelHttpStatus = cancelStatus;
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("撤单失败: " + ex.Message);
+                        tableCancelResult = new SaveResultDto { Message = L.T("NetworkError") };
+                        cancelNetworkError = true;
+                    }
+                    await PostTableResult(tableCancelResult, cancelHttpStatus, cancelNetworkError, actionKind: "cancel");
                     break;
+                }
 
                 //后厨：催菜 / 等叫 / 起菜
                 case "kdsFlag":
@@ -1656,7 +1684,7 @@ namespace CashRegister
                         }
                         catch (Exception ex)
                         {
-                            MessageBox.Show(L.T("PrintShiftFailed", ex.Message));
+                            L.ShowMessage(L.T("PrintShiftFailed", ex.Message));
                         }
                     }
                     break;
@@ -1887,7 +1915,7 @@ namespace CashRegister
                 }
 
                 case "recharge":
-                    MessageBox.Show(L.T("FeatureRecharge"));
+                    L.ShowMessage(L.T("FeatureRecharge"));
                     break;
 
                 case "memberCouponRules":
@@ -1956,23 +1984,23 @@ namespace CashRegister
                 }
 
                 case "deduct":
-                    MessageBox.Show(L.T("FeatureBalanceDeduct"));
+                    L.ShowMessage(L.T("FeatureBalanceDeduct"));
                     break;
 
                 case "pointsExchange":
-                    MessageBox.Show(L.T("FeaturePointsExchange"));
+                    L.ShowMessage(L.T("FeaturePointsExchange"));
                     break;
 
                 case "sendSms":
-                    MessageBox.Show(L.T("FeatureSendSms"));
+                    L.ShowMessage(L.T("FeatureSendSms"));
                     break;
 
                 case "sendCoupon":
-                    MessageBox.Show(L.T("FeatureSendCoupon"));
+                    L.ShowMessage(L.T("FeatureSendCoupon"));
                     break;
 
                 case "quickCard":
-                    MessageBox.Show(L.T("FeatureQuickCard"));
+                    L.ShowMessage(L.T("FeatureQuickCard"));
                     break;
                 // 统计
                 case "loadReport":
@@ -2204,7 +2232,7 @@ namespace CashRegister
                     }
 
                 case "addDeposit":
-                    MessageBox.Show(L.T("FeatureDeposit"));
+                    L.ShowMessage(L.T("FeatureDeposit"));
                     break;
                 // 叫号
                 case "loadCallQueue":
@@ -2330,7 +2358,7 @@ namespace CashRegister
                         }
                         else
                         {
-                            MessageBox.Show(resultverifyCoupon.Message);
+                            L.ShowMessage(resultverifyCoupon.Message);
                         }
                         break;
                     }
@@ -2346,19 +2374,19 @@ namespace CashRegister
                 case "cloudQuickAction":
                     {
                         var type = root.GetProperty("data").GetProperty("type").GetString();
-                        MessageBox.Show(L.T("QuickActionDev", type));
+                        L.ShowMessage(L.T("QuickActionDev", type));
                         break;
                     }
 
                 case "openOnlineOrder":
                     {
                         var id = root.GetProperty("data").GetProperty("id").GetInt32();
-                        MessageBox.Show(L.T("OnlineOrderDev", id));
+                        L.ShowMessage(L.T("OnlineOrderDev", id));
                         break;
                     }
 
                 case "openOnlineShop":
-                    MessageBox.Show(L.T("OnlineShopDev"));
+                    L.ShowMessage(L.T("OnlineShopDev"));
                     break;
                 // 系统设置（settings-* 走 RelayPosApi；deviceInfo 为本机实时信息）
                 case "loadAllSettings":
@@ -2413,8 +2441,18 @@ namespace CashRegister
                         break;
                     }
 
+                case "changePassword":
+                    {
+                        var oldPassword = root.GetProperty("data").GetProperty("oldPassword").GetString() ?? "";
+                        var newPassword = root.GetProperty("data").GetProperty("newPassword").GetString() ?? "";
+                        var changed = await api.ChangePasswordAsync(oldPassword, newPassword);
+                        var msg = new { action = "changePasswordResult", data = changed };
+                        webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(msg, JsonOpts));
+                        break;
+                    }
+
                 case "switchShop":
-                    MessageBox.Show(L.T("SwitchShopDev"));
+                    L.ShowMessage(L.T("SwitchShopDev"));
                     break;
 
                 // 网络状态：页面主动请求检测一次（页面加载、点击指示灯重测时调用）
@@ -2426,11 +2464,11 @@ namespace CashRegister
                     }
 
                 case "loginByCard":
-                    MessageBox.Show(L.T("CardLoginDev"));
+                    L.ShowMessage(L.T("CardLoginDev"));
                     break;
 
                 case "loginByScan":
-                    MessageBox.Show(L.T("ScanLoginDev"));
+                    L.ShowMessage(L.T("ScanLoginDev"));
                     break;
 
                 // 前端脚本异常上报（WebView2 无 DevTools，错误写入 webview.log 便于排查）
@@ -2877,7 +2915,7 @@ namespace CashRegister
                 var printers = CashDrawer.InstalledPrinters();
                 if (printers.Count == 0)
                 {
-                    MessageBox.Show(
+                    L.ShowMessage(
                         L.T("NoPrinterInstalledBody"),
                         L.T("NoPrinterInstalledTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     ReplyCashDrawer(false, L.T("NoPrinterInstalledReply"));
@@ -2994,7 +3032,7 @@ namespace CashRegister
             foreach (var ch in Path.GetInvalidFileNameChars()) safeName = safeName.Replace(ch, '_');
             string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "立收富导出");
             Directory.CreateDirectory(dir);
-            string file = Path.Combine(dir, safeName + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv");
+            string file = Path.Combine(dir, safeName + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + ".csv");
             File.WriteAllText(file, "\uFEFF" + csv, new System.Text.UTF8Encoding(true));
             Log("导出 CSV：" + file);
             ReplyExportCsv(true, "已导出 " + file, file);
@@ -3020,7 +3058,7 @@ namespace CashRegister
             foreach (var ch in Path.GetInvalidFileNameChars()) safeName = safeName.Replace(ch, '_');
             string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "立收富导出");
             Directory.CreateDirectory(dir);
-            string file = Path.Combine(dir, safeName + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".xlsx");
+            string file = Path.Combine(dir, safeName + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + ".xlsx");
             File.WriteAllBytes(file, bytes);
             Log("导出 Excel：" + file);
             ReplyExportXlsx(true, "已导出 " + file, file);
@@ -3060,7 +3098,7 @@ namespace CashRegister
                         receiptSaved = CashDrawer.LoadChoice() ?? "",
                         receiptEffective = CashDrawer.Resolve(names) ?? "",
                         printMode = dbList.FirstOrDefault()?.PrintMode ?? "direct",
-                        checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                        checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                         message,
                         ok,
                     }
@@ -3080,7 +3118,7 @@ namespace CashRegister
                         receiptSaved = "",
                         receiptEffective = "",
                         printMode = "direct",
-                        checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                        checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                         message = L.T("LoadPrinterFailed", ex.Message),
                         ok = false,
                     }
@@ -3110,7 +3148,7 @@ namespace CashRegister
                     {
                         list = merged,
                         pcNames = pcList.Select(p => p.Name).ToList(),
-                        checkedAt = detect.CheckedAt == "" ? DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") : detect.CheckedAt,
+                        checkedAt = detect.CheckedAt == "" ? DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : detect.CheckedAt,
                         message = $"检测完成：在线 {online} 台" + (bad > 0 ? $"，离线/异常 {bad} 台" : ""),
                         ok = true,
                     }
@@ -3193,7 +3231,7 @@ namespace CashRegister
                             {
                                 list = merged,
                                 pcNames = pcList.Select(p => p.Name).ToList(),
-                                checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                                checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                                 message = r.Message,
                                 ok = r.Code == 200,
                             }
@@ -3237,7 +3275,7 @@ namespace CashRegister
                         {
                             list = merged,
                             pcNames = pcList.Select(p => p.Name).ToList(),
-                            checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                            checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                             message = r.Message,
                             ok = r.Code == 200,
                         }
@@ -3363,7 +3401,7 @@ namespace CashRegister
                         list = merged,
                         pcNames = pcList.Select(p => p.Name).ToList(),
                         printMode = r.Data.List.FirstOrDefault()?.PrintMode ?? "direct",
-                        checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                        checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                         message = r.Message,
                         ok = r.Code == 200,
                     }
