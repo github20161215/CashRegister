@@ -1,0 +1,30 @@
+{
+    "schemaVersion": 1,
+    "schema": {
+        "path": "schema.sql",
+        "size": 125305,
+        "sha256": "a8f2abd8aed728cef7c5531c6c3715c60295c25a8a060949fb4f2169caf61f1b"
+    },
+    "migrations": [
+        {
+            "path": "20261031_01_order_reversal.sql",
+            "size": 4850,
+            "sha256": "5edc4c3f5f7bc7177769752edfe92973f7a2abc68b9c8a2d878d34bd0af1c79d"
+        },
+        {
+            "path": "20261031_02_front_printer_binding.sql",
+            "size": 747,
+            "sha256": "0f626bbbd1a268a66242c5b9adab1544ab9ac8704c6c6321fa8da2252066f198"
+        },
+        {
+            "path": "20261031_03_cashier_must_change_password.sql",
+            "size": 661,
+            "sha256": "6ee9f75cf8fc82697aaf8a7364d22cfd778ac4b560f8e43ebf714ee31aa7fbd3"
+        },
+        {
+            "path": "20261031_04_license_clock_sync.sql",
+            "size": 1324,
+            "sha256": "df5e6b1eebc1237a5d957c86e17e1b829704f38c2427e1211fa8bc9de61340a3"
+        }
+    ]
+}

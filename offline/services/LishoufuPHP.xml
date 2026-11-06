@@ -1,0 +1,22 @@
+<service>
+  <id>LishoufuPHP</id>
+  <name>Lishoufu PHP-CGI</name>
+  <description>Lishoufu offline PHP-CGI (127.0.0.1:9000)</description>
+  <executable>%BASE%\..\php\php-cgi.exe</executable>
+  <arguments>-c "%BASE%\..\php\php.ini" -b 127.0.0.1:9000</arguments>
+  <workingdirectory>%BASE%\..\php</workingdirectory>
+  <startmode>Automatic</startmode>
+  <depend>LishoufuMySQL</depend>
+  <env name="PHP_FCGI_MAX_REQUESTS" value="500" />
+  <env name="LSF_DATA_DIR" value="C:\ProgramData\Lishoufu\data" />
+  <!-- OFF-04 hard offline identity: conflicts with offline.env fail closed. -->
+  <env name="DEPLOYMENT_MODE" value="offline" />
+  <env name="LICENSE_ENFORCEMENT" value="1" />
+  <logpath>C:\ProgramData\Lishoufu\data\logs\services</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+  <onfailure action="restart" delay="5 sec" />
+  <stoptimeout>30 sec</stoptimeout>
+</service>

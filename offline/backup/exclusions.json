@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "neverInclude": [
+    "config/mysql-root.txt",
+    "config/admin-initial-password.txt",
+    "license/clock.key",
+    "backups/backup.key"
+  ],
+  "note": "OFF-06 backup/diagnostic tools must reject these paths; recovery material is supplied out-of-band."
+}

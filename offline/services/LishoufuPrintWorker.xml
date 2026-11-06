@@ -1,0 +1,22 @@
+<service>
+  <id>LishoufuPrintWorker</id>
+  <name>Lishoufu Print Worker</name>
+  <description>Lishoufu print outbox worker</description>
+  <executable>%BASE%\..\php\php.exe</executable>
+  <arguments>-c "%BASE%\..\php\php.ini" "%BASE%\..\backend\yii" print-worker/run --batch=20 --interval=2</arguments>
+  <workingdirectory>%BASE%\..\backend</workingdirectory>
+  <startmode>Automatic</startmode>
+  <depend>LishoufuMySQL</depend>
+  <depend>LishoufuPHP</depend>
+  <env name="LSF_DATA_DIR" value="C:\ProgramData\Lishoufu\data" />
+  <!-- OFF-04 hard offline identity: conflicts with offline.env fail closed. -->
+  <env name="DEPLOYMENT_MODE" value="offline" />
+  <env name="LICENSE_ENFORCEMENT" value="1" />
+  <logpath>C:\ProgramData\Lishoufu\data\logs\services</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+  <onfailure action="restart" delay="5 sec" />
+  <stoptimeout>30 sec</stoptimeout>
+</service>

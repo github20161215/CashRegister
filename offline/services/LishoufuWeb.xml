@@ -1,0 +1,19 @@
+<service>
+  <id>LishoufuWeb</id>
+  <name>Lishoufu Nginx</name>
+  <description>Lishoufu offline Nginx (8081 localhost until OFF-09)</description>
+  <executable>%BASE%\..\nginx\nginx.exe</executable>
+  <arguments>-p "%BASE%\..\nginx" -c conf\nginx.conf</arguments>
+  <workingdirectory>%BASE%\..\nginx</workingdirectory>
+  <startmode>Automatic</startmode>
+  <depend>LishoufuPHP</depend>
+  <stopexecutable>%BASE%\..\nginx\nginx.exe</stopexecutable>
+  <stoparguments>-p "%BASE%\..\nginx" -c conf\nginx.conf -s quit</stoparguments>
+  <logpath>C:\ProgramData\Lishoufu\data\logs\services</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+  <onfailure action="restart" delay="5 sec" />
+  <stoptimeout>30 sec</stoptimeout>
+</service>

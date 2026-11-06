@@ -8147,3 +8147,529 @@ KDS 剩余设置页和工作台未完成；老板端、点餐宝及 C#/打印票
 
 当前仅发布四端 Web 资源；收银端仍为已发布的三种正式语言。若要将 20 种语言标记为
 `released`，还需完成母语审校、RTL 页面回归和复杂文字真机打印验证。
+
+### 2026-10-31 Windows 收银端 20 语言与复杂文字字体发布
+
+版本：`2026.10.30.1`。
+
+发布内容：
+
+- 收银端原生资源、WebView 资源、Win10/Win11 与 Win7 发布包。
+- 20 种 draft 语言首次进入收银端；WebView 与 C# 原生资源均覆盖 23 locale。
+- 随包分发 Noto Sans Myanmar/Khmer/Lao/Thai/Arabic 与 Noto Serif Tibetan，
+  由 `ReceiptFonts.cs` 加载，修复缅甸语票据文字空白及其他复杂文字在 Win7
+  上依赖系统字体的问题。
+- 支持 `2026.10.21.3`～`2026.10.29.2` 共 17 个基线、34 个增量包。
+
+发布前复验：
+
+| 项目 | 结果 |
+|---|---|
+| Node i18n 门禁 | `locales=23 released=3 draft=20 keys=5627` PASS |
+| 收银端运行时门禁 | `pass=22 fail=0` |
+| resx 校验 | `locales=23 keys=146` PASS |
+| C# 构建 | 0 errors，156 warnings |
+| PrintPayloadTests | `pass=400 fail=0` |
+| 复杂文字实际绘制 | 7 locale × 146 键均有墨迹；GDI 字体面正确 |
+| `2026.10.29.2 → 2026.10.30.1` | PASS，重启、`server.json`、20 语言、12 字体、资源探针均通过 |
+| `2026.10.21.6 → 2026.10.30.1` | PASS，重启、`server.json`、20 语言、12 字体、资源探针均通过 |
+| 包与清单 SHA-256 | 36/36 PASS |
+| 候选清单 size/MD5 | 34/34 PASS |
+
+发布结果：
+
+- 线上更新清单：`https://cashregister.zs-sy.com/uploads/download/update.json`
+- 线上 `latest`：`2026.10.30.1`，17 个基线。
+- 清单 SHA-256：
+  `0124ccc82508da3a7cd499a55369a71eb3887d426457de35b226323f36d32e3d`。
+- 36 个公网下载地址（34 个增量包 + 2 个完整包）全部 HTTP 200，大小与本地一致。
+- 完整包：
+  `https://cashregister.zs-sy.com/uploads/download/CashRegister-full-2026.10.30.1-win10.zip`
+  `https://cashregister.zs-sy.com/uploads/download/CashRegister-full-2026.10.30.1-win7.zip`
+- 发布前旧清单备份：
+  `/opt/cashregister/backups/release-2026.10.30.1-20261031-011608/update.json`
+
+保留项：
+
+- 20 种新增语言仍为 `draft`，需继续母语审校；本次没有修改 `locales.json`。
+- 未在真实 Win7 机器完成最终视觉验收。
+- 未连接实体热敏打印机出纸；票据证据来自生产渲染代码生成的 PNG。
+- MessageBox 系统按钮仍跟随 Windows UI 语言。
+- 语言弹层草案提示仍写“当前使用英文回退”，与实际 draft 资源加载行为不一致。
+
+状态：**生产更新清单与全部下载包已发布；可从收银端“设置 → 检查更新”升级。**
+
+### 2026-10-31 待 Claude 修复：退菜、撤单、打印与 KDS 一致性
+
+来源为 `软件问题(1).docx`，共 8 项。Codex 已完成代码和现场打印配置分析：
+
+- 8 项均能从当前代码或生产打印机配置解释；
+- 第 1～5、7～8 项为明确缺陷；
+- 第 6 项“再次扫码是否必须展示旧菜”需按当前确定的产品口径实现，本任务已按“需要展示且不能重复下单”纳入；
+- 行级退菜、桌台整单撤销、结账后退单目前分散在三个入口，库存、KDS、打印和幂等处理不一致。
+
+Claude 执行文档：
+
+`CLAUDE-WORKFLOW-退菜撤单打印与KDS一致性-2026-10-31.md`
+
+修复顺序固定为：
+
+`8 → 2 → 3 → 1 → 4 → 5 → 7 → 6`
+
+状态：**待 Claude 实施；实现和测试报告提交后由 Codex 只读验收，验收前不打包、不发布。**
+
+---
+
+### 2026-11-01 OFF-07 计划 v4.2：待 Claude 只读验收与决策冻结（不进入实现）
+
+状态快照：
+
+- OFF-06：Codex 条件通过，代码冻结；真实 Windows 服务停启、提权计划任务、03:30 实际触发、A10.1 干净 VM/异地恢复仍为 OFF-08 强制门禁。
+- OFF-07：未开工，等待明确“OFF-07 开工”授权。
+- Codex 对计划 v4.1 的结论：`CONDITIONAL`，无阻断项；v4.2 已回应 N1–N5，等待复核。
+- HEAD：`de3364835bc2e4628543e364110443e93a8cae97`。
+- 当前边界：未 commit、未 push、未生成正式安装包/升级包、未开放 8081；OFF-06 功能代码不得修改。
+
+#### Codex v4.1 非阻断项与 v4.2 处置
+
+- N1 决策冻结文件不能放 `work/`：改为受 Git 管理的 `offline/config/off-07-decision-freeze.json`；只记录 keyId、公钥 SHA-256、证书指纹、审批引用等非秘密信息。
+- N2 门禁取锁并发：门禁服务保持 `SERVICE_START_PENDING`，每 2 秒重试，总等待 120 秒；超时退出且不启动业务，不得绕过他人的锁。
+- N3 业务服务启动顺序：固定 `LishoufuPHP → LishoufuWeb → LishoufuSvc → LishoufuPrintWorker`；每项等待应用 Ready（PHP：FastCGI ping 实际执行；Web 8081 ping；Svc 8082 health；PrintWorker 心跳），失败逆序停止。
+- N4 MySQL 就绪：不能只看 SCM Running；必须 TCP 3306 + `SELECT 1` 成功，2 秒重试、120 秒超时，失败不启动业务。
+- N5 冻结证据：每个决策必须有来源、证据 SHA-256、审批引用；BouncyCastle 2.4.0 需记录 NuGet 包 SHA-512 和审批；不得只填值不留证据。
+
+v4.2 已固定的关键设计：
+
+- 恢复门禁为原生 .NET 8 Windows Service `LishoufuUpgradeRecovery.exe`，主动报告 `SERVICE_START_PENDING`，恢复完成且释放双锁后才 Running；业务服务为 Manual，由门禁按 `servicesBefore` 启动；`CashRegister.exe` 仍由用户/登录启动。
+- 顶层 `upgrade.journal.json` 只存 phase/phaseSeq/pendingAction/服务状态/backup/db/version 汇总与子 journal 引用；文件明细和迁移明细分别在 `upgrade.files.journal.json`、`upgrade.migrations.journal.json`。
+- 首次创建 journal 使用 `File.Move` create-new；后续更新使用 `File.Replace(temp, current, prev)`；`pendingAction` 必须在动作前持久化。
+- 完整安装包最终结构为 `setup.exe + payload/ + manifest.json + manifest.sig + SHA256SUMS + SHA256SUMS.sig`；外层 signed bootstrapper 内置 UPDATE 公钥完成预检；不得有顶层 `server/` 代替 `payload/`。
+- 升级前顺序：获取 `upgrade-control.lock` + `restore-control.lock` → 停止并验证业务服务精确 `Stopped`/`Missing` → 无 `maintenance.flag` 时备份并校验容器 → 创建 flag → DB dump/迁移/文件替换。
+- Updater 固定 .NET 8 self-contained x64；Ed25519 固定 `BouncyCastle.Cryptography 2.4.0`；增量包禁止 `server/updater/**`、`server/services/**`、`server/mysql/**`。
+- `SHA256SUMS` 只覆盖包内文件，不列 deletion 目标旧文件；deletions 由签名 manifest 保护。
+- JCS：原始 manifest 允许空白但必须 UTF-8 无 BOM；拒绝重复键；签名输入为解析后 JCS canonical bytes；仅 canonical 输出禁止 BOM/空白/尾随换行。
+
+#### Claude 本轮只读验收任务
+
+Claude 只能执行以下事项，不得进入 OFF-07 功能实现：
+
+1. 阅读并核对：
+   - `docs/收银机一体离线包方案-v1.3-2026-10-31.md` §10；
+   - `offline/README.md`；
+   - `offline/backup/README.md`；
+   - `offline/updater/`（当前应为空）；
+   - `offline/scripts/stage-app.ps1`；
+   - `offline/migrations-manifest.json`；
+   - `offline/installer/setup.iss`；
+   - `offline/scripts/backup-instance.ps1` / `.php`；
+   - 现有 `CashRegister/upgrade.ps1`、`CashRegister/UpdateService.cs`，确认它们是云端更新链、不得复用。
+2. 只读复核计划 v4.2 是否满足 B1–B3、N1–N5；发现不一致先报告，不修改功能代码。
+3. 创建受 Git 管理的决策冻结模板：
+   - `offline/config/off-07-decision-freeze.json`
+   - 初始 `status: "BLOCKED"`；
+   - 完整 schema、所有 residual decisions 字段；
+   - 不填未获用户批准的值，不写私钥/口令/恢复材料；
+   - 缺失项必须明确列出，不得用猜测值填充。
+4. 用 staging/完整包候选样本做尺寸实测：
+   - payload 文件数；
+   - manifest JSON 实际字节；
+   - `SHA256SUMS` 实际字节；
+   - file journal / migration journal 预估字节；
+   - 记录命令、时间、样本 SHA-256。
+   若完整包构建器尚不存在，只能用 staging 枚举做 provisional 测量，并明确标记“非正式包样本”；不得生成正式安装包。
+5. 输出证据到 `work/offline-off-07-2026-11-01/`（该目录被 `.gitignore` 忽略，仅本地证据），至少包含：
+   - `README.md`：核对结果、缺口、测量方法；
+   - `measurements.json`：文件数、字节数、上限建议与证据哈希；
+   - `decision-freeze-status.md`：哪些值已确认、哪些仍待用户决策。
+6. 向用户报告：
+   - 计划 v4.2 复核结论；
+   - 决策冻结状态（BLOCKED/FROZEN）；
+   - 实测尺寸与建议上限；
+   - 仍缺失的决策输入；
+   - 明确说明尚未进入 OFF-07 实现。
+
+#### 本轮禁止
+
+- 不修改 OFF-06 功能代码。
+- 不实现 updater、恢复服务、构建脚本、安装包/升级包生成。
+- 不注册真实 Windows 服务或计划任务。
+- 不 commit、不 push。
+- 不生成正式安装包/升级包。
+- 不修改生产、不开放 8081。
+- 不在决策未冻结时进入 OFF-07 编码。
+
+#### 进入实现的前置门禁
+
+- `offline/config/off-07-decision-freeze.json` 状态为 `FROZEN`，无 `TBD`，所有值有证据/审批。
+- D09 已基于 `provisional-staging` 实测按保守余量批准并冻结，且记录 `basis`、`sampleSha256`、`measurementEvidenceSha256`、`approvedMarginPolicy`；正式完整包样本测量改为 OFF-07 实现完成后的预发布门禁。
+- 用户明确回复“OFF-07 开工”。
+- 在此之前，OFF-07 只允许计划、冻结模板和只读测量。
+
+#### Codex 核对结果（2026-11-01）
+
+- 已核对 `tasks.md` 新增章节：从第 8223 行开始，OFF-07 v4.2 任务与门禁完整，共新增 157 行。
+- 当前工作区仅有 `tasks.md` 为未暂存修改。
+- `offline/config/off-07-decision-freeze.json` 尚未创建，符合“等待 Claude 生成 BLOCKED 模板”的状态。
+- `offline/updater/` 仍为空，无 updater/恢复服务/构建实现。
+- 未发现 8081/8082/9000/9100 等相关端口监听。
+- Windows 文件系统大小写不敏感，`TASKS.md` 实际解析到同一个 `tasks.md`，不存在两个独立文件；当前实际修改文件只有 `tasks.md`。
+- 当前待办：Claude 只读复核 → 创建 BLOCKED 冻结模板 → provisional 尺寸实测 → 报告缺口。
+- 仍不得进入 OFF-07 实现；未 commit/push、未生成包、未开放 8081。
+
+---
+
+### 2026-11-01 OFF-07 开工前流程收口（方案 2，不进入实现）
+
+状态：**OFF-07 未开工；计划层 CONDITIONAL PASS；决策 FROZEN；代码实现 BLOCKED。**
+
+#### 1. 正式包测量门禁调整
+
+采纳方案 2，解除“正式包测量必须先于 FROZEN、但构建器尚未实现”的循环依赖：
+
+- D09 可以基于当前 `provisional-staging` 测量结果，按保守余量批准并冻结。
+- D09 批准时必须同时记录：
+  - `basis: "provisional-staging"`
+  - `sampleSha256`（样本路径/大小清单哈希）
+  - `measurementEvidenceSha256`（`measurements.json` 的文件哈希）
+  - `approvedMarginPolicy`（批准采用的余量规则）
+- “正式完整包样本测量”改为 **OFF-07 实现完成后的预发布门禁**，不再作为开工前门禁。
+- 正式包超过已冻结上限时：
+  - 必须停止构建和发布；
+  - 只能通过受控决策变更修改 D09；
+  - 不得在构建时自动放大上限。
+- 该调整只解除流程死锁；D09 已于 2026-11-01 按后续批准章节冻结，当前状态为 `FROZEN`。
+
+当前 provisional 证据：
+
+- 样本：`offline/staging/{server,web,cashier}`，排除 `staging-manifest.json`
+- 9,377 个 payload 文件；1,699,501,099 bytes
+- manifest compact 1,742,125 bytes
+- `SHA256SUMS` 1,287,831 bytes
+- file journal 最坏 6,789,323 bytes
+- migration journal 1,718 bytes（4 个新迁移，排除 `schema.sql`）
+- 样本路径/大小清单 SHA-256：`3b98f9dda66a2f81f12c1a6b7c2f2ab22c4c6eb9952116c9d53ba3d1acb0d25a`
+- `measurements.json` SHA-256：`d3491fca641e12b6b6eac1bc62461108f521cb8498b94c5151e1549095efd874`（D08 目录/最大文件字段补齐后重测）
+
+#### 2. C01–C03 待用户批准文本
+
+以下为**待批准草案**，尚未写入 v1.3 正式文档，不得把 `knownDocumentConflicts` 标记为 resolved。
+
+C01/C02：
+
+> SHA256SUMS 只列出包内实际文件，覆盖全部 payload 文件、manifest.json、manifest.sig。migration SQL 作为 payload 的一部分只列一次。SHA256SUMS 不列 deletions 的目标旧文件；deletions 的 path/size/hash 仅存在于签名 manifest 中，删除前逐项校验，并由 manifest.sig 保护。
+
+C03：
+
+> 停服前记录各业务服务原运行状态。恢复完成并释放双锁后，门禁只对原本运行且存在的业务服务，按 LishoufuPHP → LishoufuWeb → LishoufuSvc → LishoufuPrintWorker 顺序启动，每项等待 Ready；失败时逆序停止已启动服务。CashRegister.exe 仍由用户或登录启动。
+
+#### 3. D01–D11 审批工作单
+
+详细工作单：`work/offline-off-07-2026-11-01/decision-approval-request.md`（本地证据，被 `.gitignore` 忽略）。
+简化用户批准表：`work/offline-off-07-2026-11-01/user-approval-form.md`（只列推荐值/替代值/风险/回复格式，未填写批准值）。
+
+- D01–D11 均待用户逐项批准，工作单中的推荐值只是建议，不是批准值。
+- 每个决策必须附 source、evidence SHA-256、approvalRef、approvedBy、approvedAt。
+- 未批准前不得写入冻结文件，不得进入对应实现模块。
+
+#### 3.1 D04 PHP 就绪方案待替换
+
+- **删除**“PHP 仅检查 TCP 9000 可达即 Ready”的方案。
+- PHP Ready 必须发送 FastCGI 请求到 `127.0.0.1:9000`，执行 `index.php?r=tblgoods/ping`，并验证真实 HTTP 200、JSON `success=true`/`message=pong`、`FCGI_END_REQUEST` appStatus=0/protocolStatus=0。
+- 请求总长 539 bytes，完整 hex、参数、期望响应和 3 秒/2 秒/120 秒超时预算见工作单 D04；TCP 9000、`php-cgi -v` 或静态首页均不能替代。
+- 539-byte hex 只作 golden request；实现必须由参数表动态构造并断言与 golden hex 逐字节一致；响应必须跨多个 `FCGI_STDOUT` 记录重组，禁止假设一次读取完成。
+- Web Ready 使用 `8081/index.php?r=tblgoods/ping` 的真实 HTTP 200；Svc Ready 使用 `8082/health`；PrintWorker 心跳 max age 30 秒。
+- MySQL 使用 TCP 3306 + `SELECT 1`，但**不使用 root**：使用 `offline.env` 已有应用账号或专用最小权限健康账号；凭据文件 ACL 仅 SYSTEM/Administrators，临时 defaults-extra-file 在 finally 删除；冻结文件不记录用户名/密码。
+- 用户批准 D04 前，健康探针和门禁启动顺序仍不得实现。
+
+#### 3.2 D08/D09 数值关系（待批准建议）
+
+- `maxArchiveBytes` 是**压缩后包体**；`maxTotalUncompressedBytes` 是**解压总量**，两者不可混用。
+- D08 推荐 20,000 个 central-directory entries，**目录 entry 计入**；当前 9,377 文件 + 1,551 目录 = 10,928 entries，余量 9,072。
+- 首版建议不允许 ZIP64：当前 entries/单文件/压缩包体均在 ZIP32 范围内；如未来出现 ZIP32 上限（单 entry、offset、central directory 或 >65,535 entries），必须走独立 D08 受控变更。
+- 当前 staging 解压总量 1,699,501,099 bytes，即使 store（0 压缩）也小于 2 GiB archive 上限，余量约 447,982,549 bytes（26.4%）。
+- D08 provisional 证据已补齐：`directoryCount=1551`、`centralDirectoryEntryCount=10928`、`maxFileBytes=369766400`、`maxFilePath=server/mysql/bin/mysqld.pdb`。
+- D09 的 MiB 是 1024×1024 bytes，是解压后的 JSON/journal 文件上限，不是 zip 包体；manifest 8、SHA256SUMS 8、top 2、file 16、migration 2、top prev 2、file prev 16、migration prev 2 MiB 均为建议值，未写入冻结批准字段。
+- D09 prev 必须拆分：`topPrevJournalMaxBytes` 2 MiB、`filePrevJournalMaxBytes` 16 MiB、`migrationPrevJournalMaxBytes` 2 MiB；单一 2 MiB 会错误拒绝正常 file prev。
+
+#### 3.3 本轮重测与证据
+
+```text
+python -I work/offline-off-07-2026-11-01/measure-staging.py \
+  --root offline/staging \
+  --output work/offline-off-07-2026-11-01/measurements.json
+```
+
+- `measurements.json` SHA-256：`d3491fca641e12b6b6eac1bc62461108f521cb8498b94c5151e1549095efd874`
+- `measure-staging.py` SHA-256：`4e5b2371370b4be1f579d9e19a80d6ba2d0b006caca9c6245379525c3f5d71e6`
+- 样本路径/大小清单 SHA-256：`3b98f9dda66a2f81f12c1a6b7c2f2ab22c4c6eb9952116c9d53ba3d1acb0d25a`（仅文件；目录计数另列）
+- 重测时间：`2026-11-01T17:50:42.729935+08:00`
+
+#### 4. 冻结状态（批准后更新）
+
+- `offline/config/off-07-decision-freeze.json`：`status: "FROZEN"`。
+- `allDecisionsResolved: true`；`implementationAuthorized: false`。
+- D01–D11 全部 `APPROVED`；C01–C03 全部 `RESOLVED`，无 TBD/null。
+- 批准值、测试密钥/证书、NuGet、D08/D09 证据见后续“决策批准与 FROZEN”章节。
+- `measurements.json` 当前 SHA-256：`d3491fca641e12b6b6eac1bc62461108f521cb8498b94c5151e1549095efd874`。
+- `offline/config/off-07-decision-freeze.json` 当时 SHA-256：`d611bdddd77f9b801aa26eb9a49cb1149f14283a3e3c513a6d8c9bbb591d9036`（历史记录；当前见 Foundation Hardening 章节）。
+
+#### 5. 当前边界
+
+- 未修改功能代码、未实现 updater/恢复服务/build scripts。
+- v1.3 已按用户批准的 C01–C03 文本修改 §10.1/§10.3/§10.4（见后节）。
+- 未生成安装包/升级包。
+- 未注册服务或计划任务。
+- 未 commit/push；未开放 8081。
+- 2026-11-01 已批准 C01–C03 和 D01–D11；决策 FROZEN。
+- 仍未授权实现；等待用户明确回复 `OFF-07 开工`。
+
+---
+
+### 2026-11-01 OFF-07 决策批准与 FROZEN
+
+状态：**决策 FROZEN；代码实现仍 BLOCKED；OFF-07 未开工。**
+
+#### 1. 用户批准
+
+- 用户批准 C01–C03 和 D01–D11 采用工作单推荐值。
+- D01 仅使用专用于 OFF-07 的测试 Ed25519 密钥和测试 Authenticode 证书；生产签名密钥、真实证书指纹和生产版本审批留到 OFF-08/正式发布门禁。
+- approvalRef：`USER-APPROVAL-2026-11-01-OFF07`
+- approvedBy：`User (product owner)`
+- approvedAt：`2026-11-01T18:07:52+08:00`
+- 审批记录：`work/offline-off-07-2026-11-01/approval-record-2026-11-01.md`
+- 审批记录 SHA-256：`347f17e9608b8cfdaed106cf9270cf1e45a830e4fac0945eb3c37fbd181e9432`
+
+#### 2. 冻结文件结果
+
+- `offline/config/off-07-decision-freeze.json`
+- `status: "FROZEN"`
+- `allDecisionsResolved: true`
+- `implementationAuthorized: false`
+- D01–D11 全部 `APPROVED`，无 TBD、无 null。
+- C01–C03 全部 `RESOLVED`。
+- `unresolvedDecisionIds: []`；`missingInputs: []`。
+- 冻结文件当时 SHA-256：`d611bdddd77f9b801aa26eb9a49cb1149f14283a3e3c513a6d8c9bbb591d9036`（历史记录；当前 `8f13e160d69ed6d7fe8d4aeae0bb935eba7f2421d46e48e8fea0b9242cd43bb5`）。
+
+#### 3. C01–C03 修订
+
+- v1.3 §10.1、§10.3 已按批准文本改为 `SHA256SUMS` 只覆盖包内实际文件；deletions 由签名 manifest 保护。
+- v1.3 §10.4 已按批准文本改为：停服前记录原运行状态；恢复完成并释放双锁后，仅对原本运行且存在的业务服务按 PHP → Web → Svc → PrintWorker 固定顺序启动，失败逆序停止；CashRegister.exe 由用户/登录启动。
+- 冻结文件 `knownDocumentConflicts` 三条均为 `RESOLVED`。
+
+#### 4. 关键批准值
+
+- D01：`off07-test-manifest-20261101` / `off07-test-sums-20261101`；测试 Authenticode SHA-1 `A9C47C855F2CD9C6502D9C737A361B87C33A190F`；生产密钥/证书留 OFF-08。
+- D02：base `2026.10.31.1`；target `2026.11.01.1`；releaseSequence `2`；minUpdaterVersion `1.0.0`。
+- D03：强制 portable；`local+vendor`；测试 recipient `vendor-recovery-v1`；测试 recipient 文档 SHA-256 `a5c5f255a4f46c243f59643df2ff1512f81a7476657432080a3ac1e0013a42ce`。
+- D04：PHP FastCGI golden/dynamic/multi-STDOUT；Web 8081 ping；Svc 8082 `/health`；PrintWorker DB 心跳 ≤30s；MySQL `offline.env` 应用账号或最小权限健康账号，禁止 root；3s/2s/120s。
+- D05：2 版本、30 天、20 GiB、最低 10 GiB 可用。
+- D06：不自动 adoption；完整包 baseline；缺失状态 fail-closed。
+- D07：BouncyCastle.Cryptography 2.4.0；NuGet SHA-512 `aff4c6...6544`；`dotnet nuget verify --all` 退出码 0；MIT。
+- D08：20,000 entries（目录计入）/ 1 GiB 单文件 / 4 GiB 总解压 / 100:1 / 2 GiB 压缩包体；不允许 ZIP64。
+- D09：manifest 8、SHA256SUMS 8、top 2、file 16、migration 2、top prev 2、file prev 16、migration prev 2 MiB；basis=`provisional-staging`。
+- D10：release-sequence；退役阈值 2；最低接受序列 1；重叠 1；未知 keyId 拒绝；轮换 12 个月；退役前至少 2 次成功发布。
+- D11：双人控制；Product/Release Owner 发布审批；Security Owner 冻结审批；无例外。
+
+#### 5. 测试与证据
+
+- 测试密钥/证书清单 SHA-256：`74754e95280b621efb3bb8e118f320fb69a74323a11c7aebb94abdfdc73b8327`
+- 测试 recovery recipient SHA-256：`a5c5f255a4f46c243f59643df2ff1512f81a7476657432080a3ac1e0013a42ce`
+- BouncyCastle 验证日志 SHA-256：`4ac8ab61da1e15c4a24085bf1f72cc540bac162f4fdd1da0ca0216c079158050`
+- provisional 测量 SHA-256：`d3491fca641e12b6b6eac1bc62461108f521cb8498b94c5151e1549095efd874`
+- 样本清单 SHA-256：`3b98f9dda66a2f81f12c1a6b7c2f2ab22c4c6eb9952116c9d53ba3d1acb0d25a`
+- 测量：9,377 文件、1,551 目录、10,928 entries、1,699,501,099 bytes、最大单文件 369,766,400 bytes。
+- 正式完整包测量仍是预发布门禁；超限停止构建/发布，走受控 D09 变更。
+
+#### 6. 当前边界
+
+- `implementationAuthorized: false`；`implementationStartGate.authorizationReceived: false`。
+- 未实现 updater、恢复服务、build scripts。
+- 未修改 OFF-06 功能代码。
+- 未生成安装包/升级包。
+- 未注册服务/计划任务。
+- 未 commit/push；未开放 8081。
+- 必须等待用户另行明确回复 `OFF-07 开工` 才能开始实现。
+
+---
+
+### 2026-11-01 OFF-07 实施启动（第一批核心代码）
+
+状态：**已停止（HALTED；越界实现保留未删）；未 commit/push，未生成正式包。**
+
+**边界事件：** 当时只收到“将决策文件更新为 FROZEN”的授权，未收到独立的“OFF-07 开工”授权；随后用户指出该实现属于越界并命令立即停止。实现代码按要求保留不删，但不得继续写、不得集成、不得发布。见 `work/offline-off-07-2026-11-01/implementation-inventory.md`。
+
+#### 已实现
+
+- `offline/updater/LishoufuUpdater.sln`
+- `LishoufuUpdater.Core`
+  - RFC 8785/JCS canonicalizer（重复键/BOM/浮点拒绝）
+  - Ed25519 + key ring（BouncyCastle.Cryptography 2.4.0）
+  - manifest 校验（路径根/大小写/traversal/migration/deletion/版本序列）
+  - ZIP 包验证（D08 limits、ZIP64 拒绝、manifest.sig、SHA256SUMS.sig、精确文件集、zip-slip 防护）
+  - package builder（测试/开发包）
+  - installed.json + installation.json 镜像、冲突 fail-closed
+  - upgrade-control.lock + restore-control.lock 独占获取
+  - maintenance.flag 原子创建
+  - top/file/migration journal 原子 create/replace + prev
+  - file transaction 前后哈希、rollback copy、失败回滚
+  - FastCGI 539-byte golden request 动态构造、多 STDOUT 解析、PHP health probe
+- Web/Svc HTTP JSON health probe
+- MySQL `SELECT 1` / PrintWorker DB heartbeat probe（临时 ACL 限制 defaults-extra-file，finally 删除）
+- OFF-06 backup invoker（容器存在/SHA-256/大小/mode 校验）
+- 服务控制抽象 + Windows SCM、固定启停顺序、精确 Stopped/Missing、失败逆序停止
+- `LishoufuUpgradeRecovery.exe` 原生 Windows Service：SCM StartPending、双锁、file journal recovery、MySQL/PHP/Web/Svc/PrintWorker Ready、原服务启动
+- `LishoufuUpdater` CLI：`verify`
+- `LishoufuPackageTool`：`keygen`、`build`
+- `LishoufuUpdater.Tests`：console test harness
+
+#### 测试
+
+```text
+PASS=26 FAIL=0
+```
+
+覆盖 JCS、Ed25519、路径策略、manifest、FastCGI golden/多 STDOUT、HTTP health、offline.env、backup invoker、package build/verify、tamper、zip-slip、state store、locks、journals、file transaction apply/rollback、recovery gate、service orchestrator。
+
+开发 smoke：
+
+- PackageTool 生成 3-file 测试包；
+- CLI verify 通过；
+- 测试包/密钥位于 `work/offline-off-07-2026-11-01/updater-smoke/`（被 `.gitignore` 忽略）。
+- 使用已批准的 D01 测试密钥 `off07-test-manifest-20261101` / `off07-test-sums-20261101` 再次完成 build + verify smoke。
+
+#### 尚未实现（后续批次）
+
+- MySQL dump/restore、schema_migrations、migration journal 执行尚未接入 orchestrator。
+- 完整 upgrade orchestrator（locks → services → backup → flag → DB/migrations/files → health → state → clear flag）尚未实现。
+- signed bootstrapper、完整包 builder、installer 集成、生产 Authenticode。
+- 真实服务/计划任务注册与 OFF-08 验收。
+
+#### 边界
+
+- 未生成正式安装包/升级包。
+- 未注册服务/计划任务。
+- 未 commit/push；未开放 8081。
+- 生产密钥/真实证书仍留 OFF-08；当前仅使用测试密钥。
+
+
+---
+
+### 2026-11-01 OFF-07 边界事件：未获开工授权即实现
+
+状态：**已停止；不继续写功能代码。**
+
+- 事件：在决策文件改为 `FROZEN` 后，未收到独立明确的“OFF-07 开工”授权即开始实现 `offline/updater/`。
+- 用户指出该行为越界，并命令立即停止；当前只做止损、盘点与文档记录。
+- 现有实现不删除、不集成、不打包、不注册服务；冻结文件继续 `implementationAuthorized=false`。
+- 盘点清单：`work/offline-off-07-2026-11-01/implementation-inventory.md`。
+- 当前新增正式源码/测试位于 `offline/updater/`；bin/obj 和 `work/` 下 dist、测试密钥、测试包均为生成物/本地证据。
+- 已核对：无正式安装包/升级包；`LishoufuUpgradeRecovery` 服务缺失；未发现 Lishoufu 计划任务；8081/8082/9000/9100 无监听；未 commit/push。
+- 下一步：保持停止，等待用户明确决定是否授权 OFF-07 开工；在此之前不继续实现。
+
+
+---
+
+### 2026-11-01 OFF-07 未授权批次隔离审计
+
+- 状态：**暂停；未授权提前实现批次已保留；不集成、不继续实现。**
+- 审计报告：`work/offline-off-07-2026-11-01/unauthorized-batch-review.md`。
+- 源码清单：44 个 trackable 文件；聚合哈希
+  `dca30dc29ea644ba3a50e79f0b4b4a570905035ca2a62581e7b5aff15eb56d4a`。
+- 构建审计：Release 非增量构建成功，0 warnings / 0 errors。
+- 测试审计：console harness 26/0；`dotnet test` 退出 0 但未执行测试（无测试适配器）。
+- recovery `--console` 无 journal smoke：`RECOVERY_OK`。
+- 无正式包、无服务注册、无计划任务、无 8081/8082/9000/9100 监听、未 commit/push。
+- 审计当时冻结文件未修改：`FROZEN`、`allDecisionsResolved=true`、
+  `implementationAuthorized=false`；后续已按新授权改为 Foundation Hardening。
+- 本引用是历史审计；OFF-07 当前状态以 Foundation Hardening 章节为准，尚未完成。
+
+
+---
+
+### 2026-11-01 OFF-07 Foundation Hardening 实施（已授权）
+
+状态（历史阶段）：**Foundation Hardening 完成；Phase 2 已另行授权，见本文件末尾 Phase 2 章节。**
+
+**授权来源：** 用户消息 `我批准正式进入 OFF-07 实施。`，授权范围仅 Foundation Hardening。冻结文件已更新为 `implementationAuthorized=true`、`implementationPhase=FOUNDATION_HARDENING`，授权引用 `USER-AUTHORIZATION-2026-11-01-OFF07-IMPLEMENTATION`；冻结文件 SHA-256 为 `3e349228189ae96893a42203d669df3e51a74be2831bc9d74fcfb550a5b059a7`。
+
+**原型处理：** 此前的未授权批次保留为“OFF-07 预研原型”，不删除、不推倒重来；该批次的 26 项 console 测试不追认为 OFF-07 门禁通过。本轮在其上完成加固和真实测试适配。
+
+已完成：
+
+- `dotnet test` 使用标准 xUnit 适配器，最终 **43 passed / 0 failed**，连续运行三次通过。
+- JCS 完成 RFC 8785 Appendix B IEEE-754 向量，以及对 `canonicalize@5.1.0` 的逐字节交叉验证（含 RFC Appendix B sample）。
+- Ed25519 正例、篡改消息、错误公钥负例。
+- ZIP64、截断 ZIP、异常 central directory 拒绝。
+- 路径 traversal/ADS/reserved/trailing/case-insensitive 重复检查；真实目录 junction 拒绝测试 + 内部属性注入 reparse 测试（symbolic link 本身受提权限制，未创建，已记录限制）。
+- journal 初始创建、Replace+prev、子 journal SHA-256、原子替换循环中 kill；修复了 `File.Replace` 在进程终止时可能丢失 top journal 的真实问题，改为校验临时文件后原子 rename。
+- file transaction replacement/create/delete/rollback，以及子进程 kill 后由父进程恢复 before image。
+- PowerShell/icacls 绝对路径；backup script root+filename allowlist；MySQL 固定查询模板；临时 defaults-extra-file ACL + finally 删除。
+- PackageTool `keygen` 强制 `--test-only`，私钥 ACL 限制到当前用户+SYSTEM，失败时删除；PackageTool 只发布到 ignored work 输出，不安装到生产 updater 路径。
+- PackageTool keygen 负向/ACL 自动化测试及 npm oracle 验证证据已保存到 `work/offline-off-07-2026-11-01/foundation-hardening/`。
+
+仍未完成/未授权：
+
+- MySQL dump/restore、migration 执行、完整 upgrade orchestrator（Phase 2）。
+- signed bootstrapper、正式安装包/升级包、生产 Authenticode。
+- 真实服务/计划任务注册、OFF-08 真机验收。
+- 对 `backend`、`CashRegister`、`setup.iss`、`stage-app`、`offline/services` 的集成修改。
+
+边界：未生成正式安装包/升级包；未注册真实 Windows 服务或计划任务；未开放 8081；未 commit/push；测试密钥/PFX/smoke 包/构建产物均未加入 Git。
+
+下一步：停在 Foundation Hardening，等待用户验收；验收通过后才另行授权 Phase 2。
+
+
+---
+
+### 2026-11-01 OFF-07 Phase 2 实施（已授权）
+
+状态：**OFF-07 Phase 2 完成本轮实现，等待验收；未生成正式包、未注册服务/任务、未 commit/push、未开放 8081。**
+
+**授权来源：** 用户消息 `授权进入Phase 2`。冻结文件更新为 `implementationPhase=PHASE_2`、`implementationAuthorization.phase2Authorized=true`，授权引用 `USER-AUTHORIZATION-2026-11-01-OFF07-PHASE2`；冻结文件 SHA-256 为 `8f13e160d69ed6d7fe8d4aeae0bb935eba7f2421d46e48e8fea0b9242cd43bb5`。
+
+已完成：
+
+- **MySQL dump/restore**：固定 `server/mysql/bin/mysqldump.exe` / `mysql.exe` 路径；dump 使用 `--single-transaction --routines --triggers --events --set-gtid-purged=OFF --no-tablespaces`；临时凭据文件 ACL 限制并在所有路径删除；dump 文件 ACL 限制、记录 size/SHA-256；失败时按 size/SHA-256 校验后恢复。
+- **migrations**：只执行 signed manifest 中显式列出的迁移；执行前重新校验文件 size/SHA-256；按 `initialize-instance.php` 的 basename 约定检查/写入 `schema_migrations`；checksum 冲突拒绝；migration journal 持久化 pending/applied 状态；元数据 SQL 使用固定模板。
+- **完整 orchestrator**：locks → 停止并校验业务服务 → OFF-06 backup → `maintenance.flag` → DB dump → migrations → file transaction → state/mirror → 按原运行状态启动服务 → 标记完成并清除 flag。
+- **失败回滚**：恢复 DB dump、file transaction、`installed.json`/`installation.json` 状态备份；回滚成功前不删除 flag；回滚失败保留 `rollback-failed`/`manual-recovery`；成功回滚后清理 terminal journal 允许重试。
+- **恢复门禁**：支持 DB dump restore、state backup restore、file journal recovery、completed/stale flag 清理和原服务启动；DB dump 路径限制在 `upgrade/database`。
+- **CLI**：新增 `apply`；`verify` 保持只读。
+- **测试**：最终 **76 passed / 0 failed**；新增迁移顺序/checksum、DB dump/restore fake、orchestrator 成功、backup 失败、migration 失败回滚、DB 名/ACL、recovery DB/state/flag 测试。
+
+未完成/剩余风险：
+
+- 未连接真实 MySQL 做 live dump/restore/migration；当前为契约测试和 fake orchestration。
+- 精确对象回滚按名称/类型比较，不校验表行内容和全部元数据属性；需要真实故障矩阵验证。
+- 未在真实 Windows 服务上执行 stop/start/readiness；未生成真实 OFF-06 备份容器。
+- state backup 只覆盖 `installed.json` 和 `installation.json`，不覆盖全部 ProgramData 运行时文件。
+- kill 测试为进程终止，不是掉电/文件系统故障注入；真实 elevated symlink 仍留 OFF-08。
+- 正式 signed bootstrapper、安装包/升级包、生产 Authenticode、服务/计划任务注册和 OFF-08 真机验收仍未完成。
+
+边界：未修改 `backend`、`CashRegister`、`setup.iss`、`stage-app`、`offline/services`；未生成正式包；未注册服务/任务；未 commit/push；未开放 8081。下一步停在 Phase 2 验收。
+
+
+---
+
+### 2026-11-01 OFF-07 Phase 2 P0 修复（进入复验前）
+
+用户判定 Phase 2 不能进入真实环境联调，要求先修 8 项 P0。当前实现已修：
+
+1. `restore-control.lock` 统一为 `backups/restore-control.lock`，与 `restore-with-services.ps1` 一致；`upgrade-control.lock` 仍在 `upgrade/`。
+2. DB dump 前记录对象清单（tables/views/procedures/functions/triggers/events）；restore 后删除 type-conflict/extra 对象并复核最终对象集合。
+3. 新增 `committed` 阶段门禁：committed 后 catch 不再执行 DB/文件/状态回滚；Recovery 只启动服务并清理 flag。
+4. migration 读取完整 `schema_migrations` catalog，兼容 basename；执行后复核 catalog；manifest 未列出的 `server/migrations/*.sql` 拒绝。
+5. 生产 apply 强制 D03 portable vendor 备份：固定 `config/recovery-recipient.json` + `server/license/public-keys.json`，创建结果必须有 vendor-x25519 recipient，并在 flag 前调用 backup verify。
+6. RecoveryGate no-journal 启动现有业务服务；completed/committed 启动原服务并清理 stale flag，不做数据回滚。
+7. CLI `apply` 改用内嵌 D01 公钥环，拒绝外部 `--keys`。
+8. 修复状态 `sha256SumsKeyId`（此前误写 SHA-256 值）；稳定 journal kill 测试，Phase2/Crash 各重复 10 次通过。
+
+新增测试：extra-object、post-commit 禁止回滚、migration basename/catalog、restore lock 路径、backup verify 失败、no-journal/completed/committed 服务启动、内嵌 key ring、状态 keyId、ACL/dump inventory 契约。
+
+补充修复：flag token/pendingAction 先写 journal 再创建 flag，两个 kill 窗口均有恢复测试；`migrations.json` ↔ `schema_migrations` 完整目录与只追加契约，覆盖缺失/额外/重排/删除旧迁移/新 SQL 未列入 manifest；payload 含 `cashier/` 时检查 CashRegister.exe；VerifyAsync 解析实际容器 vendor recipient；fake backup 去除 Get-FileHash 依赖。
+
+补充：apply 前置预检无条件要求 installed `migrations.json` 存在/可解析，且包无新迁移也必须校验；DB catalog 比较 size/kind；migration journal 写入 current/new catalog SHA-256；cashier 在文件事务前二次预检。新增 catalog 缺失无副作用、size/kind、journal hash、TOCTOU 测试。
+
+最终标准测试 **76 passed / 0 failed**；Phase2Tests 32 项连续 10 次、CrashRecoveryTests 2 项连续 10 次通过。证据：`work/offline-off-07-2026-11-01/phase2-remediation/`、`phase2/`。
+
+仍未授权/未完成：真实 MySQL live dump/restore/migration、真实 OFF-06 backup 容器、真实 Windows 服务停启、掉电故障矩阵、正式包、服务/任务注册、OFF-08 验收。未 commit/push，未开放 8081，未修改禁止集成路径。

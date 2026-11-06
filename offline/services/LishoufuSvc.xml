@@ -1,0 +1,23 @@
+<service>
+  <id>LishoufuSvc</id>
+  <name>Lishoufu Config Service</name>
+  <description>Lishoufu localhost-only server.json config API (127.0.0.1:8082)</description>
+  <executable>%BASE%\..\php\php.exe</executable>
+  <arguments>-c "%BASE%\..\php\php.ini" "%BASE%\config-service.php"</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <startmode>Automatic</startmode>
+  <depend>LishoufuMySQL</depend>
+  <env name="LSF_CONFIG_PORT" value="8082" />
+  <env name="LSF_CONFIG_PATH" value="C:\ProgramData\Lishoufu\config\server.json" />
+  <env name="LSF_OFFLINE_ENV" value="C:\ProgramData\Lishoufu\config\offline.env" />
+  <env name="LSF_AUDIT_LOG" value="C:\ProgramData\Lishoufu\data\logs\lishoufu-svc.log" />
+  <env name="DEPLOYMENT_MODE" value="offline" />
+  <env name="LICENSE_ENFORCEMENT" value="1" />
+  <logpath>C:\ProgramData\Lishoufu\data\logs\services</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+  <onfailure action="restart" delay="5 sec" />
+  <stoptimeout>15 sec</stoptimeout>
+</service>

@@ -1,0 +1,160 @@
+# Lishoufu offline nginx configuration template.
+#
+# configure-nginx.ps1 replaces the placeholders with the actual install root,
+# ProgramData root and PHP-CGI port, then writes conf/nginx.conf. The listen
+# address is kept in a separate included file so local-only and LAN modes can be
+# switched without editing this file:
+#   listen-local.conf  -> 127.0.0.1:8081
+#   listen-lan.conf    -> 0.0.0.0:8081
+#   listen.active.conf -> copy of one of the above
+#
+# OFF-09 is the gate for making 0.0.0.0:8081 reachable from the LAN; this file
+# only provides the mechanism.
+worker_processes 1;
+pid "__DATA_ROOT__/data/runtime/nginx/nginx.pid";
+error_log "__DATA_ROOT__/data/logs/nginx/error.log" warn;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include "__INSTALL_ROOT__/server/nginx/conf/mime.types";
+    default_type application/octet-stream;
+    charset utf-8;
+    sendfile on;
+    tcp_nopush on;
+    keepalive_timeout 65;
+    client_max_body_size 24m;
+    server_tokens off;
+
+    access_log "__DATA_ROOT__/data/logs/nginx/access.log";
+
+    client_body_temp_path "__DATA_ROOT__/data/runtime/nginx/client_body_temp";
+    proxy_temp_path "__DATA_ROOT__/data/runtime/nginx/proxy_temp";
+    fastcgi_temp_path "__DATA_ROOT__/data/runtime/nginx/fastcgi_temp";
+    uwsgi_temp_path "__DATA_ROOT__/data/runtime/nginx/uwsgi_temp";
+    scgi_temp_path "__DATA_ROOT__/data/runtime/nginx/scgi_temp";
+
+    server {
+        include "__INSTALL_ROOT__/server/nginx/conf/listen.active.conf";
+        server_name _;
+
+        # Yii2 entry point. PHP-CGI listens on loopback only; nginx is the only
+        # process that talks to it.
+        location = /index.php {
+            include "__INSTALL_ROOT__/server/nginx/conf/fastcgi_params";
+            fastcgi_param SCRIPT_FILENAME "__INSTALL_ROOT__/server/backend/web/index.php";
+            fastcgi_param DOCUMENT_ROOT "__INSTALL_ROOT__/server/backend/web";
+            fastcgi_pass 127.0.0.1:__FASTCGI_PORT__;
+        }
+        location ~ \.php$ {
+            return 404;
+        }
+
+        # Uploaded images live outside the read-only application directory on a
+        # junction-protected ProgramData path.
+        location = /uploads {
+            return 301 /uploads/;
+        }
+        location /uploads/ {
+            alias "__DATA_ROOT__/data/uploads/";
+            add_header Cache-Control "public, max-age=86400";
+            add_header X-Content-Type-Options "nosniff";
+        }
+
+        # Customer H5 ordering is the site root.
+        location = / {
+            root "__INSTALL_ROOT__/web/h5";
+            try_files /index.html =404;
+            add_header Cache-Control "no-cache";
+        }
+        location = /index.html {
+            root "__INSTALL_ROOT__/web/h5";
+            add_header Cache-Control "no-cache";
+        }
+        location / {
+            root "__INSTALL_ROOT__/web/h5";
+            try_files $uri $uri/ /index.html;
+        }
+        location /assets/ {
+            root "__INSTALL_ROOT__/web/h5";
+            try_files $uri =404;
+            add_header Cache-Control "public, max-age=604800";
+        }
+
+        # Boss assistant.
+        location = /boss {
+            return 301 /boss/;
+        }
+        location = /boss/ {
+            root "__INSTALL_ROOT__/web";
+            try_files /boss/index.html =404;
+            add_header Cache-Control "no-cache";
+        }
+        location = /boss/index.html {
+            root "__INSTALL_ROOT__/web";
+            add_header Cache-Control "no-cache";
+        }
+        location /boss/ {
+            root "__INSTALL_ROOT__/web";
+            try_files $uri $uri/ /boss/index.html;
+        }
+        location /boss/assets/ {
+            root "__INSTALL_ROOT__/web";
+            try_files $uri =404;
+            add_header Cache-Control "public, max-age=604800";
+        }
+
+        # Kitchen display.
+        location = /kds {
+            return 301 /kds/;
+        }
+        location = /kds/ {
+            root "__INSTALL_ROOT__/web";
+            try_files /kds/index.html =404;
+            add_header Cache-Control "no-cache";
+        }
+        location = /kds/index.html {
+            root "__INSTALL_ROOT__/web";
+            add_header Cache-Control "no-cache";
+        }
+        location /kds/ {
+            root "__INSTALL_ROOT__/web";
+            try_files $uri $uri/ /kds/index.html;
+        }
+        location /kds/assets/ {
+            root "__INSTALL_ROOT__/web";
+            try_files $uri =404;
+            add_header Cache-Control "public, max-age=604800";
+        }
+
+        # Waiter tablet.
+        location = /waiter {
+            return 301 /waiter/;
+        }
+        location = /waiter/ {
+            root "__INSTALL_ROOT__/web";
+            try_files /waiter/index.html =404;
+            add_header Cache-Control "no-cache";
+        }
+        location = /waiter/index.html {
+            root "__INSTALL_ROOT__/web";
+            add_header Cache-Control "no-cache";
+        }
+        location /waiter/ {
+            root "__INSTALL_ROOT__/web";
+            try_files $uri $uri/ /waiter/index.html;
+        }
+        location /waiter/assets/ {
+            root "__INSTALL_ROOT__/web";
+            try_files $uri =404;
+            add_header Cache-Control "public, max-age=604800";
+        }
+
+        # Never serve hidden files/config from the web roots.
+        location ~ /\.(?!well-known) {
+            deny all;
+        }
+    }
+}
