@@ -1,0 +1,545 @@
+{
+  "schemaVersion": 1,
+  "documentKind": "off-07-decision-freeze",
+  "planVersion": "OFF-07 v4.2",
+  "planSource": "tasks.md:8223",
+  "repositoryHead": "de3364835bc2e4628543e364110443e93a8cae97",
+  "generatedAt": "2026-11-01T17:23:09+08:00",
+  "lastUpdatedAt": "2026-11-01T20:25:39+08:00",
+  "generatedBy": "Claude Code read-only preparation",
+  "status": "FROZEN",
+  "statusReason": "C01-C03 and D01-D11 are approved with evidence and the freeze is FROZEN. The user explicitly authorized formal OFF-07 implementation on 2026-11-01: Foundation Hardening first, then Phase 2 (DB/migrations/orchestrator) on the same date. Integration, formal packaging, service registration, commit/push and 8081 remain prohibited.",
+  "implementationAuthorized": true,
+  "allDecisionsResolved": true,
+  "decisionApprovalRequest": "work/offline-off-07-2026-11-01/decision-approval-request.md",
+  "planAmendments": [
+    {
+      "id": "A1",
+      "date": "2026-11-01",
+      "summary": "Adopt plan 2: D09 may be frozen on the provisional-staging basis with recorded evidence; formal full-package measurement moves to the post-implementation pre-release gate. This amendment does not approve D09.",
+      "state": "ADOPTED"
+    },
+    {
+      "id": "A2",
+      "date": "2026-11-01",
+      "summary": "Correct D09 prev journal schema split, add D08 directory/max-file evidence, and tighten D04 MySQL/FastCGI constraints. No decision values are approved.",
+      "state": "ADOPTED"
+    },
+    {
+      "id": "A3",
+      "date": "2026-11-01",
+      "summary": "User approved C01-C03 and D01-D11 recommended values, with D01 limited to test keys/certificate. Freeze changed to FROZEN; implementation remains unauthorized.",
+      "state": "APPROVED"
+    }
+  ],
+  "freezeApproval": {
+    "approvedBy": "User (product owner)",
+    "approvalRef": "USER-APPROVAL-2026-11-01-OFF07",
+    "approvedAt": "2026-11-01T18:07:52+08:00",
+    "evidenceSha256": "347f17e9608b8cfdaed106cf9270cf1e45a830e4fac0945eb3c37fbd181e9432"
+  },
+  "rules": {
+    "secretsForbidden": true,
+    "allowedSecretMaterial": "Only key IDs, public-key SHA-256 values, certificate thumbprints, approval references, and evidence hashes may be recorded.",
+    "forbiddenSecretMaterial": [
+      "private keys",
+      "recovery passphrases",
+      "backup passwords",
+      "MySQL/root passwords",
+      "API tokens",
+      "customer data"
+    ],
+    "noGuessedValues": true,
+    "everyDecisionRequires": [
+      "approved value",
+      "source",
+      "evidence SHA-256",
+      "approval reference",
+      "approver",
+      "approval time"
+    ],
+    "implementationGate": "status must be FROZEN, allDecisionsResolved must be true, every decision state must be APPROVED, every evidence field must be populated, and the user must explicitly authorize OFF-07 implementation."
+  },
+  "gateModel": {
+    "formalPackageMeasurement": {
+      "preStartGate": false,
+      "timing": "post-implementation-pre-release",
+      "exceedFrozenLimitPolicy": "stop build and release; change D09 only through a controlled decision change; never enlarge limits automatically at build time",
+      "d09PermittedBasis": "provisional-staging",
+      "d09RequiredEvidenceFields": [
+        "basis",
+        "sampleSha256",
+        "measurementEvidenceSha256",
+        "approvedMarginPolicy"
+      ],
+      "note": "Adopted under plan 2 to remove the formal-package measurement deadlock. This does not approve D09 or any other decision."
+    }
+  },
+  "readinessPolicyNotes": {
+    "d04Php": "TCP 9000 reachability alone is not PHP Ready. Require a FastCGI health request that executes index.php?r=tblgoods/ping and verifies the actual HTTP 200 JSON pong response and FCGI_END_REQUEST appStatus=0/protocolStatus=0. The 539-byte hex is a golden vector only; implementation must build the request from the parameter table and assert byte equality with the golden vector. Responses must be reassembled across multiple FCGI_STDOUT records; a single read is not sufficient.",
+    "d04Web": "Web Ready requires a real HTTP 200 from http://127.0.0.1:8081/index.php?r=tblgoods/ping; a port check or static homepage is not sufficient.",
+    "d04Mysql": "Do not use mysql-root.txt for health checks. Use the existing application DB account from %ProgramData%\\Lishoufu\\config\\offline.env or a dedicated least-privilege health account limited to SELECT 1. Store credentials in an ACL-protected file readable only by SYSTEM/Administrators; record only the source path and ACL evidence in the freeze. Use a temporary mysql defaults-extra-file and delete it in a finally block.",
+    "d08Zip64": "ZIP64 is not approved for the first release; enabling it requires a controlled D08 decision change."
+  },
+  "sizeSemantics": {
+    "maxArchiveBytes": "compressed package body bytes",
+    "maxTotalUncompressedBytes": "uncompressed total bytes across all entries",
+    "maxEntries": "central-directory entries, with directory entries counted (recommended; pending D08 approval)",
+    "zip64": "recommended disallowed for the first release; pending D08 approval"
+  },
+  "decisions": {
+    "signingCustody": {
+      "state": "APPROVED",
+      "decisionId": "D01",
+      "custodyModel": "Test-only offline key files for OFF-07; production HSM/offline signing custody deferred to OFF-08.",
+      "manifestSigningKeyId": "off07-test-manifest-20261101",
+      "sha256SumsSigningKeyId": "off07-test-sums-20261101",
+      "keyRing": [
+        {
+          "keyId": "off07-test-manifest-20261101",
+          "role": "manifest",
+          "algorithm": "Ed25519",
+          "publicKeyFormat": "raw-32-bytes",
+          "publicKeyBase64": "d6+F53qoiZ3Yf5XyGb+AumzXYip71H54fcu6iHI9b80=",
+          "publicKeySha256": "28a831750b447489424646201a9da0af7aeeb5d861cb935ba9058ac30c68b337",
+          "state": "active-test",
+          "testOnly": true,
+          "validFromReleaseSequence": 1,
+          "retiredAfterReleaseSequence": 2
+        },
+        {
+          "keyId": "off07-test-sums-20261101",
+          "role": "sums",
+          "algorithm": "Ed25519",
+          "publicKeyFormat": "raw-32-bytes",
+          "publicKeyBase64": "88qFMcR83OYpmxbYtG4vrybjvgbfhuF4RnLocAE+phg=",
+          "publicKeySha256": "062d44c8a2fc916abca122767087aea3b6f63b4495830b50f9abb04656f1e181",
+          "state": "active-test",
+          "testOnly": true,
+          "validFromReleaseSequence": 1,
+          "retiredAfterReleaseSequence": 2
+        }
+      ],
+      "publicKeySha256ByKeyId": {
+        "off07-test-manifest-20261101": "28a831750b447489424646201a9da0af7aeeb5d861cb935ba9058ac30c68b337",
+        "off07-test-sums-20261101": "062d44c8a2fc916abca122767087aea3b6f63b4495830b50f9abb04656f1e181"
+      },
+      "authenticodeCertificateThumbprints": [
+        {
+          "subject": "C=CN,O=Lishoufu Test Only,CN=Lishoufu OFF-07 Test Authenticode",
+          "sha1": "A9C47C855F2CD9C6502D9C737A361B87C33A190F",
+          "sha256": "D949DB456C0F81C3FAFD806EF860E43ED7C08F4B96C15CA343CD0AE574302D1F",
+          "notBefore": "2026-11-01T10:02:19+00:00",
+          "notAfter": "2027-11-01T10:07:19+00:00",
+          "testOnly": true,
+          "trustedForProduction": false
+        }
+      ],
+      "signingAuthorizationPolicy": "Test-only keys for OFF-07; production signing requires separate OFF-08 approval and dual control.",
+      "evidence": {
+        "source": "work/offline-off-07-2026-11-01/test-keys/test-key-manifest.json",
+        "sha256": "74754e95280b621efb3bb8e118f320fb69a74323a11c7aebb94abdfdc73b8327",
+        "approvalRef": "USER-APPROVAL-2026-11-01-OFF07",
+        "approvedBy": "User (product owner)",
+        "approvedAt": "2026-11-01T18:07:52+08:00"
+      }
+    },
+    "versions": {
+      "state": "APPROVED",
+      "decisionId": "D02",
+      "baseVersions": [
+        "2026.10.31.1"
+      ],
+      "targetVersion": "2026.11.01.1",
+      "initialReleaseSequence": 2,
+      "minUpdaterVersion": "1.0.0",
+      "evidence": {
+        "source": "work/offline-off-07-2026-11-01/approval-record-2026-11-01.md",
+        "sha256": "347f17e9608b8cfdaed106cf9270cf1e45a830e4fac0945eb3c37fbd181e9432",
+        "approvalRef": "USER-APPROVAL-2026-11-01-OFF07",
+        "approvedBy": "User (product owner)",
+        "approvedAt": "2026-11-01T18:07:52+08:00"
+      }
+    },
+    "portableBackup": {
+      "state": "APPROVED",
+      "decisionId": "D03",
+      "requiredForInitialUpgrade": true,
+      "mode": "local+vendor",
+      "vendorRecoveryRecipientKeyId": "vendor-recovery-v1",
+      "evidence": {
+        "source": "work/offline-off-07-2026-11-01/test-keys/vendor/recovery-recipient.json",
+        "sha256": "a5c5f255a4f46c243f59643df2ff1512f81a7476657432080a3ac1e0013a42ce",
+        "approvalRef": "USER-APPROVAL-2026-11-01-OFF07",
+        "approvedBy": "User (product owner)",
+        "approvedAt": "2026-11-01T18:07:52+08:00"
+      },
+      "vendorRecoverySigningKeyId": "off04-test-key",
+      "vendorRecoveryDocumentSha256": "a5c5f255a4f46c243f59643df2ff1512f81a7476657432080a3ac1e0013a42ce",
+      "testOnly": true
+    },
+    "healthChecks": {
+      "state": "APPROVED",
+      "decisionId": "D04",
+      "php": {
+        "protocol": "FastCGI/1.0",
+        "url": "fastcgi://127.0.0.1:9000",
+        "target": "127.0.0.1:9000",
+        "requestBytesHex": "010100010008000000010000000000000104000101f300000c0f51554552595f535452494e47723d74626c676f6f64732f70696e670e03524551554553545f4d4554484f444745540c00434f4e54454e545f545950450e01434f4e54454e545f4c454e475448300b0a5343524950545f4e414d452f696e6465782e7068700b1a524551554553545f5552492f696e6465782e7068703f723d74626c676f6f64732f70696e670c0a444f43554d454e545f5552492f696e6465782e7068700d1e444f43554d454e545f524f4f54433a5c4c6973686f7566755c7365727665725c6261636b656e645c7765620f085345525645525f50524f544f434f4c485454502f312e310e04524551554553545f534348454d45687474701107474154455741595f494e544552464143454347492f312e310f1b5345525645525f534f4654574152454c6973686f756675557067726164655265636f766572792f312e300b0952454d4f54455f414444523132372e302e302e310b0152454d4f54455f504f5254300b095345525645525f414444523132372e302e302e310b045345525645525f504f5254393030300b095345525645525f4e414d453132372e302e302e310f0352454449524543545f5354415455533230300f285343524950545f46494c454e414d45433a5c4c6973686f7566755c7365727665725c6261636b656e645c7765625c696e6465782e70687001040001000000000105000100000000",
+        "expectedResponse": "HTTP 200; JSON success=true and message=pong; FCGI_END_REQUEST appStatus=0 protocolStatus=0",
+        "maxResponseBytes": 65536,
+        "authMethod": "none",
+        "credentialSource": "none",
+        "expectedStatus": 200,
+        "timeoutSeconds": 3,
+        "retryIntervalSeconds": 2,
+        "totalBudgetSeconds": 120,
+        "goldenAssertionRequired": true,
+        "multiRecordResponseRequired": true
+      },
+      "web": {
+        "url": "http://127.0.0.1:8081/index.php?r=tblgoods/ping",
+        "authMethod": "none",
+        "credentialSource": "none",
+        "expectedStatus": 200,
+        "timeoutSeconds": 3,
+        "retryIntervalSeconds": 2,
+        "totalBudgetSeconds": 120,
+        "maxResponseBytes": 65536
+      },
+      "svc": {
+        "url": "http://127.0.0.1:8082/health",
+        "authMethod": "none",
+        "credentialSource": "none",
+        "expectedStatus": 200,
+        "timeoutSeconds": 3,
+        "retryIntervalSeconds": 2,
+        "totalBudgetSeconds": 120,
+        "maxResponseBytes": 65536
+      },
+      "printWorker": {
+        "heartbeatSource": "database",
+        "heartbeatFile": "none",
+        "heartbeatQuery": "SELECT MAX(last_beat_at) FROM tbl_print_worker_heartbeat WHERE shop_code='_global_'",
+        "maxAgeSeconds": 30,
+        "timeoutSeconds": 3,
+        "retryIntervalSeconds": 2,
+        "totalBudgetSeconds": 120
+      },
+      "mysql": {
+        "tcpPort": 3306,
+        "readinessQuery": "SELECT 1",
+        "credentialSource": "C:\\ProgramData\\Lishoufu\\config\\offline.env",
+        "credentialAcl": "SYSTEM:F,Administrators:F; inheritance disabled",
+        "healthAccountScope": "SELECT 1 only; no root",
+        "temporaryDefaultsExtraFile": "%ProgramData%\\Lishoufu\\data\\runtime\\mysql-health-<random>.cnf",
+        "deleteTemporaryDefaultsInFinally": true,
+        "timeoutSeconds": 3,
+        "retryIntervalSeconds": 2,
+        "totalBudgetSeconds": 120
+      },
+      "evidence": {
+        "source": "work/offline-off-07-2026-11-01/approval-record-2026-11-01.md",
+        "sha256": "347f17e9608b8cfdaed106cf9270cf1e45a830e4fac0945eb3c37fbd181e9432",
+        "approvalRef": "USER-APPROVAL-2026-11-01-OFF07",
+        "approvedBy": "User (product owner)",
+        "approvedAt": "2026-11-01T18:07:52+08:00"
+      }
+    },
+    "rollbackRetention": {
+      "state": "APPROVED",
+      "decisionId": "D05",
+      "retainedVersionCount": 2,
+      "retainedDays": 30,
+      "maxDiskBudgetBytes": 21474836480,
+      "evictionPolicy": "Oldest completed non-current non-recovery version only; never delete current or active recovery; retain audit logs.",
+      "journalDirectory": "C:\\ProgramData\\Lishoufu\\upgrade\\rollback",
+      "evidence": {
+        "source": "work/offline-off-07-2026-11-01/approval-record-2026-11-01.md",
+        "sha256": "347f17e9608b8cfdaed106cf9270cf1e45a830e4fac0945eb3c37fbd181e9432",
+        "approvalRef": "USER-APPROVAL-2026-11-01-OFF07",
+        "approvedBy": "User (product owner)",
+        "approvedAt": "2026-11-01T18:07:52+08:00"
+      },
+      "minFreeBytesBeforeUpgrade": 10737418240
+    },
+    "legacyInstalledJsonAdoption": {
+      "state": "APPROVED",
+      "decisionId": "D06",
+      "adoptionMode": "none",
+      "allowedFromVersions": [],
+      "requireBackupBeforeAdoption": true,
+      "oneTimeMigrationMarker": "none",
+      "evidence": {
+        "source": "work/offline-off-07-2026-11-01/approval-record-2026-11-01.md",
+        "sha256": "347f17e9608b8cfdaed106cf9270cf1e45a830e4fac0945eb3c37fbd181e9432",
+        "approvalRef": "USER-APPROVAL-2026-11-01-OFF07",
+        "approvedBy": "User (product owner)",
+        "approvedAt": "2026-11-01T18:07:52+08:00"
+      }
+    },
+    "bouncyCastle": {
+      "state": "APPROVED",
+      "decisionId": "D07",
+      "proposedPackageId": "BouncyCastle.Cryptography",
+      "proposedVersion": "2.4.0",
+      "approved": true,
+      "nugetPackageSha512": "aff4c6c9bfd5be854fae1a8c38de79a6c3932d84e7e6fa8d05b7bbfdd37bcf2998f5146531e80b1a7bfcdecf87934955d0159b910566f31abf9ec32724726544",
+      "licenseReviewRef": "MIT license expression in package nuspec; dotnet nuget verify --all exit 0 (author + NuGet.org repository signatures).",
+      "evidence": {
+        "source": "work/offline-off-07-2026-11-01/test-keys/bouncycastle-verify.txt",
+        "sha256": "4ac8ab61da1e15c4a24085bf1f72cc540bac162f4fdd1da0ca0216c079158050",
+        "approvalRef": "USER-APPROVAL-2026-11-01-OFF07",
+        "approvedBy": "User (product owner)",
+        "approvedAt": "2026-11-01T18:07:52+08:00"
+      }
+    },
+    "archiveLimits": {
+      "state": "APPROVED",
+      "decisionId": "D08",
+      "maxEntries": 20000,
+      "maxSingleFileUncompressedBytes": 1073741824,
+      "maxTotalUncompressedBytes": 4294967296,
+      "maxCompressionRatio": 100,
+      "maxArchiveBytes": 2147483648,
+      "directoryEntriesCountTowardMaxEntries": true,
+      "zip64Allowed": false,
+      "evidence": {
+        "source": "work/offline-off-07-2026-11-01/approval-record-2026-11-01.md",
+        "sha256": "347f17e9608b8cfdaed106cf9270cf1e45a830e4fac0945eb3c37fbd181e9432",
+        "approvalRef": "USER-APPROVAL-2026-11-01-OFF07",
+        "approvedBy": "User (product owner)",
+        "approvedAt": "2026-11-01T18:07:52+08:00"
+      }
+    },
+    "artifactSizeLimits": {
+      "state": "APPROVED",
+      "decisionId": "D09",
+      "manifestMaxBytes": 8388608,
+      "sha256SumsMaxBytes": 8388608,
+      "topJournalMaxBytes": 2097152,
+      "fileJournalMaxBytes": 16777216,
+      "migrationJournalMaxBytes": 2097152,
+      "topPrevJournalMaxBytes": 2097152,
+      "filePrevJournalMaxBytes": 16777216,
+      "migrationPrevJournalMaxBytes": 2097152,
+      "approvalBasis": {
+        "basis": "provisional-staging",
+        "sampleSha256": "3b98f9dda66a2f81f12c1a6b7c2f2ab22c4c6eb9952116c9d53ba3d1acb0d25a",
+        "measurementEvidenceSha256": "d3491fca641e12b6b6eac1bc62461108f521cb8498b94c5151e1549095efd874",
+        "approvedMarginPolicy": "manifest/SHA256SUMS at least 4x measured rounded up to MiB; file journal/file prev at least 2x worst case; top/migration/top prev/migration prev fixed-schema floor 2 MiB",
+        "permittedBasis": [
+          "provisional-staging"
+        ]
+      },
+      "evidence": {
+        "source": "work/offline-off-07-2026-11-01/measurements.json",
+        "sha256": "d3491fca641e12b6b6eac1bc62461108f521cb8498b94c5151e1549095efd874",
+        "approvalRef": "USER-APPROVAL-2026-11-01-OFF07",
+        "approvedBy": "User (product owner)",
+        "approvedAt": "2026-11-01T18:07:52+08:00"
+      }
+    },
+    "retiredKeys": {
+      "state": "APPROVED",
+      "decisionId": "D10",
+      "retiredKeyVerificationMode": "release-sequence",
+      "retireAfterReleaseSequence": 2,
+      "minimumAcceptedReleaseSequence": 1,
+      "keyRotationOverlapSequences": 1,
+      "unknownKeyIdBehavior": "reject",
+      "evidence": {
+        "source": "work/offline-off-07-2026-11-01/approval-record-2026-11-01.md",
+        "sha256": "347f17e9608b8cfdaed106cf9270cf1e45a830e4fac0945eb3c37fbd181e9432",
+        "approvalRef": "USER-APPROVAL-2026-11-01-OFF07",
+        "approvedBy": "User (product owner)",
+        "approvedAt": "2026-11-01T18:07:52+08:00"
+      },
+      "rotationPeriodMonths": 12,
+      "minimumSuccessfulReleasesBeforeRetirement": 2
+    },
+    "releaseApproval": {
+      "state": "APPROVED",
+      "decisionId": "D11",
+      "dualControlRequired": true,
+      "releaseApproverRole": "Product/Release Owner",
+      "freezeApproverRole": "Security Owner",
+      "changeTicket": "USER-APPROVAL-2026-11-01-OFF07",
+      "evidence": {
+        "source": "work/offline-off-07-2026-11-01/approval-record-2026-11-01.md",
+        "sha256": "347f17e9608b8cfdaed106cf9270cf1e45a830e4fac0945eb3c37fbd181e9432",
+        "approvalRef": "USER-APPROVAL-2026-11-01-OFF07",
+        "approvedBy": "User (product owner)",
+        "approvedAt": "2026-11-01T18:07:52+08:00"
+      },
+      "exceptionPolicy": "none"
+    }
+  },
+  "fixedByPlanV42": {
+    "fullPackageLayout": [
+      "setup.exe",
+      "payload/",
+      "manifest.json",
+      "manifest.sig",
+      "SHA256SUMS",
+      "SHA256SUMS.sig"
+    ],
+    "canonicalization": "RFC 8785 JCS",
+    "canonicalizer": "canonicalize@5.1.0",
+    "manifestSignature": "detached Ed25519 manifest.sig",
+    "sha256SumsScope": "package files only; deletions are protected by the signed manifest",
+    "updaterRuntime": ".NET 8 self-contained x64",
+    "recoveryGate": "native .NET 8 Windows Service LishoufuUpgradeRecovery.exe",
+    "businessServiceStartMode": "Manual; started by the recovery gate",
+    "cloudUpdaterPolicy": "The existing update.json/MD5 cloud update chain and upgrade.ps1 must not be reused by the offline updater.",
+    "lockOrder": [
+      "upgrade-control.lock",
+      "restore-control.lock"
+    ],
+    "preUpgradeOrder": "locks -> stop/verify services -> backup without maintenance.flag -> atomically create maintenance.flag -> DB dump/migrations/files",
+    "businessServiceStartOrder": [
+      "LishoufuPHP",
+      "LishoufuWeb",
+      "LishoufuSvc",
+      "LishoufuPrintWorker"
+    ],
+    "mysqlReadiness": "TCP 3306 plus SELECT 1",
+    "incrementalExclusions": [
+      "server/updater/**",
+      "server/services/**",
+      "server/mysql/**"
+    ],
+    "versionStateAuthority": "%ProgramData%\\Lishoufu\\upgrade\\installed.json",
+    "versionStateMirror": "installation.json.productVersion",
+    "unknownKeyIdBehavior": "reject"
+  },
+  "knownDocumentConflicts": [
+    {
+      "id": "C01",
+      "source": "docs/收银机一体离线包方案-v1.3-2026-10-31.md:707",
+      "summary": "v1.3 says SHA256SUMS covers deletions; v4.2 says SHA256SUMS covers package files only and deletions are protected by the signed manifest.",
+      "resolutionRequiredBeforeImplementation": false,
+      "resolutionStatus": "RESOLVED",
+      "resolvedAt": "2026-11-01T18:07:52+08:00",
+      "resolutionRef": "USER-APPROVAL-2026-11-01-OFF07",
+      "resolutionFile": "docs/收银机一体离线包方案-v1.3-2026-10-31.md",
+      "resolutionSummary": "v1.3 text updated to the approved C01/C02/C03 wording."
+    },
+    {
+      "id": "C02",
+      "source": "docs/收银机一体离线包方案-v1.3-2026-10-31.md:761",
+      "summary": "v1.3 §10.3 requires SHA256SUMS to cover payload/migrations/deletions; v4.2 deliberately excludes deletion targets.",
+      "resolutionRequiredBeforeImplementation": false,
+      "resolutionStatus": "RESOLVED",
+      "resolvedAt": "2026-11-01T18:07:52+08:00",
+      "resolutionRef": "USER-APPROVAL-2026-11-01-OFF07",
+      "resolutionFile": "docs/收银机一体离线包方案-v1.3-2026-10-31.md",
+      "resolutionSummary": "v1.3 text updated to the approved C01/C02/C03 wording."
+    },
+    {
+      "id": "C03",
+      "source": "docs/收银机一体离线包方案-v1.3-2026-10-31.md:776",
+      "summary": "v1.3 §10.4 still says services restart to their previous state; v4.2 requires the native recovery gate to start business services in the fixed order PHP -> Web -> Svc -> PrintWorker after recovery and lock release.",
+      "resolutionRequiredBeforeImplementation": false,
+      "resolutionStatus": "RESOLVED",
+      "resolvedAt": "2026-11-01T18:07:52+08:00",
+      "resolutionRef": "USER-APPROVAL-2026-11-01-OFF07",
+      "resolutionFile": "docs/收银机一体离线包方案-v1.3-2026-10-31.md",
+      "resolutionSummary": "v1.3 text updated to the approved C01/C02/C03 wording."
+    }
+  ],
+  "measurements": {
+    "provisional": true,
+    "formalPackage": false,
+    "generatedAt": "2026-11-01T17:50:42.729935+08:00",
+    "samplePath": "D:\\htdocs\\Trae-AI\\CashRegisterSysCloud\\offline\\staging",
+    "sampleDescription": "offline/staging/{server,web,cashier}; staging-manifest.json excluded; this is an intermediate staging tree, not a formal package.",
+    "payloadFileCount": 9377,
+    "directoryCount": 1551,
+    "directoryCountByArea": {
+      "server": 1498,
+      "web": 10,
+      "cashier": 43
+    },
+    "directoryCountScope": "directories below server/, web/, cashier/; excludes the three area roots; add 3 if area roots are represented as ZIP entries",
+    "centralDirectoryEntryCount": 10928,
+    "centralDirectoryEntryCountIfAreaRootsIncluded": 10931,
+    "maxFileBytes": 369766400,
+    "maxFilePath": "server/mysql/bin/mysqld.pdb",
+    "payloadTotalBytes": 1699501099,
+    "maxEntriesCalculation": {
+      "countsDirectoryEntries": true,
+      "fileCount": 9377,
+      "directoryCount": 1551,
+      "centralDirectoryEntryCount": 10928,
+      "candidateMaxEntries": 20000,
+      "headroomEntries": 9072,
+      "headroomFactor": 1.83
+    },
+    "manifestCompactBytes": 1742125,
+    "manifestPrettyBytes": 2136015,
+    "sha256SumsBytes": 1287831,
+    "fileJournalWorstCaseBytes": 6789323,
+    "migrationJournalBytes": 1718,
+    "migrationFileCount": 4,
+    "samplePathSizeSha256": "3b98f9dda66a2f81f12c1a6b7c2f2ab22c4c6eb9952116c9d53ba3d1acb0d25a",
+    "measurementCommand": "python -I work/offline-off-07-2026-11-01/measure-staging.py --root offline/staging --output work/offline-off-07-2026-11-01/measurements.json",
+    "measurementScriptPath": "work/offline-off-07-2026-11-01/measure-staging.py",
+    "measurementScriptSha256": "4e5b2371370b4be1f579d9e19a80d6ba2d0b006caca9c6245379525c3f5d71e6",
+    "evidencePath": "work/offline-off-07-2026-11-01/measurements.json",
+    "evidenceSha256": "d3491fca641e12b6b6eac1bc62461108f521cb8498b94c5151e1549095efd874",
+    "suggestedLimits": {
+      "approvalRequired": true,
+      "manifestCompact2xBytes": 4194304,
+      "sha256Sums2xBytes": 3145728,
+      "fileJournalWorst2xBytes": 13631488,
+      "migrationJournal2xBytes": 1048576,
+      "manifestInitialProposalBytes": 16777216,
+      "sha256SumsInitialProposalBytes": 33554432,
+      "fileJournalInitialProposalBytes": 16777216,
+      "migrationJournalInitialProposalBytes": 2097152,
+      "topJournalInitialProposalBytes": 2097152,
+      "topPrevJournalInitialProposalBytes": 2097152,
+      "filePrevJournalInitialProposalBytes": 16777216,
+      "migrationPrevJournalInitialProposalBytes": 2097152
+    }
+  },
+  "missingInputs": [],
+  "unresolvedDecisionIds": [],
+  "implementationStartGate": {
+    "freezeStatusMustEqual": "FROZEN",
+    "allDecisionsResolvedMustEqual": true,
+    "userAuthorizationRequired": true,
+    "authorizationTextExpected": "OFF-07 开工",
+    "authorizationReceived": true,
+    "authorizationRef": "USER-AUTHORIZATION-2026-11-01-OFF07-IMPLEMENTATION",
+    "authorizedAt": "2026-11-01T19:12:30+08:00",
+    "authorizationScope": "Foundation Hardening"
+  },
+  "testOnlyScopes": {
+    "D01": "OFF-07 test Ed25519 keys and self-signed test Authenticode certificate; production keys/certificate thumbprints deferred to OFF-08/formal release.",
+    "D03": "OFF-07 test X25519 recovery recipient and test-signed recipient document; production vendor recipient deferred to OFF-08."
+  },
+  "implementationPhase": "PHASE_2",
+  "implementationAuthorization": {
+    "authorizationRef": "USER-AUTHORIZATION-2026-11-01-OFF07-IMPLEMENTATION",
+    "authorizedBy": "User (product owner)",
+    "authorizedAt": "2026-11-01T19:12:30+08:00",
+    "source": "User message: 我批准正式进入 OFF-07 实施.",
+    "scope": "Foundation Hardening only. No backend, CashRegister, setup.iss, or offline/services integration. No formal package, service/task registration, commit/push, or 8081 exposure.",
+    "prototypeBatch": "The existing unauthorized batch is retained as an OFF-07 pre-research prototype. It is not a gate pass.",
+    "phase2Authorized": true
+  },
+  "phase2Authorization": {
+    "authorizationRef": "USER-AUTHORIZATION-2026-11-01-OFF07-PHASE2",
+    "authorizedBy": "User (product owner)",
+    "authorizedAt": "2026-11-01T20:25:39+08:00",
+    "source": "User message: 授权进入Phase 2",
+    "scope": "MySQL dump/restore, migrations, and complete upgrade orchestrator only. No backend, CashRegister, setup.iss, stage-app, or offline/services integration. No formal installer/update package, service/task registration, commit/push, or 8081 exposure.",
+    "integrationAuthorized": false,
+    "formalPackageAuthorized": false,
+    "serviceRegistrationAuthorized": false,
+    "commitPushAuthorized": false,
+    "port8081Authorized": false
+  }
+}

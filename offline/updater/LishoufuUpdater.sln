@@ -1,0 +1,64 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{FD5D1306-D306-48F9-9DBA-955E24FB1C33}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LishoufuUpdater.Core", "src\LishoufuUpdater.Core\LishoufuUpdater.Core.csproj", "{6BD3ACE8-8ABF-47A4-82C4-0A38FDE8D873}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LishoufuUpdater.Cli", "src\LishoufuUpdater.Cli\LishoufuUpdater.Cli.csproj", "{34C6B45B-4EED-4D27-B3EF-20358AC73197}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LishoufuUpdater.PackageTool", "src\LishoufuUpdater.PackageTool\LishoufuUpdater.PackageTool.csproj", "{1BE29817-7805-4900-90A1-DD65D83841AB}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{DCD4B66A-0F33-4456-AC31-15BF35140BC0}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LishoufuUpdater.Tests", "tests\LishoufuUpdater.Tests\LishoufuUpdater.Tests.csproj", "{E329151B-BC30-4DCF-9258-EB94607FEB5E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LishoufuUpgradeRecovery", "src\LishoufuUpgradeRecovery\LishoufuUpgradeRecovery.csproj", "{0E8C832A-C7CF-4BE7-B19A-5318C28199B2}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LishoufuUpdater.CrashHarness", "tests\LishoufuUpdater.CrashHarness\LishoufuUpdater.CrashHarness.csproj", "{3A10829E-9934-48C8-B830-553719E6A055}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{6BD3ACE8-8ABF-47A4-82C4-0A38FDE8D873}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6BD3ACE8-8ABF-47A4-82C4-0A38FDE8D873}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6BD3ACE8-8ABF-47A4-82C4-0A38FDE8D873}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6BD3ACE8-8ABF-47A4-82C4-0A38FDE8D873}.Release|Any CPU.Build.0 = Release|Any CPU
+		{34C6B45B-4EED-4D27-B3EF-20358AC73197}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{34C6B45B-4EED-4D27-B3EF-20358AC73197}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{34C6B45B-4EED-4D27-B3EF-20358AC73197}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{34C6B45B-4EED-4D27-B3EF-20358AC73197}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1BE29817-7805-4900-90A1-DD65D83841AB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1BE29817-7805-4900-90A1-DD65D83841AB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1BE29817-7805-4900-90A1-DD65D83841AB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1BE29817-7805-4900-90A1-DD65D83841AB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E329151B-BC30-4DCF-9258-EB94607FEB5E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E329151B-BC30-4DCF-9258-EB94607FEB5E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E329151B-BC30-4DCF-9258-EB94607FEB5E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E329151B-BC30-4DCF-9258-EB94607FEB5E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0E8C832A-C7CF-4BE7-B19A-5318C28199B2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0E8C832A-C7CF-4BE7-B19A-5318C28199B2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0E8C832A-C7CF-4BE7-B19A-5318C28199B2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0E8C832A-C7CF-4BE7-B19A-5318C28199B2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3A10829E-9934-48C8-B830-553719E6A055}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3A10829E-9934-48C8-B830-553719E6A055}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3A10829E-9934-48C8-B830-553719E6A055}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3A10829E-9934-48C8-B830-553719E6A055}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{6BD3ACE8-8ABF-47A4-82C4-0A38FDE8D873} = {FD5D1306-D306-48F9-9DBA-955E24FB1C33}
+		{34C6B45B-4EED-4D27-B3EF-20358AC73197} = {FD5D1306-D306-48F9-9DBA-955E24FB1C33}
+		{1BE29817-7805-4900-90A1-DD65D83841AB} = {FD5D1306-D306-48F9-9DBA-955E24FB1C33}
+		{E329151B-BC30-4DCF-9258-EB94607FEB5E} = {DCD4B66A-0F33-4456-AC31-15BF35140BC0}
+		{0E8C832A-C7CF-4BE7-B19A-5318C28199B2} = {FD5D1306-D306-48F9-9DBA-955E24FB1C33}
+		{3A10829E-9934-48C8-B830-553719E6A055} = {DCD4B66A-0F33-4456-AC31-15BF35140BC0}
+	EndGlobalSection
+EndGlobal

@@ -1,0 +1,32 @@
+[
+  {
+    "name": "key-order",
+    "input": "{\"b\":2,\"a\":1,\"nested\":{\"z\":true,\"a\":null}}",
+    "expected": "{\"a\":1,\"b\":2,\"nested\":{\"a\":null,\"z\":true}}"
+  },
+  {
+    "name": "numbers",
+    "input": "{\"numbers\":[333333333.33333329,1E30,4.50,2e-3,0.000000000000000000000000001]}",
+    "expected": "{\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27]}"
+  },
+  {
+    "name": "unicode-escapes",
+    "input": "{\"string\":\"€$\\u000F\\u000aA'B\\\"\\\\\\/\",\"emoji\":\"😀\"}",
+    "expected": "{\"emoji\":\"😀\",\"string\":\"€$\\u000f\\nA'B\\\"\\\\/\"}"
+  },
+  {
+    "name": "utf16-key-order",
+    "input": "{\"😀\":1,\"€\":2,\"ä\":3,\"a\":4,\"A\":5}",
+    "expected": "{\"A\":5,\"a\":4,\"ä\":3,\"€\":2,\"😀\":1}"
+  },
+  {
+    "name": "number-boundaries",
+    "input": "{\"negzero\":-0,\"small\":1e-7,\"six\":1e-6,\"twenty\":1e20,\"twentyone\":1e21}",
+    "expected": "{\"negzero\":0,\"six\":0.000001,\"small\":1e-7,\"twenty\":100000000000000000000,\"twentyone\":1e+21}"
+  },
+  {
+    "name": "rfc8785-appendix-b-sample",
+    "input": "{\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\",\"literals\":[null,true,false]}",
+    "expected": "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}"
+  }
+]
