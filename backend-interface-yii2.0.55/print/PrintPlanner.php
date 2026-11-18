@@ -116,10 +116,6 @@ final class PrintPlanner
         // 门店是否配置过档口路由（分类矩阵 / 单品例外任一非空）。有配置时，未勾选
         // 档口的菜品视为「有意不出后厨票」；全店都没配置才按单机模式兜底。
         $hasStallRouting = $byCat !== [] || $itemRule !== [];
-        // 本店分类 id 集合：区分「分类存在但没配档口」（有意不出票）与
-        // 「取不到分类」（数据缺失，仍允许默认机兜底）。
-        $categoryIds = $this->loadCategoryIds($pdo, $shopCode);
-
         // ---- 逐行解析 ----
         // $targets[target_key] => ticket 骨架；$skipRows[uk] => skip 行；$skipCount
         $targets = [];
@@ -283,11 +279,11 @@ final class PrintPlanner
             // 2026-11-17 现场反馈：门店已按档口勾选菜品后，未勾选的菜又走默认网口机
             // 打出一张「默认制作单」，后厨一次收到两张。制作单/催菜单在**已有档口路由
             // 配置**时不再兜底——分类明确但未勾选档口的菜不出票（skipped=unmapped_item）；
-            // 全店从未配置过档口（单机模式）或取不到分类（数据缺失）时仍保留默认机兜底，
-            // 避免一张厨打票都没有。
+            // 全店从未配置过档口（单机模式）时才保留默认机兜底。只要本店配置过
+            // 档口路由，制作单/催菜单就只允许命中档口；分类未知或未勾选档口的
+            // 菜品必须跳过，不能再次投到默认机生成第二张“前台制作单”。
             $kitchenEvent = in_array($eventType, ['make', 'rush'], true);
-            $catKnown = isset($categoryIds[(int)($ln['categoryId'] ?? 0)]);
-            $suppressFallback = $kitchenEvent && $hasStallRouting && $catKnown;
+            $suppressFallback = $kitchenEvent && $hasStallRouting;
             if (!$placed && !$blockedRule && $fallback !== null && !$suppressFallback) {
                 $tk = 'printer:' . $fallback['printer_id'];
                 $targets[$tk] = $targets[$tk] ?? [
@@ -378,6 +374,7 @@ final class PrintPlanner
         }
         $plannedRows = [];
         $feedCol = self::columnExists($pdo, 'tbl_printers', 'feed_lines');
+        $paperCol = self::columnExists($pdo, 'tbl_printers', 'paper_spec');
         $bindCol = self::columnExists($pdo, 'tbl_printers', 'bound_machine_code');
         foreach ($targets as $tk => $t) {
             // 副标题 = 档口名（契约 §6.3 示例 subtitle）
@@ -394,6 +391,13 @@ final class PrintPlanner
             }
             $receipt = ReceiptJsonBuilder::build($ev, $order, $t['lines'], $opts);
             if ($tpl && trim((string)($tpl['title'] ?? '')) !== '') $receipt['title'] = (string)$tpl['title'];
+            $paperWidth = 80;
+            if ($paperCol && (int)($t['printer_id'] ?? 0) > 0) {
+                $ps = $pdo->prepare('SELECT paper_spec FROM tbl_printers WHERE id = ?');
+                $ps->execute([(int)$t['printer_id']]);
+                $paperWidth = self::paperWidthFromSpec((string)($ps->fetchColumn() ?: ''));
+            }
+            $receipt['paperWidth'] = $paperWidth;
             $feed = 3;
             if ($feedCol && $t['printer_id'] > 0) {
                 $fl = $pdo->prepare('SELECT feed_lines FROM tbl_printers WHERE id = ?');
@@ -411,7 +415,7 @@ final class PrintPlanner
             } else {
                 $plannedRows[] = $t + [
                     'payload' => base64_encode(EscPosRenderer::render($receipt, [
-                        'paperWidth' => 80, 'feedLines' => $feed, 'webRoot' => self::webRoot(),
+                        'paperWidth' => $paperWidth, 'feedLines' => $feed, 'webRoot' => self::webRoot(),
                         'locale' => $locale,
                     ])),
                     'payload_format' => 'escpos_raw', 'payload_version' => 1,
@@ -476,6 +480,8 @@ final class PrintPlanner
             $eventLike['subtitle'] = '前台';
         }
         $receipt = ReceiptJsonBuilder::build($eventLike, $order, $lines, $options);
+        $paperWidth = (int)($front['paper_width'] ?? 80);
+        $receipt['paperWidth'] = $paperWidth;
 
         if ($front['route'] === 'local') {
             $row = [
@@ -511,7 +517,7 @@ final class PrintPlanner
                 'target_agent_id' => '',
                 'stall_name' => '前台',
                 'payload' => base64_encode(EscPosRenderer::render($receipt, [
-                    'paperWidth' => 80, 'feedLines' => $feed, 'webRoot' => self::webRoot(),
+                    'paperWidth' => $paperWidth, 'feedLines' => $feed, 'webRoot' => self::webRoot(),
                     'locale' => $locale,
                 ])),
                 'payload_format' => 'escpos_raw',
@@ -574,6 +580,19 @@ final class PrintPlanner
         return str_replace(chr(92), '/', dirname(__DIR__) . '/web');
     }
 
+    /**
+     * 打印机纸张规格 → ESC/POS 列制式。
+     * 前台既有 58mm 也有 80mm 热敏机，不能统一按 80mm/48 列下发；
+     * 未知或空值沿用 80mm 兼容旧数据。
+     */
+    private static function paperWidthFromSpec(string $paperSpec): int
+    {
+        if (preg_match('/(^|[^0-9])58(?:\s*mm)?([^0-9]|$)/i', trim($paperSpec)) === 1) {
+            return 58;
+        }
+        return 80;
+    }
+
     /** 门店抬头信息（模板 shopName/address/contact 字段） */
     private function loadShopInfo(\PDO $pdo, string $shopCode): array
     {
@@ -602,7 +621,7 @@ final class PrintPlanner
     {
         $hasBind = self::columnExists($pdo, 'tbl_printers', 'bound_machine_code');
         $st = $pdo->prepare(
-            "SELECT id, name, connection, address, local_name"
+            "SELECT id, name, connection, address, local_name, paper_spec"
             . ($hasBind ? ", bound_machine_code" : "") . " FROM tbl_printers
               WHERE shop_code = ? AND enabled = 1 AND type = '小票机'
               ORDER BY is_default DESC, id ASC LIMIT 1");
@@ -616,7 +635,8 @@ final class PrintPlanner
             $net = $this->parseNetAddress((string)$p['address']);
             if ($net === null) return ['error' => 'no_front_address'];
             return ['route' => 'net', 'printer_id' => (int)$p['id'],
-                'ip' => $net[0], 'port' => $net[1], 'local_name' => '', 'target_agent_id' => ''];
+                'ip' => $net[0], 'port' => $net[1], 'local_name' => '', 'target_agent_id' => '',
+                'paper_width' => self::paperWidthFromSpec((string)($p['paper_spec'] ?? ''))];
         }
 
         if ($localName === '') return ['error' => 'no_front_local_name'];
@@ -625,7 +645,8 @@ final class PrintPlanner
         $bound = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($p['bound_machine_code'] ?? '')));
         if ($bound !== '') {
             return ['route' => 'local', 'printer_id' => (int)$p['id'], 'ip' => '', 'port' => 0,
-                'local_name' => $localName, 'target_agent_id' => $bound];
+                'local_name' => $localName, 'target_agent_id' => $bound,
+                'paper_width' => self::paperWidthFromSpec((string)($p['paper_spec'] ?? ''))];
         }
         $hb = $pdo->prepare(
             'SELECT machine_code FROM tbl_print_agent_heartbeat
@@ -634,7 +655,8 @@ final class PrintPlanner
         $agent = (string)($hb->fetchColumn() ?: '');
         if ($agent === '') return ['error' => 'no_front_agent'];
         return ['route' => 'local', 'printer_id' => (int)$p['id'], 'ip' => '', 'port' => 0,
-            'local_name' => $localName, 'target_agent_id' => $agent];
+            'local_name' => $localName, 'target_agent_id' => $agent,
+            'paper_width' => self::paperWidthFromSpec((string)($p['paper_spec'] ?? ''))];
     }
 
     // ============================================================
@@ -845,19 +867,6 @@ final class PrintPlanner
         return $this->printerDestination($row);
     }
 
-
-    /** 本店菜品分类 id 集合：id => true（判断「分类存在但未配档口」用） */
-    private function loadCategoryIds(\PDO $pdo, string $shopCode): array
-    {
-        $st = $pdo->prepare(
-            'SELECT id FROM tbl_product_categories WHERE shop_code = ?');
-        $st->execute([$shopCode]);
-        $out = [];
-        foreach ($st->fetchAll(\PDO::FETCH_COLUMN) as $id) {
-            $out[(int)$id] = true;
-        }
-        return $out;
-    }
 
     /** 分类→档口矩阵：category_id => [stall_id..] */
     private function loadCategoryMatrix(\PDO $pdo, string $shopCode): array

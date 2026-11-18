@@ -1,0 +1,61 @@
+立收富离线版 2026.11.18.4 — 安装与使用说明
+================================================
+
+一、适用环境
+
+64 位 Windows 10 22H2。
+
+本安装包用于业务测试，不是正式生产签名包。
+
+二、本版修复
+
+- 修复前台 58mm 热敏打印机被错误按 80mm/48 列生成内容的问题。
+- 前台客单、结账单、撤单/退单按打印机设置自动使用 58mm 或 80mm。
+- 修复点餐宝登录后请求未携带会话令牌，导致开台提示登录失效。
+- 补齐许可证动作白名单中的小票版式、模板图片、规格组和店铺保存接口。
+
+三、安装
+
+1. 将本目录完整解压，不要直接在压缩包内运行。
+2. 右键 Lishoufu-Offline-Setup-2026.11.18.4-win10-x64.exe，
+   选择“以管理员身份运行”。
+3. 输入管理员本人的 11 位手机号。
+4. 安装完成后立即记录只显示一次的初始密码。
+
+四、打印设置检查
+
+打开“系统设置 → 打印设置”，确认前台小票机的纸张规格：
+
+- TP586L 等 58mm 打印机选择“58mm 热敏”。
+- 80mm 打印机选择“80mm 热敏”。
+
+保存后分别打印客单、结账单、撤单/退单进行验收。
+
+五、登录
+
+- 老板端：http://127.0.0.1:8081/boss/
+- 老板端账号：安装时输入的管理员手机号，不是 ADMIN。
+- 点餐宝：http://127.0.0.1:8081/waiter/
+- 收银端：C:\Lishoufu\cashier\win10\CashRegister.exe
+- 收银端员工号：ADMIN
+
+六、安装失败诊断
+
+初始化失败时，安装器会显示简短错误并终止安装。请保留：
+
+  C:\ProgramData\Lishoufu\diagnostics\initialize-failure.json
+  C:\ProgramData\Lishoufu\diagnostics\initialize-instance.stdout.log
+  C:\ProgramData\Lishoufu\diagnostics\initialize-instance.stderr.log
+
+失败报告不会记录密钥、密码、令牌或密文内容。
+
+七、卸载和全新安装
+
+正常卸载会停止并删除 Lishoufu 服务、删除每日备份计划任务，并删除：
+
+  C:\Lishoufu\server
+  C:\Lishoufu\cashier
+  C:\Lishoufu\web
+
+卸载器不会自动删除 C:\ProgramData\Lishoufu。若确认旧数据已备份，
+并需要完全干净的重装，可把整个目录改名保留。

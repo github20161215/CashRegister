@@ -79,7 +79,7 @@ namespace CashRegister
             if (!pd.PrinterSettings.IsValid)
                 throw new InvalidOperationException(L.T("PrinterUnavailable", printerName));
 
-            var paper = PickReceiptPaper(pd.PrinterSettings);
+            var paper = PickReceiptPaper(pd.PrinterSettings, NormalizePaperWidth(r.PaperWidth));
             if (paper != null) pd.DefaultPageSettings.PaperSize = paper;
             pd.DefaultPageSettings.Margins = new Margins(3, 3, 3, 3);
             pd.PrintController = new StandardPrintController();   // 不弹打印进度框
@@ -108,7 +108,7 @@ namespace CashRegister
             if (!pd.PrinterSettings.IsValid)
                 throw new PrintPrinterMissingException(L.T("PrinterUnavailable", printerName));
 
-            var paper = PickReceiptPaper(pd.PrinterSettings);
+            var paper = PickReceiptPaper(pd.PrinterSettings, NormalizePaperWidth(r.PaperWidth));
             if (paper != null) pd.DefaultPageSettings.PaperSize = paper;
             pd.DefaultPageSettings.Margins = new Margins(3, 3, 3, 3);
             pd.PrintController = new StandardPrintController();
@@ -243,7 +243,7 @@ namespace CashRegister
             if (!pd.PrinterSettings.IsValid)
                 throw new InvalidOperationException(L.T("PrinterUnavailable", printerName));
 
-            var paper = PickReceiptPaper(pd.PrinterSettings);
+            var paper = PickReceiptPaper(pd.PrinterSettings, PaperWidthFromSpec(info.PaperSpec));
             if (paper != null) pd.DefaultPageSettings.PaperSize = paper;
             pd.DefaultPageSettings.Margins = new Margins(3, 3, 3, 3);
             pd.PrintController = new StandardPrintController();
@@ -296,8 +296,18 @@ namespace CashRegister
             y = Center(g, L.T("TestNoKeep"), fSmall, leftX, W, y, 2f);
         }
 
-        /// <summary>挑一张宽度最接近 80mm 的纸张（58mm / 80mm 热敏纸都兼容）；没有就返回 null</summary>
-        private static PaperSize? PickReceiptPaper(PrinterSettings ps)
+        /// <summary>目标纸宽只接受 58/80；旧调用方未下发时按 80mm。</summary>
+        private static int NormalizePaperWidth(int widthMm)
+            => widthMm == 58 ? 58 : 80;
+
+        private static int PaperWidthFromSpec(string? paperSpec)
+            => !string.IsNullOrWhiteSpace(paperSpec)
+               && paperSpec.Contains("58", StringComparison.Ordinal)
+                ? 58
+                : 80;
+
+        /// <summary>挑一张宽度最接近目标纸宽的纸张；没有对应纸张时返回 null 使用驱动默认。</summary>
+        private static PaperSize? PickReceiptPaper(PrinterSettings ps, int preferredMm)
         {
             PaperSize? best = null;
             float bestDiff = float.MaxValue;
@@ -307,7 +317,7 @@ namespace CashRegister
                 {
                     float mm = p.Width / 100f * 25.4f;
                     if (mm < 45 || mm > 90) continue;
-                    float diff = Math.Abs(mm - 80f);
+                    float diff = Math.Abs(mm - preferredMm);
                     if (diff < bestDiff)
                     {
                         best = p;
@@ -526,7 +536,7 @@ namespace CashRegister
             if (!pd.PrinterSettings.IsValid)
                 throw new InvalidOperationException(L.T("PrinterUnavailable", name));
 
-            var paper = PickReceiptPaper(pd.PrinterSettings);
+            var paper = PickReceiptPaper(pd.PrinterSettings, 80);
             if (paper != null) pd.DefaultPageSettings.PaperSize = paper;
             pd.DefaultPageSettings.Margins = new Margins(3, 3, 3, 3);
             pd.PrintController = new StandardPrintController();   // 不弹打印进度框

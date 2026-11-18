@@ -6,6 +6,7 @@
 
 import nr from '@/utils/netResolver.js'
 import { translate } from '@/i18n/runtime.js'
+import storage from '@/utils/storage.js'
 
 // 后端地址：统一走 netResolver（手动指定 > 本地配置 > 运行时探测），
 // 勿在此写死 IP —— 写死会让旧地址永远优先于自愈（2026-10-07 修复）。
@@ -58,7 +59,10 @@ function request(options) {
     // 机器码头：与收银机一致，用于店铺绑定识别（PAD 绑定后生效，未绑定回落默认店）
     if (config && config.machineCode) header['X-Machine-Code'] = config.machineCode
     // 登录会话令牌：后端高危接口（退款/改价/员工管理等）要求登录后才能操作
-    const token = uni.getStorageSync('user_info') && uni.getStorageSync('user_info').token
+    // user_info 由 storage.user 以 lsf_user_info 包装保存；直接读 user_info
+    // 永远拿不到 token，会让公开的 table-list 正常、受保护的 table-open 才 401。
+    const user = storage.user.get() || {}
+    const token = user.token
     if (token) header['Authorization'] = 'Bearer ' + token
 
     uni.request({
@@ -74,7 +78,7 @@ function request(options) {
           resolve(body)
         } else if (res.statusCode === 401) {
           uni.showToast({ title: translate('network.sessionExpiredRelogin'), icon: 'none' })
-          uni.removeStorageSync('user_info')
+          storage.user.remove()
           setTimeout(() => uni.reLaunch({ url: '/pages/common/login/login' }), 1200)
           reject(res)
         } else if (res.statusCode === 403) {
@@ -86,7 +90,7 @@ function request(options) {
             reject(res)
           } else {
             uni.showToast({ title: translate('network.sessionExpiredRelogin'), icon: 'none' })
-            uni.removeStorageSync('user_info')
+            storage.user.remove()
             setTimeout(() => uni.reLaunch({ url: '/pages/common/login/login' }), 1200)
             reject(res)
           }
@@ -110,7 +114,7 @@ function request(options) {
 // POST JSON（后端接口绝大多数是 POST + JSON body）
 export function post(path, data = {}) {
   // 统一带上操作人，供服务端 writeOpLog / posTableCtx 使用
-  const user = uni.getStorageSync('user_info')
+  const user = storage.user.get() || {}
   const config = uni.getStorageSync('app_config')
   const payload = Object.assign({
     operatorNo: (user && user.employeeNo) || '',

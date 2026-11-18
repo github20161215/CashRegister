@@ -183,6 +183,22 @@ try {
             && $items[0]['skip_reason'] === 'unmapped_item',
         json_encode(['result' => $unmappedResult, 'items' => $items, 'tasks' => $taskCount], JSON_UNESCAPED_UNICODE));
 
+    $unknownCatEvent = plannerEvent($pdo, $shop, 'reg-unknown-cat-' . $suffix, 0);
+    $unknownCatResult = plan($pdo, $unknownCatEvent);
+    $st = $pdo->prepare('SELECT target_key, decision, skip_reason FROM tbl_print_plan_items WHERE event_id = ?');
+    $st->execute([$unknownCatEvent['event_id']]);
+    $items = $st->fetchAll(PDO::FETCH_ASSOC);
+    $st = $pdo->prepare('SELECT COUNT(*) FROM tbl_print_tasks WHERE event_id = ?');
+    $st->execute([$unknownCatEvent['event_id']]);
+    $taskCount = (int)$st->fetchColumn();
+    check(
+        '已配置档口但分类无法识别：skipped=unmapped_item，不回退默认制作单',
+        $unknownCatResult['status'] === 'skipped' && $taskCount === 0
+            && count($items) === 1 && $items[0]['decision'] === 'skipped'
+            && $items[0]['skip_reason'] === 'unmapped_item',
+        json_encode(['result' => $unknownCatResult, 'items' => $items, 'tasks' => $taskCount],
+            JSON_UNESCAPED_UNICODE));
+
     $pdo->prepare('INSERT INTO stall_category_map (shop_code,category_id,category_name,stall_id) VALUES (?,?,?,?)')
         ->execute([$shop, $unmappedCat, '回归凉菜', $stallNoPrinter]);
     $noPrinterEvent = plannerEvent($pdo, $shop, 'reg-noprinter-' . $suffix, $unmappedCat);

@@ -397,8 +397,8 @@ try {
     /* ============ E. PrintPlanner（真实测试库） ============ */
     $pdo->prepare(
         "INSERT INTO tbl_printers
-           (shop_code,name,type,connection,address,enabled,is_default,status,created_at)
-         VALUES (?,?, '小票机','网口','127.0.0.1:19881',1,1,'在线',NOW())"
+           (shop_code,name,type,connection,address,paper_spec,enabled,is_default,status,created_at)
+         VALUES (?,?, '小票机','网口','127.0.0.1:19881','58mm 热敏',1,1,'在线',NOW())"
     )->execute([$shop, 'V2前台小票机']);
 
     $insertTpl = static function (PDO $pdo, string $shop, string $type, array $layout): void {
@@ -462,6 +462,14 @@ try {
         $task !== null && (string)$task['payload_format'] === 'escpos_raw'
         && str_contains($settleText, 'V2真实结账') && str_contains($settleText, '应付金额 42.00'),
         json_encode(['task' => $task !== null, 'text' => $settleText], JSON_UNESCAPED_UNICODE));
+    $settleMaxCols = 0;
+    $settleLines = $settleText !== '' ? explode("\n", $settleText) : [];
+    foreach ($settleLines as $line) {
+        $settleMaxCols = max($settleMaxCols, mb_strwidth(rtrim($line), 'UTF-8'));
+    }
+    check('P0 前台58mm任务按打印机 paper_spec 生成32列ESC/POS',
+        $task !== null && $settleMaxCols > 0 && $settleMaxCols <= 32,
+        'maxCols=' . $settleMaxCols);
 
     // E1b 事件 locale → ESC/POS 标签（服务端出纸语言）
     $localeEvent = $insertEvent($pdo, $shop, 'v2-locale-' . $suffix, [

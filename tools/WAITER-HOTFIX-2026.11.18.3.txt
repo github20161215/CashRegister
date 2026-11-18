@@ -1,0 +1,27 @@
+点餐宝开台登录失效热修 2026.11.18.3
+=====================================
+
+适用：已经安装 2026.11.18.1 或 2026.11.18.2，不想重新运行完整安装器。
+
+本热修只替换：
+  C:\Lishoufu\web\waiter
+  C:\Lishoufu\server\shared\license\route-catalog-v1.json
+
+不会删除或重建数据库，不会修改 C:\ProgramData\Lishoufu 下的业务数据。
+执行前脚本会把旧文件备份到：
+  C:\ProgramData\Lishoufu\backups\waiter-hotfix-<时间>
+
+使用方法：
+
+1. 解压本热修包。
+2. 右键“以管理员身份运行 PowerShell”。
+3. 进入解压目录并执行：
+
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\apply-waiter-hotfix-2026.11.18.3.ps1
+
+4. 看到 HOTFIX_OK 后，关闭并重新打开点餐宝应用或网页。
+5. 登录后点击空闲桌，输入人数确认开台，应直接进入点餐页。
+
+如果安装目录不是 C:\Lishoufu：
+
+   .\apply-waiter-hotfix-2026.11.18.3.ps1 -InstallRoot '实际安装目录'

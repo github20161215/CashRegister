@@ -1387,6 +1387,8 @@ namespace CashRegister
     {
         /// <summary>载荷结构版本（契约 §6.3 schemaVersion；须与任务列 payload_version 一致。旧本地调用方不填=0）</summary>
         public int SchemaVersion { get; set; }
+        /// <summary>目标打印机纸宽（58/80mm）；由服务端按 tbl_printers.paper_spec 下发，旧载荷按 80mm。</summary>
+        public int PaperWidth { get; set; }
         /// <summary>副标题（契约 §6.3 subtitle，可选）</summary>
         public string Subtitle { get; set; } = string.Empty;
         /// <summary>单据类型："settle" 结账单 / "prebill" 预结单 / "guest" 客单 / "recharge" 充值单 / "cancel"/"refund" 撤单退单</summary>
