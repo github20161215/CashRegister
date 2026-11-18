@@ -27,6 +27,10 @@ export const table = {
   open(data) {
     return post('r=tblgoods/table-open', data)
   },
+  // 预约详情（手机号已脱敏）→ {success, data:{depositNo,customerName,phoneMasked,...}}
+  reservationDetail(data) {
+    return post('r=tblgoods/waiter-reservation-detail', data)
+  },
   // 清台（待清台 → 空闲）
   clean(data) {
     return post('r=tblgoods/table-clean', data)

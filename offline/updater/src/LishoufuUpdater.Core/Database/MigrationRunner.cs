@@ -24,6 +24,17 @@ public interface IMySqlMigrationExecutor
         TimeSpan timeout,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Read-only schema probe used after migrations: returns whether the given
+    /// column exists in the current database.
+    /// </summary>
+    Task<bool> HasColumnAsync(
+        DatabaseConnection database,
+        string table,
+        string column,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default);
+
     Task ApplyAsync(
         DatabaseConnection database,
         string filePath,
@@ -275,6 +286,20 @@ public sealed class MigrationRunner : IMigrationRunner
             MigrationCatalogContract.ValidateDatabaseMatchesExpected(expectedCatalog, finalCatalog);
         }
 
+        // P1（2026-11-17）：升级包必须真正把首次登录强制改密列迁移出来。只读校验，
+        // 缺列时明确失败并阻止升级完成（而不是等到 boss-login 运行时报 500）。
+        if (!await _executor.HasColumnAsync(
+                database,
+                "tbl_cashiers",
+                "must_change_password",
+                timeout,
+                cancellationToken).ConfigureAwait(false))
+        {
+            throw new MigrationException(
+                "required schema missing: tbl_cashiers.must_change_password; " +
+                "apply migration 20261031_03_cashier_must_change_password.sql");
+        }
+
         journal.State = "applied";
         journal.PhaseSeq = top.PhaseSeq;
         journals.WriteMigrations(journal);
@@ -419,6 +444,31 @@ public sealed class MySqlMigrationExecutor : IMySqlMigrationExecutor
 
         return new ExistingMigration(fields[0], size, fields[2]);
     }
+
+    public async Task<bool> HasColumnAsync(
+        DatabaseConnection database,
+        string table,
+        string column,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+    {
+        MySqlDatabaseSnapshotService.ValidateDatabaseName(database.Database);
+        if (!IsSafeIdentifier(table) || !IsSafeIdentifier(column))
+        {
+            throw new MigrationException("invalid schema probe table or column name");
+        }
+
+        var query =
+            "SELECT COUNT(*) FROM information_schema.COLUMNS " +
+            $"WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{table}' " +
+            $"AND COLUMN_NAME = '{column}'";
+        var output = await ExecuteSqlAsync(database, query, timeout, cancellationToken).ConfigureAwait(false);
+        return int.TryParse(output.Trim(), out var count) && count > 0;
+    }
+
+    private static bool IsSafeIdentifier(string value)
+        => value.Length > 0 && value.Length <= 64
+           && value.All(c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '_');
 
     public async Task ApplyAsync(
         DatabaseConnection database,

@@ -96,12 +96,10 @@ Copy-Item $CashierPublish (Join-Path $Cashier "win10") -Recurse -Force
 Remove-AnyPath (Join-Path $Cashier "win10\server.json")
 Set-Content (Join-Path $Cashier "win10\server.json") '{"url":"http://127.0.0.1:8081/"}' -Encoding utf8
 
-Copy-Item (Join-Path $RepoRoot "deploy/MicrosoftEdgeWebView2RuntimeInstallerX64_109.exe") (Join-Path $Cashier "webview2") -Force
+Copy-Item (Join-Path $RepoRoot "deploy/MicrosoftEdgeWebView2RuntimeInstallerX64.exe") (Join-Path $Cashier "webview2") -Force
 Copy-Item (Join-Path $RepoRoot "offline/install-resources/db/schema.sql") (Join-Path $Server "migrations") -Force
-Copy-Item (Join-Path $RepoRoot "offline/install-resources/db/migrations/20261031_01_order_reversal.sql") (Join-Path $Server "migrations") -Force
-Copy-Item (Join-Path $RepoRoot "offline/install-resources/db/migrations/20261031_02_front_printer_binding.sql") (Join-Path $Server "migrations") -Force
-Copy-Item (Join-Path $RepoRoot "offline/install-resources/db/migrations/20261031_03_cashier_must_change_password.sql") (Join-Path $Server "migrations") -Force
-Copy-Item (Join-Path $RepoRoot "offline/install-resources/db/migrations/20261031_04_license_clock_sync.sql") (Join-Path $Server "migrations") -Force
+# 迁移清单与 migrations-manifest.json 必须一一对应；用通配避免新增迁移漏拷。
+Copy-Item (Join-Path $RepoRoot "offline/install-resources/db/migrations/*.sql") (Join-Path $Server "migrations") -Force
 Copy-Item (Join-Path $RepoRoot "offline/migrations-manifest.json") (Join-Path $Server "migrations/migrations.json") -Force
 
 # Nginx config template and listen-switch tooling are staged next to the nginx
@@ -157,10 +155,25 @@ $required = @(
     "server/shared/license/license-features-v1.json", "server/shared/license/route-catalog-v1.json",
     "server/shared/i18n/locales.json",
     "web/boss/index.html", "web/kds/index.html", "web/h5/index.html", "web/waiter/index.html",
-    "cashier/win10/CashRegister.exe", "cashier/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64_109.exe"
+    "cashier/win10/CashRegister.exe", "cashier/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
 )
 foreach ($rel in $required) {
     if (-not (Test-Path (Join-Path $Stage $rel))) { throw "Staging missing: $rel" }
+}
+
+# Debug symbols and import libraries are build-only artifacts. Remove them from
+# the distributable staging tree so MySQL's 500+ MB of .pdb/.lib files do not
+# inflate the installer and download.
+$stageRootResolved = (Resolve-Path -LiteralPath $Stage).Path
+$debugArtifacts = Get-ChildItem -LiteralPath $Stage -Recurse -File -Force |
+    Where-Object { $_.Extension -in '.pdb', '.lib' }
+foreach ($artifact in $debugArtifacts) {
+    if (-not $artifact.FullName.StartsWith(
+        $stageRootResolved + [IO.Path]::DirectorySeparatorChar,
+        [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to remove debug artifact outside staging: $($artifact.FullName)"
+    }
+    Remove-Item -LiteralPath $artifact.FullName -Force
 }
 
 $forbiddenNames = @(

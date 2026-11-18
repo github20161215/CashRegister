@@ -36,9 +36,16 @@ trait TblgoodsCommonTrait
 
 
 	/**
-	 * 当前设备绑定的店铺编号（数据隔离的依据）。
-	 * 有绑定记录 → 取绑定的店铺；没有绑定 → 回落默认店铺（存量老数据都在默认店铺下，保证兼容）。
+	 * 当前请求所属的店铺编号（数据隔离的依据）。
+	 *
+	 * 解析顺序（2026-11-16 统一多端作用域）：
+	 *   1. 机器码绑定 → 绑定门店（收银端/KDS 的设备口径最权威，换绑后不会被旧令牌拉回原店）；
+	 *   2. 登录令牌   → 令牌员工所属门店（老板端/点餐宝网页只带 Bearer，不带机器码）；
+	 *   3. 全库唯一门店 → 单店离线实例（无令牌、无绑定）；
+	 *   4. 多店且无法确定 → 回落默认店铺（存量云版老设备的兼容口径）。
+	 *
 	 * 换绑后：旧数据仍在原店铺，新写入的数据归新店铺。
+	 * 禁止在这里再写一份令牌/唯一门店回退逻辑；登录/名册见 publicLoginShopCode()。
 	 */
 	protected function currentShopCode($default = 'SH-1027')
 	{
@@ -47,47 +54,100 @@ trait TblgoodsCommonTrait
 			$row = \Yii::$app->db->createCommand(
 				'SELECT shop_code FROM tbl_device_binds WHERE machine_code = :m AND status = :s ORDER BY id DESC LIMIT 1',
 				[':m' => $mc, ':s' => '正常'])->queryOne();
-			if ($row) return $row['shop_code'];
+			if ($row && (string)$row['shop_code'] !== '') return (string)$row['shop_code'];
 		}
+
+		// 浏览器类端（老板端/点餐宝）没有机器码，只带登录令牌。
+		// 令牌在登录时已按机器码/唯一门店校验过，这里直接使用员工所属门店。
+		$cashier = $this->requestTokenCashier();
+		if ($cashier && (string)$cashier['shop_code'] !== '') {
+			return (string)$cashier['shop_code'];
+		}
+
+		$shopCodes = \Yii::$app->db->createCommand(
+			'SELECT shop_code FROM tbl_sys_shop_info
+			  WHERE shop_code <> \'\' ORDER BY id ASC LIMIT 2'
+		)->queryColumn();
+		if (count($shopCodes) === 1) return (string)$shopCodes[0];
+
 		return $default;
 	}
 
 
-	/** 按工号/手机号查「本店铺」员工（数据隔离：跨店工号在本机不可见、不可操作） */
-	private function findCashier($employeeNo)
+	/**
+	 * 公开登录接口（点餐宝登录页 / 收银端登录）的门店作用域。
+	 *
+	 * 解析顺序固定：
+	 *   1. 有合法登录令牌 → 令牌员工所属门店；
+	 *   2. 有合法机器码绑定 → currentShopCode('') 返回的绑定门店；
+	 *   3. 无令牌、无绑定 → 仅当 tbl_sys_shop_info 恰有一个非空门店时使用该门店；
+	 *   4. 多门店且无法确定 → 返回 ''，调用方必须拒绝，禁止跨店搜索工号。
+	 *
+	 * 员工名册与登录接口必须共用本方法，禁止各自维护一份回退逻辑。
+	 */
+	protected function publicLoginShopCode()
 	{
+		$cashier = $this->requestTokenCashier();
+		if ($cashier && (string)$cashier['shop_code'] !== '') {
+			return (string)$cashier['shop_code'];
+		}
+		// 机器码 → 唯一门店 → ''（无法确定时由调用方拒绝，禁止跨店查询工号）。
+		// currentShopCode() 已统一实现这三步，这里不再保留第二份回退逻辑。
+		return (string)$this->currentShopCode('');
+	}
+
+
+	/** 按工号/手机号查「本店铺」员工（数据隔离：跨店工号在本机不可见、不可操作） */
+	private function findCashier($employeeNo, ?string $shopCode = null)
+	{
+		// 未显式传入时保持原有调用方兼容；传入 '' 表示作用域不确定，
+		// 禁止执行无门店限制的员工查询。
+		$scope = $shopCode !== null ? $shopCode : (string)$this->currentShopCode();
+		if ($scope === '') {
+			return null;
+		}
 		return \app\models\TblCashiers::find()
 			->where([
 				'and',
 				['or', ['employee_no' => $employeeNo], ['phone' => $employeeNo]],
-				['shop_code' => $this->currentShopCode()],
+				['shop_code' => $scope],
 			])->one();
 	}
 
 
 	/**
 	 * 角色的数据范围（tbl_roles.data_scope）
-	 * 这是「老板 vs 店长」的唯一区别：老板 = all（全部门店），其余默认 shop（仅本店）。
-	 * 查表而非硬编码角色名，新增角色时无需改代码。
+	 * B5 M1-R1：角色按门店隔离——先找该员工所属门店的角色，找不到再回落全局模板（shop_code=''）。
+	 * 老板 = all（全部门店），其余默认 shop（仅本店）。
 	 * @return string 'all' | 'shop'
 	 */
-	private function roleScope($roleName)
+	private function roleScope($roleName, $shopCode = '')
 	{
 		$roleName = (string)$roleName;
+		$shopCode = (string)$shopCode;
 		if ($roleName === '') {
 			return 'shop';
 		}
-		$scope = \Yii::$app->db->createCommand(
-			'SELECT data_scope FROM tbl_roles WHERE `name` = :n LIMIT 1',
-			[':n' => $roleName])->queryScalar();
+		$db = \Yii::$app->db;
+		$scope = false;
+		if ($shopCode !== '') {
+			$scope = $db->createCommand(
+				'SELECT data_scope FROM tbl_roles WHERE `name` = :n AND shop_code = :s LIMIT 1',
+				[':n' => $roleName, ':s' => $shopCode])->queryScalar();
+		}
+		if ($scope === false || $scope === null) {
+			$scope = $db->createCommand(
+				"SELECT data_scope FROM tbl_roles WHERE `name` = :n AND shop_code = '' LIMIT 1",
+				[':n' => $roleName])->queryScalar();
+		}
 		return $scope === 'all' ? 'all' : 'shop';
 	}
 
 
 	/** 该角色是否跨门店（老板） */
-	private function isCrossShop($roleName)
+	private function isCrossShop($roleName, $shopCode = '')
 	{
-		return $this->roleScope($roleName) === 'all';
+		return $this->roleScope($roleName, $shopCode) === 'all';
 	}
 
 
@@ -97,7 +157,7 @@ trait TblgoodsCommonTrait
 	 */
 	private function scopeShopCodes($roleName, $ownShopCode)
 	{
-		if ($this->isCrossShop($roleName)) {
+		if ($this->isCrossShop($roleName, (string)$ownShopCode)) {
 			return ['all' => true, 'codes' => []];
 		}
 		return ['all' => false, 'codes' => array_values(array_filter([(string)$ownShopCode]))];
@@ -610,21 +670,26 @@ trait TblgoodsCommonTrait
 
 	/* ==================== 员工账号与角色权限（老板助手） ==================== */
 
-	/** 权限目录：组 => [键 => 标签]（与收银端 tbl_roles.permissions 共用键名，新增键对收银端透明） */
+	/**
+	 * 权限目录：组 => [键 => 标签]（与收银端 tbl_roles.permissions 共用键名，新增键对收银端透明）
+	 *
+	 * B5 M1-R1 P0-3：discount / gift / view_cost 当前没有独立服务端拦截入口
+	 * （折扣/赠菜随结账请求或活动买赠、成本随读接口字段下发），
+	 * 按 Codex 返工要求从「可编辑权限目录 + allowlist」移除，
+	 * 不再向老板端/收银端展示成“可关闭但实际不拦截”的权限。
+	 */
 	private function permCatalog()
 	{
 		return [
 			'营业数据' => [
 				'view_report'  => '查看营业额与报表',
 				'export_recon' => '导出对账报表',
-				'view_cost'    => '查看菜品销售与毛利',
 				'view_shift'   => '查看交班记录',
 			],
 			'订单与结账' => [
 				'open_order' => '开台与点单',
 				'checkout'   => '结账与收银',
 				'refund'     => '退单 / 退菜',
-				'discount'   => '折扣与改价',
 				'hold_order' => '挂账',
 			],
 			'会员与营销' => [
@@ -632,7 +697,6 @@ trait TblgoodsCommonTrait
 				'member_recharge' => '储值充值',
 				'member_balance'  => '余额调整与退还',
 				'coupon_verify'   => '优惠券核销',
-				'gift'            => '赠菜与赠送',
 			],
 			'商品与库存' => [
 				'soldout'      => '沽清与补货',
@@ -646,19 +710,251 @@ trait TblgoodsCommonTrait
 	}
 
 
-	/** 员工管理可见角色（收银端可见角色），按 sort_order */
-	private function staffRoles()
+	/**
+	 * 员工可分配角色（B5 M1-R1）：全局模板 pos_visible=1 + 本门店自定义角色。
+	 * 同名时门店角色覆盖全局模板；不会把其他门店的角色暴露给本店。
+	 */
+	private function staffRoles($shopCode = '')
 	{
+		$shopCode = (string)$shopCode;
+		if ($shopCode === '') {
+			$rows = \Yii::$app->db->createCommand(
+				"SELECT `name` FROM tbl_roles
+				  WHERE pos_visible = 1 AND shop_code = '' AND data_scope <> 'all'
+				  ORDER BY sort_order ASC, id ASC"
+			)->queryColumn();
+			return $rows ?: ['店长', '收银员', '服务员', '后厨'];
+		}
 		$rows = \Yii::$app->db->createCommand(
-			'SELECT `name` FROM tbl_roles WHERE pos_visible = 1 ORDER BY sort_order ASC, id ASC')->queryColumn();
-		return $rows ?: ['店长', '收银员', '服务员', '后厨'];
+			"SELECT `name`, shop_code FROM tbl_roles
+			  WHERE pos_visible = 1 AND data_scope <> 'all'
+			    AND (shop_code = :s OR shop_code = '')
+			  ORDER BY CASE WHEN shop_code = :s2 THEN 0 ELSE 1 END, sort_order ASC, id ASC",
+			[':s' => $shopCode, ':s2' => $shopCode])->queryAll();
+		$out = [];
+		$seen = [];
+		foreach ($rows as $r) {
+			$name = (string)$r['name'];
+			if (isset($seen[$name])) continue;
+			$seen[$name] = true;
+			$out[] = $name;
+		}
+		return $out ?: ['店长', '收银员', '服务员', '后厨'];
+	}
+
+
+	/**
+	 * 角色名是否指向「全局全门店角色」（data_scope=all 且 shop_code=''）。
+	 * 该类角色不进入任何普通员工角色下拉；只能由老板走 owner-only 分配接口。
+	 */
+	private function isAllScopeGlobalRole($roleName)
+	{
+		$roleName = (string)$roleName;
+		if ($roleName === '') return false;
+		return (int)\Yii::$app->db->createCommand(
+			"SELECT COUNT(*) FROM tbl_roles WHERE `name` = :n AND shop_code = '' AND data_scope = 'all'",
+			[':n' => $roleName])->queryScalar() > 0;
+	}
+
+
+	/**
+	 * M1-R4：角色“冲突检查 + 写入”使用的数据库级互斥锁。
+	 * MySQL GET_LOCK 是连接级命名锁，可跨请求串行化角色创建/更新/复制/全门店分配。
+	 * @return string 锁名（获取成功）或 ''（超时/失败）
+	 */
+	protected function roleNameLockName()
+	{
+		$dbName = (string)\Yii::$app->db->createCommand('SELECT DATABASE()')->queryScalar();
+		return 'lsf_role_name_' . substr(hash('sha256', $dbName), 0, 32);
+	}
+
+
+	protected function acquireRoleNameLock($timeoutSeconds = 5)
+	{
+		$name = $this->roleNameLockName();
+		$got = \Yii::$app->db->createCommand(
+			'SELECT GET_LOCK(:n, :t)',
+			[':n' => $name, ':t' => max(1, (int)$timeoutSeconds)]
+		)->queryScalar();
+		return (string)$got === '1' ? $name : '';
+	}
+
+
+	protected function releaseRoleNameLock($lockName)
+	{
+		$lockName = (string)$lockName;
+		if ($lockName === '') return;
+		try {
+			\Yii::$app->db->createCommand('SELECT RELEASE_LOCK(:n)', [':n' => $lockName])->queryScalar();
+		} catch (\Throwable $e) {
+			// 连接关闭时 MySQL 会自动释放；这里不因释放失败覆盖主流程结果
+			\Yii::warning('RELEASE_LOCK failed: ' . $e->getMessage(), 'role-lock');
+		}
+	}
+
+
+	/**
+	 * M1-R3：角色名称在全门店/门店两个命名空间里的冲突检查。
+	 *
+	 * 运行期按名称解析「门店角色优先、全局模板回落」，因此：
+	 *   - 全门店角色（data_scope=all, shop_code=''）不能与任何门店角色同名；
+	 *   - 门店角色（shop_code<>''）不能与全局全门店角色同名；
+	 *   - 两个不同门店之间同名门店角色仍允许（保留门店级覆盖语义）；
+	 *   - 全局普通角色与门店角色同名仍允许（门店角色优先，无提权歧义）。
+	 *
+	 * @return bool true=存在冲突
+	 */
+	private function roleNameScopeConflict($name, $shopCode, $dataScope, $excludeId = 0)
+	{
+		$name = (string)$name;
+		$shopCode = (string)$shopCode;
+		$dataScope = (string)$dataScope;
+		$excludeId = (int)$excludeId;
+		if ($name === '') return false;
+
+		$db = \Yii::$app->db;
+		if ($dataScope === 'all') {
+			$sql = "SELECT COUNT(*) FROM tbl_roles WHERE `name` = :n AND shop_code <> ''";
+			$params = [':n' => $name];
+			if ($excludeId > 0) { $sql .= ' AND id <> :id'; $params[':id'] = $excludeId; }
+			return (int)$db->createCommand($sql, $params)->queryScalar() > 0;
+		}
+		if ($shopCode !== '') {
+			$sql = "SELECT COUNT(*) FROM tbl_roles WHERE `name` = :n AND shop_code = '' AND data_scope = 'all'";
+			$params = [':n' => $name];
+			if ($excludeId > 0) { $sql .= ' AND id <> :id'; $params[':id'] = $excludeId; }
+			return (int)$db->createCommand($sql, $params)->queryScalar() > 0;
+		}
+		return false;
+	}
+
+
+	/**
+	 * 角色管理列表可见角色。
+	 * - $allShops=true（老板）：全部角色（全局模板 + 各门店角色）；
+	 * - false（店长）：全局模板（只读）+ 本门店角色；排除 data_scope=all。
+	 * 同名时门店角色覆盖全局模板。
+	 */
+	private function manageableRoles($shopCode = '', $allShops = false)
+	{
+		$shopCode = (string)$shopCode;
+		$db = \Yii::$app->db;
+		if ($allShops) {
+			return $db->createCommand(
+				'SELECT `name` FROM tbl_roles ORDER BY shop_code ASC, sort_order ASC, id ASC'
+			)->queryColumn() ?: ['老板', '店长', '收银员', '服务员', '后厨'];
+		}
+		if ($shopCode === '') {
+			$rows = $db->createCommand(
+				"SELECT `name` FROM tbl_roles WHERE shop_code = '' AND data_scope <> 'all'
+				  ORDER BY sort_order ASC, id ASC"
+			)->queryColumn();
+			return $rows ?: ['店长', '收银员', '服务员', '后厨'];
+		}
+		$rows = $db->createCommand(
+			"SELECT `name`, shop_code FROM tbl_roles
+			  WHERE shop_code = :s OR (shop_code = '' AND data_scope <> 'all' AND pos_visible = 1)
+			  ORDER BY CASE WHEN shop_code = :s2 THEN 0 ELSE 1 END, sort_order ASC, id ASC",
+			[':s' => $shopCode, ':s2' => $shopCode])->queryAll();
+		$out = [];
+		$seen = [];
+		foreach ($rows as $r) {
+			$name = (string)$r['name'];
+			if (isset($seen[$name])) continue;
+			$seen[$name] = true;
+			$out[] = $name;
+		}
+		return $out ?: ['店长', '收银员', '服务员', '后厨'];
+	}
+
+
+	/**
+	 * 可编辑角色（权限编辑器/角色保存 allowlist）。
+	 * - 老板：全部非全门店角色（可改全局模板与各门店角色）；
+	 * - 店长：仅本门店自定义角色（全局模板只读，不可改）。
+	 */
+	private function editableRoles($shopCode = '', $allShops = false)
+	{
+		$shopCode = (string)$shopCode;
+		$db = \Yii::$app->db;
+		if ($allShops) {
+			return $db->createCommand(
+				"SELECT `name` FROM tbl_roles WHERE data_scope <> 'all' ORDER BY shop_code ASC, sort_order ASC, id ASC"
+			)->queryColumn();
+		}
+		if ($shopCode === '') return [];
+		return $db->createCommand(
+			"SELECT `name` FROM tbl_roles WHERE shop_code = :s AND data_scope <> 'all'
+			  ORDER BY sort_order ASC, id ASC",
+			[':s' => $shopCode])->queryColumn();
+	}
+
+
+	/** 权限 key 的展示名（权限目录内查找；未知 key 原样返回） */
+	private function permissionLabel($key)
+	{
+		foreach ($this->permCatalog() as $items) {
+			if (isset($items[$key])) return $items[$key];
+		}
+		return (string)$key;
+	}
+
+
+	/**
+	 * 权限 allowlist：所有合法的权限 key。
+	 * @return string[]
+	 */
+	private function permissionAllowlist()
+	{
+		$keys = [];
+		foreach ($this->permCatalog() as $items) {
+			foreach (array_keys($items) as $k) $keys[] = $k;
+		}
+		return $keys;
+	}
+
+
+	/**
+	 * 把前端提交的权限对象规范化成完整矩阵：未知 key 丢弃、值统一 0/1、
+	 * 目录里未提交的 key 补 0（关）。
+	 * @param array $input
+	 * @param string[] $unknown 输出：被丢弃的未知 key
+	 * @return array
+	 */
+	private function normalizePermissions(array $input, array &$unknown = [])
+	{
+		$allowed = array_fill_keys($this->permissionAllowlist(), true);
+		$unknown = [];
+		foreach (array_keys($input) as $k) {
+			if (!isset($allowed[$k])) $unknown[] = (string)$k;
+		}
+		$clean = [];
+		foreach ($this->permCatalog() as $items) {
+			foreach (array_keys($items) as $k) {
+				$clean[$k] = empty($input[$k]) ? 0 : 1;
+			}
+		}
+		return $clean;
 	}
 
 
 	/** 员工管理操作权：老板（全部门店）或本店店长 */
 	private function canManageStaff($boss)
 	{
-		return $this->roleScope($boss->role) === 'all' || (string)$boss->role === '店长';
+		$shop = (string)($boss->shop_code ?? '');
+		return $this->roleScope($boss->role, $shop) === 'all' || (string)$boss->role === '店长';
+	}
+
+
+	/**
+	 * 商品/分类/规格/套餐管理写操作：老板、店长、管理员。
+	 * 收银员/服务员等普通角色即使拿到令牌也不能改商品配置（B5-01 验收要求）。
+	 */
+	private function canManageGoods($boss)
+	{
+		$shop = (string)($boss->shop_code ?? '');
+		if ($this->roleScope($boss->role, $shop) === 'all') return true;
+		return in_array((string)$boss->role, ['店长', '管理员'], true);
 	}
 
 
@@ -959,6 +1255,8 @@ trait TblgoodsCommonTrait
 				$db->createCommand()->update('tbl_tables', [
 					'Status' => '空闲', 'OrderedCount' => 0, 'ServedCount' => 0,
 					'Amount' => 0, 'Duration' => 0, 'OrderId' => 0, 'MergeTo' => 0,
+					'CustomerName' => '', 'ReservedTime' => '', 'RemainingTime' => '',
+					'Deposit' => 0, 'ReservationId' => 0,
 				], ['Id' => (int)$r['tid']])->execute();
 				$this->writeOpLog(0, '废弃桌台自动释放',
 					(string)$r['Area'] . '-' . (string)$r['TableNo'],
@@ -1010,16 +1308,241 @@ trait TblgoodsCommonTrait
 		return $out;
 	}
 
-	/** 桌台列表数据（区域 + 状态 + 汇总 + 本店员工） */
-	private function tableListCore($shopCode)
+	/** 上海时区当前时间（M2 预约口径统一） */
+	private function shanghaiNow()
+	{
+		return \app\services\reservation\ReservationExpiryService::nowShanghai();
+	}
+
+
+	/** 解析门店本地日期 + 时间，非法返回 null */
+	private function parseShanghaiDateTime($date, $time)
+	{
+		$date = trim((string)$date);
+		$time = trim((string)$time);
+		if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^\d{1,2}:\d{2}(:\d{2})?$/', $time)) {
+			return null;
+		}
+		if (strlen($time) === 4) $time = '0' . $time; // 9:30 → 09:30
+		$tz = new \DateTimeZone(\app\services\reservation\ReservationExpiryService::TIMEZONE);
+		$dt = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $date . ' ' . (strlen($time) === 5 ? $time . ':00' : $time), $tz);
+		if (!$dt) return null;
+		$errors = \DateTimeImmutable::getLastErrors();
+		if ($errors && ((int)$errors['warning_count'] > 0 || (int)$errors['error_count'] > 0)) return null;
+		return $dt;
+	}
+
+
+	/** 预约状态码（API 唯一口径，兼容历史中文值） */
+	protected function reservationStatusCode($status)
+	{
+		$map = [
+			'待核销' => 'pending',
+			'待处理' => 'pending',
+			'已核销' => 'verified',
+			'已到店' => 'verified',
+			'已退'   => 'canceled',
+			'已取消' => 'canceled',
+			'已过期' => 'expired',
+		];
+		return $map[(string)$status] ?? 'pending';
+	}
+
+
+	/**
+	 * 预约兜底（查询时执行）：过期释放 + 今日预约占桌。
+	 * 只在确实发生状态变化时写操作日志，重复调用不会重复写。
+	 */
+	protected function reservationSweep($shopCode)
+	{
+		try {
+			$svc = new \app\services\reservation\ReservationExpiryService(
+				\Yii::$app->db->getMasterPdo()
+			);
+			$r = $svc->syncTableOccupancy((string)$shopCode);
+			foreach ((array)($r['expiredItems'] ?? []) as $it) {
+				$this->writeOpLog(0, '预约自动过期', (string)($it['depositNo'] ?? ''),
+					'「' . (string)($it['customerName'] ?? '') . '」' . (string)($it['area'] ?? '') . '-' .
+					(string)($it['tableNo'] ?? '') . ' 超过预约结束时间未到店，已释放桌台',
+					'重要', '系统');
+			}
+			return $r;
+		} catch (\Throwable $e) {
+			\Yii::warning('预约过期兜底失败: ' . $e->getMessage(), 'reservation');
+			return ['reserved' => 0, 'released' => 0, 'expired' => 0, 'items' => [], 'expiredItems' => []];
+		}
+	}
+
+
+	/** 区域列表：持久化区域 + 历史表里存在但未登记的区域（虚拟行） */
+	protected function tableAreaListCore($shopCode)
 	{
 		$db = \Yii::$app->db;
+		$rows = $db->createCommand(
+			'SELECT id, name, sort FROM tbl_table_areas WHERE shop_code = :c ORDER BY sort ASC, id ASC',
+			[':c' => $shopCode])->queryAll();
+		$counts = [];
+		foreach ($db->createCommand(
+			'SELECT Area, COUNT(*) c FROM tbl_tables WHERE shop_code = :c GROUP BY Area',
+			[':c' => $shopCode])->queryAll() as $r) {
+			$counts[(string)$r['Area']] = (int)$r['c'];
+		}
+		$list = [];
+		$seen = [];
+		foreach ($rows as $r) {
+			$name = (string)$r['name'];
+			$seen[$name] = true;
+			$list[] = [
+				'id' => (int)$r['id'], 'name' => $name, 'sort' => (int)$r['sort'],
+				'tableCount' => $counts[$name] ?? 0, 'persisted' => true,
+			];
+		}
+		foreach ($counts as $name => $count) {
+			if ($name === '' || isset($seen[$name])) continue;
+			$list[] = ['id' => 0, 'name' => $name, 'sort' => 0, 'tableCount' => $count, 'persisted' => false];
+		}
+		usort($list, static function ($a, $b) {
+			if ($a['sort'] !== $b['sort']) return $a['sort'] <=> $b['sort'];
+			return strcmp($a['name'], $b['name']);
+		});
+		return ['list' => $list, 'areas' => array_values(array_map(static fn($a) => $a['name'], $list))];
+	}
+
+
+	/** 保存桌台时确保区域已登记（同事务内调用） */
+	private function tableAreaEnsure($db, $shopCode, $name)
+	{
+		$name = trim((string)$name);
+		if ($name === '') return;
+		$exists = $db->createCommand(
+			'SELECT id FROM tbl_table_areas WHERE shop_code = :c AND name = :n LIMIT 1',
+			[':c' => $shopCode, ':n' => $name])->queryScalar();
+		if ($exists) return;
+		$sort = (int)$db->createCommand(
+			'SELECT COALESCE(MAX(sort), 0) + 1 FROM tbl_table_areas WHERE shop_code = :c',
+			[':c' => $shopCode])->queryScalar();
+		$db->createCommand()->insert('tbl_table_areas', [
+			'shop_code' => $shopCode, 'name' => $name, 'sort' => $sort,
+		])->execute();
+	}
+
+
+	/** 新增 / 重命名 / 排序区域 */
+	protected function tableAreaSaveCore($ctx, $data)
+	{
+		$db = \Yii::$app->db;
+		$shopCode = (string)$ctx['shopCode'];
+		$action = trim((string)($data['action'] ?? 'create'));
+		$name = trim((string)($data['name'] ?? ''));
+
+		if ($action === 'sort') {
+			$ids = array_values(array_filter(array_map('intval', (array)($data['ids'] ?? []))));
+			if (!$ids) return ['ok' => false, 'message' => '请选择要排序的区域'];
+			$tx = $db->beginTransaction();
+			try {
+				$valid = $db->createCommand(
+					'SELECT id FROM tbl_table_areas WHERE shop_code = :c AND id IN (' . implode(',', $ids) . ')',
+					[':c' => $shopCode])->queryColumn();
+				$valid = array_map('intval', $valid);
+				if (count($valid) !== count(array_unique($ids))) {
+					$tx->rollBack();
+					return ['ok' => false, 'message' => '区域不存在或不属于本店'];
+				}
+				foreach ($ids as $i => $id) {
+					$db->createCommand()->update('tbl_table_areas', ['sort' => $i + 1],
+						['id' => $id, 'shop_code' => $shopCode])->execute();
+				}
+				$tx->commit();
+			} catch (\Throwable $e) {
+				if ($tx->isActive) $tx->rollBack();
+				return ['ok' => false, 'message' => '区域排序失败'];
+			}
+			$this->writeOpLog($ctx['opNo'], '区域排序', '桌台区域',
+				'顺序：' . implode('、', array_map(static fn($id) => '#' . $id, $ids)), '', $ctx['device'], $ctx['opName']);
+			return ['ok' => true, 'message' => '区域顺序已保存'];
+		}
+
+		if ($name === '') return ['ok' => false, 'message' => '区域名称不能为空'];
+		if (mb_strlen($name) > 100) return ['ok' => false, 'message' => '区域名称不能超过 100 个字符'];
+
+		if ($action === 'create') {
+			$exists = $db->createCommand(
+				'SELECT id FROM tbl_table_areas WHERE shop_code = :c AND name = :n LIMIT 1',
+				[':c' => $shopCode, ':n' => $name])->queryScalar();
+			if ($exists) return ['ok' => false, 'message' => '该区域已存在'];
+			$sort = (int)$db->createCommand(
+				'SELECT COALESCE(MAX(sort), 0) + 1 FROM tbl_table_areas WHERE shop_code = :c',
+				[':c' => $shopCode])->queryScalar();
+			try {
+				$db->createCommand()->insert('tbl_table_areas', [
+					'shop_code' => $shopCode, 'name' => $name, 'sort' => $sort,
+				])->execute();
+			} catch (\yii\db\IntegrityException $e) {
+				return ['ok' => false, 'message' => '该区域已存在'];
+			}
+			$id = (int)$db->getLastInsertID();
+			$this->writeOpLog($ctx['opNo'], '新增桌台区域', $name, '区域已持久化', '', $ctx['device'], $ctx['opName']);
+			return ['ok' => true, 'message' => '区域已新增', 'data' => ['id' => $id, 'name' => $name, 'sort' => $sort]];
+		}
+
+		if ($action === 'rename') {
+			$id = (int)($data['id'] ?? 0);
+			if ($id <= 0) return ['ok' => false, 'message' => '请选择要重命名的区域'];
+			$tx = $db->beginTransaction();
+			try {
+				$row = $db->createCommand(
+					'SELECT id, name FROM tbl_table_areas WHERE id = :i AND shop_code = :c FOR UPDATE',
+					[':i' => $id, ':c' => $shopCode])->queryOne();
+				if (!$row) {
+					$tx->rollBack();
+					return ['ok' => false, 'message' => '区域不存在'];
+				}
+				$old = (string)$row['name'];
+				if ($old === $name) {
+					$tx->commit();
+					return ['ok' => true, 'message' => '区域名称未变化'];
+				}
+				$dup = $db->createCommand(
+					'SELECT id FROM tbl_table_areas WHERE shop_code = :c AND name = :n AND id <> :i LIMIT 1',
+					[':c' => $shopCode, ':n' => $name, ':i' => $id])->queryScalar();
+				if ($dup) {
+					$tx->rollBack();
+					return ['ok' => false, 'message' => '该区域名称已存在'];
+				}
+				$db->createCommand()->update('tbl_table_areas', ['name' => $name],
+					['id' => $id, 'shop_code' => $shopCode])->execute();
+				// 同一事务同步历史字符串列，保证三端读取同一份 tbl_tables 数据。
+				$db->createCommand()->update('tbl_tables', ['Area' => $name],
+					['shop_code' => $shopCode, 'Area' => $old])->execute();
+				// 待核销预约展示的区域也同步，历史已核销/已退记录保持原样。
+				$db->createCommand()->update('tbl_reservations', ['area' => $name],
+					['shop_code' => $shopCode, 'area' => $old, 'status' => '待核销'])->execute();
+				$tx->commit();
+			} catch (\Throwable $e) {
+				if ($tx->isActive) $tx->rollBack();
+				return ['ok' => false, 'message' => '区域重命名失败'];
+			}
+			$this->writeOpLog($ctx['opNo'], '重命名桌台区域', $name,
+				"「{$old}」→「{$name}」，该区域桌台已同步", '重要', $ctx['device'], $ctx['opName']);
+			return ['ok' => true, 'message' => '区域已重命名', 'data' => ['id' => $id, 'name' => $name]];
+		}
+
+		return ['ok' => false, 'message' => '不支持的区域操作'];
+	}
+
+
+	/** 桌台列表数据（区域 + 状态 + 汇总 + 本店员工） */
+	protected function tableListCore($shopCode)
+	{
+		$db = \Yii::$app->db;
+		// 预约兜底：过期释放 + 今日进入窗口的预约占桌（幂等）
+		$this->reservationSweep($shopCode);
 		// 废弃桌台清理（T-01）：每次拉全量桌台图时先扫一遍，零菜品超时的自动释放
 		$zombie = $this->zombieSweep($db, $shopCode);
 		$rows = $db->createCommand(
 			'SELECT Id, TableNo, Area, People, Status, Waiter, OrderedCount, ServedCount, Amount,
 			        Duration, OrderId, MergeTo, CustomerName, ReservedTime, RemainingTime, Deposit,
-			        TableType, Bookable, Enabled
+			        TableType, Bookable, Enabled, ReservationId
 			   FROM tbl_tables WHERE shop_code = :c ORDER BY Id ASC',
 			[':c' => $shopCode])->queryAll();
 
@@ -1045,6 +1568,8 @@ trait TblgoodsCommonTrait
 					$db->createCommand()->update('tbl_tables', [
 						'Status' => '空闲', 'OrderedCount' => 0, 'ServedCount' => 0,
 						'Amount' => 0, 'Duration' => 0, 'OrderId' => 0, 'MergeTo' => 0,
+						'CustomerName' => '', 'ReservedTime' => '', 'RemainingTime' => '',
+						'Deposit' => 0, 'ReservationId' => 0,
 					], ['Id' => (int)$r['Id']])->execute();
 					$rows[$i]['Status'] = '空闲';
 					$rows[$i]['OrderedCount'] = 0;
@@ -1053,6 +1578,10 @@ trait TblgoodsCommonTrait
 					$rows[$i]['Duration'] = 0;
 					$rows[$i]['OrderId'] = 0;
 					$rows[$i]['MergeTo'] = 0;
+					$rows[$i]['ReservationId'] = 0;
+					$rows[$i]['CustomerName'] = '';
+					$rows[$i]['ReservedTime'] = '';
+					$rows[$i]['Deposit'] = 0;
 				}
 			}
 		}
@@ -1093,6 +1622,26 @@ trait TblgoodsCommonTrait
 			}
 		}
 
+		// 当前预约详情（姓名/电话/人数/起止时间），用于三选一开台弹层
+		$resvMap = [];
+		$resvIds = [];
+		foreach ($rows as $r) {
+			$rid = (int)($r['ReservationId'] ?? 0);
+			if ($rid > 0) $resvIds[$rid] = true;
+		}
+		if ($resvIds) {
+			$ids = array_keys($resvIds);
+			$ph = [];
+			$b = [':c' => $shopCode];
+			foreach ($ids as $i => $rid) { $ph[] = ':r' . $i; $b[':r' . $i] = $rid; }
+			foreach ($db->createCommand(
+				'SELECT id, customer_name, phone, guest_count, start_at, end_at, status, deposit_amount, deposit_no
+				   FROM tbl_reservations WHERE shop_code = :c AND id IN (' . implode(',', $ph) . ')',
+				$b)->queryAll() as $rv) {
+				$resvMap[(int)$rv['id']] = $rv;
+			}
+		}
+
 		$list = [];
 		foreach ($rows as $r) {
 			$state = (int)$r['Enabled'] === 0 ? 'disabled' : $this->tableState($r['Status']);
@@ -1126,6 +1675,23 @@ trait TblgoodsCommonTrait
 				'tableType'     => trim((string)$r['TableType']) ?: '方桌',
 				'bookable'      => (int)$r['Bookable'] === 1,
 				'enabled'       => (int)$r['Enabled'] === 1,
+				'reservationId' => (int)($r['ReservationId'] ?? 0),
+				'reservation'   => (function () use ($r, $resvMap) {
+					$rid = (int)($r['ReservationId'] ?? 0);
+					$rv = $rid > 0 ? ($resvMap[$rid] ?? null) : null;
+					if (!$rv) return null;
+					return [
+						'id'           => (int)$rv['id'],
+						'depositNo'    => (string)$rv['deposit_no'],
+						'customerName' => (string)$rv['customer_name'],
+						'phone'        => (string)$rv['phone'],
+						'guestCount'   => (int)$rv['guest_count'],
+						'startAt'      => (string)($rv['start_at'] ?? ''),
+						'endAt'        => (string)($rv['end_at'] ?? ''),
+						'status'       => (string)$rv['status'],
+						'depositAmount'=> round((float)$rv['deposit_amount'], 2),
+					];
+				})(),
 			];
 			// 挂单信息（挂单标记在订单上，桌台行补充展示 + 到时提醒）
 			$hold = (int)$r['OrderId'] > 0 ? ($holdMap[(int)$r['OrderId']] ?? null) : null;
@@ -1140,34 +1706,56 @@ trait TblgoodsCommonTrait
 	}
 
 
-	/** 新增 / 编辑桌台 */
-	private function tableSaveCore($ctx, $data)
+	/** 新增 / 编辑桌台（事务 + 数据库唯一键兜底） */
+	protected function tableSaveCore($ctx, $data)
 	{
 		$id        = (int)($data['id'] ?? 0);
 		$tableNo   = trim((string)($data['tableNo'] ?? ''));
 		$area      = trim((string)($data['area'] ?? ''));
-		$people    = max(1, min(99, (int)($data['people'] ?? 4)));
 		$tableType = trim((string)($data['tableType'] ?? '方桌'));
 		if (!in_array($tableType, ['方桌', '圆桌', '卡座', '包间'], true)) $tableType = '方桌';
-		$bookable  = !empty($data['bookable']) ? 1 : 0;
-		$enabled   = isset($data['enabled']) ? (!empty($data['enabled']) ? 1 : 0) : 1;
-		$waiterNo  = trim((string)($data['waiterNo'] ?? ''));
 		if ($tableNo === '' || $area === '') {
 			return ['ok' => false, 'message' => '桌台编号和区域不能为空'];
 		}
+		if (mb_strlen($tableNo) > 100) return ['ok' => false, 'message' => '桌号不能超过 100 个字符'];
+		if (mb_strlen($area) > 100) return ['ok' => false, 'message' => '区域名称不能超过 100 个字符'];
 
 		$db = \Yii::$app->db;
-		$shopCode = $ctx['shopCode'];
-		$dup = $db->createCommand(
-			'SELECT Id FROM tbl_tables WHERE shop_code = :c AND Area = :a AND TableNo = :n AND Id <> :id LIMIT 1',
-			[':c' => $shopCode, ':a' => $area, ':n' => $tableNo, ':id' => $id])->queryScalar();
-		if ($dup) {
-			return ['ok' => false, 'message' => "该区域已存在桌台「{$tableNo}」"];
+		$shopCode = (string)$ctx['shopCode'];
+
+		// 人数：0 / 100 / 非整数一律拒绝，不再静默 clamp。
+		$people = null;
+		if (array_key_exists('people', $data)) {
+			$raw = $data['people'];
+			if (is_int($raw)) {
+				$people = $raw;
+			} elseif (is_float($raw) && floor($raw) === $raw) {
+				$people = (int)$raw;
+			} elseif (is_string($raw) && preg_match('/^\d+$/', trim($raw))) {
+				$people = (int)trim($raw);
+			} else {
+				return ['ok' => false, 'message' => '容纳人数必须为 1-99 的整数'];
+			}
+			if ($people < 1 || $people > 99) {
+				return ['ok' => false, 'message' => '容纳人数必须为 1-99 的整数'];
+			}
+		}
+		if ($people === null) {
+			if ($id <= 0) {
+				$people = 4;
+			} else {
+				$people = (int)$db->createCommand(
+					'SELECT People FROM tbl_tables WHERE Id = :id AND shop_code = :c',
+					[':id' => $id, ':c' => $shopCode])->queryScalar();
+				if ($people < 1 || $people > 99) $people = 4;
+			}
 		}
 
-		// 开台服务员：按工号在本店员工里解析姓名
+		// 服务员：显式传 waiterNo 时解析姓名；空字符串表示清空。
+		$waiterProvided = array_key_exists('waiterNo', $data);
+		$waiterNo = $waiterProvided ? trim((string)$data['waiterNo']) : '';
 		$waiter = '';
-		if ($waiterNo !== '') {
+		if ($waiterProvided && $waiterNo !== '') {
 			$waiter = (string)$db->createCommand(
 				'SELECT name FROM tbl_cashiers WHERE shop_code = :c AND employee_no = :n AND status = :s LIMIT 1',
 				[':c' => $shopCode, ':n' => $waiterNo, ':s' => '正常'])->queryScalar();
@@ -1176,131 +1764,637 @@ trait TblgoodsCommonTrait
 			}
 		}
 
-		if ($id > 0) {
-			$row = $db->createCommand('SELECT Id, Status, TableNo, Area FROM tbl_tables WHERE Id = :id AND shop_code = :c',
+		$tx = $db->beginTransaction();
+		try {
+			$row = null;
+			if ($id > 0) {
+				$row = $db->createCommand(
+					'SELECT Id, Status, TableNo, Area, People, TableType, Bookable, Enabled, Waiter
+					   FROM tbl_tables WHERE Id = :id AND shop_code = :c FOR UPDATE',
+					[':id' => $id, ':c' => $shopCode])->queryOne();
+				if (!$row) {
+					$tx->rollBack();
+					return ['ok' => false, 'message' => '桌台不存在'];
+				}
+			}
+
+			$bookable = array_key_exists('bookable', $data)
+				? (!empty($data['bookable']) ? 1 : 0)
+				: ($row ? (int)$row['Bookable'] : 1);
+			$enabled = array_key_exists('enabled', $data)
+				? (!empty($data['enabled']) ? 1 : 0)
+				: ($row ? (int)$row['Enabled'] : 1);
+
+			if ($row) {
+				$state = $this->tableState($row['Status']);
+				$busy  = $state !== 'idle' && $state !== 'disabled';
+				if ($busy && ($tableNo !== (string)$row['TableNo'] || $area !== (string)$row['Area'])) {
+					$tx->rollBack();
+					return ['ok' => false, 'message' => '桌台使用中不能修改桌号/区域，请先结账清台'];
+				}
+				if ($busy && $enabled === 0) {
+					$tx->rollBack();
+					return ['ok' => false, 'message' => '桌台使用中不能停用，请先结账清台'];
+				}
+				$this->tableAreaEnsure($db, $shopCode, $area);
+				$attrs = [
+					'People' => $people, 'TableType' => $tableType,
+					'Bookable' => $bookable, 'Enabled' => $enabled,
+				];
+				if (!$busy) {
+					$attrs['TableNo'] = $tableNo;
+					$attrs['Area'] = $area;
+					if ($enabled === 0) {
+						$attrs['Status'] = '已停用';
+					} elseif ((string)$row['Status'] === '已停用') {
+						$attrs['Status'] = '空闲';
+					}
+				}
+				if ($waiterProvided) {
+					$attrs['Waiter'] = $waiter;
+				}
+				$db->createCommand()->update('tbl_tables', $attrs,
+					['Id' => $id, 'shop_code' => $shopCode])->execute();
+				if (!$busy && ($tableNo !== (string)$row['TableNo'] || $area !== (string)$row['Area'])) {
+					$db->createCommand()->update('tbl_reservations',
+						['table_no' => $tableNo, 'area' => $area],
+						['shop_code' => $shopCode, 'table_id' => $id, 'status' => '待核销'])->execute();
+				}
+			} else {
+				$this->tableAreaEnsure($db, $shopCode, $area);
+				$db->createCommand()->insert('tbl_tables', [
+					'shop_code' => $shopCode, 'TableNo' => $tableNo, 'Area' => $area,
+					'People' => $people, 'TableType' => $tableType,
+					'Bookable' => $bookable, 'Enabled' => $enabled,
+					'Status' => $enabled === 1 ? '空闲' : '已停用',
+					'Waiter' => $waiter,
+				])->execute();
+				$id = (int)$db->getLastInsertID();
+			}
+			$tx->commit();
+		} catch (\yii\db\IntegrityException $e) {
+			if ($tx->isActive) $tx->rollBack();
+			return ['ok' => false, 'message' => "该区域已存在桌台「{$tableNo}」"];
+		} catch (\Throwable $e) {
+			if ($tx->isActive) $tx->rollBack();
+			return ['ok' => false, 'message' => '桌台保存失败：' . $e->getMessage()];
+		}
+
+		$this->writeOpLog($ctx['opNo'], $id > 0 ? '编辑桌台' : '添加桌台',
+			"{$area}-{$tableNo}", "{$people} 人桌 · {$tableType}" . (empty($enabled) ? ' · 已停用' : ''),
+			'', $ctx['device'], $ctx['opName']);
+		return [
+			'ok' => true,
+			'message' => $row ? '桌台已更新' : '桌台已添加',
+			'data' => ['id' => $id, 'tableNo' => $tableNo, 'area' => $area, 'people' => $people],
+		];
+	}
+
+
+	/** 预约出参（开台三选一弹层使用） */
+	private function tableReservationPayload($rv, $tableRow = null)
+	{
+		if (!$rv) return null;
+		return [
+			'id'           => (int)$rv['id'],
+			'depositNo'    => (string)$rv['deposit_no'],
+			'customerName' => (string)$rv['customer_name'],
+			'phone'        => (string)$rv['phone'],
+			'guestCount'   => (int)$rv['guest_count'],
+			'startAt'      => (string)($rv['start_at'] ?? ''),
+			'endAt'        => (string)($rv['end_at'] ?? ''),
+			'bookDate'     => (string)($rv['book_date'] ?? ''),
+			'bookTime'     => (string)($rv['book_time'] ?? ''),
+			'depositAmount'=> round((float)$rv['deposit_amount'], 2),
+			'status'       => (string)$rv['status'],
+			'statusCode'   => $this->reservationStatusCode($rv['status']),
+			'tableId'      => (int)($rv['table_id'] ?? 0),
+			'tableNo'      => (string)($rv['table_no'] ?? ''),
+			'area'         => (string)($rv['area'] ?? ''),
+			'remark'       => (string)($rv['remark'] ?? ''),
+			'orderId'      => (int)($rv['order_id'] ?? 0),
+		];
+	}
+
+
+	/** 查找桌台当前待核销预约（优先 ReservationId，其次同日待核销兜底） */
+	private function findActiveTableReservation($db, $shopCode, $tableId, $now = null)
+	{
+		$now = $now !== null && $now !== '' ? $now : $this->shanghaiNow();
+		$row = $db->createCommand(
+			"SELECT * FROM tbl_reservations
+			  WHERE shop_code = :c AND table_id = :t AND status = '待核销'
+			    AND (start_at IS NULL OR start_at <= DATE_ADD(:now, INTERVAL 2 HOUR))
+			    AND (end_at IS NULL OR end_at > :now2)
+			  ORDER BY start_at ASC, id ASC LIMIT 1",
+			[':c' => $shopCode, ':t' => $tableId, ':now' => $now, ':now2' => $now])->queryOne();
+		return $row ?: null;
+	}
+
+
+	/** 释放桌台上的预约占用（仅当桌台仍由该预约占用且无订单） */
+	private function releaseTableReservationLocked($db, $shopCode, $reservationId)
+	{
+		return (int)$db->createCommand(
+			"UPDATE tbl_tables
+			    SET Status='空闲', ReservationId=0, CustomerName='', ReservedTime='',
+			        RemainingTime='', Deposit=0
+			  WHERE shop_code=:c AND ReservationId=:r AND Status='已预订' AND OrderId=0",
+			[':c' => $shopCode, ':r' => $reservationId])->execute();
+	}
+
+
+	/**
+	 * 取消预约（调用方必须已持有桌台/预约行锁并开启事务）。
+	 * 仅把待核销预约置为已退，并处理“转门店储值”；桌台释放由调用方执行。
+	 *
+	 * @return array{ok:bool,message:string,memberTip:string}
+	 */
+	private function cancelReservationLocked($db, $resv, $ctx, $reason, $remark, $depositDest = '', $releaseReason = '预约取消')
+	{
+		$shop = (string)$resv['shop_code'];
+		$amount = round((float)$resv['deposit_amount'], 2);
+		$dest = trim((string)$depositDest);
+		// 已收订金必须显式给出三种去向之一；空字符串不再视为默认退款/没收。
+		if ($amount > 0 && !in_array($dest, ['原路退回', '转门店储值', '违约金没收'], true)) {
+			return [
+				'ok' => false,
+				'message' => $dest === '' ? '已收定金的预约必须指定定金去向' : '定金去向不正确',
+				'memberTip' => '',
+			];
+		}
+
+		$memberTip = '';
+		if ($amount > 0 && $dest === '转门店储值') {
+			$digits = preg_replace('/\D/', '', (string)$resv['phone']);
+			$m = $db->createCommand(
+				'SELECT id, name, phone, balance FROM tbl_members WHERE shop_code = :c AND phone = :p LIMIT 1',
+				[':c' => $shop, ':p' => (string)$resv['phone']])->queryOne();
+			if (!$m && $digits !== (string)$resv['phone']) {
+				$m = $db->createCommand(
+					'SELECT id, name, phone, balance FROM tbl_members WHERE shop_code = :c AND phone = :p LIMIT 1',
+					[':c' => $shop, ':p' => $digits])->queryOne();
+			}
+			if (!$m && strlen($digits) >= 4) {
+				$m = $db->createCommand(
+					"SELECT id, name, phone, balance FROM tbl_members WHERE shop_code = :c AND phone LIKE :p ORDER BY id ASC LIMIT 1",
+					[':c' => $shop, ':p' => '%' . substr($digits, -4)])->queryOne();
+			}
+			if (!$m) {
+				return ['ok' => false, 'message' => '未找到手机号 ' . $resv['phone'] . ' 对应的会员，无法转门店储值', 'memberTip' => ''];
+			}
+			$db->createCommand(
+				'UPDATE tbl_members SET balance = balance + :a, updated_at = :t WHERE id = :i',
+				[':a' => $amount, ':t' => date('Y-m-d H:i:s'), ':i' => (int)$m['id']])->execute();
+			$db->createCommand()->insert('tbl_member_logs', [
+				'member_id' => (int)$m['id'],
+				'type' => '储值',
+				'title' => '预订定金转储值',
+				'amount' => $amount,
+				'pay_method' => '订金转储值',
+				'points_change' => 0,
+				'status' => '已完成',
+				'remark' => '预订 ' . $resv['deposit_no'] . '（' . $resv['table_no'] . '）取消，定金转入储值余额',
+				'created_at' => date('Y-m-d H:i:s'),
+			])->execute();
+			$memberTip = '已转入会员「' . $m['name'] . '（' . $m['phone'] . '）」储值余额';
+		}
+
+		$now = $this->shanghaiNow();
+		$n = (int)$db->createCommand(
+			"UPDATE tbl_reservations
+			    SET status='已退', deposit_dest=:d, cancel_reason=:r, cancel_remark=:m,
+			        canceled_at=:now, canceled_by=:by, release_reason=:rr, released_at=:now2
+			  WHERE id=:i AND shop_code=:c AND status='待核销'",
+			[
+				':d' => $amount > 0 ? $dest : '',
+				':r' => mb_substr((string)$reason, 0, 20),
+				':m' => mb_substr((string)$remark, 0, 200),
+				':now' => $now,
+				':by' => (string)$ctx['opName'],
+				':rr' => mb_substr((string)$releaseReason, 0, 100),
+				':now2' => $now,
+				':i' => (int)$resv['id'],
+				':c' => $shop,
+			])->execute();
+		if ($n !== 1) {
+			return ['ok' => false, 'message' => '预约状态已变化，请刷新后重试', 'memberTip' => ''];
+		}
+		return ['ok' => true, 'message' => '预约已取消', 'memberTip' => $memberTip];
+	}
+
+
+	/**
+	 * 散客占用预约桌前的订金去向校验。
+	 * 已收订金必须由请求显式指定「原路退回 / 转门店储值 / 违约金没收」之一；
+	 * 订金为 0 时保持原行为（不要求去向，也不保存空字符串以外的值）。
+	 *
+	 * @return array{ok:bool,dest:string,message:string}
+	 */
+	private function walkInDepositDest($resv, $data)
+	{
+		$amount = round((float)$resv['deposit_amount'], 2);
+		$dest = trim((string)($data['depositDest'] ?? ''));
+		if ($amount > 0 && !in_array($dest, ['原路退回', '转门店储值', '违约金没收'], true)) {
+			return [
+				'ok' => false,
+				'dest' => '',
+				'message' => $dest === '' ? '已收定金的预约必须指定定金去向' : '定金去向不正确',
+			];
+		}
+		return ['ok' => true, 'dest' => $amount > 0 ? $dest : '', 'message' => ''];
+	}
+
+
+	/**
+	 * 开台（支持预约客人 / 散客 / 取消预约三选一）。
+	 * 并发：全程持有 tbl_tables 行锁；预约开台再锁 tbl_reservations，
+	 * 与过期/取消使用相同锁顺序，重复开台/过期竞态只会有一个成功。
+	 */
+	protected function tableOpenCore($ctx, $data, $clientActionId = '', $payloadHash = '')
+	{
+		$db = \Yii::$app->db;
+		$shopCode = (string)$ctx['shopCode'];
+		$id = (int)($data['tableId'] ?? 0);
+		$mode = trim((string)($data['mode'] ?? ''));
+		if (!in_array($mode, ['', 'reservation', 'walkin', 'cancel'], true)) {
+			return ['ok' => false, 'message' => '开台方式不正确'];
+		}
+
+		// 人数：缺省/空串表示用桌台或预约人数；显式值只允许 1-99 的整数。
+		$people = 0;
+		if (array_key_exists('people', $data) && $data['people'] !== '' && $data['people'] !== null) {
+			$raw = $data['people'];
+			if (is_int($raw)) $people = $raw;
+			elseif (is_float($raw) && floor($raw) === $raw) $people = (int)$raw;
+			elseif (is_string($raw) && preg_match('/^\d+$/', trim($raw))) $people = (int)trim($raw);
+			else return ['ok' => false, 'message' => '用餐人数必须为 1-99 的整数'];
+			if ($people < 1 || $people > 99) return ['ok' => false, 'message' => '用餐人数必须为 1-99 的整数'];
+		}
+
+		$tx = $db->beginTransaction();
+		try {
+			$row = $db->createCommand(
+				'SELECT * FROM tbl_tables WHERE Id = :id AND shop_code = :c FOR UPDATE',
 				[':id' => $id, ':c' => $shopCode])->queryOne();
 			if (!$row) {
+				$tx->rollBack();
+				return ['ok' => false, 'message' => '桌台不存在'];
+			}
+			$state = (int)$row['Enabled'] === 0 ? 'disabled' : $this->tableState($row['Status']);
+			if ($state === 'disabled') {
+				$tx->rollBack();
+				return ['ok' => false, 'message' => '桌台已停用，请先在桌台管理中启用'];
+			}
+
+			$resv = null;
+			if ($state === 'reserved') {
+				// 先锁桌台，再锁预约；与过期任务锁顺序一致。
+				$resvId = (int)($row['ReservationId'] ?? 0);
+				if ($resvId > 0) {
+					$resv = $db->createCommand(
+						'SELECT * FROM tbl_reservations WHERE id = :i AND shop_code = :c FOR UPDATE',
+						[':i' => $resvId, ':c' => $shopCode])->queryOne();
+				}
+				if (!$resv) {
+					$resv = $this->findActiveTableReservation($db, $shopCode, $id);
+					if ($resv) {
+						$resv = $db->createCommand(
+							'SELECT * FROM tbl_reservations WHERE id = :i AND shop_code = :c FOR UPDATE',
+							[':i' => (int)$resv['id'], ':c' => $shopCode])->queryOne();
+					}
+				}
+				if ($mode === '') {
+					$tx->rollBack();
+					return [
+						'ok' => false,
+						'message' => '该桌有预约，请选择「预约客人 / 散客 / 取消预约」',
+						'requiresChoice' => true,
+						'data' => ['reservation' => $this->tableReservationPayload($resv)],
+					];
+				}
+				if ($resv && (string)$resv['status'] !== '待核销') {
+					$tx->rollBack();
+					return ['ok' => false, 'message' => '该预约已' . (string)$resv['status'] . '，不能开台'];
+				}
+				if ($mode === 'cancel') {
+					if ($resv) {
+						$reason = mb_substr(trim((string)($data['cancelReason'] ?? '')), 0, 20) ?: '门店取消';
+						$remark = mb_substr(trim((string)($data['cancelRemark'] ?? '')), 0, 200);
+						$dest = trim((string)($data['depositDest'] ?? ''));
+						$amount = round((float)$resv['deposit_amount'], 2);
+						if ($amount > 0 && !in_array($dest, ['原路退回', '转门店储值', '违约金没收'], true)) {
+							$tx->rollBack();
+							return ['ok' => false, 'message' => '已收定金的预约必须指定定金去向'];
+						}
+						$cancelled = $this->cancelReservationLocked($db, $resv, $ctx, $reason, $remark, $dest, '到店取消');
+						if (empty($cancelled['ok'])) {
+							$tx->rollBack();
+							return ['ok' => false, 'message' => (string)($cancelled['message'] ?? '预约状态已变化，请刷新后重试')];
+						}
+					}
+					if ($resv) {
+						$this->releaseTableReservationLocked($db, $shopCode, (int)$resv['id']);
+					} else {
+						$db->createCommand()->update('tbl_tables', [
+							'Status' => '空闲', 'ReservationId' => 0, 'CustomerName' => '',
+							'ReservedTime' => '', 'RemainingTime' => '', 'Deposit' => 0,
+						], ['Id' => $id, 'shop_code' => $shopCode])->execute();
+					}
+					$tx->commit();
+					$this->writeOpLog($ctx['opNo'], '取消预约',
+						(string)($resv['deposit_no'] ?? ($row['Area'] . '-' . $row['TableNo'])),
+						'取消「' . (string)($resv['customer_name'] ?? $row['CustomerName']) . '」的预约',
+						'重要', $ctx['device'], $ctx['opName']);
+					return ['ok' => true, 'message' => '预约已取消', 'data' => ['cancelled' => true]];
+				}
+				if ($mode === 'walkin') {
+					if ($resv) {
+						// 已收订金必须在任何写入前给出明确去向，避免资金去向被静默丢弃。
+						$destCheck = $this->walkInDepositDest($resv, $data);
+						if (empty($destCheck['ok'])) {
+							$tx->rollBack();
+							return ['ok' => false, 'message' => (string)$destCheck['message']];
+						}
+						$cancelled = $this->cancelReservationLocked(
+							$db, $resv, $ctx, '散客占用', '散客占用预约桌，系统自动取消原预约',
+							(string)$destCheck['dest'], '散客占用'
+						);
+						if (empty($cancelled['ok'])) {
+							$tx->rollBack();
+							return ['ok' => false, 'message' => (string)($cancelled['message'] ?? '预约状态已变化，请刷新后重试')];
+						}
+						$this->releaseTableReservationLocked($db, $shopCode, (int)$resv['id']);
+					}
+				} elseif ($mode === 'reservation') {
+					if (!$resv) {
+						$tx->rollBack();
+						return ['ok' => false, 'message' => '该桌没有有效预约'];
+					}
+					$now = $this->shanghaiNow();
+					if ($resv['end_at'] !== null && (string)$resv['end_at'] <= $now) {
+						$tx->rollBack();
+						return ['ok' => false, 'message' => '预约已过期，不能按预约开台'];
+					}
+				}
+			} elseif ($state === 'idle') {
+				if ($mode === 'cancel') {
+					$tx->rollBack();
+					return ['ok' => false, 'message' => '该桌没有可取消的预约'];
+				}
+				// 查询兜底尚未占桌，但已进入 2 小时窗口的预约也要 fail closed：
+				// 普通开台必须由店员明确选择预约客人/散客，不能让 H5 静默跳过预约。
+				$active = $this->findActiveTableReservation($db, $shopCode, $id);
+				if ($active) {
+					$active = $db->createCommand(
+						'SELECT * FROM tbl_reservations WHERE id = :i AND shop_code = :c FOR UPDATE',
+						[':i' => (int)$active['id'], ':c' => $shopCode])->queryOne();
+				}
+				if ($mode === 'reservation') {
+					$resv = $active;
+					if (!$resv) {
+						$tx->rollBack();
+						return ['ok' => false, 'message' => '该桌没有有效预约'];
+					}
+					$now = $this->shanghaiNow();
+					if ((string)$resv['status'] !== '待核销' || ($resv['end_at'] !== null && (string)$resv['end_at'] <= $now)) {
+						$tx->rollBack();
+						return ['ok' => false, 'message' => '预约已失效，不能按预约开台'];
+					}
+				} elseif ($active) {
+					if ($mode === 'walkin') {
+						// 查询兜底命中的预约同样可能有订金，必须在写入前明确去向。
+						$destCheck = $this->walkInDepositDest($active, $data);
+						if (empty($destCheck['ok'])) {
+							$tx->rollBack();
+							return ['ok' => false, 'message' => (string)$destCheck['message']];
+						}
+						$cancelled = $this->cancelReservationLocked(
+							$db, $active, $ctx, '散客占用', '散客占用预约桌，系统自动取消原预约',
+							(string)$destCheck['dest'], '散客占用'
+						);
+						if (empty($cancelled['ok'])) {
+							$tx->rollBack();
+							return ['ok' => false, 'message' => (string)($cancelled['message'] ?? '预约取消失败')];
+						}
+					} else {
+						$tx->rollBack();
+						return [
+							'ok' => false,
+							'message' => '该桌有预约，请选择「预约客人 / 散客 / 取消预约」',
+							'requiresChoice' => true,
+							'data' => ['reservation' => $this->tableReservationPayload($active)],
+						];
+					}
+				} elseif ($mode === 'walkin') {
+					// 无预约的空闲桌按普通散客开台。
+				}
+			} else {
+				$tx->rollBack();
+				return ['ok' => false, 'message' => '桌台当前不是空闲状态'];
+			}
+
+			if ($mode === 'reservation' && $resv && (string)$resv['status'] !== '待核销') {
+				$tx->rollBack();
+				return ['ok' => false, 'message' => '该预约已' . (string)$resv['status'] . '，不能开台'];
+			}
+
+			if ($people < 1) {
+				$people = $resv && (int)$resv['guest_count'] > 0
+					? (int)$resv['guest_count']
+					: max(1, (int)$row['People']);
+			}
+			if ($people > 99) $people = 99;
+
+			$orderRemark = '';
+			$reservationDeposit = 0.0;
+			if ($resv && $mode === 'reservation') {
+				$reservationDeposit = round((float)$resv['deposit_amount'], 2);
+				// M5-R1 P2：订单备注不写预约原始手机号（也不再写脱敏号）；
+				// 手机号只由受登录保护的 waiter-reservation-detail 按脱敏规则返回。
+				$orderRemark = '预约开台 ' . (string)$resv['deposit_no']
+					. ' · ' . (string)$resv['customer_name'];
+				if ($reservationDeposit > 0) $orderRemark .= ' · 订金 ¥' . number_format($reservationDeposit, 2);
+				$orderRemark = mb_substr($orderRemark, 0, 200);
+			}
+
+			$db->createCommand()->insert('tbl_orders', [
+				'shop_code' => $shopCode,
+				'OrderNo'   => date('YmdHis') . mt_rand(100, 999),
+				'TableNo'   => (string)$row['TableNo'],
+				'ReservationId' => $resv && $mode === 'reservation' ? (int)$resv['id'] : 0,
+				'ReservationDeposit' => $reservationDeposit,
+				'People'    => $people,
+				'Status'    => '进行中',
+				'Time'      => date('Y-m-d H:i:s'),
+				'Waiter'    => trim((string)$row['Waiter']) !== '' ? (string)$row['Waiter'] : $ctx['opName'],
+				'Amount'    => 0, 'Subtotal' => 0, 'Discount' => 0,
+				'ItemCount' => 0, 'QtyCount' => 0, 'Dishes' => '[]',
+				'Remark'    => $orderRemark,
+			])->execute();
+			$orderId = (int)$db->getLastInsertID();
+
+			$tableUpd = $db->createCommand()->update('tbl_tables', [
+				'Status' => '用餐中', 'People' => $people,
+				'OrderedCount' => 0, 'ServedCount' => 0, 'Amount' => 0, 'Duration' => 0,
+				'OrderId' => $orderId, 'MergeTo' => 0,
+				'CustomerName' => $resv && $mode === 'reservation' ? (string)$resv['customer_name'] : '',
+				'ReservedTime' => $resv && $mode === 'reservation' ? (string)$resv['book_time'] : '',
+				'RemainingTime' => '', 'Deposit' => $reservationDeposit, 'ReservationId' => 0,
+			], ['Id' => $id, 'shop_code' => $shopCode]);
+			$tableUpd->execute();
+
+			if ($resv && $mode === 'reservation') {
+				// 条件更新：只有仍为待核销时才核销；过期/取消竞态会在这里 fail closed。
+				$verified = (int)$db->createCommand(
+					"UPDATE tbl_reservations
+					    SET status='已核销', verified_at=:now, verified_by=:by,
+					        order_id=:oid, release_reason=''
+					  WHERE id=:i AND shop_code=:c AND status='待核销'",
+					[
+						':now' => $this->shanghaiNow(),
+						':by' => (string)$ctx['opName'],
+						':oid' => $orderId,
+						':i' => (int)$resv['id'],
+						':c' => $shopCode,
+					])->execute();
+				if ($verified !== 1) {
+					$tx->rollBack();
+					return ['ok' => false, 'message' => '预约状态已变化，请刷新后重试'];
+				}
+			}
+
+			$out = [
+				'orderId' => $orderId,
+				'tableId' => $id,
+				'tableNo' => (string)$row['TableNo'],
+				'area' => (string)$row['Area'],
+				'people' => $people,
+				'reservationId' => $resv && $mode === 'reservation' ? (int)$resv['id'] : 0,
+			];
+			if ($resv && $mode === 'reservation') {
+				$out['reservation'] = $this->tableReservationPayload($resv);
+				$out['reservation']['phone'] = $this->waiterMaskPhone((string)($resv['phone'] ?? ''));
+				$out['reservation']['status'] = '已核销';
+				$out['reservation']['statusCode'] = 'verified';
+				$out['reservation']['orderId'] = $orderId;
+			}
+			// B5-13：同一 clientActionId 的开台/预约开台/取消预约走统一幂等记录，
+			// 与订单/桌台/预约状态写入同一事务；网络重试返回首次结果，不重复建单。
+			if ($clientActionId !== '') {
+				$snapOut = $out;
+				$orderKey = $this->orderKeyEnsure($orderId);
+				if ($orderKey !== '') $snapOut['orderKey'] = $orderKey;
+				$this->clientActionRecord($db, $shopCode, $clientActionId, 'table-open', $payloadHash, [
+					'success' => true, 'message' => '已开台', 'data' => $snapOut,
+				]);
+			}
+			$tx->commit();
+			$this->writeOpLog($ctx['opNo'], $mode === 'reservation' ? '预约开台' : '桌台开台',
+				"{$row['Area']}-{$row['TableNo']}",
+				"{$people} 位 · 单号 {$orderId}" . ($resv && $mode === 'reservation' ? ' · 预约 ' . $resv['deposit_no'] : ''),
+				'', $ctx['device'], $ctx['opName']);
+
+			return ['ok' => true, 'message' => '已开台', 'data' => $out];
+		} catch (\Throwable $e) {
+			if ($tx->isActive) $tx->rollBack();
+			if (strpos($e->getMessage(), 'E_ACTION_IN_FLIGHT') !== false) {
+				return ['ok' => false, 'inFlight' => true, 'message' => '请求处理中，请稍后重试'];
+			}
+			return ['ok' => false, 'message' => '开台失败：' . $e->getMessage()];
+		}
+	}
+
+
+	/** 清台 / 取消预订（取消时同步关闭预约，保留历史与订金记录） */
+	protected function tableCleanCore($ctx, $data)
+	{
+		$db = \Yii::$app->db;
+		$shopCode = (string)$ctx['shopCode'];
+		$id = (int)($data['tableId'] ?? 0);
+
+		$tx = $db->beginTransaction();
+		try {
+			$row = $db->createCommand(
+				'SELECT * FROM tbl_tables WHERE Id = :id AND shop_code = :c FOR UPDATE',
+				[':id' => $id, ':c' => $shopCode])->queryOne();
+			if (!$row) {
+				$tx->rollBack();
 				return ['ok' => false, 'message' => '桌台不存在'];
 			}
 			$state = $this->tableState($row['Status']);
-			$busy  = $state !== 'idle' && $state !== 'disabled';
-			if ($busy && ($tableNo !== (string)$row['TableNo'] || $area !== (string)$row['Area'])) {
-				return ['ok' => false, 'message' => '桌台使用中不能修改桌号/区域，请先结账清台'];
+			if ($state !== 'cleaning' && $state !== 'reserved') {
+				$tx->rollBack();
+				return ['ok' => false, 'message' => '只有「待清台 / 已预订」的桌台可以执行此操作'];
 			}
-			if ($busy && $enabled === 0) {
-				return ['ok' => false, 'message' => '桌台使用中不能停用，请先结账清台'];
-			}
-			$attrs = [
-				'People' => $people, 'TableType' => $tableType,
-				'Bookable' => $bookable, 'Enabled' => $enabled,
-			];
-			if (!$busy) {
-				$attrs['TableNo'] = $tableNo;
-				$attrs['Area'] = $area;
-				if ($enabled === 0) {
-					$attrs['Status'] = '已停用';
-				} elseif ((string)$row['Status'] === '已停用') {
-					$attrs['Status'] = '空闲';
+
+			$isCancel = $state === 'reserved';
+			$memberTip = '';
+			if ($isCancel) {
+				$resv = null;
+				$rid = (int)($row['ReservationId'] ?? 0);
+				if ($rid > 0) {
+					$resv = $db->createCommand(
+						'SELECT * FROM tbl_reservations WHERE id = :i AND shop_code = :c FOR UPDATE',
+						[':i' => $rid, ':c' => $shopCode])->queryOne();
 				}
+				if (!$resv) {
+					$resv = $this->findActiveTableReservation($db, $shopCode, $id);
+					if ($resv) {
+						$resv = $db->createCommand(
+							'SELECT * FROM tbl_reservations WHERE id = :i AND shop_code = :c FOR UPDATE',
+							[':i' => (int)$resv['id'], ':c' => $shopCode])->queryOne();
+					}
+				}
+				if ($resv) {
+					if ((string)$resv['status'] !== '待核销') {
+						$tx->rollBack();
+						return ['ok' => false, 'message' => '该预约已' . (string)$resv['status'] . '，请刷新后重试'];
+					}
+					$reason = mb_substr(trim((string)($data['cancelReason'] ?? '')), 0, 20) ?: '门店取消';
+					$remark = mb_substr(trim((string)($data['cancelRemark'] ?? '')), 0, 200);
+					$dest = trim((string)($data['depositDest'] ?? ''));
+					$amount = round((float)$resv['deposit_amount'], 2);
+					if ($amount > 0 && !in_array($dest, ['原路退回', '转门店储值', '违约金没收'], true)) {
+						$tx->rollBack();
+						return ['ok' => false, 'message' => '已收定金的预约必须指定定金去向'];
+					}
+					$cancelled = $this->cancelReservationLocked(
+						$db, $resv, $ctx, $reason, $remark, $dest, '取消预约'
+					);
+					if (empty($cancelled['ok'])) {
+						$tx->rollBack();
+						return ['ok' => false, 'message' => (string)($cancelled['message'] ?? '预约取消失败')];
+					}
+					$memberTip = (string)($cancelled['memberTip'] ?? '');
+				}
+
+				$db->createCommand()->update('tbl_tables', [
+					'Status' => '空闲', 'Waiter' => '', 'OrderedCount' => 0, 'ServedCount' => 0,
+					'Amount' => 0, 'Duration' => 0, 'OrderId' => 0, 'MergeTo' => 0,
+					'CustomerName' => '', 'ReservedTime' => '', 'RemainingTime' => '',
+					'Deposit' => 0, 'ReservationId' => 0,
+				], ['Id' => $id, 'shop_code' => $shopCode])->execute();
+			} else {
+				$db->createCommand()->update('tbl_tables', [
+					'Status' => '空闲', 'Waiter' => '', 'OrderedCount' => 0, 'ServedCount' => 0,
+					'Amount' => 0, 'Duration' => 0, 'OrderId' => 0, 'MergeTo' => 0,
+					'CustomerName' => '', 'ReservedTime' => '', 'RemainingTime' => '',
+					'Deposit' => 0, 'ReservationId' => 0,
+				], ['Id' => $id, 'shop_code' => $shopCode])->execute();
 			}
-			if ($waiter !== '') {
-				$attrs['Waiter'] = $waiter;
-			}
-			$db->createCommand()->update('tbl_tables', $attrs, ['Id' => $id])->execute();
-		} else {
-			$db->createCommand()->insert('tbl_tables', [
-				'shop_code' => $shopCode, 'TableNo' => $tableNo, 'Area' => $area,
-				'People' => $people, 'TableType' => $tableType,
-				'Bookable' => $bookable, 'Enabled' => $enabled,
-				'Status' => $enabled === 1 ? '空闲' : '已停用',
-				'Waiter' => $waiter,
-			])->execute();
-		}
-		$this->writeOpLog($ctx['opNo'], $id > 0 ? '编辑桌台' : '添加桌台',
-			"{$area}-{$tableNo}", "{$people} 人桌 · {$tableType}" . ($enabled ? '' : ' · 已停用'),
-			'', $ctx['device'], $ctx['opName']);
-		return ['ok' => true, 'message' => $id > 0 ? '桌台已更新' : '桌台已添加'];
-	}
-
-
-	/** 开台 */
-	private function tableOpenCore($ctx, $data)
-	{
-		$db = \Yii::$app->db;
-		$shopCode = $ctx['shopCode'];
-		$id     = (int)($data['tableId'] ?? 0);
-		$people = (int)($data['people'] ?? 0);
-
-		$row = $db->createCommand('SELECT * FROM tbl_tables WHERE Id = :id AND shop_code = :c',
-			[':id' => $id, ':c' => $shopCode])->queryOne();
-		if (!$row) {
-			return ['ok' => false, 'message' => '桌台不存在'];
-		}
-		$state = (int)$row['Enabled'] === 0 ? 'disabled' : $this->tableState($row['Status']);
-		if ($state === 'disabled') {
-			return ['ok' => false, 'message' => '桌台已停用，请先在桌台管理中启用'];
-		}
-		if ($state !== 'idle') {
-			return ['ok' => false, 'message' => '桌台当前不是空闲状态'];
-		}
-		if ($people < 1) {
-			$people = max(1, (int)$row['People']);
+			$tx->commit();
+		} catch (\Throwable $e) {
+			if ($tx->isActive) $tx->rollBack();
+			return ['ok' => false, 'message' => '操作失败：' . $e->getMessage()];
 		}
 
-		$db->createCommand()->insert('tbl_orders', [
-			'shop_code' => $shopCode,
-			'OrderNo'   => date('YmdHis') . mt_rand(100, 999),
-			'TableNo'   => (string)$row['TableNo'],
-			'People'    => $people,
-			'Status'    => '进行中',
-			'Time'      => date('Y-m-d H:i:s'),
-			'Waiter'    => trim((string)$row['Waiter']) !== '' ? (string)$row['Waiter'] : $ctx['opName'],
-			'Amount'    => 0, 'Subtotal' => 0, 'Discount' => 0,
-			'ItemCount' => 0, 'QtyCount' => 0, 'Dishes' => '[]',
-		])->execute();
-		$orderId = (int)$db->getLastInsertID();
-
-		$db->createCommand()->update('tbl_tables', [
-			'Status' => '用餐中', 'People' => $people,
-			'OrderedCount' => 0, 'ServedCount' => 0, 'Amount' => 0, 'Duration' => 0,
-			'OrderId' => $orderId, 'CustomerName' => '', 'ReservedTime' => '', 'RemainingTime' => '', 'Deposit' => 0,
-		], ['Id' => $id])->execute();
-
-		$this->writeOpLog($ctx['opNo'], '桌台开台',
-			"{$row['Area']}-{$row['TableNo']}", "{$people} 位 · 单号 {$orderId}", '', $ctx['device'], $ctx['opName']);
-
-		return ['ok' => true, 'message' => '已开台', 'data' => ['orderId' => $orderId]];
-	}
-
-
-	/** 清台 / 取消预订 */
-	private function tableCleanCore($ctx, $data)
-	{
-		$db = \Yii::$app->db;
-		$shopCode = $ctx['shopCode'];
-		$id = (int)($data['tableId'] ?? 0);
-
-		$row = $db->createCommand('SELECT * FROM tbl_tables WHERE Id = :id AND shop_code = :c',
-			[':id' => $id, ':c' => $shopCode])->queryOne();
-		if (!$row) {
-			return ['ok' => false, 'message' => '桌台不存在'];
-		}
-		$state = $this->tableState($row['Status']);
-		if ($state !== 'cleaning' && $state !== 'reserved') {
-			return ['ok' => false, 'message' => '只有「待清台 / 已预订」的桌台可以执行此操作'];
-		}
-
-		$db->createCommand()->update('tbl_tables', [
-			'Status' => '空闲', 'Waiter' => '', 'OrderedCount' => 0, 'ServedCount' => 0,
-			'Amount' => 0, 'Duration' => 0, 'OrderId' => 0, 'MergeTo' => 0,
-			'CustomerName' => '', 'ReservedTime' => '', 'RemainingTime' => '', 'Deposit' => 0,
-		], ['Id' => $id])->execute();
-
-		$isCancel = $state === 'reserved';
 		$this->writeOpLog($ctx['opNo'], $isCancel ? '取消预订' : '桌台清台',
 			"{$row['Area']}-{$row['TableNo']}",
-			$isCancel ? "取消「{$row['CustomerName']}」的预订" : '已恢复空闲', '重要', $ctx['device'], $ctx['opName']);
-		return ['ok' => true, 'message' => $isCancel ? '预订已取消' : '已清台'];
+			$isCancel ? "取消「{$row['CustomerName']}」的预订" : '已恢复空闲',
+			'重要', $ctx['device'], $ctx['opName']);
+		return ['ok' => true, 'message' => $isCancel ? '预订已取消' : '已清台',
+			'data' => ['memberTip' => $memberTip ?? '']];
 	}
 
 
@@ -1332,7 +2426,7 @@ trait TblgoodsCommonTrait
 		try {
 			$svc = new \app\services\order\OrderReversalService(
 				$db, (string)$shopCode, (string)$ctx['opNo'], (string)$ctx['opName'],
-				(string)$ctx['device'], 'pos');
+				(string)$ctx['device'], 'pos', $this->requestLocale());
 			$resp = $svc->cancelOrder(
 				$orderId,
 				$tableId,
@@ -1351,58 +2445,218 @@ trait TblgoodsCommonTrait
 	}
 
 
-	/** 新增预订 */
-	private function tableReserveCore($ctx, $data)
+	/** 宽松时间格式：9:30 / 09:30 / 09:30:00 → 09:30；非法返回 null */
+	private function normalizeHm($value)
 	{
-		$id       = (int)($data['tableId'] ?? 0);
-		$name     = trim((string)($data['customerName'] ?? ''));
-		$resvTime = trim((string)($data['reservedTime'] ?? ''));
-		$deposit  = max(0, round((float)($data['deposit'] ?? 0), 2));
-		$paid     = !empty($data['depositPaid']);
-		if ($name === '' || !preg_match('/^\d{1,2}:\d{2}$/', $resvTime)) {
-			return ['ok' => false, 'message' => '请填写预订人和到店时间（HH:MM）'];
+		$value = trim((string)$value);
+		if (!preg_match('/^(\d{1,2}):(\d{2})(?::\d{2})?$/', $value, $m)) return null;
+		$h = (int)$m[1];
+		$min = (int)$m[2];
+		if ($h < 0 || $h > 23 || $min < 0 || $min > 59) return null;
+		return sprintf('%02d:%02d', $h, $min);
+	}
+
+
+	/**
+	 * 新增预约（B5-07 统一入口）。
+	 *
+	 * - 必填：customerName / tableId / 日期 / 开始时间 / 结束时间
+	 * - 兼容旧调用：tableReserveCore 只传 reservedTime 时默认 2 小时；
+	 *   未传日期时按今天，若开始时间已过则顺延到明天（旧行为）
+	 * - 重叠校验在门店+桌台命名锁内执行，避免并发创建同一时段
+	 */
+	protected function reservationCreateCore($ctx, $data, $requirePhone = false, $requirePayMethod = false)
+	{
+		$db = \Yii::$app->db;
+		$shopCode = (string)$ctx['shopCode'];
+		$tableId = (int)($data['tableId'] ?? 0);
+		$name = trim((string)($data['customerName'] ?? ''));
+		$phone = preg_replace('/[\s\-]/', '', trim((string)($data['phone'] ?? '')));
+		if ($name === '') return ['ok' => false, 'message' => '请填写客户姓名'];
+		if ($requirePhone && $phone === '') return ['ok' => false, 'message' => '请填写联系电话'];
+		if ($phone !== '' && !preg_match('/^[0-9+]{5,20}$/', $phone)) {
+			return ['ok' => false, 'message' => '联系电话格式不正确'];
 		}
 
-		$db = \Yii::$app->db;
-		$shopCode = $ctx['shopCode'];
-		$row = $db->createCommand('SELECT * FROM tbl_tables WHERE Id = :id AND shop_code = :c',
-			[':id' => $id, ':c' => $shopCode])->queryOne();
-		if (!$row) {
-			return ['ok' => false, 'message' => '桌台不存在'];
+		$startTimeRaw = $data['startTime'] ?? ($data['reservedTime'] ?? ($data['bookTime'] ?? ''));
+		$startTime = $this->normalizeHm($startTimeRaw);
+		if ($startTime === null) return ['ok' => false, 'message' => '请填写合法的开始时间（HH:MM）'];
+
+		$dateProvided = trim((string)($data['bookDate'] ?? '')) !== '';
+		if ($requirePhone && !$dateProvided) {
+			return ['ok' => false, 'message' => '请选择预约日期'];
 		}
-		if ((int)$row['Enabled'] === 0) {
-			return ['ok' => false, 'message' => '桌台已停用，请先在桌台管理中启用'];
+		$bookDate = $dateProvided ? trim((string)$data['bookDate']) : substr($this->shanghaiNow(), 0, 10);
+		if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $bookDate)) {
+			return ['ok' => false, 'message' => '请选择合法的预约日期'];
 		}
-		if ((int)$row['Bookable'] === 0) {
+		$startAt = $this->parseShanghaiDateTime($bookDate, $startTime);
+		if (!$startAt) return ['ok' => false, 'message' => '请选择合法的预约日期'];
+
+		$now = new \DateTimeImmutable($this->shanghaiNow(), new \DateTimeZone(\app\services\reservation\ReservationExpiryService::TIMEZONE));
+		if (!$dateProvided && $startAt <= $now) {
+			$startAt = $startAt->modify('+1 day');
+		}
+
+		$endTimeRaw = $data['endTime'] ?? '';
+		if (trim((string)$endTimeRaw) !== '') {
+			$endTime = $this->normalizeHm($endTimeRaw);
+			if ($endTime === null) return ['ok' => false, 'message' => '请填写合法的结束时间（HH:MM）'];
+			$endAt = $this->parseShanghaiDateTime($startAt->format('Y-m-d'), $endTime);
+			if (!$endAt) return ['ok' => false, 'message' => '结束时间格式不正确'];
+		} elseif ($requirePhone) {
+			return ['ok' => false, 'message' => '请填写结束时间'];
+		} else {
+			// 旧客户端只传 reservedTime：默认 2 小时，保持兼容。
+			$endAt = $startAt->modify('+2 hours');
+		}
+		if ($endAt <= $startAt) {
+			return ['ok' => false, 'message' => '结束时间必须晚于开始时间'];
+		}
+
+		$table = $db->createCommand(
+			'SELECT Id, TableNo, Area, People, Bookable, Enabled, Status, OrderId
+			   FROM tbl_tables WHERE Id = :i AND shop_code = :c',
+			[':i' => $tableId, ':c' => $shopCode])->queryOne();
+		if (!$table) return ['ok' => false, 'message' => '请选择有效的桌台'];
+		if ((int)$table['Enabled'] === 0) return ['ok' => false, 'message' => '桌台已停用，请先在桌台管理中启用'];
+		if ((int)$table['Bookable'] === 0) {
 			return ['ok' => false, 'message' => '该桌台已关闭预订，请先在桌台管理中开启「可被预订」'];
 		}
-		if ($this->tableState($row['Status']) !== 'idle') {
-			return ['ok' => false, 'message' => '只有空闲桌台可以预订'];
+		$state = $this->tableState($table['Status']);
+		if (in_array($state, ['dining', 'cleaning'], true)
+			&& $startAt < $now->modify('+2 hours')) {
+			return ['ok' => false, 'message' => '桌台当前使用中，暂不能预订这个时段'];
 		}
 
-		// 剩余时间：今天该时刻 - 现在；已过则按明天算
-		$ts = strtotime(date('Y-m-d ') . $resvTime);
-		if ($ts !== false && $ts <= time()) {
-			$ts += 86400;
-			$dayPrefix = '明天 ';
-		} else {
-			$dayPrefix = '';
+		$guestCount = array_key_exists('guestCount', $data) ? (int)$data['guestCount'] : 0;
+		if ($guestCount < 0 || $guestCount > 99) return ['ok' => false, 'message' => '预约人数需为 0-99'];
+		if ($guestCount === 0) $guestCount = max(1, (int)$table['People']);
+		if ($guestCount > 99) $guestCount = 99;
+
+		$deposit = round((float)($data['depositAmount'] ?? ($data['deposit'] ?? 0)), 2);
+		if ($deposit < 0) return ['ok' => false, 'message' => '定金金额不正确'];
+		$paid = array_key_exists('depositPaid', $data) ? !empty($data['depositPaid']) : true;
+		$depositAmount = $paid ? $deposit : 0;
+		$payMethod = trim((string)($data['payMethod'] ?? ''));
+		if ($depositAmount > 0 && $requirePayMethod && $payMethod === '') {
+			return ['ok' => false, 'message' => '收取定金必须选择支付方式'];
 		}
-		$diff = max(0, $ts - time());
-		$h = (int)floor($diff / 3600);
-		$m = (int)round(($diff % 3600) / 60);
-		$remaining = $h > 0 ? "{$h}小时{$m}分" : "{$m}分钟";
+		if ($depositAmount > 0 && $payMethod === '') $payMethod = '现金';
 
-		$db->createCommand()->update('tbl_tables', [
-			'Status' => '已预订', 'CustomerName' => $name, 'ReservedTime' => $resvTime,
-			'RemainingTime' => $dayPrefix . $remaining, 'Deposit' => $paid ? $deposit : 0,
-		], ['Id' => $id])->execute();
+		$meal = trim((string)($data['meal'] ?? ''));
+		if (!in_array($meal, ['午餐', '晚餐'], true)) {
+			$meal = (int)$startAt->format('H') < 15 ? '午餐' : '晚餐';
+		}
+		$keepMode = trim((string)($data['keepMode'] ?? ''));
+		if (!in_array($keepMode, ['15分钟', '30分钟', '到店为止'], true)) $keepMode = '';
+		$eventType = mb_substr(trim((string)($data['eventType'] ?? '')), 0, 50);
+		$remark = mb_substr(trim((string)($data['remark'] ?? '')), 0, 200);
 
-		$this->writeOpLog($ctx['opNo'], '新增桌台预订',
-			"{$row['Area']}-{$row['TableNo']}",
-			"「{$name}」预订 {$resvTime}" . ($deposit > 0 ? " · 预订金 ¥{$deposit}" . ($paid ? '（已付）' : '（未付）') : ''),
-			'重要', $ctx['device'], $ctx['opName']);
-		return ['ok' => true, 'message' => '预订成功'];
+		$lockName = 'lsf_resv_' . substr(hash('sha256', $shopCode . '|' . $tableId), 0, 40);
+		$locked = (int)$db->createCommand('SELECT GET_LOCK(:n, 5)', [':n' => $lockName])->queryScalar();
+		if ($locked !== 1) {
+			return ['ok' => false, 'message' => '该桌台预约繁忙，请稍后重试'];
+		}
+
+		$tx = $db->beginTransaction();
+		try {
+			$overlap = $db->createCommand(
+				"SELECT id FROM tbl_reservations
+				  WHERE shop_code = :c AND table_id = :t AND status = '待核销'
+				    AND start_at IS NOT NULL AND end_at IS NOT NULL
+				    AND start_at < :e AND end_at > :s
+				  LIMIT 1",
+				[
+					':c' => $shopCode, ':t' => $tableId,
+					':e' => $endAt->format('Y-m-d H:i:s'),
+					':s' => $startAt->format('Y-m-d H:i:s'),
+				])->queryScalar();
+			if ($overlap) {
+				$tx->rollBack();
+				return ['ok' => false, 'message' => '该桌台在这个时段已有预订，请换桌或换时段'];
+			}
+
+			$depositNo = $this->nextDepositNo($db, $shopCode);
+			$createdAt = $this->shanghaiNow();
+			$db->createCommand()->insert('tbl_reservations', [
+				'shop_code' => $shopCode,
+				'deposit_no' => $depositNo,
+				'customer_name' => $name,
+				'phone' => $phone,
+				'event_type' => $eventType,
+				'table_id' => $tableId,
+				'table_no' => (string)$table['TableNo'],
+				'area' => (string)$table['Area'],
+				'table_count' => 1,
+				'guest_count' => $guestCount,
+				'book_date' => $startAt->format('Y-m-d'),
+				'book_time' => $startAt->format('H:i'),
+				'start_at' => $startAt->format('Y-m-d H:i:s'),
+				'end_at' => $endAt->format('Y-m-d H:i:s'),
+				'meal' => $meal,
+				'keep_mode' => $keepMode,
+				'deposit_amount' => $depositAmount,
+				'pay_method' => $depositAmount > 0 ? $payMethod : '',
+				'remark' => $remark,
+				'status' => '待核销',
+				'release_reason' => '',
+				'released_at' => null,
+				'order_id' => 0,
+				'created_at' => $createdAt,
+				'created_by' => (string)$ctx['opName'],
+			])->execute();
+			$id = (int)$db->getLastInsertID();
+			$tx->commit();
+		} catch (\Throwable $e) {
+			if ($tx->isActive) $tx->rollBack();
+			return ['ok' => false, 'message' => '预约创建失败：' . $e->getMessage()];
+		} finally {
+			$db->createCommand('SELECT RELEASE_LOCK(:n)', [':n' => $lockName])->queryScalar();
+		}
+
+		// 今日预约进入 2 小时窗口时占用桌台（失败不影响预约本身）。
+		try { $this->reservationSweep($shopCode); } catch (\Throwable $e) { /* 查询兜底会再次同步 */ }
+
+		$this->writeOpLog($ctx['opNo'],
+			$depositAmount > 0 ? '收取订金' : '新增预订（仅登记）',
+			$depositNo,
+			$name . ' · ' . $table['TableNo'] . ' · ' . $startAt->format('m-d H:i') . '-' . $endAt->format('H:i') .
+			($depositAmount > 0 ? ' · 定金 ¥' . number_format($depositAmount, 2) . '（' . $payMethod . '）' : ''),
+			'', $ctx['device'], $ctx['opName']);
+
+		return [
+			'ok' => true,
+			'message' => '预订成功',
+			'data' => [
+				'id' => $id,
+				'depositNo' => $depositNo,
+				'customerName' => $name,
+				'phone' => $phone,
+				'eventType' => $eventType,
+				'tableId' => $tableId,
+				'tableNo' => (string)$table['TableNo'],
+				'area' => (string)$table['Area'],
+				'guestCount' => $guestCount,
+				'bookDate' => $startAt->format('Y-m-d'),
+				'bookTime' => $startAt->format('H:i'),
+				'startAt' => $startAt->format('Y-m-d H:i:s'),
+				'endAt' => $endAt->format('Y-m-d H:i:s'),
+				'meal' => $meal,
+				'depositAmount' => $depositAmount,
+				'payMethod' => $depositAmount > 0 ? $payMethod : '',
+				'remark' => $remark,
+				'status' => '待核销',
+				'statusCode' => 'pending',
+			],
+		];
+	}
+
+
+	/** 新增预订（收银/老板桌台图入口，兼容旧参数） */
+	private function tableReserveCore($ctx, $data)
+	{
+		return $this->reservationCreateCore($ctx, $data, false, false);
 	}
 
 
@@ -1436,7 +2690,8 @@ trait TblgoodsCommonTrait
 			'OrderedCount' => $from['OrderedCount'], 'ServedCount' => $from['ServedCount'],
 			'Amount' => $from['Amount'], 'Duration' => $from['Duration'], 'OrderId' => $from['OrderId'],
 			'MergeTo' => (int)$from['MergeTo'],   // 并台从桌换台：组关系跟着单一起走
-			'CustomerName' => '', 'ReservedTime' => '', 'RemainingTime' => '', 'Deposit' => 0,
+			'CustomerName' => $from['CustomerName'], 'ReservedTime' => $from['ReservedTime'],
+			'RemainingTime' => '', 'Deposit' => $from['Deposit'], 'ReservationId' => 0,
 		], ['Id' => $to['Id']])->execute();
 		$db->createCommand()->update('tbl_tables', [
 			'Status' => '空闲', 'Waiter' => '', 'OrderedCount' => 0, 'ServedCount' => 0,
@@ -2395,18 +3650,12 @@ trait TblgoodsCommonTrait
 			if ($soldNames) $stockTip .= implode('、', $soldNames) . ' 已售罄，已自动估清';
 			if ($lowNames) $stockTip .= ($stockTip !== '' ? '；' : '') . implode('、', $lowNames);
 
-			// 打印事件链（R-2.1~R-2.4/C33-02/C33-04）：make 事件在本业务事务内落 Outbox，
-			// 写入失败抛异常 → 整单回滚（不允许「订单成了、打印静默消失」）；
-			// 提交后不再补写（禁止双路径），厨打出纸由 M3 Planner 消费事件出任务。
+			// 打印事件链（R-2.1~R-2.4/C33-02/C33-04 + M4 B5-11）：
+			// 「下单」与「配菜」是两个独立开关；事件在本业务事务内落 Outbox，
+			// 写入失败抛异常 → 整单回滚（不允许「订单成了、打印静默消失」）。
 			if ($newItems) {
-				$requestId = $clientActionId !== ''
-					? $clientActionId
-					: $this->evtMakeRequestId($shopCode, $orderId, $newItems);
-			// 溯源字段服务端回填（契约 §4.1.2 / R-3.1）：Planner 按 categoryId 解析档口，
-			// 禁止客户端传、也禁止逐行查库——按 product_id 批量查一次 tbl_products(→分类ID)。
-			// C40-01：P0 不读 tbl_products.stall_id 旧字段层，事件行 stallId 固定 0，
-			// 档口落点由 M3 Planner 按 item_map→分类矩阵→默认档口解析
-			$traceOf = $this->productTraceMap($db, $shopCode, array_column($newItems, 'product_id'));
+				// 溯源字段服务端回填：Planner 按 categoryId 解析档口，禁止逐行查库。
+				$traceOf = $this->productTraceMap($db, $shopCode, array_column($newItems, 'product_id'));
 				$eventLines = [];
 				foreach ($newItems as $ni) {
 					$pid = (int)$ni['product_id'];
@@ -2424,23 +3673,20 @@ trait TblgoodsCommonTrait
 						'unitPrice' => round((float)$ni['price'], 2),
 					];
 				}
-				$printEvent = [
-					'requestId' => $requestId,
-					'shopCode' => $shopCode,
-					'eventType' => 'make',
-					'sourceCode' => $this->sourceFromDevice((string)($ctx['device'] ?? '')),
-					'device' => (string)($ctx['device'] ?? ''),
-					'bizRef' => [
-						'bizType' => 'order',
-						'bizNo' => (string)$order['OrderNo'],
-						'orderId' => $orderId,
-						'tableNo' => (string)$order['TableNo'],
-					],
-					'lines' => $eventLines,
-					'operatorName' => (string)$ctx['opName'],
-					'occurredAt' => date('Y-m-d H:i:s'),
-				];
-				$this->appendPrintEvent($db, $shopCode, $printEvent, (string)$payloadHash);
+				$lineKey = md5(json_encode(array_column($eventLines, 'lineId'), JSON_UNESCAPED_UNICODE) . '|' . count($eventLines));
+				$printCtx = ['device' => (string)($ctx['device'] ?? ''), 'opName' => (string)($ctx['opName'] ?? '')];
+				// 配菜：沿用既有 make 厨打事件（默认开启，保持既有出票行为）。
+				list($prepOn, $prepVer) = $this->kdsStageEnabled($shopCode, 'prep');
+				if ($prepOn) {
+					$this->appendStagePrintEvent($db, $shopCode, 'prep', $order, $eventLines, $printCtx,
+						$prepVer, $this->stagePrintRequestId('prep', $orderId, $lineKey, $prepVer));
+				}
+				// 下单：订单级下单单（默认关闭；开启后与配菜单并存）。
+				list($orderOn, $orderVer) = $this->kdsStageEnabled($shopCode, 'order');
+				if ($orderOn) {
+					$this->appendStagePrintEvent($db, $shopCode, 'order', $order, $eventLines, $printCtx,
+						$orderVer, $this->stagePrintRequestId('order', $orderId, $lineKey, $orderVer));
+				}
 			}
 
 			// 支付凭据签发前移进同一事务（R-2.9/C37-04）：幂等快照必须含 orderKey，
@@ -2618,13 +3864,17 @@ trait TblgoodsCommonTrait
 
 	// ==================== 会员卡券 / 短信 / 充值联动升级 公共助手 ====================
 
-	/** 店铺券规则（新人/生日两档，内置默认；后续要可配时换成配置表即可） */
+	/**
+	 * 店铺券规则（内置默认；后续要可配时换成配置表即可）。
+	 * B5-09：已移除系统「新人券」规则，开卡不再自动发放新人券。
+	 */
 	protected function couponRules()
 	{
-		return [
-			'新人' => ['title' => '新人券', 'amount' => 10.0, 'minConsume' => 0.0, 'validDays' => 30],
-			'生日' => ['title' => '生日专属券', 'amount' => 20.0, 'minConsume' => 0.0, 'validDays' => 30],
-		];
+		// 开卡权益必须以「真实配置」为准。此前这里硬编码了一张 ¥20 生日券，
+		// 导致门店没有创建任何活动时，开卡页仍显示「生日专属券 ¥20」并在生日当天
+		// 自动发券（2026-11-16 反馈）。当前系统还没有生日券的配置入口，先返回空；
+		// 以后接入营销活动配置时，从活动表读取并保持同样的结构即可。
+		return [];
 	}
 
 
@@ -2671,7 +3921,10 @@ trait TblgoodsCommonTrait
 	protected function birthdayCouponSweep($shopCode)
 	{
 		$db = \Yii::$app->db;
-		$rule = $this->couponRules()['生日'];
+		$rule = $this->couponRules()['生日'] ?? null;
+		if ($rule === null) {
+			return;
+		}
 		$rows = $db->createCommand(
 			"SELECT id FROM tbl_members
 			  WHERE shop_code = :c AND status = '正常' AND birthday IS NOT NULL AND DATE_FORMAT(birthday, '%m-%d') = :md",
@@ -2760,7 +4013,7 @@ trait TblgoodsCommonTrait
 	 * 入参：orderId、method(现金/扫码支付/银行卡)、amount(本笔实收)、balanceUsed(本笔会员余额抵扣)、
 	 *      memberId、changeAmount(本笔找零)、payerSeq/payerName/shareAmount(分摊信息,可选)、remark
 	 */
-	private function recordPaymentCore($ctx, $data)
+	private function recordPaymentCore($ctx, $data, $clientActionId = '', $payloadHash = '', $clientActionType = 'pos-order-pay')
 	{
 		$db = \Yii::$app->db;
 		$shopCode = $ctx['shopCode'];
@@ -2768,6 +4021,7 @@ trait TblgoodsCommonTrait
 		$method = trim((string)($data['method'] ?? ($data['payMethod'] ?? '扫码支付')));
 		$amount = round((float)($data['amount'] ?? 0), 2);           // 本笔实收（现金/扫码/刷卡入账额）
 		$change = round((float)($data['changeAmount'] ?? 0), 2);     // 本笔找零（仅现金有意义）
+		$paidInput = round((float)($data['paidAmount'] ?? ($data['tenderedAmount'] ?? 0)), 2); // 顾客实付/交付
 		$memberId = (int)($data['memberId'] ?? 0);
 		$balanceUsed = round((float)($data['balanceUsed'] ?? 0), 2); // 本笔会员余额抵扣
 		$payerSeq = (int)($data['payerSeq'] ?? 0);
@@ -2784,29 +4038,17 @@ trait TblgoodsCommonTrait
 		$couponId = (int)($data['couponId'] ?? 0);                      // 本单使用的会员券（仅首笔收款生效，服务端权威校验）
 		$remark = mb_substr(trim((string)($data['remark'] ?? '')), 0, 200);
 
+		// 快捷收款延迟建单：进入收银点单不预建空单和桌台，由「确认收款」这一刻建单并收款。
+		// 建单必须放在下方事务内：后续实付/金额/支付任一校验失败时整体回滚，订单与支付流水都不残留。
+		$quickOpen = 0.0;
+		$quickCreate = false;
 		if ($orderId <= 0) {
-			// 快捷收款延迟建单：进入收银点单不预建空单和桌台，
-			// 由「确认收款」这一刻原子建单并收款；收银员不收款退出则不产生任何订单。
 			$quickOpen = round((float)($data['quickTotal'] ?? 0), 2);
 			if (!empty($data['createQuick']) && $quickOpen > 0.001) {
 				if ($quickOpen > 100000) {
 					return ['ok' => false, 'message' => '收款金额不能超过 ¥100,000'];
 				}
-				$db->createCommand()->insert('tbl_orders', [
-					'shop_code' => $shopCode,
-					'OrderNo'   => date('YmdHis') . mt_rand(100, 999),
-					'TableNo'   => '',
-					'People'    => 0,
-					'Status'    => '进行中',
-					'Time'      => date('Y-m-d H:i:s'),
-					'Waiter'    => (string)$ctx['opName'],
-					'Amount'    => $quickOpen, 'Subtotal' => $quickOpen, 'Discount' => 0,
-					'ItemCount' => 0, 'QtyCount' => 0, 'Dishes' => '[]',
-				])->execute();
-				$orderId = (int)$db->getLastInsertID();
-				$this->writeOpLog($ctx['opNo'], '收银直接收款', '收银点餐',
-					"首次收款建单 · 单号 {$orderId} · ¥" . number_format($quickOpen, 2),
-					'', $ctx['device'], $ctx['opName']);
+				$quickCreate = true;
 			} else {
 				return ['ok' => false, 'message' => '缺少订单号'];
 			}
@@ -2847,7 +4089,26 @@ trait TblgoodsCommonTrait
 		$total = 0.0;
 		$memberName = '';
 		$finalPay = $method;
+		$quickCreated = false;
+		$responseData = [];
+		$finalMessage = '';
 		try {
+			// 快捷订单在事务内创建：任何后续校验/支付失败都会随事务回滚，不残留空订单。
+			if ($quickCreate) {
+				$db->createCommand()->insert('tbl_orders', [
+					'shop_code' => $shopCode,
+					'OrderNo'   => date('YmdHis') . mt_rand(100, 999),
+					'TableNo'   => '',
+					'People'    => 0,
+					'Status'    => '进行中',
+					'Time'      => date('Y-m-d H:i:s'),
+					'Waiter'    => (string)$ctx['opName'],
+					'Amount'    => $quickOpen, 'Subtotal' => $quickOpen, 'Discount' => 0,
+					'ItemCount' => 0, 'QtyCount' => 0, 'Dishes' => '[]',
+				])->execute();
+				$orderId = (int)$db->getLastInsertID();
+				$quickCreated = true;
+			}
 			$order = $db->createCommand('SELECT * FROM tbl_orders WHERE Id = :id AND shop_code = :c FOR UPDATE',
 				[':id' => $orderId, ':c' => $shopCode])->queryOne();
 			if (!$order) throw new \Exception('订单不存在');
@@ -3025,7 +4286,16 @@ trait TblgoodsCommonTrait
 			if ($thisPay > $remain + 0.01) {
 				throw new \Exception('收款金额超过剩余应收 ¥' . number_format($remain, 2));
 			}
-			if ($change > $amount) $change = 0;   // 找零不可能大于本笔实收
+			// 非现金支付默认不找零；现金的顾客实付 = 净收款 + 找零。
+			if ($change < 0) $change = 0;
+			if ($method !== '现金') { $change = 0; $paidInput = 0; }
+			// 注意：amount 是「本笔净入账」，change 是找零；实付 = amount + change。
+			// 因此不能再用 change > amount 判断（应收 10、实交 50、找零 40 是合法场景）。
+			if ($change > 99999) throw new \Exception('找零金额不合法');
+			$tendered = round($amount + $change, 2);
+			if ($paidInput > 0 && abs($paidInput - $tendered) > 0.02) {
+				throw new \Exception('实付金额与净收款+找零不一致，请刷新后重试');
+			}
 
 			// AA 分账护栏：没有认领位的收款（整单收款 / 尾差）不能替未付款的 AA 位结账
 			//   前端每笔 AA 位收款都会上报「分摊计划合计」→ 据此算出真正的尾差额度
@@ -3088,6 +4358,7 @@ trait TblgoodsCommonTrait
 				'amount'        => $amount,
 				'balance_used'  => $balanceUsed,
 				'change_amount' => $amount > 0 ? $change : 0,
+				'tendered_amount' => $amount > 0 ? $tendered : 0,
 				'payer_seq'     => $payerSeq,
 				'payer_name'    => $payerName,
 				'share_amount'  => $shareAmount,
@@ -3153,6 +4424,7 @@ trait TblgoodsCommonTrait
 				'ReceivedAmount' => $received,
 				'BalanceUsed'    => $receivedBalance,
 				'ChangeAmount'   => round((float)$order['ChangeAmount'] + ($amount > 0 ? $change : 0), 2),
+				'TenderedAmount' => round((float)($order['TenderedAmount'] ?? 0) + ($amount > 0 ? $tendered : 0), 2),
 			];
 			if ($balanceUsed > 0) {
 				$upd['MemberId'] = $memberId;
@@ -3188,9 +4460,56 @@ trait TblgoodsCommonTrait
 					"UPDATE tbl_tables SET Status = '待清台', MergeTo = 0
 					  WHERE OrderId IN (" . implode(',', $phs2) . ") AND shop_code = :sc", $b2)->execute();
 			}
+
+			$isQuickOrder = trim((string)$tableNo) === '' || trim((string)$tableNo) === '0000';
+			$finalMessage = $settled ? ($isQuickOrder ? '结账成功' : '结账成功，桌台已置为待清台') : '收款成功';
+			$responseData = [
+				'orderId'         => $orderId,
+				'orderNo'         => $orderNo,
+				'tableNo'         => $tableNo,
+				'total'           => $total,
+				'serviceFee'      => round((float)$orderFee ?? 0, 2),
+				'promoId'         => $promoId,
+				'promoName'       => $promoName,
+				'promoAmount'     => $orderPromo,
+				'memberDiscount'  => $orderMbr,
+				'memberLevel'     => (string)($order['MemberLevel'] ?? ''),
+				'couponId'        => $couponId,
+				'couponName'      => $couponName,
+				'couponDiscount'  => $orderCpn,
+				'pointsGiven'     => $pointsGiven,
+				'paySeq'          => $paySeq,
+				'thisPay'         => $thisPay,
+				'paidAmount'      => $amount,                 // 兼容旧字段：本笔净收款
+				'tenderedAmount'  => $tendered,               // 顾客实付/交付（净收款+找零）
+				'netAppliedAmount'=> $thisPay,                // 本笔实际抵销订单金额（含会员余额）
+				'balanceUsed'     => $balanceUsed,
+				'memberName'      => $memberName,
+				'changeAmount'    => $change,
+				'received'        => $received,
+				'receivedBalance' => $receivedBalance,
+				'remain'          => max(0, $remain),
+				'payMethod'       => $finalPay,
+				'settled'         => $settled,
+				'clientActionId'  => $clientActionId,
+			];
+
+			// 收款幂等记录：与支付/余额/积分在同一事务内落快照；并发同键由唯一键兜底，
+			// 冲突时整笔收款回滚（会员余额、积分、支付流水均不会重复）。
+			if ($clientActionId !== '') {
+				$this->clientActionRecord(
+					$db, $shopCode, $clientActionId, $clientActionType,
+					$payloadHash !== '' ? $payloadHash : hash('sha256', json_encode($data, JSON_UNESCAPED_UNICODE)),
+					['success' => true, 'message' => $finalMessage, 'data' => $responseData]
+				);
+			}
+
 			$tx->commit();
 		} catch (\Exception $e) {
 			if ($tx && $tx->isActive) $tx->rollBack();
+			if (strpos($e->getMessage(), 'E_ACTION_IN_FLIGHT') !== false) {
+				return ['ok' => false, 'inFlight' => true, 'message' => '请求处理中，请稍后重试'];
+			}
 			return ['ok' => false, 'message' => $e->getMessage()];
 		}
 
@@ -3207,35 +4526,14 @@ trait TblgoodsCommonTrait
 		$detail .= $settled ? ' · 已收齐' : ' · 已收¥' . $received . ' 余¥' . $remain;
 		$this->writeOpLog($ctx['opNo'], $settled ? '桌台结账' : '桌台收款', $tableNo,
 			$detail, '重要', $ctx['device'], $ctx['opName']);
+		// 建单日志只在事务提交成功后写，回滚不留成功类日志。
+		if ($quickCreated) {
+			$this->writeOpLog($ctx['opNo'], '收银直接收款', '收银点餐',
+				"首次收款建单 · 单号 {$orderId} · ¥" . number_format($quickOpen, 2),
+				'', $ctx['device'], $ctx['opName']);
+		}
 
-		$isQuickOrder = trim((string)$tableNo) === '' || trim((string)$tableNo) === '0000';
-		return ['ok' => true, 'message' => $settled ? ($isQuickOrder ? '结账成功' : '结账成功，桌台已置为待清台') : '收款成功', 'data' => [
-			'orderId'         => $orderId,
-			'orderNo'         => $orderNo,
-			'tableNo'         => $tableNo,
-			'total'           => $total,
-			'serviceFee'      => round((float)$orderFee ?? 0, 2),
-			'promoId'         => $promoId,
-			'promoName'       => $promoName,
-			'promoAmount'     => $orderPromo,
-			'memberDiscount'  => $orderMbr,
-			'memberLevel'     => (string)($order['MemberLevel'] ?? ''),
-			'couponId'        => $couponId,
-			'couponName'      => $couponName,
-			'couponDiscount'  => $orderCpn,
-			'pointsGiven'     => $pointsGiven,
-			'paySeq'          => $paySeq,
-			'thisPay'         => $thisPay,
-			'paidAmount'      => $amount,
-			'balanceUsed'     => $balanceUsed,
-			'memberName'      => $memberName,
-			'changeAmount'    => $change,
-			'received'        => $received,
-			'receivedBalance' => $receivedBalance,
-			'remain'          => max(0, $remain),
-			'payMethod'       => $finalPay,
-			'settled'         => $settled,
-		]];
+		return ['ok' => true, 'message' => $finalMessage, 'data' => $responseData];
 	}
 
 
@@ -3415,7 +4713,7 @@ trait TblgoodsCommonTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$r = $this->tableSaveCore($this->posTableCtx($data), $data);
-		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
+		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
 	}
 
 
@@ -3423,9 +4721,36 @@ trait TblgoodsCommonTrait
 	public function actionTableOpen()
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
-		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
-		$r = $this->withOrderKey($this->tableOpenCore($this->posTableCtx($data), $data));
-		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
+		$rawBody = (string)\Yii::$app->request->getRawBody();
+		$data = json_decode($rawBody, true) ?: [];
+		$clientActionId = trim((string)($data['clientActionId'] ?? ''));
+		$shopCode = $this->currentShopCode();
+		if ($clientActionId !== '') {
+			$guard = $this->clientActionGuard($shopCode, $clientActionId, 'table-open', $rawBody);
+			if ($guard !== null) return $guard;
+		}
+		$r = $this->withOrderKey($this->tableOpenCore(
+			$this->posTableCtx($data), $data, $clientActionId,
+			$clientActionId !== '' ? hash('sha256', $rawBody) : ''
+		));
+		if (!empty($r['inFlight'])) {
+			// 并发首事务未提交 → 再查一次快照；已提交则返回首次结果，否则 409 退避。
+			if ($clientActionId !== '') {
+				$again = $this->clientActionGuard($shopCode, $clientActionId, 'table-open', $rawBody);
+				if ($again !== null) return $again;
+			}
+			return $this->clientActionError(409, 'E_ACTION_IN_FLIGHT', (string)($r['message'] ?? '请求处理中，请稍后重试'));
+		}
+		if (empty($r['ok']) && $clientActionId !== '') {
+			// 并发同键：首笔已提交、本笔在桌台行锁后看到「已占用」→ 返回首次快照。
+			$again = $this->clientActionGuard($shopCode, $clientActionId, 'table-open', $rawBody);
+			if ($again !== null) return $again;
+		}
+		$out = is_array($r['data'] ?? null) ? $r['data'] : [];
+		if (!empty($r['requiresChoice'])) {
+			$out['requiresChoice'] = true;
+		}
+		return ['success' => !empty($r['ok']), 'message' => (string)($r['message'] ?? ''), 'data' => !empty($r['ok']) ? $out : null];
 	}
 
 
@@ -3435,7 +4760,7 @@ trait TblgoodsCommonTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$r = $this->tableCleanCore($this->posTableCtx($data), $data);
-		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
+		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
 	}
 
 
@@ -3445,7 +4770,7 @@ trait TblgoodsCommonTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$r = $this->tableOrderCancelCore($this->posTableCtx($data), $data);
-		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
+		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
 	}
 
 
@@ -3473,7 +4798,7 @@ trait TblgoodsCommonTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$r = $this->tableReserveCore($this->posTableCtx($data), $data);
-		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
+		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
 	}
 
 
@@ -3483,7 +4808,7 @@ trait TblgoodsCommonTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$r = $this->tableMoveCore($this->posTableCtx($data), $data);
-		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
+		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
 	}
 
 
@@ -3493,7 +4818,7 @@ trait TblgoodsCommonTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$r = $this->tableMergeCore($this->posTableCtx($data), $data);
-		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
+		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
 	}
 
 
@@ -3502,7 +4827,7 @@ trait TblgoodsCommonTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$r = $this->withOrderKey($this->tableOrderDetailCore($this->posTableCtx($data), $data), (int)($data['orderId'] ?? 0));
-		return ['success' => $r['ok'], 'message' => $r['message'] ?? '', 'data' => $r['data'] ?? []];
+		return ['success' => $r['ok'], 'message' => $r['message'] ?? '', 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
 	}
 
 
@@ -3528,7 +4853,7 @@ trait TblgoodsCommonTrait
 		if (!empty($r['inFlight'])) {
 			return $this->clientActionError(409, 'E_ACTION_IN_FLIGHT', (string)($r['message'] ?? '请求处理中，请稍后重试'));
 		}
-		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
+		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
 	}
 
 
@@ -3574,7 +4899,7 @@ trait TblgoodsCommonTrait
 		try {
 			$svc = new \app\services\order\OrderReversalService(
 				$db, (string)$ctx['shopCode'], (string)$ctx['opNo'], (string)$op->name,
-				(string)$ctx['device'], 'pos');
+				(string)$ctx['device'], 'pos', $this->requestLocale());
 			return $svc->returnItems(
 				$orderId,
 				[['itemId' => $itemId, 'qty' => $qty]],
@@ -3618,9 +4943,28 @@ trait TblgoodsCommonTrait
 	public function actionTableCheckout()
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
-		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
-		$r = $this->recordPaymentCore($this->posTableCtx($data), $data);
-		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
+		$rawBody = \Yii::$app->request->getRawBody();
+		$data = json_decode($rawBody, true) ?: [];
+		$clientActionId = trim((string)($data['clientActionId'] ?? ''));
+		if ($clientActionId === '') {
+			return ['success' => false, 'message' => '缺少 clientActionId（收款幂等键必填）', 'data' => []];
+		}
+		$shopCode = $this->currentShopCode();
+		$guard = $this->clientActionGuard($shopCode, $clientActionId, 'table-checkout', $rawBody);
+		if ($guard !== null) return $guard;
+		$r = $this->recordPaymentCore(
+			$this->posTableCtx($data), $data, $clientActionId, hash('sha256', (string)$rawBody), 'table-checkout');
+		if (!empty($r['inFlight'])) {
+			$again = $this->clientActionGuard($shopCode, $clientActionId, 'table-checkout', $rawBody);
+			if ($again !== null) return $again;
+			return $this->clientActionError(409, 'E_ACTION_IN_FLIGHT', '请求处理中，请稍后重试');
+		}
+		if (empty($r['ok'])) {
+			// 并发同键：首笔已提交、本笔在订单锁后失败 → 返回首次快照，不把已成功的收款当失败。
+			$again = $this->clientActionGuard($shopCode, $clientActionId, 'table-checkout', $rawBody);
+			if ($again !== null) return $again;
+		}
+		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
 	}
 
 
@@ -3628,9 +4972,27 @@ trait TblgoodsCommonTrait
 	public function actionPosOrderPay()
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
-		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
-		$r = $this->recordPaymentCore($this->posTableCtx($data), $data);
-		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
+		$rawBody = \Yii::$app->request->getRawBody();
+		$data = json_decode($rawBody, true) ?: [];
+		$clientActionId = trim((string)($data['clientActionId'] ?? ''));
+		if ($clientActionId === '') {
+			return ['success' => false, 'message' => '缺少 clientActionId（收款幂等键必填）', 'data' => []];
+		}
+		$shopCode = $this->currentShopCode();
+		$guard = $this->clientActionGuard($shopCode, $clientActionId, 'pos-order-pay', $rawBody);
+		if ($guard !== null) return $guard;
+		$r = $this->recordPaymentCore(
+			$this->posTableCtx($data), $data, $clientActionId, hash('sha256', (string)$rawBody), 'pos-order-pay');
+		if (!empty($r['inFlight'])) {
+			$again = $this->clientActionGuard($shopCode, $clientActionId, 'pos-order-pay', $rawBody);
+			if ($again !== null) return $again;
+			return $this->clientActionError(409, 'E_ACTION_IN_FLIGHT', '请求处理中，请稍后重试');
+		}
+		if (empty($r['ok'])) {
+			$again = $this->clientActionGuard($shopCode, $clientActionId, 'pos-order-pay', $rawBody);
+			if ($again !== null) return $again;
+		}
+		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
 	}
 
 
@@ -3640,7 +5002,7 @@ trait TblgoodsCommonTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$r = $this->withOrderKey($this->orderPayInfoCore($this->posTableCtx($data), $data), (int)($data['orderId'] ?? 0));
-		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
+		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
 	}
 
 
@@ -3650,7 +5012,7 @@ trait TblgoodsCommonTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$r = $this->memberLookupCore($this->posTableCtx($data), $data);
-		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => $r['data'] ?? []];
+		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
 	}
 
 
@@ -3673,91 +5035,311 @@ trait TblgoodsCommonTrait
 	}
 
 
-	/** 储值档位：本店启用的「储值赠送」活动（按充值门槛升序） 路由：index.php?r=tblgoods/member-recharge-plans */
-	public function actionMemberRechargePlans()
+	/**
+	 * 储值赠送活动生效校验：enabled + 日期 + 时段 + 周几 + 仅会员。
+	 * @return array{ok:bool,reason:string,threshold:float,gift:float,rule:array}
+	 */
+	private function rechargePromoEligibility($row)
 	{
-		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
-		$shopCode = $this->currentShopCode();
-		$today = date('Y-m-d');
-		$rows = \Yii::$app->db->createCommand(
-			'SELECT id, name, rule_json FROM tbl_promotions
-			  WHERE shop_code = :c AND ptype = :t AND enabled = 1
-			    AND (date_start IS NULL OR date_start <= :d)
-			    AND (date_end IS NULL OR date_end >= :d)
-			  ORDER BY id ASC',
-			[':c' => $shopCode, ':t' => '储值赠送', ':d' => $today])->queryAll();
-		$plans = [];
-		foreach ($rows as $r) {
-			$rule = json_decode((string)$r['rule_json'], true);
-			$rule = is_array($rule) ? $rule : [];
-			$recharge = round((float)($rule['recharge'] ?? 0), 2);
-			$gift = round((float)($rule['giftAmount'] ?? 0), 2);
-			if ($recharge <= 0) continue;
-			$plans[] = [
-				'promoId'    => (int)$r['id'],
-				'name'       => (string)$r['name'],
-				'recharge'   => $recharge,
-				'giftAmount' => $gift,
-			];
+		if ((int)($row['enabled'] ?? 1) !== 1) {
+			return ['ok' => false, 'reason' => '活动已停用', 'threshold' => 0.0, 'gift' => 0.0, 'rule' => []];
 		}
-		usort($plans, function ($a, $b) { return $a['recharge'] - $b['recharge']; });
-		return ['success' => true, 'message' => '', 'data' => ['plans' => $plans]];
+		$reason = '';
+		$today = date('Y-m-d');
+		$hhmm = date('H:i');
+		$weekday = (int)date('N');
+		if (!$this->promoGatePass($row, $today, $hhmm, $weekday, 1, $reason)) {
+			return ['ok' => false, 'reason' => $reason, 'threshold' => 0.0, 'gift' => 0.0, 'rule' => []];
+		}
+		$rule = json_decode((string)($row['rule_json'] ?? ''), true);
+		$rule = is_array($rule) ? $rule : [];
+		$threshold = round((float)($rule['recharge'] ?? 0), 2);
+		$gift = round((float)($rule['giftAmount'] ?? 0), 2);
+		if ($threshold <= 0 || $gift < 0) {
+			return ['ok' => false, 'reason' => '活动规则无效', 'threshold' => 0.0, 'gift' => 0.0, 'rule' => $rule];
+		}
+		return ['ok' => true, 'reason' => '', 'threshold' => $threshold, 'gift' => $gift, 'rule' => $rule];
 	}
 
 
 	/**
-	 * 会员储值充值 路由：index.php?r=tblgoods/member-recharge
-	 * 入参：memberId、amount(实收金额)、promoId(可选,指定档位)、payMethod(现金/扫码支付/银行卡)、operatorNo
-	 * 规则：不指定档位时自动匹配「门槛 ≤ 实收且赠送最多」的启用储值活动；不够门槛则无赠送。
+	 * 充值报价内核：返回本店可用储值活动、门槛、本金、赠送与到账总额。
+	 * 指定 promoId 时严格校验（不存在/停用/过期/未生效/未达门槛 → 明确失败）。
+	 *
+	 * @return array{ok:bool,message:string,plans:array,selected:?array,gift:float,creditAmount:float,promoId:int,promoName:string,threshold:float}
 	 */
-	public function actionMemberRecharge()
+	private function rechargeQuoteCore($shopCode, $amount, $wantId)
+	{
+		$db = \Yii::$app->db;
+		$rows = $db->createCommand(
+			'SELECT * FROM tbl_promotions WHERE shop_code = :c AND ptype = :t ORDER BY id ASC',
+			[':c' => $shopCode, ':t' => '储值赠送'])->queryAll();
+		$plans = [];
+		$best = null;
+		$wantRow = null;
+		foreach ($rows as $r) {
+			$elig = $this->rechargePromoEligibility($r);
+			if ($wantId > 0 && (int)$r['id'] === $wantId) {
+				$wantRow = ['row' => $r, 'elig' => $elig];
+			}
+			if (empty($elig['ok'])) continue;
+			$plan = [
+				'promoId'      => (int)$r['id'],
+				'name'         => (string)$r['name'],
+				'threshold'    => $elig['threshold'],
+				'recharge'     => $elig['threshold'],   // 兼容旧档位字段
+				'giftAmount'   => $elig['gift'],
+				'creditAmount' => round($elig['threshold'] + $elig['gift'], 2),
+				'qualified'    => $amount + 0.001 >= $elig['threshold'],
+			];
+			$plans[] = $plan;
+			if ($amount + 0.001 >= $elig['threshold']) {
+				if ($best === null || $elig['gift'] >= $best['giftAmount']) {
+					$best = [
+						'promoId'    => $plan['promoId'],
+						'name'       => $plan['name'],
+						'threshold'  => $plan['threshold'],
+						'giftAmount' => $plan['giftAmount'],
+					];
+				}
+			}
+		}
+		usort($plans, function ($a, $b) { return $a['threshold'] - $b['threshold']; });
+
+		if ($wantId > 0) {
+			if (!$wantRow) {
+				return ['ok' => false, 'message' => '指定活动不存在或不属于本店', 'plans' => $plans,
+					'selected' => null, 'gift' => 0.0, 'creditAmount' => $amount,
+					'promoId' => 0, 'promoName' => '', 'threshold' => 0.0];
+			}
+			if (empty($wantRow['elig']['ok'])) {
+				return ['ok' => false, 'message' => '指定活动不可用：' . $wantRow['elig']['reason'], 'plans' => $plans,
+					'selected' => null, 'gift' => 0.0, 'creditAmount' => $amount,
+					'promoId' => 0, 'promoName' => '', 'threshold' => 0.0];
+			}
+			$gate = $wantRow['elig']['threshold'];
+			if ($amount + 0.001 < $gate) {
+				return ['ok' => false,
+					'message' => '未达活动门槛（充 ¥' . number_format($gate, 2) . ' 送 ¥' . number_format($wantRow['elig']['gift'], 2) . '）',
+					'plans' => $plans, 'selected' => null, 'gift' => 0.0, 'creditAmount' => $amount,
+					'promoId' => 0, 'promoName' => '', 'threshold' => 0.0];
+			}
+			$sel = [
+				'promoId'      => (int)$wantRow['row']['id'],
+				'name'         => (string)$wantRow['row']['name'],
+				'threshold'    => $gate,
+				'giftAmount'   => $wantRow['elig']['gift'],
+				'creditAmount' => round($amount + $wantRow['elig']['gift'], 2),
+			];
+			return ['ok' => true, 'message' => '', 'plans' => $plans, 'selected' => $sel,
+				'gift' => $sel['giftAmount'], 'creditAmount' => $sel['creditAmount'],
+				'promoId' => $sel['promoId'], 'promoName' => $sel['name'], 'threshold' => $gate];
+		}
+
+		if ($best === null) {
+			return ['ok' => true, 'message' => '', 'plans' => $plans, 'selected' => null,
+				'gift' => 0.0, 'creditAmount' => $amount, 'promoId' => 0, 'promoName' => '', 'threshold' => 0.0];
+		}
+		return ['ok' => true, 'message' => '', 'plans' => $plans,
+			'selected' => [
+				'promoId'      => $best['promoId'],
+				'name'         => $best['name'],
+				'threshold'    => $best['threshold'],
+				'giftAmount'   => $best['giftAmount'],
+				'creditAmount' => round($amount + $best['giftAmount'], 2),
+			],
+			'gift' => $best['giftAmount'], 'creditAmount' => round($amount + $best['giftAmount'], 2),
+			'promoId' => $best['promoId'], 'promoName' => $best['name'], 'threshold' => $best['threshold']];
+	}
+
+
+	/** 充值报价：验证会员/本金后返回可用活动、门槛、赠送与到账总额。 */
+	protected function memberRechargeQuoteCore($shopCode, $data)
+	{
+		$db = \Yii::$app->db;
+		$memberId = (int)($data['memberId'] ?? 0);
+		$amount = round((float)($data['amount'] ?? 0), 2);
+		$wantId = (int)($data['promoId'] ?? 0);
+		if ($memberId <= 0) return ['ok' => false, 'message' => '缺少会员', 'data' => null];
+		if ($amount <= 0) return ['ok' => false, 'message' => '充值金额必须大于 0', 'data' => null];
+		if ($amount > 100000) return ['ok' => false, 'message' => '单笔充值不能超过 ¥100,000', 'data' => null];
+		$m = $db->createCommand(
+			'SELECT id, name, status FROM tbl_members WHERE id = :i AND shop_code = :c',
+			[':i' => $memberId, ':c' => $shopCode])->queryOne();
+		if (!$m) return ['ok' => false, 'message' => '会员不存在或不属于本店', 'data' => null];
+		if ((string)$m['status'] !== '正常') return ['ok' => false, 'message' => '该会员已退卡，不能储值', 'data' => null];
+		$q = $this->rechargeQuoteCore($shopCode, $amount, $wantId);
+		if (empty($q['ok'])) return ['ok' => false, 'message' => (string)$q['message'], 'data' => null];
+		return ['ok' => true, 'message' => '', 'data' => [
+			'memberId'     => $memberId,
+			'memberName'   => (string)$m['name'],
+			'principal'    => $amount,
+			'promoId'      => (int)$q['promoId'],
+			'promoName'    => (string)$q['promoName'],
+			'threshold'    => round((float)$q['threshold'], 2),
+			'gift'         => round((float)$q['gift'], 2),
+			'creditAmount' => round((float)$q['creditAmount'], 2),
+			'plans'        => $q['plans'],
+			'selected'     => $q['selected'],
+		]];
+	}
+
+
+	/** 充值报价接口 路由：index.php?r=tblgoods/member-recharge-quote */
+	public function actionMemberRechargeQuote()
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
-		$db = \Yii::$app->db;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$r = $this->memberRechargeQuoteCore($this->currentShopCode(), $data);
+		return ['success' => !empty($r['ok']), 'message' => (string)($r['message'] ?? ''), 'data' => $r['data'] ?? null];
+	}
+
+
+	/** 储值档位：本店当前生效的「储值赠送」活动（按充值门槛升序） 路由：index.php?r=tblgoods/member-recharge-plans */
+	public function actionMemberRechargePlans()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$shopCode = $this->currentShopCode();
+		$q = $this->rechargeQuoteCore($shopCode, 0, 0);
+		$plans = [];
+		foreach ($q['plans'] as $p) {
+			$plans[] = [
+				'promoId'      => (int)$p['promoId'],
+				'name'         => (string)$p['name'],
+				'recharge'     => round((float)$p['threshold'], 2),
+				'threshold'    => round((float)$p['threshold'], 2),
+				'giftAmount'   => round((float)$p['giftAmount'], 2),
+				'creditAmount' => round((float)$p['creditAmount'], 2),
+			];
+		}
+		return ['success' => true, 'message' => '', 'data' => ['plans' => $plans]];
+	}
+
+
+	/** 充值流水 → 首次结果快照（幂等重复请求返回同一份数据） */
+	private function rechargeSnapshotFromLog($row, $memberName, $duplicate = true)
+	{
+		$principal = round((float)$row['principal_amount'], 2);
+		$gift = round((float)$row['gift_amount'], 2);
+		return [
+			'memberId'    => (int)$row['member_id'],
+			'name'        => (string)$memberName,
+			'amount'      => $principal,
+			'principal'   => $principal,
+			'gift'        => $gift,
+			'creditAmount'=> round($principal + $gift, 2),
+			'promoId'     => (int)$row['promotion_id'],
+			'promoName'   => (string)$row['promotion_name'],
+			'balance'     => round((float)$row['balance_after'], 2),
+			'balanceBefore' => round((float)$row['balance_before'], 2),
+			'balanceAfter'  => round((float)$row['balance_after'], 2),
+			'payMethod'   => (string)$row['pay_method'],
+			'upgraded'    => false,
+			'upgradeFrom' => '',
+			'upgradeTo'   => '',
+			'smsSent'     => false,
+			'duplicate'   => $duplicate,
+		];
+	}
+
+
+	/**
+	 * 会员储值充值内核（收银端 / 老板端共用）。
+	 *
+	 * 幂等：clientActionId 必填；同一会员 + 同一 clientActionId 只入账一次，
+	 *      重复/并发请求返回首次结果快照。
+	 * 赠送：在会员行锁内重新计算，不信任前端提交的赠送金额；指定活动失效或未达门槛明确拒绝。
+	 * 短信：B5-09 起充值不再发送短信、不写 tbl_sms_outbox；保留 smsSent=false 兼容旧客户端。
+	 *
+	 * @return array{ok:bool,message:string,data?:array}
+	 */
+	protected function memberRechargeCore($shopCode, $data, $operatorNo = '', $operatorName = '')
+	{
+		$db = \Yii::$app->db;
 		$memberId = (int)($data['memberId'] ?? 0);
 		$amount = round((float)($data['amount'] ?? 0), 2);
 		$payMethod = trim((string)($data['payMethod'] ?? '现金'));
 		if (!in_array($payMethod, ['现金', '扫码支付', '银行卡'], true)) $payMethod = '现金';
-		$operatorNo = trim((string)($data['operatorNo'] ?? ''));
-		if ($memberId <= 0) return ['success' => false, 'message' => '缺少会员'];
-		if ($amount <= 0) return ['success' => false, 'message' => '充值金额必须大于 0'];
-		if ($amount > 100000) return ['success' => false, 'message' => '单笔充值不能超过 ¥100,000'];
+		$wantId = (int)($data['promoId'] ?? 0);
+		$actionId = trim((string)($data['clientActionId'] ?? ''));
+		$operatorNo = mb_substr(trim((string)$operatorNo), 0, 30);
+		$operatorName = mb_substr(trim((string)$operatorName), 0, 40);
+		if ($memberId <= 0) return ['ok' => false, 'message' => '缺少会员'];
+		if ($amount <= 0) return ['ok' => false, 'message' => '充值金额必须大于 0'];
+		if ($amount > 100000) return ['ok' => false, 'message' => '单笔充值不能超过 ¥100,000'];
+		if ($actionId === '' || strlen($actionId) > 64) {
+			return ['ok' => false, 'message' => '缺少或非法 clientActionId（幂等键必填，最长 64 字符）'];
+		}
+
+		// 资金操作审计口径：操作人以登录令牌为准；body 的 operatorNo 仅作旧客户端兜底，
+		// 防止普通收银员在请求体里冒用店长工号。
+		$authOp = $this->requestTokenCashier();
+		if ($authOp) {
+			$operatorNo = mb_substr((string)$authOp['employee_no'], 0, 30);
+			$operatorName = mb_substr((string)$authOp['name'], 0, 40);
+		}
+
+		// 手工赠送：与储值活动互斥；赠送是真金白银，仅店长及以上可操作。
+		$manualMode = array_key_exists('manualGift', $data);
+		$manualGift = round((float)($data['manualGift'] ?? 0), 2);
+		if ($manualMode) {
+			if ($manualGift < 0 || $manualGift > 100000) {
+				return ['ok' => false, 'message' => '手工赠送金额不能为负且不能超过 ¥100,000'];
+			}
+			if ($wantId > 0) {
+				return ['ok' => false, 'message' => '手工赠送与储值活动不能同时使用'];
+			}
+			$role = $authOp ? (string)$authOp['role'] : '';
+			if ($role === '' && $operatorNo !== '') {
+				$opRow = $db->createCommand(
+					'SELECT role FROM tbl_cashiers WHERE employee_no = :n AND shop_code = :c AND status = :s LIMIT 1',
+					[':n' => $operatorNo, ':c' => $shopCode, ':s' => '正常'])->queryOne();
+				$role = $opRow ? (string)$opRow['role'] : '';
+			}
+			if (!in_array($role, ['老板', '店长', '管理员'], true)) {
+				return ['ok' => false, 'message' => '手工赠送金额需要店长及以上权限'];
+			}
+		}
 
 		$txn = $db->beginTransaction();
+		$upgraded = false;
+		$upFrom = '';
+		$upTo = '';
 		try {
 			$m = $db->createCommand(
-				'SELECT id, card_no, name, phone, balance, gift_balance, recharge_total, gift_total, status FROM tbl_members WHERE id = :id AND shop_code = :c FOR UPDATE',
+				'SELECT id, card_no, name, phone, balance, gift_balance, recharge_total, gift_total, status
+				   FROM tbl_members WHERE id = :id AND shop_code = :c FOR UPDATE',
 				[':id' => $memberId, ':c' => $shopCode])->queryOne();
 			if (!$m) throw new \Exception('会员不存在或不属于本店');
 			if ((string)$m['status'] !== '正常') throw new \Exception('该会员已退卡，不能储值');
 
-			// 匹配赠送档位
-			$gift = 0.0;
-			$promoId = 0;
-			$promoName = '';
-			$today = date('Y-m-d');
-			$rows = $db->createCommand(
-				'SELECT id, name, rule_json FROM tbl_promotions
-				  WHERE shop_code = :c AND ptype = :t AND enabled = 1
-				    AND (date_start IS NULL OR date_start <= :d)
-				    AND (date_end IS NULL OR date_end >= :d)',
-				[':c' => $shopCode, ':t' => '储值赠送', ':d' => $today])->queryAll();
-			$wantId = (int)($data['promoId'] ?? 0);
-			foreach ($rows as $r) {
-				$rule = json_decode((string)$r['rule_json'], true);
-				$rule = is_array($rule) ? $rule : [];
-				$gate = round((float)($rule['recharge'] ?? 0), 2);
-				$g = round((float)($rule['giftAmount'] ?? 0), 2);
-				if ($gate <= 0 || $amount < $gate) continue;
-				if ($wantId > 0 && (int)$r['id'] !== $wantId) continue;
-				if ($g >= $gift) {   // 同额取后一条（档位更高的通常在后）
-					$gift = $g; $promoId = (int)$r['id']; $promoName = (string)$r['name'];
-				}
+			// 行锁内查幂等键（current read）；并发同 id 在此处串行化。
+			$existing = $db->createCommand(
+				'SELECT * FROM tbl_member_logs
+				  WHERE member_id = :m AND client_action_id = :a LIMIT 1 FOR UPDATE',
+				[':m' => $memberId, ':a' => $actionId])->queryOne();
+			if ($existing) {
+				$txn->commit();
+				return ['ok' => true, 'message' => '充值成功（重复请求，已返回首次结果）',
+					'data' => $this->rechargeSnapshotFromLog($existing, (string)$m['name'], true)];
 			}
 
-            $newBalance = round((float)$m['balance'] + $amount + $gift, 2);
+			if ($manualMode) {
+				// 手工赠送：金额已在开事务前校验并做权限判断，这里不再读取活动规则。
+				$gift = max(0, $manualGift);
+				$promoId = 0;
+				$promoName = $gift > 0 ? '手工赠送' : '';
+			} else {
+				// 服务端权威重算赠送；指定活动失效/未达门槛在此明确失败（无任何写入）。
+				$q = $this->rechargeQuoteCore($shopCode, $amount, $wantId);
+				if (empty($q['ok'])) throw new \Exception((string)$q['message']);
+				$gift = round((float)$q['gift'], 2);
+				$promoId = (int)$q['promoId'];
+				$promoName = (string)$q['promoName'];
+			}
+
+			$balanceBefore = round((float)$m['balance'], 2);
+			$newBalance = round($balanceBefore + $amount + $gift, 2);
 			$db->createCommand()->update('tbl_members', [
 				'balance'        => $newBalance,
 				'gift_balance'   => round((float)$m['gift_balance'] + $gift, 2),   // 赠送账本（退卡只退本金）
@@ -3766,60 +5348,113 @@ trait TblgoodsCommonTrait
 				'updated_at'     => date('Y-m-d H:i:s'),
 			], ['id' => $memberId])->execute();
 
-			$remark = '收银端充值 · 实收 ¥' . number_format($amount, 2);
-			if ($gift > 0) $remark .= ' 赠 ¥' . number_format($gift, 2) . '（' . $promoName . '）';
-			$db->createCommand()->insert('tbl_member_logs', [
-				'member_id'     => $memberId,
-				'type'          => '储值',
-				'title'         => '储值充值',
-				'amount'        => $amount,
-				'pay_method'    => $payMethod,
-				'points_change' => 0,
-				'status'        => '已完成',
-				'remark'        => $remark,
-				'created_at'    => date('Y-m-d H:i:s'),
-			])->execute();
+			$remark = '充值 · 本金 ¥' . number_format($amount, 2);
+			if ($gift > 0) $remark .= '，赠送 ¥' . number_format($gift, 2) . '（' . $promoName . '）';
+			$remark .= '，到账 ¥' . number_format($amount + $gift, 2) . '，付款方式 ' . $payMethod;
+			try {
+				$db->createCommand()->insert('tbl_member_logs', [
+					'member_id'       => $memberId,
+					'type'            => '储值',
+					'title'           => '储值充值',
+					'amount'          => $amount,
+					'principal_amount'=> $amount,
+					'gift_amount'     => $gift,
+					'promotion_id'    => $promoId,
+					'promotion_name'  => mb_substr($promoName, 0, 50),
+					'client_action_id'=> $actionId,
+					'balance_before'  => $balanceBefore,
+					'balance_after'   => $newBalance,
+					'operator_no'     => $operatorNo,
+					'operator_name'   => $operatorName,
+					'pay_method'      => $payMethod,
+					'points_change'   => 0,
+					'status'          => '已完成',
+					'remark'          => mb_substr($remark, 0, 255),
+					'created_at'      => date('Y-m-d H:i:s'),
+				])->execute();
+			} catch (\Exception $e) {
+				// 唯一键冲突：并发首事务已入账（本事务尚未提交）→ 回滚后返回首次快照。
+				if (strpos($e->getMessage(), 'SQLSTATE[23000]') !== false) {
+					$txn->rollBack();
+					$row = $db->createCommand(
+						'SELECT * FROM tbl_member_logs WHERE member_id = :m AND client_action_id = :a LIMIT 1',
+						[':m' => $memberId, ':a' => $actionId])->queryOne();
+					if ($row) {
+						return ['ok' => true, 'message' => '充值成功（重复请求，已返回首次结果）',
+							'data' => $this->rechargeSnapshotFromLog($row, (string)$m['name'], true)];
+					}
+				}
+				throw $e;
+			}
 
 			// 充值送联动升级：累计充值门槛（赠送金额计入）在事务内判断并升级，防止并发双升
 			list($upgraded, $upFrom, $upTo) = $this->rechargeUpgradeCheck($shopCode, $memberId);
 
+			$after = $db->createCommand(
+				'SELECT balance, gift_balance, recharge_total, gift_total FROM tbl_members WHERE id = :i',
+				[':i' => $memberId])->queryOne() ?: [];
 			$txn->commit();
-
-			// 充值送联动升级（事务外补记操作日志；升级本身已在事务内完成——
-			// 注意升级判断在 commit 前用事务内最新余额计算，这里只做日志）
-			if ($upgraded) {
-				$this->writeOpLog($operatorNo, '会员自动升级', $m['card_no'] . ' ' . $m['name'],
-					$upFrom . ' → ' . $upTo . '（累计充值满门槛，赠送金额计入）');
-			}
-			// 储值短信通知（模拟通道；notifySms 默认开）
-			$smsSent = false;
-			if (!isset($data['notifySms']) || !empty($data['notifySms'])) {
-				$smsSent = $this->sendSmsCore($shopCode, (string)$m['phone'], '储值',
-					'【立收富】' . $m['name'] . '，储值成功：实收' . number_format($amount, 2) . '元' .
-					($gift > 0 ? '，赠送' . number_format($gift, 2) . '元' : '') .
-					'，余额' . number_format($newBalance, 2) . '元。立收富收银');
-			}
-			$this->writeOpLog($operatorNo, '会员储值', $m['card_no'] . ' ' . $m['name'],
-				'实收 ¥' . number_format($amount, 2) . ($gift > 0 ? '，赠送 ¥' . number_format($gift, 2) . '（' . $promoName . '）' : '，无赠送') . '，付款方式 ' . $payMethod .
-				($upgraded ? '；' . $upFrom . ' → ' . $upTo : '') . ($smsSent ? '；已发短信' : ''));
-			return ['success' => true, 'message' => '', 'data' => [
-				'memberId'    => $memberId,
-				'name'        => (string)$m['name'],
-				'amount'      => $amount,
-				'gift'        => $gift,
-				'promoId'     => $promoId,
-				'promoName'   => $promoName,
-				'balance'     => $newBalance,
-				'payMethod'   => $payMethod,
-				'upgraded'    => $upgraded,
-				'upgradeFrom' => $upFrom,
-				'upgradeTo'   => $upTo,
-				'smsSent'     => $smsSent,
-			]];
 		} catch (\Exception $e) {
 			if ($txn->isActive) $txn->rollBack();
-			return ['success' => false, 'message' => $e->getMessage()];
+			return ['ok' => false, 'message' => $e->getMessage()];
 		}
+
+		if ($upgraded) {
+			$this->writeOpLog($operatorNo, '会员自动升级', $m['card_no'] . ' ' . $m['name'],
+				$upFrom . ' → ' . $upTo . '（累计充值满门槛，赠送金额计入）', '', '', $operatorName);
+		}
+		// B5-09：充值不再发送短信、不写 tbl_sms_outbox；smsSent 固定 false 兼容旧客户端。
+		$this->writeOpLog($operatorNo, '会员储值', $m['card_no'] . ' ' . $m['name'],
+			'本金 ¥' . number_format($amount, 2)
+			. ($gift > 0 ? '，赠送 ¥' . number_format($gift, 2) . '（' . $promoName . '）' : '，无赠送')
+			. '，到账 ¥' . number_format($amount + $gift, 2)
+			. '，付款方式 ' . $payMethod
+			. '，幂等键 ' . $actionId
+			. ($upgraded ? '；' . $upFrom . ' → ' . $upTo : ''),
+			'重要', '', $operatorName);
+		return ['ok' => true, 'message' => '', 'data' => [
+			'memberId'     => $memberId,
+			'name'         => (string)$m['name'],
+			'amount'       => $amount,
+			'principal'    => $amount,
+			'gift'         => $gift,
+			'creditAmount' => round($amount + $gift, 2),
+			'promoId'      => $promoId,
+			'promoName'    => $promoName,
+			'manualGift'   => $manualMode,
+			'balance'      => $newBalance,
+			'balanceBefore'=> $balanceBefore,
+			'balanceAfter' => $newBalance,
+			'giftBalance'  => round((float)($after['gift_balance'] ?? ($m['gift_balance'] + $gift)), 2),
+			'rechargeTotal'=> round((float)($after['recharge_total'] ?? ($m['recharge_total'] + $amount)), 2),
+			'giftTotal'    => round((float)($after['gift_total'] ?? ($m['gift_total'] + $gift)), 2),
+			'payMethod'    => $payMethod,
+			'upgraded'     => $upgraded,
+			'upgradeFrom'  => $upFrom,
+			'upgradeTo'    => $upTo,
+			'smsSent'      => false,
+			'duplicate'    => false,
+			'clientActionId' => $actionId,
+		]];
+	}
+
+
+	/**
+	 * 会员储值充值 路由：index.php?r=tblgoods/member-recharge
+	 * 入参：memberId、amount(本金)、promoId(可选,指定档位)、payMethod、clientActionId(必填)、operatorNo
+	 */
+	public function actionMemberRecharge()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$operatorNo = trim((string)($data['operatorNo'] ?? ''));
+		$operatorName = '';
+		if ($operatorNo !== '') {
+			$op = $this->findCashier($operatorNo);
+			if ($op) $operatorName = (string)$op->name;
+		}
+		$r = $this->memberRechargeCore($this->currentShopCode(), $data, $operatorNo, $operatorName);
+		return ['success' => !empty($r['ok']), 'message' => (string)($r['message'] ?? ''), 'data' => $r['data'] ?? null];
 	}
 
 
@@ -3997,39 +5632,35 @@ trait TblgoodsCommonTrait
 		])->execute();
 		$mid = (int)$db->getLastInsertID();
 
-		// 开卡自动发新人券（设计稿 20 屏「开卡可领」）
-		$rule = $this->couponRules()['新人'];
+		// B5-09：开卡不再自动发「新人券」；仅生日当天开卡保留生日专属券。
 		$couponId = 0;
-		if ($rule['amount'] > 0) {
-			$couponId = $this->issueMemberCoupon($shopCode, $mid, $rule['title'], $rule['amount'], $rule['minConsume'], '新人', $rule['validDays']);
-		}
-		// 生日当天开卡：再发一张生日专属券
+		$rule = ['title' => '', 'amount' => 0, 'validDays' => 0];
 		$bdCoupon = false;
-		$bRule = $this->couponRules()['生日'];
-		if ($birthday !== null && date('m-d', strtotime($birthday)) === date('m-d') && $bRule['amount'] > 0) {
+		$bRule = $this->couponRules()['生日'] ?? null;
+		if ($bRule !== null && $birthday !== null
+			&& date('m-d', strtotime($birthday)) === date('m-d') && (float)$bRule['amount'] > 0) {
 			$this->issueMemberCoupon($shopCode, $mid, $bRule['title'], $bRule['amount'], $bRule['minConsume'], '生日', $bRule['validDays']);
 			$bdCoupon = true;
 		}
-		// 开卡短信通知（模拟通道，notifySms 默认开）
+		// B5-09：开卡默认不发短信；只有调用方显式 notifySms=1 才发送。
 		$smsSent = false;
-		if (!isset($data['notifySms']) || !empty($data['notifySms'])) {
+		if (!empty($data['notifySms'])) {
 			$smsSent = $this->sendSmsCore($shopCode, $phone, '开卡',
-				'【立收富】' . $name . '，欢迎成为本店会员！卡号 ' . $cardNo . '（' . $level . '会员）' .
-				($couponId > 0 ? '，新人券 ¥' . (int)$rule['amount'] . ' 已到账，30 天内到店可用' : '') . '。立收富收银');
+				'【立收富】' . $name . '，欢迎成为本店会员！卡号 ' . $cardNo . '（' . $level . '会员）。立收富收银');
 		}
 
 		$this->writeOpLog($data['operatorNo'] ?? '', '会员开卡', $cardNo . ' ' . $name,
 			$level . '会员 · ' . $phone . ($recommender !== '' ? ' · 推荐人 ' . $recommender : '') .
-			($couponId > 0 ? ' · 自动发' . $rule['title'] . '¥' . (int)$rule['amount'] : '') .
-			($bdCoupon ? ' + 生日券' : '') . ($smsSent ? ' · 已发短信' : ''));
+			($bdCoupon ? ' · 生日券' : '') . ($smsSent ? ' · 已发短信' : ''));
 		return ['success' => true, 'message' => '开卡成功', 'data' => [
 			'id' => $mid, 'cardNo' => $cardNo, 'name' => $name, 'phone' => $phone,
 			'level' => $level, 'gender' => $gender, 'birthday' => (string)$birthday,
 			'balance' => 0, 'giftBalance' => 0, 'points' => 0,
+			// 兼容旧客户端字段：新人券已移除，固定返回 0/空。
 			'couponId' => $couponId,
-			'couponTitle' => $couponId > 0 ? $rule['title'] : '',
-			'couponAmount' => $couponId > 0 ? $rule['amount'] : 0,
-			'couponValidDays' => $couponId > 0 ? $rule['validDays'] : 0,
+			'couponTitle' => $rule['title'],
+			'couponAmount' => 0,
+			'couponValidDays' => 0,
 			'birthdayCoupon' => $bdCoupon,
 			'smsSent' => $smsSent,
 		]];
@@ -4098,21 +5729,16 @@ trait TblgoodsCommonTrait
 				'validDays'  => $r['validDays'],
 			];
 		}
-		// 顺带给开卡预览一条最优惠的储值档位（同 member-recharge-plans 的取法）
-		$top = \Yii::$app->db->createCommand(
-			"SELECT rule_json FROM tbl_promotions
-			  WHERE shop_code = :c AND ptype = '储值赠送' AND enabled = 1
-			    AND (date_start IS NULL OR date_start <= :d) AND (date_end IS NULL OR date_end >= :d)
-			  ORDER BY id ASC LIMIT 12",
-			[':c' => $shopCode, ':d' => date('Y-m-d')])->queryAll();
+		// 顺带给开卡预览一条最优惠的储值档位（与 member-recharge-plans 共用生效校验：
+		// 日期/时段/周几/启用状态一致，避免预览到不可用活动）
+		$q = $this->rechargeQuoteCore($shopCode, 0, 0);
 		$best = null;
-		foreach ($top as $p) {
-			$rule = json_decode((string)$p['rule_json'], true);
-			$rule = is_array($rule) ? $rule : [];
-			$rc = round((float)($rule['recharge'] ?? 0), 2);
-			$gf = round((float)($rule['giftAmount'] ?? 0), 2);
-			if ($rc > 0 && ($best === null || $gf > $best['giftAmount'])) {
-				$best = ['recharge' => $rc, 'giftAmount' => $gf];
+		foreach (($q['plans'] ?? []) as $p) {
+			if ($best === null || (float)$p['giftAmount'] > $best['giftAmount']) {
+				$best = [
+					'recharge'   => round((float)$p['threshold'], 2),
+					'giftAmount' => round((float)$p['giftAmount'], 2),
+				];
 			}
 		}
 		return ['success' => true, 'message' => '', 'data' => ['rules' => $rules, 'topPlan' => $best]];
@@ -4276,10 +5902,35 @@ trait TblgoodsCommonTrait
 			return ['success' => false, 'code' => 403, 'errorCode' => 'E_H5_SESSION_INVALID',
 				'message' => '扫码会话已失效，请重新扫描桌台二维码'];
 		}
+		// B5-01：分类以 tbl_product_categories 为唯一数据源；隐藏/已删除分类下的菜品不再下发。
+		// 分类表为空的历史库保持原行为（按菜品 category 文本展示）。
+		$catRows = \Yii::$app->db->createCommand(
+			'SELECT name, status, deleted_at FROM tbl_product_categories
+			  WHERE shop_code = :c ORDER BY sort ASC, id ASC',
+			[':c' => $shopCode])->queryAll();
+		$catState = [];
+		$orderedCategories = [];
+		foreach ($catRows as $c) {
+			$catState[(string)$c['name']] = [
+				'status' => (int)$c['status'],
+				'deleted' => !empty($c['deleted_at']),
+			];
+			if ((int)$c['status'] === 1 && empty($c['deleted_at'])) {
+				$orderedCategories[] = (string)$c['name'];
+			}
+		}
+
 		$rows = \Yii::$app->db->createCommand(
 			'SELECT id, name, category, spec, addons, price_mode, price, orig_price, stock_qty, sales, soldout, use_stock, alert_qty, tax_rate, tax_type, member_price, member_discount, promo_discount, image
 			   FROM tbl_products WHERE shop_code = :c ORDER BY category ASC, id ASC',
 			[':c' => $shopCode])->queryAll();
+		if ($catState) {
+			$rows = array_values(array_filter($rows, static function ($r) use ($catState) {
+				$cat = (string)$r['category'];
+				if (!isset($catState[$cat])) return true; // 分类表未登记的历史分类：保留
+				return $catState[$cat]['status'] === 1 && !$catState[$cat]['deleted'];
+			}));
+		}
 		// 规格/加料/SKU 一律按 shop 一次性取全量再内存映射，避免逐菜品 N+1 查询
 		$specMap      = $this->shopSpecGroupMap($shopCode);
 		$specRelMap   = $this->shopProductSpecMap($shopCode);
@@ -4336,10 +5987,18 @@ trait TblgoodsCommonTrait
 			$this->shopComboList($shopCode),
 			$locale
 		);
+
+		// 分类顺序即顾客/收银端看到的点餐分类顺序；空分类也要下发，新增分类后三端立即可见。
+		$categories = $orderedCategories;
+		foreach ($list as $g) {
+			$cat = (string)($g['category'] ?? '');
+			if ($cat !== '' && !in_array($cat, $categories, true)) $categories[] = $cat;
+		}
 		return [
 			'success' => true,
 			'data' => $list,
 			'combos' => $combos,
+			'categories' => $categories,
 			'locale' => $locale,
 		];
 	}
@@ -4909,6 +6568,47 @@ trait TblgoodsCommonTrait
 
 
 	/**
+	 * P1（2026-11-17）：登录前只读结构检查 tbl_cashiers.must_change_password。
+	 *
+	 * 该列由正式迁移 20261031_03_cashier_must_change_password.sql 添加。若数据库
+	 * 版本落后，旧代码会在 query 时抛「Unknown column」并以 HTTP 500 暴露，
+	 * 现场无法判断是密码错还是迁移未执行。这里明确返回 503 + errorCode，
+	 * 要求先执行迁移，绝不吞掉错误继续登录。
+	 *
+	 * @return array|null null=结构就绪；否则为可直接输出的 JSON 错误体。
+	 */
+	protected function cashierSchemaError(): ?array
+	{
+		try {
+			$ok = (int)\Yii::$app->db->createCommand(
+				"SELECT COUNT(*) FROM information_schema.COLUMNS
+				  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tbl_cashiers'
+				    AND COLUMN_NAME = 'must_change_password'"
+			)->queryScalar();
+		} catch (\Throwable $e) {
+			\Yii::error('tbl_cashiers schema check failed: ' . $e->getMessage(), 'schema');
+			\Yii::$app->response->statusCode = 503;
+			return [
+				'success' => false, 'code' => 503, 'errorCode' => 'E_SCHEMA_CHECK_FAILED',
+				'message' => '数据库结构检查失败，请联系管理员执行正式迁移后重试',
+			];
+		}
+		if ($ok < 1) {
+			\Yii::error(
+				'tbl_cashiers.must_change_password missing; migration 20261031_03 not applied',
+				'schema');
+			\Yii::$app->response->statusCode = 503;
+			return [
+				'success' => false, 'code' => 503, 'errorCode' => 'E_SCHEMA_MIGRATION_REQUIRED',
+				'message' => '数据库缺少 tbl_cashiers.must_change_password，请执行迁移 '
+					. '20261031_03_cashier_must_change_password.sql 后重试',
+			];
+		}
+		return null;
+	}
+
+
+	/**
 		密码哈希：示例数据里的 password_hash 是占位符。实际用 password_hash('123456', PASSWORD_DEFAULT) 生成，存到数据库。
 		记住工号：用 localStorage 保存工号，下次打开自动填充。
 	*/
@@ -4939,7 +6639,14 @@ trait TblgoodsCommonTrait
             return ['success' => false, 'message' => '请输入工号和密码'];
         }
 
-        $cashier = $this->findCashier($employeeNo);
+        // 与点餐宝员工名册共用同一门店作用域：令牌 → 机器码绑定 → 唯一门店；
+        // 多门店且无法确定时拒绝登录，绝不在全局范围按工号匹配。
+        $shopCode = $this->publicLoginShopCode();
+        if ($shopCode === '') {
+            return ['success' => false, 'message' => '无法确定当前门店，请联系管理员绑定门店后再登录'];
+        }
+
+        $cashier = $this->findCashier($employeeNo, $shopCode);
 
         if (!$cashier) {
             return ['success' => false, 'message' => '工号不存在'];
@@ -5227,7 +6934,7 @@ trait TblgoodsCommonTrait
 
         // 隐藏角色名单（PHP 侧过滤，规避跨表 JOIN 字符集差异）
         $hiddenRoles = \Yii::$app->db->createCommand(
-            "SELECT `name` FROM tbl_roles WHERE pos_visible = 0"
+            "SELECT `name` FROM tbl_roles WHERE shop_code = '' AND pos_visible = 0"
         )->queryColumn();
 
         $rows = \app\models\TblCashiers::find()
@@ -5279,17 +6986,11 @@ trait TblgoodsCommonTrait
         if ($name === '' || $phone === '' || $role === '') {
             return ['success' => false, 'message' => '姓名、手机号、角色不能为空'];
         }
-        // 角色白名单改为查角色表：新建/自定义角色（如「经理」）无需再改代码
-        $roleExists = (int)\Yii::$app->db->createCommand(
-            'SELECT COUNT(*) FROM tbl_roles WHERE `name` = :n', [':n' => $role])->queryScalar() > 0;
-        if (!$roleExists) {
-            return ['success' => false, 'message' => '无效的角色'];
-        }
-        // 老板等 pos_visible=0 的角色不在收银端开放创建（只在老板助手侧维护）
-        $roleHidden = (int)\Yii::$app->db->createCommand(
-            'SELECT COUNT(*) FROM tbl_roles WHERE `name` = :n AND pos_visible = 0', [':n' => $role])->queryScalar() > 0;
-        if ($roleHidden) {
-            return ['success' => false, 'message' => "角色「{$role}」仅在老板助手侧管理，收银端不可创建"];
+        // B5 M1-R1：只能分配本店可见角色（全局模板 pos_visible=1 + 本店自定义），
+        // 不能把其他门店的自定义角色分配给本店员工。
+        $staffShop = $this->currentShopCode();
+        if (!in_array($role, $this->staffRoles($staffShop), true)) {
+            return ['success' => false, 'message' => "角色「{$role}」不属于本店或不可分配"];
         }
         if (!preg_match('/^1\d{10}$/', $phone)) {
             return ['success' => false, 'message' => '手机号格式不正确'];
@@ -5430,7 +7131,7 @@ trait TblgoodsCommonTrait
                 'detail'        => mb_substr((string)$detail, 0, 255),
                 'level'         => (string)$level,
                 'device'        => mb_substr((string)$device, 0, 40) ?: '收银台',
-                'ip'            => \Yii::$app->request->userIP,
+                'ip'            => (string)\Yii::$app->request->userIP,
                 'created_at'    => date('Y-m-d H:i:s'),
             ])->execute();
         } catch (\Throwable $e) {
@@ -5548,6 +7249,26 @@ trait TblgoodsCommonTrait
     // ============================================================
 
     /**
+     * 角色写操作必须由店长/管理员/老板令牌发起（不能只依赖前端传的 operatorNo）。
+     * @return array|null 通过时返回员工行（含 shop_code/role），失败时已输出 403 并返回 null
+     */
+    private function currentRoleAdmin()
+    {
+        $cashier = $this->requestTokenCashier();
+        if (!$cashier) {
+            $this->denyWithStatus(403, 'E_ROLE_ADMIN_REQUIRED', '该操作需要登录后由店长或老板执行');
+            return null;
+        }
+        $role = (string)$cashier['role'];
+        $shop = (string)($cashier['shop_code'] ?? '');
+        if (!in_array($role, ['店长', '管理员', '老板'], true) && !$this->isCrossShop($role, $shop)) {
+            $this->denyWithStatus(403, 'E_ROLE_ADMIN_REQUIRED', '仅店长或老板可管理角色');
+            return null;
+        }
+        return $cashier;
+    }
+
+    /**
      * 角色与权限清单（员工管理页初始化）
      * GET r=tblgoods/role-list
      * 仅返回 pos_visible=1 的角色——老板等管理侧角色不在收银端出现
@@ -5555,35 +7276,52 @@ trait TblgoodsCommonTrait
     public function actionRoleList()
     {
         \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        $admin = $this->currentRoleAdmin();
+        if (!$admin) return ['code' => 403, 'message' => '仅店长或老板可管理角色'];
+        $adminShop = (string)($admin['shop_code'] ?? '');
+        $isOwner = $this->isCrossShop($admin['role'], $adminShop);
 
         $roles = \Yii::$app->db->createCommand(
-            "SELECT id, `name`, is_system, permissions, data_scope, remark
-               FROM tbl_roles WHERE pos_visible = 1
-              ORDER BY sort_order ASC, id ASC"
-        )->queryAll();
-
-        $permRows = \Yii::$app->db->createCommand(
-            "SELECT perm_key, `name`, group_label, description, is_sensitive
-             FROM tbl_perms ORDER BY sort_order ASC, id ASC"
+            "SELECT id, `name`, shop_code, is_system, permissions, data_scope, remark
+               FROM tbl_roles
+              WHERE pos_visible = 1 AND data_scope <> 'all'
+                AND (shop_code = :s OR shop_code = '')
+              ORDER BY CASE WHEN shop_code = :s2 THEN 0 ELSE 1 END, sort_order ASC, id ASC",
+            [':s' => $adminShop, ':s2' => $adminShop]
         )->queryAll();
 
         $out = [];
+        $seen = [];
         foreach ($roles as $r) {
+            $name = (string)$r['name'];
+            if (isset($seen[$name])) continue;
+            $seen[$name] = true;
+            $isGlobal = (string)$r['shop_code'] === '';
             $out[] = [
                 'id'          => (int)$r['id'],
-                'name'        => $r['name'],
+                'name'        => $name,
+                'shopCode'    => (string)$r['shop_code'],
                 'isSystem'    => (int)$r['is_system'],
                 'permissions' => $r['permissions'] ?: '{}',
-                // shop = 仅本店 / all = 全部门店（老板）
                 'dataScope'   => $r['data_scope'] === 'all' ? 'all' : 'shop',
                 'remark'      => $r['remark'],
                 'staffCount'  => (int)\app\models\TblCashiers::find()
-                    ->where(['role' => $r['name'], 'shop_code' => $this->currentShopCode()])->count(),
+                    ->where(['role' => $name, 'shop_code' => $adminShop])->count(),
+                // 店长：全局模板只读；老板：可编辑（老板角色本身仍固定）
+                'canEdit'     => ($r['data_scope'] !== 'all') && ($isOwner || !$isGlobal),
+                'canDelete'   => ((int)$r['is_system'] === 0 && $r['data_scope'] !== 'all')
+                    && ($isOwner || (!$isGlobal && (string)$r['shop_code'] === $adminShop)),
             ];
         }
 
         $perms = [];
-        foreach ($permRows as $p) {
+        $allowed = array_fill_keys($this->permissionAllowlist(), true);
+        foreach (\Yii::$app->db->createCommand(
+            "SELECT perm_key, `name`, group_label, description, is_sensitive
+             FROM tbl_perms ORDER BY sort_order ASC, id ASC"
+        )->queryAll() as $p) {
+            // P0-3：不在 allowlist 的历史权限不再向前端展示
+            if (!isset($allowed[$p['perm_key']])) continue;
             $perms[] = [
                 'permKey'     => $p['perm_key'],
                 'name'        => $p['name'],
@@ -5601,54 +7339,108 @@ trait TblgoodsCommonTrait
      * 保存角色（新建或修改）
      * POST JSON: { id?, name, remark, permissions:{...}, operatorNo }
      * 角色改名会同步更新该角色下员工的 role 字段
+     * B5 M1-R1：店长只能操作本门店自定义角色；data_scope 由后端强制 shop，不信任客户端。
      */
     public function actionRoleSave()
     {
         \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        $admin = $this->currentRoleAdmin();
+        if (!$admin) return ['success' => false, 'code' => 403];
+        $adminShop = (string)($admin['shop_code'] ?? '');
+        $isOwner = $this->isCrossShop($admin['role'], $adminShop);
 
         $data = json_decode(\Yii::$app->request->getRawBody(), true);
         $id = (int)($data['id'] ?? 0);
         $name = trim($data['name'] ?? '');
         $remark = trim($data['remark'] ?? '');
-        $perms = $data['permissions'] ?? [];
+        $permsIn = $data['permissions'] ?? [];
         $operatorNo = $data['operatorNo'] ?? '';
-        // 数据范围：shop=仅本店（默认）/ all=全部门店
-        $scope = ($data['dataScope'] ?? 'shop') === 'all' ? 'all' : 'shop';
+        // 数据范围：店长强制 shop；老板可显式 all
+        $scope = $isOwner && (($data['dataScope'] ?? 'shop') === 'all') ? 'all' : 'shop';
 
         if ($name === '') {
             return ['success' => false, 'message' => '请输入角色名称'];
         }
-        if (!is_array($perms)) {
+        if (!is_array($permsIn)) {
             return ['success' => false, 'message' => '权限数据无效'];
         }
-        // 「老板」是这个系统的最高权限角色，范围固定为全部门店，避免误改后把自己锁在单店里
-        if ($name === '老板') {
-            $scope = 'all';
-        }
+        // P0-3：只接受当前权限目录内的 key，目录外键丢弃
+        $unknown = [];
+        $perms = $this->normalizePermissions($permsIn, $unknown);
 
         $db = \Yii::$app->db;
-        $exist = $db->createCommand('SELECT id, `name`, is_system FROM tbl_roles WHERE `name` = :n', [':n' => $name])->queryOne();
-        if ($exist && (int)$exist['id'] !== $id) {
-            return ['success' => false, 'message' => '已存在同名角色'];
-        }
-
         $permJson = json_encode($perms, JSON_UNESCAPED_UNICODE);
-        // 权限项数量校验（防止空权限角色误存）
         $onCount = count(array_filter($perms));
 
+        // M1-R4 P2：冲突检查 + 写入必须在同一把数据库命名锁内串行化
+        $lock = $this->acquireRoleNameLock();
+        if ($lock === '') {
+            return ['success' => false, 'message' => '角色数据正在变更，请稍后重试'];
+        }
+        try {
+
         if ($id > 0) {
-            $old = $db->createCommand('SELECT `name` FROM tbl_roles WHERE id = :id', [':id' => $id])->queryOne();
+            $old = $db->createCommand(
+                'SELECT `name`, shop_code, is_system, data_scope FROM tbl_roles WHERE id = :id',
+                [':id' => $id])->queryOne();
             if (!$old) {
                 return ['success' => false, 'message' => '角色不存在'];
             }
-            $db->createCommand()->update('tbl_roles',
-                ['name' => $name, 'permissions' => $permJson, 'data_scope' => $scope, 'remark' => $remark],
-                ['id' => $id])->execute();
-
-            // 角色改名 → 同步该角色下的员工
-            if ($old['name'] !== $name) {
-                $db->createCommand()->update('tbl_cashiers', ['role' => $name],
-                    ['role' => $old['name'], 'shop_code' => $this->currentShopCode()])->execute();
+            if ((string)$old['data_scope'] === 'all') {
+                return ['success' => false, 'message' => '全门店角色固定全部权限，不可修改'];
+            }
+            if ((string)$old['data_scope'] !== 'all' && $scope === 'all') {
+                return ['success' => false, 'message' => '既有角色不能原地升级为全门店，请新建全局全门店角色'];
+            }
+            if (!$isOwner && (string)$old['shop_code'] !== $adminShop) {
+                return ['success' => false, 'message' => '无权修改其他门店的全局角色', 'code' => 403];
+            }
+            if (!$isOwner && (int)$old['is_system'] === 1) {
+                return ['success' => false, 'message' => '店长不能修改全局内置角色', 'code' => 403];
+            }
+            if ((int)$old['is_system'] === 1 && $scope === 'all') {
+                return ['success' => false, 'message' => '内置角色不可设为全门店范围'];
+            }
+            if ((int)$old['is_system'] === 1 && (string)$old['name'] !== $name) {
+                return ['success' => false, 'message' => '内置角色不可重命名，只能修改权限'];
+            }
+            $targetShop = (string)$old['shop_code'];
+            $dup = $db->createCommand(
+                'SELECT id FROM tbl_roles WHERE `name` = :n AND shop_code = :s AND id <> :i LIMIT 1',
+                [':n' => $name, ':s' => $targetShop, ':i' => $id])->queryOne();
+            if ($dup) {
+                return ['success' => false, 'message' => '本门店已存在同名角色'];
+            }
+            if ($name !== (string)$old['name']
+                && $this->roleNameScopeConflict($name, $targetShop, $scope, $id)) {
+                return ['success' => false, 'message' => '门店角色名不能与全门店角色重名'];
+            }
+            $upd = ['name' => $name, 'permissions' => $permJson, 'data_scope' => $scope, 'remark' => $remark];
+            if ($this->roleHasUpdatedByColumn()) $upd['updated_by'] = (string)$admin['employee_no'];
+            $tx = $db->beginTransaction();
+            try {
+                $db->createCommand()->update('tbl_roles', $upd, ['id' => $id])->execute();
+                // 角色改名 → 同步该角色归属门店的员工；全局角色只同步没有同名门店角色的员工
+                if ((string)$old['name'] !== $name) {
+                    if ($targetShop !== '') {
+                        $db->createCommand()->update('tbl_cashiers', ['role' => $name],
+                            ['role' => (string)$old['name'], 'shop_code' => $targetShop])->execute();
+                    } else {
+                        // 两表 shop_code 排序规则不同，先取门店列表再作为值传入，避免 1267
+                        $overrideShops = $db->createCommand(
+                            "SELECT shop_code FROM tbl_roles WHERE `name` = :n AND shop_code <> ''",
+                            [':n' => (string)$old['name']])->queryColumn();
+                        $cond = ['role' => (string)$old['name']];
+                        if ($overrideShops) {
+                            $cond = ['and', ['role' => (string)$old['name']], ['not in', 'shop_code', $overrideShops]];
+                        }
+                        $db->createCommand()->update('tbl_cashiers', ['role' => $name], $cond)->execute();
+                    }
+                }
+                $tx->commit();
+            } catch (\Throwable $e) {
+                if ($tx->isActive) $tx->rollBack();
+                return ['success' => false, 'message' => '保存失败：' . $e->getMessage()];
             }
             $scopeText = $scope === 'all' ? '全部门店' : '仅本店';
             $this->writeOpLog($operatorNo, '保存角色', $name,
@@ -5656,46 +7448,82 @@ trait TblgoodsCommonTrait
             return ['success' => true, 'message' => "角色「{$name}」已保存", 'id' => $id];
         }
 
-        $db->createCommand()->insert('tbl_roles', [
+        // 新建：店长只能建本店角色；老板可指定门店，data_scope=all 时落为全局模板
+        $targetShop = $isOwner ? trim((string)($data['shopCode'] ?? $adminShop)) : $adminShop;
+        if ($scope === 'all') $targetShop = '';
+        $dup = $db->createCommand(
+            'SELECT id FROM tbl_roles WHERE `name` = :n AND shop_code = :s LIMIT 1',
+            [':n' => $name, ':s' => $targetShop])->queryOne();
+        if ($dup) {
+            return ['success' => false, 'message' => '本门店已存在同名角色'];
+        }
+        if ($this->roleNameScopeConflict($name, $targetShop, $scope)) {
+            return ['success' => false, 'message' => $scope === 'all'
+                ? '全门店角色名不能与任何门店角色重名'
+                : '门店角色名不能与全门店角色重名'];
+        }
+        $cols = [
             'name' => $name,
+            'shop_code' => $targetShop,
             'is_system' => 0,
             'permissions' => $permJson,
             'data_scope' => $scope,
             'remark' => $remark,
             'sort_order' => (int)$db->createCommand('SELECT IFNULL(MAX(sort_order),0)+1 FROM tbl_roles')->queryScalar(),
-        ])->execute();
+        ];
+        if ($this->roleHasUpdatedByColumn()) $cols['created_by'] = (string)$admin['employee_no'];
+        $db->createCommand()->insert('tbl_roles', $cols)->execute();
         $newId = (int)$db->getLastInsertID();
 
         $scopeText = $scope === 'all' ? '全部门店' : '仅本店';
         $this->writeOpLog($operatorNo, '新建角色', $name,
             "新增角色（开启 {$onCount} 项权限，数据范围：{$scopeText}）");
         return ['success' => true, 'message' => "角色「{$name}」已创建", 'id' => $newId];
+        } finally {
+            $this->releaseRoleNameLock($lock);
+        }
     }
 
 
     /**
      * 删除角色（系统内置角色不可删；有员工使用时不可删）
      * POST JSON: { id, operatorNo }
+     * B5 M1-R1：店长只能删本店自定义角色，且只统计本店员工；老板可跨店。
      */
     public function actionRoleDelete()
     {
         \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+        $admin = $this->currentRoleAdmin();
+        if (!$admin) return ['success' => false, 'code' => 403];
+        $adminShop = (string)($admin['shop_code'] ?? '');
+        $isOwner = $this->isCrossShop($admin['role'], $adminShop);
 
         $data = json_decode(\Yii::$app->request->getRawBody(), true);
         $id = (int)($data['id'] ?? 0);
         $operatorNo = $data['operatorNo'] ?? '';
 
         $db = \Yii::$app->db;
-        $role = $db->createCommand('SELECT `name`, is_system FROM tbl_roles WHERE id = :id', [':id' => $id])->queryOne();
+        $role = $db->createCommand(
+            'SELECT `name`, shop_code, is_system, data_scope FROM tbl_roles WHERE id = :id',
+            [':id' => $id])->queryOne();
         if (!$role) {
             return ['success' => false, 'message' => '角色不存在'];
         }
         if ((int)$role['is_system'] === 1) {
             return ['success' => false, 'message' => '系统内置角色不可删除'];
         }
+        if ((string)$role['data_scope'] === 'all') {
+            return ['success' => false, 'message' => '全门店角色不可删除'];
+        }
+        if (!$isOwner && (string)$role['shop_code'] !== $adminShop) {
+            return ['success' => false, 'message' => '无权删除其他门店的全局角色', 'code' => 403];
+        }
 
-        $used = (int)\app\models\TblCashiers::find()
-            ->where(['role' => $role['name'], 'shop_code' => $this->currentShopCode()])->count();
+        $q = \app\models\TblCashiers::find()->where(['role' => $role['name']]);
+        if ((string)$role['shop_code'] !== '') {
+            $q->andWhere(['shop_code' => (string)$role['shop_code']]);
+        }
+        $used = (int)$q->count();
         if ($used > 0) {
             return ['success' => false, 'message' => "还有 {$used} 名员工使用该角色，请先调整他们的角色"];
         }
@@ -5910,6 +7738,31 @@ trait TblgoodsCommonTrait
 			- (float)($r['MemberDiscount'] ?? 0)
 			- (float)($r['CouponDiscount'] ?? 0), 2);
 		$paidTotal = round((float)($r['PaidTotal'] ?? 0), 2);
+		// 实付/找零口径：优先分笔流水（列表查询带 PaidCount/PaidCash/PaidChange/PaidBalance），
+		// 历史单没有分笔记录时回落到订单行上的实收/找零，禁止把历史单伪造成「实交=应收」。
+		$paidCount = (int)($r['PaidCount'] ?? 0);
+		$received = $paidCount > 0
+			? round((float)($r['PaidCash'] ?? 0), 2)
+			: round((float)($r['ReceivedAmount'] ?? 0), 2);
+		$change = $paidCount > 0
+			? round((float)($r['PaidChange'] ?? 0), 2)
+			: round((float)($r['ChangeAmount'] ?? 0), 2);
+		$balanceUsed = $paidCount > 0
+			? round((float)($r['PaidBalance'] ?? 0), 2)
+			: round((float)($r['BalanceUsed'] ?? 0), 2);
+		// 历史分笔流水可能早于 change_amount 字段：金额为 0 时回落到订单行的旧值。
+		if ($change <= 0.001 && (float)($r['ChangeAmount'] ?? 0) > 0.001) {
+			$change = round((float)$r['ChangeAmount'], 2);
+		}
+		if ($received <= 0.001 && (float)($r['ReceivedAmount'] ?? 0) > 0.001) {
+			$received = round((float)$r['ReceivedAmount'], 2);
+		}
+		if ($balanceUsed <= 0.001 && (float)($r['BalanceUsed'] ?? 0) > 0.001) {
+			$balanceUsed = round((float)$r['BalanceUsed'], 2);
+		}
+		$tendered = round((float)($r['TenderedAmount'] ?? 0), 2);
+		if ($tendered <= 0.001) $tendered = round($received + $change, 2);
+		$netApplied = round($received + $balanceUsed, 2);
 		return [
 			'id'           => (int)$r['Id'],
 			'orderNo'      => (string)$r['OrderNo'],
@@ -5922,6 +7775,14 @@ trait TblgoodsCommonTrait
 			'payMethod'    => (string)$r['PayMethod'],
 			'amount'       => round((float)$r['Amount'], 2),
 			'settledAmount'=> $paidTotal > 0.001 ? $paidTotal : $due,
+			'dueAmount'    => $due,
+			'receivedAmount' => $received,
+			'tenderedAmount' => $tendered,
+			'paidAmount'   => $tendered,       // 订单口径：顾客实付/交付
+			'changeAmount' => $change,
+			'balanceUsedAmount' => $balanceUsed,
+			'netAppliedAmount'  => $netApplied,
+			'actualIncome' => $netApplied,
 			'subtotal'     => $subtotal,
 			'discount'     => round((float)$r['Discount'], 2),
 			// 仅用于单据展示「应收合计 = 菜品 + 服务费 − 各类优惠」；金额计算仍以结账内核为准
@@ -7339,7 +9200,15 @@ trait TblgoodsCommonTrait
 			          ORDER BY p.id DESC LIMIT 1) AS PickupNo,
 			        (SELECT COALESCE(SUM(pay.amount + pay.balance_used), 0)
 			           FROM tbl_order_payment pay
-			          WHERE pay.order_id = o.Id AND pay.status = \'success\') AS PaidTotal
+			          WHERE pay.order_id = o.Id AND pay.status = \'success\') AS PaidTotal,
+			        (SELECT COUNT(*) FROM tbl_order_payment pay
+			          WHERE pay.order_id = o.Id AND pay.status = \'success\') AS PaidCount,
+			        (SELECT COALESCE(SUM(pay.amount), 0) FROM tbl_order_payment pay
+			          WHERE pay.order_id = o.Id AND pay.status = \'success\') AS PaidCash,
+			        (SELECT COALESCE(SUM(pay.change_amount), 0) FROM tbl_order_payment pay
+			          WHERE pay.order_id = o.Id AND pay.status = \'success\') AS PaidChange,
+			        (SELECT COALESCE(SUM(pay.balance_used), 0) FROM tbl_order_payment pay
+			          WHERE pay.order_id = o.Id AND pay.status = \'success\') AS PaidBalance
 			   FROM tbl_orders o' . $w . '
 			 ORDER BY o.Id DESC
 			 LIMIT ' . (($page - 1) * $pageSize) . ', ' . $pageSize, $params)->queryAll();
@@ -7435,14 +9304,15 @@ trait TblgoodsCommonTrait
 		$changeTotal = 0.0;
 		$balanceUsedTotal = 0.0;
 		foreach ($db->createCommand(
-			"SELECT method, amount, balance_used, change_amount, payer_name, paid_at
+			"SELECT method, amount, balance_used, change_amount, tendered_amount, payer_name, paid_at
 			   FROM tbl_order_payment WHERE order_id = :i AND status = 'success' ORDER BY id ASC",
 			[':i' => $id])->queryAll() as $p) {
 			$net = round((float)$p['amount'], 2);
 			$bal = round((float)$p['balance_used'], 2);
 			$change = round((float)$p['change_amount'], 2);
 			// 顾客实交 = 净收款 + 找零；实际收入 = 净收款 + 会员余额抵扣
-			$tendered = round($net + $change, 2);
+			$tendered = round((float)$p['tendered_amount'], 2);
+			if ($tendered <= 0.001) $tendered = round($net + $change, 2);
 			$income = round($net + $bal, 2);
 			$tenderedTotal += $tendered;
 			$actualIncome += $income;
@@ -7463,8 +9333,21 @@ trait TblgoodsCommonTrait
 		if (!$payments) {
 			$actualIncome = round((float)$row['ReceivedAmount'] + (float)$row['BalanceUsed'], 2);
 			$changeTotal = round((float)$row['ChangeAmount'], 2);
-			$tenderedTotal = round($actualIncome + $changeTotal, 2);
+			$tenderedTotal = round((float)($row['TenderedAmount'] ?? 0), 2);
+			if ($tenderedTotal <= 0.001) $tenderedTotal = round($actualIncome + $changeTotal, 2);
 			$balanceUsedTotal = round((float)$row['BalanceUsed'], 2);
+		}
+		// 历史分笔流水缺少 change/tendered 时，以订单行旧值为准（迁移已回填，这里是兜底）。
+		if ($payments) {
+			if ($changeTotal <= 0.001 && (float)$row['ChangeAmount'] > 0.001) {
+				$changeTotal = round((float)$row['ChangeAmount'], 2);
+			}
+			$orderTendered = round((float)($row['TenderedAmount'] ?? 0), 2);
+			if ($orderTendered > 0.001) {
+				$tenderedTotal = $orderTendered;
+			} elseif ($tenderedTotal <= 0.001) {
+				$tenderedTotal = round($actualIncome + $changeTotal, 2);
+			}
 		}
 		$refund = $db->createCommand(
 			'SELECT * FROM tbl_order_refunds WHERE order_id = :i ORDER BY id DESC LIMIT 1',
@@ -7515,6 +9398,18 @@ trait TblgoodsCommonTrait
 			$paidTotal += (float)$payment['amount'] + (float)$payment['balanceUsed'];
 		}
 		if ($paidTotal > 0.001) $out['settledAmount'] = round($paidTotal, 2);
+		// 订单详情的金额口径以分笔流水为准（无流水时用订单行回退值）。
+		$out['tenderedTotal']     = round($tenderedTotal, 2);
+		$out['paidAmount']        = round($tenderedTotal, 2);   // 顾客实付/交付
+		$out['changeTotal']       = round($changeTotal, 2);
+		$out['changeAmount']      = round($changeTotal, 2);
+		$out['actualIncome']      = round($actualIncome, 2);
+		$out['netAppliedTotal']   = round($actualIncome, 2);
+		$out['balanceUsedTotal']  = round($balanceUsedTotal, 2);
+		$out['receivedAmount']    = round($actualIncome - $balanceUsedTotal, 2);
+		$out['tenderedAmount']    = round($tenderedTotal, 2);
+		$out['balanceUsedAmount'] = round($balanceUsedTotal, 2);
+		$out['netAppliedAmount']  = round($actualIncome, 2);
 		if ((string)($out['pickupNo'] ?? '') === '') {
 			$out['pickupNo'] = (string)$db->createCommand(
 				'SELECT pickup_no FROM tbl_pickups WHERE shop_code = :c AND order_id = :o ORDER BY id DESC LIMIT 1',
@@ -7530,19 +9425,25 @@ trait TblgoodsCommonTrait
 		}, $dishes);
 		$out['items'] = [];
 		foreach ($db->createCommand(
-			'SELECT id, product_id, product_name, price, qty, return_qty, refunded_qty, item_note
+			'SELECT id, product_id, product_name, spec, price, qty, served_qty, return_qty, refunded_qty, item_note
 			   FROM tbl_order_items WHERE order_id = :o AND shop_code = :c ORDER BY id ASC',
 			[':o' => $id, ':c' => $this->currentShopCode()])->queryAll() as $it) {
 			$effective = max(0, (int)$it['qty'] - (int)$it['return_qty'] - (int)$it['refunded_qty']);
+			// 可退数量 = 未上桌且未退/未退款的数量；已上桌的菜 service 会拒绝。
+			$returnable = max(0, (int)$it['qty'] - (int)$it['served_qty']
+				- (int)$it['return_qty'] - (int)$it['refunded_qty']);
 			$out['items'][] = [
 				'id' => (int)$it['id'],
 				'productId' => (int)$it['product_id'],
 				'name' => (string)$it['product_name'],
+				'spec' => (string)($it['spec'] ?? ''),
 				'price' => round((float)$it['price'], 2),
 				'qty' => (int)$it['qty'],
+				'servedQty' => (int)$it['served_qty'],
 				'returnQty' => (int)$it['return_qty'],
 				'refundedQty' => (int)$it['refunded_qty'],
 				'effectiveQty' => $effective,
+				'returnableQty' => $returnable,
 				'itemNote' => (string)($it['item_note'] ?? ''),
 			];
 		}
@@ -7628,7 +9529,7 @@ trait TblgoodsCommonTrait
 		if ($role === '店长' || $role === '管理员') {
 			try {
 				$svc = new \app\services\order\OrderReversalService(
-					$db, $this->currentShopCode(), $opNo, $opName, '收银端', 'pos');
+					$db, $this->currentShopCode(), $opNo, $opName, '收银端', 'pos', $this->requestLocale());
 				$resp = $svc->refundOrder($orderId, $lines, $reason, $reasonText, $fundMode, $remark,
 					$clientActionId, $payloadHash);
 				$resp['data']['executed'] = true;
@@ -7730,7 +9631,7 @@ trait TblgoodsCommonTrait
 		$lines = is_array($lines) ? array_values($lines) : [];
 		try {
 			$svc = new \app\services\order\OrderReversalService(
-				$db, $this->currentShopCode(), (string)$op->employee_no, (string)$op->name, '收银端', 'pos');
+				$db, $this->currentShopCode(), (string)$op->employee_no, (string)$op->name, '收银端', 'pos', $this->requestLocale());
 			$resp = $svc->refundOrder((int)$refund['order_id'], $lines,
 				(string)$refund['reason'], (string)$refund['reason_text'], (string)$refund['fund_mode'],
 				(string)$refund['remark'], trim((string)($data['clientActionId'] ?? '')),
@@ -8252,9 +10153,14 @@ trait TblgoodsCommonTrait
 	public  function  actionMemberslist(){
 		 \Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$shopCode = $this->currentShopCode();
-		// 会员页加载：券懒过期 + 生日扫发（当天生日的会员自动领生日券）
-		$this->couponExpireSweep($shopCode);
-		$this->birthdayCouponSweep($shopCode);
+		// 会员页加载：券懒过期 + 生日扫发（当天生日的会员自动领生日券）。
+		// 两者都是可选副作用：券表/规则异常时不能让会员列表 500。
+		try {
+			$this->couponExpireSweep($shopCode);
+			$this->birthdayCouponSweep($shopCode);
+		} catch (\Throwable $e) {
+			\Yii::warning('memberslist coupon sweep failed: ' . $e->getMessage(), __METHOD__);
+		}
 
         $members = \app\models\TblMembers::find()
             ->where(['shop_code' => $shopCode])
@@ -9622,7 +11528,7 @@ trait TblgoodsCommonTrait
 	/** 预订单号：D+Ymd-NNN，本店当日递增 */
 	private function nextDepositNo($db, $shopCode)
 	{
-		$day = date('Ymd');
+		$day = str_replace('-', '', substr($this->shanghaiNow(), 0, 10));
 		$max = (int)$db->createCommand(
 			"SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(deposit_no, '-', -1) AS UNSIGNED)), 0)
 			   FROM tbl_reservations WHERE shop_code = :c AND deposit_no LIKE :p",
@@ -9639,10 +11545,15 @@ trait TblgoodsCommonTrait
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$shopCode = $this->currentShopCode();
 
+		// B5-07：列表查询时兜底过期，保证前端看到真实状态。
+		$this->reservationSweep($shopCode);
+
 		$page = max(1, (int)($data['page'] ?? 1));
 		$pageSize = min(100, max(1, (int)($data['pageSize'] ?? 10)));
 		$keyword = preg_replace('/\s+/', '', trim((string)($data['keyword'] ?? '')));
-		$status = trim((string)($data['status'] ?? ''));   // ''=全部 | 待核销 | 已核销 | 已退
+		$status = trim((string)($data['status'] ?? ''));   // ''=全部 | 待核销 | 已核销 | 已退 | 已过期
+		$statusAlias = ['待处理' => '待核销', '已到店' => '已核销', '已取消' => '已退'];
+		if (isset($statusAlias[$status])) $status = $statusAlias[$status];
 
 		$where = ['shop_code = :c'];
 		$params = [':c' => $shopCode];
@@ -9650,7 +11561,7 @@ trait TblgoodsCommonTrait
 			$where[] = '(customer_name LIKE :kw OR phone LIKE :kw OR deposit_no LIKE :kw OR event_type LIKE :kw OR table_no LIKE :kw)';
 			$params[':kw'] = '%' . $keyword . '%';
 		}
-		if (in_array($status, ['待核销', '已核销', '已退'], true)) {
+		if (in_array($status, ['待核销', '已核销', '已退', '已过期'], true)) {
 			$where[] = 'status = :st';
 			$params[':st'] = $status;
 		}
@@ -9664,7 +11575,7 @@ trait TblgoodsCommonTrait
 		$list = [];
 		foreach ($db->createCommand(
 			"SELECT * FROM tbl_reservations WHERE $whereSql
-			  ORDER BY book_date DESC, book_time DESC, id DESC LIMIT $offset, $pageSize",
+			  ORDER BY start_at DESC, book_date DESC, book_time DESC, id DESC LIMIT $offset, $pageSize",
 			$params)->queryAll() as $r) {
 			$list[] = [
 				'id'            => (int)$r['id'],
@@ -9680,12 +11591,18 @@ trait TblgoodsCommonTrait
 				'bookDate'      => date('Y-m-d', strtotime($r['book_date'])),
 				'bookDateShort' => date('m-d', strtotime($r['book_date'])),
 				'bookTime'      => $r['book_time'],
+				'startAt'       => (string)($r['start_at'] ?? ''),
+				'endAt'         => (string)($r['end_at'] ?? ''),
 				'meal'          => $r['meal'],
 				'keepMode'      => (string)$r['keep_mode'],
 				'depositAmount' => round((float)$r['deposit_amount'], 2),
 				'payMethod'     => (string)$r['pay_method'],
 				'remark'        => (string)$r['remark'],
 				'status'        => $r['status'],
+				'statusCode'    => $this->reservationStatusCode($r['status']),
+				'releaseReason' => (string)($r['release_reason'] ?? ''),
+				'releasedAt'    => $r['released_at'] ? date('Y-m-d H:i', strtotime($r['released_at'])) : '',
+				'orderId'       => (int)($r['order_id'] ?? 0),
 				'cancelReason'  => (string)$r['cancel_reason'],
 				'depositDest'   => (string)$r['deposit_dest'],
 				'cancelRemark'  => (string)$r['cancel_remark'],
@@ -9701,7 +11618,7 @@ trait TblgoodsCommonTrait
 
 		$counts = $db->createCommand(
 			"SELECT COUNT(*) AS allCnt, SUM(status='待核销') AS pendingCnt, SUM(status='已核销') AS verifiedCnt,
-			        SUM(status='已退') AS refundedCnt
+			        SUM(status='已退') AS refundedCnt, SUM(status='已过期') AS expiredCnt
 			   FROM tbl_reservations WHERE shop_code = :c", $base)->queryOne();
 
 		// 今日收取（按 created_at 自然日，金额>0）
@@ -9760,6 +11677,8 @@ trait TblgoodsCommonTrait
 				'pending' => (int)$counts['pendingCnt'],
 				'verified' => (int)$counts['verifiedCnt'],
 				'refunded' => (int)$counts['refundedCnt'],
+				'canceled' => (int)$counts['refundedCnt'],
+				'expired' => (int)$counts['expiredCnt'],
 			],
 			'ledger' => [
 				'verifiedCount'  => (int)$ledger['vCnt'],
@@ -9781,12 +11700,13 @@ trait TblgoodsCommonTrait
 		$db = \Yii::$app->db;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$shopCode = $this->currentShopCode();
+		$this->reservationSweep($shopCode);
 
-		$date = trim((string)($data['date'] ?? date('Y-m-d')));
-		if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) $date = date('Y-m-d');
+		$date = trim((string)($data['date'] ?? substr($this->shanghaiNow(), 0, 10)));
+		if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) $date = substr($this->shanghaiNow(), 0, 10);
 		$meal = trim((string)($data['meal'] ?? '晚餐'));
 		if (!in_array($meal, ['午餐', '晚餐'], true)) $meal = '晚餐';
-		$isToday = ($date === date('Y-m-d'));
+		$isToday = ($date === substr($this->shanghaiNow(), 0, 10));
 
 		$tables = $db->createCommand(
 			"SELECT Id, TableNo, Area, People, TableType, Bookable, Status, OrderId
@@ -9796,10 +11716,16 @@ trait TblgoodsCommonTrait
 		// 该日期+餐段的在订预订（待核销）
 		$resv = [];
 		foreach ($db->createCommand(
-			"SELECT id, deposit_no, customer_name, phone, table_id, table_no, guest_count, book_time, deposit_amount
-			   FROM tbl_reservations WHERE shop_code = :c AND book_date = :d AND meal = :m AND status = '待核销'",
+			"SELECT id, deposit_no, customer_name, phone, table_id, table_no, guest_count,
+			        book_time, start_at, end_at, deposit_amount, status
+			   FROM tbl_reservations
+			  WHERE shop_code = :c AND book_date = :d AND meal = :m AND status = '待核销'
+			  ORDER BY start_at ASC, id ASC",
 			[':c' => $shopCode, ':d' => $date, ':m' => $meal])->queryAll() as $r) {
-			$resv[(int)$r['table_id']] = $r;
+			// 同桌多时段时，卡片优先展示最近一个尚未结束的时段。
+			if (!isset($resv[(int)$r['table_id']]) || $r['start_at'] === null || (string)$r['start_at'] <= $this->shanghaiNow()) {
+				$resv[(int)$r['table_id']] = $r;
+			}
 		}
 
 		$areas = [];
@@ -9825,6 +11751,8 @@ trait TblgoodsCommonTrait
 				'people' => (int)$t['People'], 'tableType' => (string)$t['TableType'],
 				'bookable' => (int)$t['Bookable'] === 1,
 				'status' => $status, 'customerName' => $customerName, 'bookTime' => $bookTime,
+				'startAt' => (string)($rv['start_at'] ?? ''), 'endAt' => (string)($rv['end_at'] ?? ''),
+				'reservationId' => (int)($rv['id'] ?? 0),
 				'depositNo' => $depositNo, 'depositAmount' => $depositAmount,
 				'guestCount' => $guests, 'orderId' => $orderId,
 			];
@@ -9853,94 +11781,21 @@ trait TblgoodsCommonTrait
 	public function actionReservationSave()
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
-		$db = \Yii::$app->db;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$shopCode = $this->currentShopCode();
 
-		$name = trim((string)($data['customerName'] ?? ''));
-		$phone = preg_replace('/[\s\-]/', '', trim((string)($data['phone'] ?? '')));
-		$eventType = mb_substr(trim((string)($data['eventType'] ?? '')), 0, 50);
-		$tableId = (int)($data['tableId'] ?? 0);
-		$guests = max(0, (int)($data['guestCount'] ?? 0));
-		$bookDate = trim((string)($data['bookDate'] ?? ''));
-		$bookTime = trim((string)($data['bookTime'] ?? ''));
-		$meal = in_array(($data['meal'] ?? ''), ['午餐', '晚餐'], true) ? $data['meal'] : '晚餐';
-		$keepMode = trim((string)($data['keepMode'] ?? ''));
-		$depositAmount = round((float)($data['depositAmount'] ?? 0), 2);
-		$payMethod = trim((string)($data['payMethod'] ?? ''));
-		$remark = mb_substr(trim((string)($data['remark'] ?? '')), 0, 200);
-		$opNo = trim((string)($data['operatorNo'] ?? ''));
-		$opName = trim((string)($data['operatorName'] ?? ''));
-		$device = trim((string)($data['device'] ?? ''));
-
-		if ($name === '') return $this->bossFail('请填写客户姓名');
-		if ($phone === '') return $this->bossFail('请填写联系电话');
-		if ($bookDate === '' || !strtotime($bookDate)) return $this->bossFail('请选择到店日期');
-		if ($bookTime === '' || !preg_match('/^\d{2}:\d{2}$/', $bookTime)) return $this->bossFail('请选择到店时间');
-		if ($depositAmount < 0) return $this->bossFail('定金金额不正确');
-		if ($depositAmount > 0 && $payMethod === '') return $this->bossFail('收取定金必须选择支付方式');
-
-		// 桌台校验（本店、启用）
-		$table = $db->createCommand(
-			"SELECT Id, TableNo, Area FROM tbl_tables WHERE Id = :i AND shop_code = :c AND Enabled = 1",
-			[':i' => $tableId, ':c' => $shopCode])->queryOne();
-		if (!$table) return $this->bossFail('请选择有效的桌台');
-
-		// 同桌同日期同餐段只允许一张在订
-		$dup = $db->createCommand(
-			"SELECT id FROM tbl_reservations WHERE shop_code = :c AND table_id = :i AND book_date = :d AND meal = :m AND status = '待核销' LIMIT 1",
-			[':c' => $shopCode, ':i' => $tableId, ':d' => date('Y-m-d', strtotime($bookDate)), ':m' => $meal])->queryScalar();
-		if ($dup) return $this->bossFail('该桌台「' . $meal . '」时段已有预订，请换桌或换时段');
-
-		$depositNo = $this->nextDepositNo($db, $shopCode);
-		$now = date('Y-m-d H:i:s');
-		$db->createCommand()->insert('tbl_reservations', [
-			'shop_code' => $shopCode,
-			'deposit_no' => $depositNo,
-			'customer_name' => $name,
-			'phone' => $phone,
-			'event_type' => $eventType,
-			'table_id' => (int)$table['Id'],
-			'table_no' => $table['TableNo'],
-			'area' => (string)$table['Area'],
-			'table_count' => 1,
-			'guest_count' => $guests,
-			'book_date' => date('Y-m-d', strtotime($bookDate)),
-			'book_time' => $bookTime,
-			'meal' => $meal,
-			'keep_mode' => in_array($keepMode, ['15分钟', '30分钟', '到店为止'], true) ? $keepMode : '',
-			'deposit_amount' => $depositAmount,
-			'pay_method' => $depositAmount > 0 ? $payMethod : '',
-			'remark' => $remark,
-			'status' => '待核销',
-			'created_at' => $now,
-			'created_by' => $opName,
-		])->execute();
-		$id = (int)$db->getLastInsertID();
-
-		$this->writeOpLog($opNo,
-			$depositAmount > 0 ? '收取订金' : '新增预订（仅登记）',
-			$depositNo,
-			$name . ' · ' . $table['TableNo'] . ' · ' . date('m-d', strtotime($bookDate)) . ' ' . $bookTime .
-			($depositAmount > 0 ? ' · 定金 ¥' . number_format($depositAmount, 2) . '（' . $payMethod . '）' : ''),
-			'', $device, $opName);
-
-		return $this->bossOk([
-			'id' => $id,
-			'depositNo' => $depositNo,
-			'customerName' => $name,
-			'phone' => $phone,
-			'eventType' => $eventType,
-			'tableNo' => $table['TableNo'],
-			'area' => (string)$table['Area'],
-			'guestCount' => $guests,
-			'bookDate' => date('Y-m-d', strtotime($bookDate)),
-			'bookTime' => $bookTime,
-			'meal' => $meal,
-			'depositAmount' => $depositAmount,
-			'payMethod' => $depositAmount > 0 ? $payMethod : '',
-			'remark' => $remark,
-		]);
+		$ctx = [
+			'shopCode' => $shopCode,
+			'opNo'     => trim((string)($data['operatorNo'] ?? '')),
+			'opName'   => trim((string)($data['operatorName'] ?? '')),
+			'source'   => '老板端',
+			'device'   => trim((string)($data['device'] ?? '')) ?: '老板助手',
+		];
+		$r = $this->reservationCreateCore($ctx, $data, true, true);
+		if (empty($r['ok'])) {
+			return $this->bossFail((string)($r['message'] ?? '预订失败'));
+		}
+		return $this->bossOk((array)($r['data'] ?? []), (string)($r['message'] ?? '预订成功'));
 	}
 
 
@@ -9955,17 +11810,40 @@ trait TblgoodsCommonTrait
 		$opName = trim((string)($data['operatorName'] ?? ''));
 		$device = trim((string)($data['device'] ?? ''));
 
-		$row = $db->createCommand(
-			"SELECT * FROM tbl_reservations WHERE id = :i AND shop_code = :c",
-			[':i' => (int)($data['id'] ?? 0), ':c' => $shopCode])->queryOne();
-		if (!$row) return $this->bossFail('预订单不存在');
-		if ($row['status'] !== '待核销') return $this->bossFail('该预订已' . $row['status'] . '，请勿重复操作');
-
-		$db->createCommand()->update('tbl_reservations', [
-			'status' => '已核销',
-			'verified_at' => date('Y-m-d H:i:s'),
-			'verified_by' => $opName,
-		], ['id' => (int)$row['id']])->execute();
+		$tx = $db->beginTransaction();
+		try {
+			$row = $db->createCommand(
+				"SELECT * FROM tbl_reservations WHERE id = :i AND shop_code = :c FOR UPDATE",
+				[':i' => (int)($data['id'] ?? 0), ':c' => $shopCode])->queryOne();
+			if (!$row) {
+				$tx->rollBack();
+				return $this->bossFail('预订单不存在');
+			}
+			if ((string)$row['status'] !== '待核销') {
+				$tx->rollBack();
+				return $this->bossFail('该预订已' . $row['status'] . '，请勿重复操作');
+			}
+			if ($row['end_at'] !== null && (string)$row['end_at'] <= $this->shanghaiNow()) {
+				$tx->rollBack();
+				return $this->bossFail('预约已过期，不能核销');
+			}
+			$n = (int)$db->createCommand(
+				"UPDATE tbl_reservations
+				    SET status='已核销', verified_at=:now, verified_by=:by
+				  WHERE id=:i AND shop_code=:c AND status='待核销'",
+				[
+					':now' => $this->shanghaiNow(), ':by' => $opName,
+					':i' => (int)$row['id'], ':c' => $shopCode,
+				])->execute();
+			if ($n !== 1) {
+				$tx->rollBack();
+				return $this->bossFail('该预订状态已变化，请刷新后重试');
+			}
+			$tx->commit();
+		} catch (\Throwable $e) {
+			if ($tx->isActive) $tx->rollBack();
+			return $this->bossFail('核销失败：' . $e->getMessage());
+		}
 
 		$this->writeOpLog($opNo, '订金核销', $row['deposit_no'],
 			$row['customer_name'] . ' · ' . $row['table_no'] . ' · 定金 ¥' . number_format((float)$row['deposit_amount'], 2),
@@ -9992,61 +11870,62 @@ trait TblgoodsCommonTrait
 		$opName = trim((string)($data['operatorName'] ?? ''));
 		$device = trim((string)($data['device'] ?? ''));
 
-		$row = $db->createCommand(
-			"SELECT * FROM tbl_reservations WHERE id = :i AND shop_code = :c",
-			[':i' => (int)($data['id'] ?? 0), ':c' => $shopCode])->queryOne();
-		if (!$row) return $this->bossFail('预订单不存在');
-		if ($row['status'] !== '待核销') return $this->bossFail('该预订已' . $row['status'] . '，请勿重复操作');
-
+		$id = (int)($data['id'] ?? 0);
 		$dest = trim((string)($data['depositDest'] ?? ''));
 		$reason = mb_substr(trim((string)($data['cancelReason'] ?? '')), 0, 20);
 		$cancelRemark = mb_substr(trim((string)($data['cancelRemark'] ?? '')), 0, 200);
 		if ($reason === '') return $this->bossFail('请选择取消原因');
-		$amount = round((float)$row['deposit_amount'], 2);
-		if ($amount > 0 && !in_array($dest, ['原路退回', '转门店储值', '违约金没收'], true)) {
-			return $this->bossFail('已收定金的预订必须指定定金去向');
-		}
 
-		$memberTip = '';
-		if ($amount > 0 && $dest === '转门店储值') {
-			// 按预订手机号找本店会员（明文精确 / 后四位兜底）
-			$digits = preg_replace('/\D/', '', (string)$row['phone']);
-			$m = $db->createCommand("SELECT id, name, phone, balance FROM tbl_members WHERE shop_code = :c AND phone = :p LIMIT 1",
-				[':c' => $shopCode, ':p' => (string)$row['phone']])->queryOne();
-			if (!$m && $digits !== (string)$row['phone']) {
-				$m = $db->createCommand("SELECT id, name, phone, balance FROM tbl_members WHERE shop_code = :c AND phone = :p LIMIT 1",
-					[':c' => $shopCode, ':p' => $digits])->queryOne();
+		$tx = $db->beginTransaction();
+		try {
+			// 保持与开台/过期一致的锁顺序：先桌台，后预约。
+			$peek = $db->createCommand(
+				'SELECT table_id FROM tbl_reservations WHERE id = :i AND shop_code = :c',
+				[':i' => $id, ':c' => $shopCode])->queryOne();
+			if (!$peek) {
+				$tx->rollBack();
+				return $this->bossFail('预订单不存在');
 			}
-			if (!$m && strlen($digits) >= 4) {
-				$m = $db->createCommand("SELECT id, name, phone, balance FROM tbl_members WHERE shop_code = :c AND phone LIKE :p ORDER BY id ASC LIMIT 1",
-					[':c' => $shopCode, ':p' => '%' . substr($digits, -4)])->queryOne();
+			$tableId = (int)$peek['table_id'];
+			if ($tableId > 0) {
+				$db->createCommand(
+					'SELECT Id FROM tbl_tables WHERE Id = :i AND shop_code = :c FOR UPDATE',
+					[':i' => $tableId, ':c' => $shopCode])->queryOne();
 			}
-			if (!$m) return $this->bossFail('未找到手机号 ' . $row['phone'] . ' 对应的会员，无法转门店储值');
-
-			$db->createCommand("UPDATE tbl_members SET balance = balance + :a, updated_at = :t WHERE id = :i",
-				[':a' => $amount, ':t' => date('Y-m-d H:i:s'), ':i' => (int)$m['id']])->execute();
-			$db->createCommand()->insert('tbl_member_logs', [
-				'member_id' => (int)$m['id'],
-				'type' => '储值',
-				'title' => '预订定金转储值',
-				'amount' => $amount,
-				'pay_method' => '订金转储值',
-				'points_change' => 0,
-				'status' => '已完成',
-				'remark' => '预订 ' . $row['deposit_no'] . '（' . $row['table_no'] . '）取消，定金转入储值余额',
-				'created_at' => date('Y-m-d H:i:s'),
-			])->execute();
-			$memberTip = '已转入会员「' . $m['name'] . '（' . $m['phone'] . '）」储值余额';
+			$row = $db->createCommand(
+				'SELECT * FROM tbl_reservations WHERE id = :i AND shop_code = :c FOR UPDATE',
+				[':i' => $id, ':c' => $shopCode])->queryOne();
+			if (!$row) {
+				$tx->rollBack();
+				return $this->bossFail('预订单不存在');
+			}
+			if ((string)$row['status'] !== '待核销') {
+				$tx->rollBack();
+				return $this->bossFail('该预订已' . $row['status'] . '，请勿重复操作');
+			}
+			$amount = round((float)$row['deposit_amount'], 2);
+			if ($amount > 0 && !in_array($dest, ['原路退回', '转门店储值', '违约金没收'], true)) {
+				$tx->rollBack();
+				return $this->bossFail('已收定金的预订必须指定定金去向');
+			}
+			$ctx = [
+				'shopCode' => $shopCode, 'opNo' => $opNo, 'opName' => $opName,
+				'source' => '收银端', 'device' => $device,
+			];
+			$cancelled = $this->cancelReservationLocked(
+				$db, $row, $ctx, $reason, $cancelRemark, $dest, '预约取消'
+			);
+			if (empty($cancelled['ok'])) {
+				$tx->rollBack();
+				return $this->bossFail((string)($cancelled['message'] ?? '取消失败'));
+			}
+			$this->releaseTableReservationLocked($db, $shopCode, (int)$row['id']);
+			$tx->commit();
+		} catch (\Throwable $e) {
+			if ($tx->isActive) $tx->rollBack();
+			return $this->bossFail('取消失败：' . $e->getMessage());
 		}
-
-		$db->createCommand()->update('tbl_reservations', [
-			'status' => '已退',
-			'deposit_dest' => $amount > 0 ? $dest : '',
-			'cancel_reason' => $reason,
-			'cancel_remark' => $cancelRemark,
-			'canceled_at' => date('Y-m-d H:i:s'),
-			'canceled_by' => $opName,
-		], ['id' => (int)$row['id']])->execute();
+		$memberTip = (string)($cancelled['memberTip'] ?? '');
 
 		$this->writeOpLog($opNo, '取消预订', $row['deposit_no'],
 			$row['customer_name'] . ' · ' . $row['table_no'] . ' · 原因：' . $reason .

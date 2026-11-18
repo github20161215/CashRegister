@@ -32,19 +32,31 @@
         </section>
 
         <div class="tpl-grid">
-            <!-- 区块编辑 -->
+            <!-- 字段/区块编辑 -->
             <section class="panel">
-                <div class="panel-title"><span data-i18n="cashier.tpl.sectionsTitle">版式区块</span> <span class="panel-sub" data-i18n="cashier.tpl.sectionsHint">开关 = 是否打印；↑↓ 调整顺序</span></div>
-                <div id="sectionList" class="section-list"></div>
+                <div class="panel-title"><span data-i18n="cashier.tpl.sectionsTitle">模板字段</span> <span class="panel-sub" data-i18n="cashier.tpl.sectionsHint">开关 = 是否打印；可调字号/对齐/隐私/顺序</span></div>
+                <div class="image-bar" id="imageBar" hidden>
+                    <div class="image-row">
+                        <span class="image-label" data-i18n="cashier.tpl.imageTitle">顶部图片</span>
+                        <label class="switch"><input type="checkbox" id="imgOn" onchange="toggleImage(this.checked)"><span class="slider"></span></label>
+                        <img id="imgThumb" class="image-thumb" alt="">
+                        <button class="btn-ghost" onclick="pickImage()" data-i18n="cashier.tpl.imageUpload">上传/替换</button>
+                        <button class="btn-ghost" onclick="deleteImage()" data-i18n="cashier.tpl.imageDelete">删除</button>
+                        <input type="file" id="imgFile" accept="image/png,image/jpeg,image/webp" hidden onchange="onImagePicked(this)">
+                    </div>
+                    <div class="image-tip" id="imgTip" data-i18n="cashier.tpl.imageTip">仅支持 PNG/JPG/WEBP，最大 2MB；预览/GDI/ESC-POS 使用同一图片。</div>
+                </div>
+                <div id="editorList" class="section-list"></div>
                 <div class="panel-foot">
                     <button class="btn-ghost" onclick="resetLayout()" data-i18n="cashier.tpl.resetLayout">恢复内置版式</button>
-                    <span class="foot-tip" data-i18n="cashier.tpl.customHint">「自定义票头 / 票尾」留空时，沿用档口设置里的票头票尾或系统默认文字。</span>
+                    <span class="foot-tip" data-i18n="cashier.tpl.customHint">副标题/脚注留空时按默认规则隐藏；敏感字段的隐私开关只影响本模板。</span>
                 </div>
             </section>
 
             <!-- 预览 -->
             <section class="panel">
                 <div class="panel-title"><span data-i18n="cashier.tpl.previewTitle">票面预览</span> <span class="panel-sub" id="previewSub">80mm · 48 列</span></div>
+                <img id="previewImg" class="pv-img" alt="" hidden>
                 <div id="previewBox" class="preview-box"><div class="pv-empty" data-i18n="cashier.tpl.generating">正在生成预览…</div></div>
                 <div class="panel-foot">
                     <span class="foot-tip" data-i18n="cashier.tpl.previewSampleHint">预览用样例数据渲染，不会真的打印。</span>

@@ -25,7 +25,13 @@
         dishUnit: '份',
         dishTaxType: '价内含税',
         dishTag: '',
-        busy: false
+        busy: false,
+        // 规格组 / 加料组
+        groupOptions: { specGroups: [], addonGroups: [] },
+        dishSpecIds: [],
+        dishAddonIds: [],
+        groupCreateKind: 'spec',
+        pendingGroup: null
     };
 
     function $(id) { return document.getElementById(id); }
@@ -323,6 +329,9 @@
         segSet('dishTag', p ? (p.tag || '') : '');
         $('dishMemberDiscount').checked = p ? !!p.memberDiscount : true;
         $('dishPromoDiscount').checked = p ? !!p.promoDiscount : true;
+        state.dishSpecIds = p && p.specGroupIds ? p.specGroupIds.map(Number) : [];
+        state.dishAddonIds = p && p.addonGroupIds ? p.addonGroupIds.map(Number) : [];
+        renderGroupPickers();
 
         state.dishImage = p ? (p.image || '') : '';
         state.dishImageDirty = false;
@@ -462,6 +471,8 @@
             promoDiscount: $('dishPromoDiscount').checked,
             useStock: $('dishUseStock').checked,
             alertQty: Math.max(0, parseFloat($('dishAlertQty').value || '10') || 0),
+            specGroupIds: pickedGroupIds('dishSpecGroups'),
+            addonGroupIds: pickedGroupIds('dishAddonGroups'),
             operatorNo: App.operatorNo()
         };
         // 图片：表单期间动过才上报（''=清除，URL=设置；不动=后端保持原值）
@@ -711,6 +722,99 @@
         reload();
     }
 
+    // ===================== 规格组 / 加料组 =====================
+    function onGroupOptions(d) {
+        if (!d || !d.success) return;
+        state.groupOptions = d.data || { specGroups: [], addonGroups: [] };
+        if (state.pendingGroup) {
+            var pid = Number(state.pendingGroup.id) || 0;
+            var list = state.pendingGroup.kind === 'spec' ? state.dishSpecIds : state.dishAddonIds;
+            if (pid && list.indexOf(pid) === -1) list.push(pid);
+            state.pendingGroup = null;
+        }
+        renderGroupPickers();
+    }
+
+    function renderGroupPickers() {
+        renderGroupColumn('dishSpecGroups', state.groupOptions.specGroups || [], state.dishSpecIds, 'spec');
+        renderGroupColumn('dishAddonGroups', state.groupOptions.addonGroups || [], state.dishAddonIds, 'addon');
+    }
+
+    function renderGroupColumn(elId, groups, checkedIds, kind) {
+        var box = $(elId);
+        if (!box) return;
+        if (!groups.length) {
+            box.innerHTML = '<span class="group-empty">暂无' + (kind === 'spec' ? '规格组' : '加料组') + '</span>';
+            return;
+        }
+        box.innerHTML = groups.map(function (g) {
+            var on = checkedIds.map(Number).indexOf(Number(g.id)) >= 0 ? ' checked' : '';
+            return '<label class="group-pick"><input type="checkbox" data-kind="' + kind +
+                '" value="' + Number(g.id) + '"' + on + '> ' + esc(g.name) + '</label>';
+        }).join('');
+    }
+
+    function pickedGroupIds(elId) {
+        var out = [];
+        var box = $(elId);
+        if (!box) return out;
+        box.querySelectorAll('input[type="checkbox"]').forEach(function (c) {
+            if (c.checked) out.push(Number(c.value));
+        });
+        return out;
+    }
+
+    window.openGroupCreate = function (kind) {
+        state.groupCreateKind = kind === 'addon' ? 'addon' : 'spec';
+        $('groupModalTitle').textContent = state.groupCreateKind === 'spec' ? '新增规格组' : '新增加料组';
+        $('groupName').value = '';
+        $('groupItems').value = '';
+        $('groupSaveBtn').disabled = false;
+        $('groupOverlay').hidden = false;
+        setTimeout(function () { $('groupName').focus(); }, 50);
+    };
+
+    window.closeGroupCreate = function () {
+        $('groupOverlay').hidden = true;
+    };
+
+    window.saveGroupCreate = function () {
+        var name = $('groupName').value.trim();
+        if (!name) { App.toast('请填写组名称', 'warn'); return; }
+        var lines = ($('groupItems').value || '').split(/\r?\n/).map(function (s) { return s.trim(); })
+            .filter(function (s) { return s !== ''; });
+        var items = lines.map(function (line) {
+            // 支持「大份 +5」或「大份+5」；没有 +价格时按 0 加价
+            var m = line.match(/^(.*?)\s*\+\s*(\d+(?:\.\d+)?)\s*$/);
+            return m ? { name: m[1].trim(), price: parseFloat(m[2]) } : { name: line, price: 0 };
+        }).filter(function (x) { return x.name !== ''; });
+        if (!items.length) { App.toast('请至少填写一个选项', 'warn'); return; }
+        $('groupSaveBtn').disabled = true;
+        App.post({
+            action: 'saveProductGroup',
+            data: {
+                kind: state.groupCreateKind,
+                name: name,
+                items: items,
+                operatorNo: App.operatorNo()
+            }
+        });
+    };
+
+    function onGroupSaveResult(d) {
+        $('groupSaveBtn').disabled = false;
+        if (!d || !d.success) {
+            App.toast((d && d.message) || '保存失败', 'error', 3000);
+            return;
+        }
+        var dd = d.data || {};
+        state.pendingGroup = { kind: dd.kind || state.groupCreateKind, id: Number(dd.id) || 0 };
+        closeGroupCreate();
+        App.toast(d.message || '已新增', 'success');
+        // 重新拉选项；回来后自动勾选新建的组
+        App.post({ action: 'loadProductGroups' });
+    }
+
     // ===================== 其它 =====================
     function openCombo() { App.navTo('combo'); }
     function syncCloud() {
@@ -727,6 +831,10 @@
             onProductPageResult(msg.data || {});
         } else if (msg.action === 'productSaveResult') {
             onProductSaveResult(msg.data || {});
+        } else if (msg.action === 'productGroupOptionsResult') {
+            onGroupOptions(msg.data || {});
+        } else if (msg.action === 'productGroupSaveResult') {
+            onGroupSaveResult(msg.data || {});
         } else if (msg.action === 'productImageResult') {
             onProductImageResult(msg.data || {});
         } else if (msg.action === 'productActionResult') {
@@ -802,5 +910,7 @@
     window.syncCloud = syncCloud;
     window.goBack = goBack;
 
+    // 规格/加料组选项：页面打开即拉取，菜品抽屉打开时直接渲染
+    App.post({ action: 'loadProductGroups' });
     load(1);
 })();

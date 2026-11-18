@@ -53,8 +53,20 @@
       <view class="card" v-if="o.id">
         <text class="card-title">{{ $t('boss.orderDetail.payments') }}</text>
         <view class="kv" v-for="(p, i) in o.payments" :key="'p' + i">
-          <text class="k">{{ payMethodLabel(p.method) }}<template v-if="p.balanceUsed > 0">{{ $t('boss.orderDetail.balancePart', { amount: fmt(p.balanceUsed) }) }}</template></text>
+          <text class="k">{{ payMethodLabel(p.method) }}<template v-if="p.balanceUsed > 0">{{ $t('boss.orderDetail.balancePart', { amount: fmt(p.balanceUsed) }) }}</template><template v-if="Number(p.changeAmount) > 0"> · {{ $t('cashier.orders.tenderedTotal') }} ¥{{ fmt(p.tenderedAmount) }} · {{ $t('cashier.pay.change') }} ¥{{ fmt(p.changeAmount) }}</template></text>
           <text class="v">¥{{ fmt(p.amount + p.balanceUsed) }}</text>
+        </view>
+        <view class="kv" v-if="Number(o.tenderedAmount) > 0">
+          <text class="k">{{ $t('cashier.orders.tenderedTotal') }}</text>
+          <text class="v">¥{{ fmt(o.tenderedAmount) }}</text>
+        </view>
+        <view class="kv" v-if="Number(o.changeAmount) > 0">
+          <text class="k">{{ $t('cashier.pay.change') }}</text>
+          <text class="v">¥{{ fmt(o.changeAmount) }}</text>
+        </view>
+        <view class="kv" v-if="Number(o.netAppliedAmount) > 0">
+          <text class="k">{{ $t('cashier.orders.actualIncome') }}</text>
+          <text class="v">¥{{ fmt(o.netAppliedAmount) }}</text>
         </view>
         <view class="kv" v-if="lastPaidAt"><text class="k">{{ $t('boss.orderDetail.paidAt') }}</text><text class="v">{{ lastPaidAt }}</text></view>
         <view class="kv"><text class="k">{{ $t('boss.orderDetail.orderedAt') }}</text><text class="v">{{ o.time }}</text></view>

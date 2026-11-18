@@ -127,6 +127,22 @@
                         <label data-i18n="cashier.products.dishSpec">规格说明</label>
                         <input type="text" id="dishSpec" maxlength="50" placeholder="如：标准份 / 大份；中杯 / 大杯" data-i18n-placeholder="cashier.products.dishSpecPlaceholder">
                     </div>
+                    <div class="form-group form-group-full">
+                        <label>规格组
+                            <button type="button" class="btn-link" onclick="openGroupCreate('spec')">+ 新增规格组</button>
+                        </label>
+                        <div class="group-pick-list" id="dishSpecGroups">
+                            <span class="group-empty">暂无规格组</span>
+                        </div>
+                    </div>
+                    <div class="form-group form-group-full">
+                        <label>加料组
+                            <button type="button" class="btn-link" onclick="openGroupCreate('addon')">+ 新增加料组</button>
+                        </label>
+                        <div class="group-pick-list" id="dishAddonGroups">
+                            <span class="group-empty">暂无加料组</span>
+                        </div>
+                    </div>
                     <div class="form-group">
                         <label data-i18n="cashier.products.stock">库存</label>
                         <input type="number" id="dishStock" step="1" min="0" placeholder="0">
@@ -257,6 +273,26 @@
             </div>
             <div class="modal-actions">
                 <button class="btn-ghost" onclick="closeModal('catOverlay')" data-i18n="cashier.products.done">完成</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 新增规格组 / 加料组弹窗 -->
+    <div class="modal-overlay" id="groupOverlay" hidden>
+        <div class="modal">
+            <h3 id="groupModalTitle">新增规格组</h3>
+            <div class="form-group">
+                <label>组名称 <i>*</i></label>
+                <input type="text" id="groupName" maxlength="100" placeholder="如：份量 / 温度 / 加料">
+            </div>
+            <div class="form-group">
+                <label>选项（每行一个，可写「名称 +加价」）<i>*</i></label>
+                <textarea id="groupItems" rows="5" placeholder="大份 +5&#10;中份 +2&#10;小份"></textarea>
+            </div>
+            <div class="form-tip">保存后可在本菜品抽屉勾选；老板端「规格管理 / 加料设置」会同步看到。</div>
+            <div class="modal-actions">
+                <button class="btn-ghost" onclick="closeGroupCreate()">取消</button>
+                <button class="btn-primary" id="groupSaveBtn" onclick="saveGroupCreate()">保存</button>
             </div>
         </div>
     </div>

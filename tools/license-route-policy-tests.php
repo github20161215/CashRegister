@@ -9,6 +9,7 @@ require $root . '/backend-interface-yii2.0.55/services/license/FeatureCatalog.ph
 require $root . '/backend-interface-yii2.0.55/services/license/DeviceSeatService.php';
 require $root . '/backend-interface-yii2.0.55/services/license/H5SessionService.php';
 require $root . '/backend-interface-yii2.0.55/services/license/TableQrService.php';
+require $root . '/backend-interface-yii2.0.55/services/crypto/Aes256Gcm.php';
 require $root . '/backend-interface-yii2.0.55/services/license/TokenCipher.php';
 require $root . '/backend-interface-yii2.0.55/services/license/LicenseScope.php';
 require $root . '/backend-interface-yii2.0.55/services/license/LicenseProviderInterface.php';

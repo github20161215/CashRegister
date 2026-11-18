@@ -227,6 +227,71 @@ export default {
       }, 1000)
     },
 
+    promptPassword(title, placeholder) {
+      return new Promise((resolve) => {
+        uni.showModal({
+          title,
+          editable: true,
+          placeholderText: placeholder,
+          confirmText: this.$t('common.confirm'),
+          cancelText: this.$t('common.cancel'),
+          success: (res) => resolve(res.confirm ? String(res.content || '').trim() : null),
+          fail: () => resolve(null)
+        })
+      })
+    },
+
+    async forcePasswordChange() {
+      let oldPassword = this.password
+      if (!oldPassword) {
+        oldPassword = await this.promptPassword(
+          this.$t('boss.login.mustChangeTitle'),
+          this.$t('boss.login.mustChangeOldPlaceholder')
+        )
+        if (oldPassword === null) {
+          this.toast(this.$t('boss.login.mustChangeCancelled'))
+          return false
+        }
+      }
+      if (!oldPassword) {
+        this.toast(this.$t('boss.login.passwordRequired'))
+        return false
+      }
+
+      const newPassword = await this.promptPassword(
+        this.$t('boss.login.mustChangeTitle'),
+        this.$t('boss.login.mustChangeNewPlaceholder')
+      )
+      if (newPassword === null) {
+        this.toast(this.$t('boss.login.mustChangeCancelled'))
+        return false
+      }
+      if (newPassword.length < 6 || newPassword.length > 20) {
+        this.toast(this.$t('boss.login.mustChangeNewRange'))
+        return false
+      }
+      if (newPassword === oldPassword) {
+        this.toast(this.$t('boss.login.mustChangeSame'))
+        return false
+      }
+
+      try {
+        await boss.changePassword(oldPassword, newPassword)
+        this.password = newPassword
+        const user = storage.user.get() || {}
+        user.mustChangePassword = false
+        storage.user.set(user)
+        uni.showToast({ title: this.$t('boss.login.loginSuccess'), icon: 'success' })
+        setTimeout(() => {
+          uni.reLaunch({ url: '/pages/boss/dashboard/dashboard' })
+        }, 600)
+        return true
+      } catch (e) {
+        this.toast(this.$t('boss.login.mustChangeFailed'))
+        return false
+      }
+    },
+
     /** 提交登录 */
     async handleLogin() {
       if (this.submitting) return

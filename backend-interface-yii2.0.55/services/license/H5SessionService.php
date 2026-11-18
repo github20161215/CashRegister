@@ -31,7 +31,7 @@ final class H5SessionService
     {
         $qr = $this->tableQr->resolve($qrToken);
         $st = $this->pdo->prepare(
-            'SELECT Id, TableNo, Area, People, Status, OrderId
+            'SELECT Id, TableNo, Area, People, Status, OrderId, Enabled
                FROM tbl_tables WHERE Id=:table AND shop_code=:shop LIMIT 1'
         );
         $st->execute([
@@ -41,6 +41,9 @@ final class H5SessionService
         $table = $st->fetch(PDO::FETCH_ASSOC);
         if (!$table) {
             throw new LicenseFailure('E_TABLE_QR_STALE', 'Table QR points to a missing table');
+        }
+        if ((int)($table['Enabled'] ?? 0) !== 1) {
+            throw new LicenseFailure('E_TABLE_DISABLED', 'Table is disabled');
         }
         return ['qr' => $qr, 'table' => $table];
     }

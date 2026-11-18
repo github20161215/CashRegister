@@ -2,6 +2,8 @@
 
 namespace app\controllers;
 
+use app\print\TicketTemplateRegistry;
+
 /**
  * 打印细化：菜品级档口例外 + 半自定义小票模板
  *
@@ -21,13 +23,10 @@ namespace app\controllers;
  */
 trait TblgoodsTicketTrait
 {
-	/** 票据类型白名单（key = 存储值，name = 界面文案） */
+	/** 票据类型白名单（2026-11-17：九页签统一由注册表维护；标签按界面语言本地化） */
 	private function ticketTypeList()
 	{
-		return [
-			['k' => 'kitchen', 'name' => '制作单'],
-			['k' => 'guest',   'name' => '客单'],
-		];
+		return \app\print\TicketTemplateRegistry::typeList($this->requestLocale());
 	}
 
 
@@ -213,12 +212,15 @@ trait TblgoodsTicketTrait
 	}
 
 
-	/** 内置默认版式（与升级前的固定票面逐行一致） */
+	/** 内置默认版式：kitchen 保持旧 sections；其它类型使用 v2 字段矩阵 */
 	private function defaultTicketLayout($type)
 	{
-		$type = (string)$type === 'guest' ? 'guest' : 'kitchen';
+		$type = $this->tplTypeKey((string)$type);
+		if ($type !== 'kitchen') {
+			return \app\print\TicketTemplateRegistry::defaultLayout($type);
+		}
 		$sec = [];
-		foreach ($this->ticketSectionKeys($type) as $k) {
+		foreach ($this->ticketSectionKeys('kitchen') as $k) {
 			$sec[] = [
 				'k' => $k,
 				'on' => 1,
@@ -227,17 +229,24 @@ trait TblgoodsTicketTrait
 				'text' => '',
 			];
 		}
-		return ['type' => $type, 'sections' => $sec];
+		return ['type' => 'kitchen', 'sections' => $sec];
 	}
 
 
-	/** 模板版式归一化：白名单 + 去重 + 缺失区块补为「关闭」，保证结构完整可控 */
+	/** 模板版式归一化：kitchen 走旧 sections；其它类型走 v2 字段注册表 */
 	private function tplNormalizeLayout($raw, $type)
 	{
-		$type = (string)$type === 'guest' ? 'guest' : 'kitchen';
-		$def = $this->defaultTicketLayout($type);
-		$allowed = $this->ticketSectionKeys($type);
+		$type = $this->tplTypeKey((string)$type);
+		if ($type !== 'kitchen') {
+			return \app\print\TicketTemplateRegistry::normalize($type, $raw);
+		}
+		$def = $this->defaultTicketLayout('kitchen');
+		$allowed = $this->ticketSectionKeys('kitchen');
 
+		// P1 fail-closed：空对象 / 缺 sections / type 不匹配一律拒绝，禁止静默用默认版式
+		if ($raw !== null) {
+			\app\print\TicketTemplateRegistry::assertSupportedLayout('kitchen', $raw);
+		}
 		$in = null;
 		if (is_array($raw)) {
 			if (isset($raw['sections']) && is_array($raw['sections'])) $in = $raw['sections'];
@@ -278,7 +287,11 @@ trait TblgoodsTicketTrait
 	 */
 	private function ticketLayout($db, $shopCode, $stallId, $type)
 	{
-		$type = (string)$type === 'guest' ? 'guest' : 'kitchen';
+		$type = $this->tplTypeKey((string)$type);
+		if ($type !== 'kitchen') {
+			// 2026-11-17：结账单/客单/撤退单/充值单使用 v2 字段模板
+			return $this->ticketV2Layout($db, (string)$shopCode, (int)$stallId, $type);
+		}
 		$stallId = (int)$stallId;
 		$key = (string)$shopCode . '|' . $stallId . '|' . $type;
 		if (array_key_exists($key, self::$tplLayoutCache)) return self::$tplLayoutCache[$key];
@@ -291,7 +304,9 @@ trait TblgoodsTicketTrait
 				  LIMIT 1',
 				[':c' => (string)$shopCode, ':s' => $sid, ':t' => $type])->queryScalar();
 			if ($raw !== false && trim((string)$raw) !== '') {
-				$layout = $this->tplNormalizeLayout(json_decode((string)$raw, true), $type);
+				// 损坏 JSON 必须 fail-closed：抛异常让调用方停止出票，不得回落默认版式
+				$layout = $this->tplNormalizeLayout(
+					TicketTemplateRegistry::decodeLayout((string)$raw), $type);
 				break;
 			}
 		}
@@ -309,11 +324,21 @@ trait TblgoodsTicketTrait
 	 */
 	private function renderTicketBody($layout, $ctx)
 	{
+		$ctx = is_array($ctx) ? $ctx : [];
+		// 2026-11-17：v2 字段版式（客单/撤退单等）走统一字段渲染；kitchen 仍走旧 sections
+		$renderType = $this->tplTypeKey((string)($ctx['type'] ?? 'kitchen'));
+		if (!is_array($layout) && $renderType !== 'kitchen') {
+			$layout = \app\print\TicketTemplateRegistry::defaultLayout($renderType);
+		}
+		if (is_array($layout) && isset($layout['fields'])) {
+			return $this->renderTicketV2Rows($layout, $this->tplEscposV2Context($ctx), $this->requestLocale());
+		}
 		$COL = self::RECEIPT_COLS;
 		$hr = str_repeat('-', $COL);
-		$type = (string)($ctx['type'] ?? 'kitchen') === 'guest' ? 'guest' : 'kitchen';
+		$type = $renderType === 'guest' ? 'guest' : 'kitchen';
+		$defaultLayout = $this->defaultTicketLayout($type);
 		$sections = (is_array($layout) && isset($layout['sections']) && is_array($layout['sections']))
-			? $layout['sections'] : $this->defaultTicketLayout($type)['sections'];
+			? $layout['sections'] : ($defaultLayout['sections'] ?? []);
 
 		$items = isset($ctx['items']) && is_array($ctx['items']) ? $ctx['items'] : [];
 		$totalQty = 0;
@@ -393,43 +418,10 @@ trait TblgoodsTicketTrait
 	}
 
 
-	/** 模板页载荷：档口列表 + 已存模板 + 内置默认版式 */
-	private function tplListPayload($db, $shopCode)
+	/** 模板页载荷（v2：九类型 + 字段矩阵） */
+	private function tplListPayload($db, $shopCode, string $locale = 'zh-CN')
 	{
-		$stalls = [];
-		foreach ($db->createCommand(
-			'SELECT id, name, status, printer_id FROM tbl_stalls WHERE shop_code = :c ORDER BY id ASC',
-			[':c' => (string)$shopCode])->queryAll() as $s) {
-			$stalls[] = [
-				'id' => (int)$s['id'], 'name' => (string)$s['name'],
-				'status' => (string)$s['status'], 'printerId' => (int)$s['printer_id'],
-			];
-		}
-
-		$templates = [];
-		foreach ($db->createCommand(
-			'SELECT stall_id, ticket_type, name, layout FROM tbl_ticket_templates
-			  WHERE shop_code = :c ORDER BY stall_id ASC, ticket_type ASC',
-			[':c' => (string)$shopCode])->queryAll() as $r) {
-			$type = (string)$r['ticket_type'] === 'guest' ? 'guest' : 'kitchen';
-			$templates[] = [
-				'stallId' => (int)$r['stall_id'],
-				'type' => $type,
-				'name' => (string)$r['name'],
-				'layout' => $this->tplNormalizeLayout(json_decode((string)$r['layout'], true), $type),
-			];
-		}
-
-		return [
-			'stalls' => $stalls,
-			'types' => $this->ticketTypeList(),
-			'templates' => $templates,
-			'defaults' => [
-				'kitchen' => $this->defaultTicketLayout('kitchen'),
-				'guest' => $this->defaultTicketLayout('guest'),
-			],
-			'cols' => self::RECEIPT_COLS,
-		];
+		return $this->tplV2ListPayload($db, (string)$shopCode, self::RECEIPT_COLS, $locale);
 	}
 
 
@@ -438,7 +430,7 @@ trait TblgoodsTicketTrait
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$db = \Yii::$app->db;
-		return $this->bossOk($this->tplListPayload($db, $this->currentShopCode()));
+		return $this->bossOk($this->tplListPayload($db, $this->currentShopCode(), $this->requestLocale()));
 	}
 
 
@@ -447,37 +439,11 @@ trait TblgoodsTicketTrait
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$db = \Yii::$app->db;
-		$shopCode = $this->currentShopCode();
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
-		$stallId = (int)($data['stallId'] ?? 0);
-		$type = (string)($data['type'] ?? 'kitchen') === 'guest' ? 'guest' : 'kitchen';
-
-		if ($stallId > 0) {
-			$ok = $db->createCommand(
-				'SELECT id FROM tbl_stalls WHERE id = :i AND shop_code = :c',
-				[':i' => $stallId, ':c' => $shopCode])->queryScalar();
-			if (!$ok) return $this->bossFail('档口不存在');
-		}
-
-		$layout = $this->tplNormalizeLayout($data['layout'] ?? null, $type);
-		$name = mb_substr(trim((string)($data['name'] ?? '')), 0, 50);
-		if ($name === '') $name = $stallId > 0 ? '档口专属模板' : '全局默认模板';
-		$json = json_encode($layout, JSON_UNESCAPED_UNICODE);
-
-		$db->createCommand(
-			'INSERT INTO tbl_ticket_templates (shop_code, stall_id, ticket_type, name, layout, enabled)
-			 VALUES (:c, :s, :t, :n, :l, 1)
-			 ON DUPLICATE KEY UPDATE name = VALUES(name), layout = VALUES(layout), enabled = 1',
-			[':c' => $shopCode, ':s' => $stallId, ':t' => $type, ':n' => $name, ':l' => $json])->execute();
-
-		$scopeName = $stallId > 0
-			? (string)$db->createCommand('SELECT name FROM tbl_stalls WHERE id = :i', [':i' => $stallId])->queryScalar()
-			: '全局默认';
-		$this->writeOpLog($data['operatorNo'] ?? '', '小票模板',
-			$scopeName . ' / ' . ($type === 'guest' ? '客单' : '制作单'),
-			'版式 ' . count($layout['sections']) . ' 个区块', '', $data['device'] ?? '', $data['operatorName'] ?? '');
-
-		return $this->bossOk($this->tplListPayload($db, $shopCode));
+		list($ok, $payload) = $this->tplV2Save($db, $this->currentShopCode(), $data,
+			self::RECEIPT_COLS, $this->requestLocale());
+		if (!$ok) return $this->bossFail((string)$payload);
+		return $this->bossOk($payload);
 	}
 
 
@@ -490,53 +456,72 @@ trait TblgoodsTicketTrait
 	{
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$db = \Yii::$app->db;
-		$shopCode = $this->currentShopCode();
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
-		$type = (string)($data['type'] ?? 'kitchen') === 'guest' ? 'guest' : 'kitchen';
-		$stallId = (int)($data['stallId'] ?? 0);
-
-		$layout = null;
-		if (isset($data['layout'])) {
-			$layout = $this->tplNormalizeLayout($data['layout'], $type);
-		} else {
-			$layout = $this->ticketLayout($db, $shopCode, $stallId, $type);
-			if ($layout === null) $layout = $this->defaultTicketLayout($type);
+		$result = $this->tplV2Preview($db, $this->currentShopCode(), $data,
+			self::RECEIPT_COLS, $this->requestLocale());
+		if (empty($result['success'])) {
+			\Yii::$app->response->statusCode = 200;
+			return [
+				'success' => false,
+				'code' => 400,
+				'errorCode' => (string)($result['errorCode'] ?? 'E_TPL_PREVIEW_FAILED'),
+				'message' => (string)($result['message'] ?? '预览失败'),
+			];
 		}
+		return $this->bossOk($result['data']);
+	}
 
-		$stallName = '热菜档';
-		if ($stallId > 0) {
-			$n = $db->createCommand(
-				'SELECT name FROM tbl_stalls WHERE id = :i AND shop_code = :c',
-				[':i' => $stallId, ':c' => $shopCode])->queryScalar();
-			if ($n !== false && (string)$n !== '') $stallName = (string)$n;
+
+	/**
+	 * 生效版式 路由：index.php?r=tblgoods/tpl-layout
+	 * 入参 {type, stallId?, docType?}：无自定义模板时 hasTemplate=false（旧固定版式）。
+	 * local 打印入口在出票前按任务上下文重新查询，禁止前端缓存过期版式。
+	 */
+	public function actionTplLayout()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$db = \Yii::$app->db;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$result = $this->tplV2Effective($db, $this->currentShopCode(), $data, $this->requestLocale());
+		if (empty($result['success'])) {
+			\Yii::$app->response->statusCode = 200;
+			return [
+				'success' => false,
+				'code' => 400,
+				'errorCode' => (string)($result['errorCode'] ?? 'E_TPL_LAYOUT_INVALID'),
+				'message' => (string)($result['message'] ?? '模板数据损坏，已停止出票'),
+			];
 		}
+		return $this->bossOk($result['data']);
+	}
 
-		$items = [];
-		foreach ($db->createCommand(
-			'SELECT name FROM tbl_products WHERE shop_code = :c ORDER BY id ASC LIMIT 3',
-			[':c' => $shopCode])->queryColumn() as $nm) {
-			$items[] = ['product_name' => (string)$nm, 'qty' => 1, 'spec' => ''];
+
+	/** 顶部图片上传 路由：index.php?r=tblgoods/tpl-image-upload */
+	public function actionTplImageUpload()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$result = $this->tplV2UploadImage($this->currentShopCode(), $data);
+		if (empty($result['success'])) {
+			return $this->bossFail((string)($result['message'] ?? '图片上传失败'));
 		}
-		if (!$items) $items = [['product_name' => '宫保鸡丁', 'qty' => 1, 'spec' => '微辣']];
+		$this->writeOpLog($data['operatorNo'] ?? '', '小票模板图片', '上传',
+			(string)($result['data']['path'] ?? ''), '', $data['device'] ?? '', $data['operatorName'] ?? '');
+		return $this->bossOk($result['data']);
+	}
 
-		$rows = $this->renderTicketBody($layout, [
-			'type' => $type,
-			'stallName' => $stallName,
-			'orderNo' => '20261017001',
-			'tableNo' => 'A08',
-			'time' => date('H:i:s'),
-			'items' => $items,
-			'remark' => $type === 'guest' ? '' : '少辣，先上凉菜',
-			'headerDefault' => '',
-			'footerDefault' => $type === 'guest' ? '请核对菜品，如有出入请联系服务员' : '立收富 · 厨房单',
-		]);
 
-		return $this->bossOk([
-			'rows' => $rows,
-			'cols' => self::RECEIPT_COLS,
-			'layout' => $layout,
-			// 原样回传请求序号：前端用它丢弃「早发出、晚到达」的旧预览，避免串台
-			'echo' => $data['echo'] ?? null,
-		]);
+	/** 顶部图片删除 路由：index.php?r=tblgoods/tpl-image-delete */
+	public function actionTplImageDelete()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$result = $this->tplV2DeleteImage($this->currentShopCode(), $data);
+		if (empty($result['success'])) {
+			return $this->bossFail((string)($result['message'] ?? '图片删除失败'));
+		}
+		$this->writeOpLog($data['operatorNo'] ?? '', '小票模板图片', '删除',
+			(string)($result['data']['path'] ?? ''), '', $data['device'] ?? '', $data['operatorName'] ?? '');
+		return $this->bossOk($result['data']);
 	}
 }

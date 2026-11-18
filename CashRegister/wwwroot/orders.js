@@ -72,7 +72,13 @@
         approveActionId: '',
         approveKey: '',
         fundMode: 'cash',
-        busy: false                 // 防重复提交
+        busy: false,                // 防重复提交
+        // 订单页撤单 / 退菜
+        cancelBusy: false,
+        returnOrderId: 0,
+        returnOpts: null,
+        returnQueue: [],
+        returnBusy: false
     };
 
     function $(id) { return document.getElementById(id); }
@@ -283,6 +289,12 @@
                 '<span class="oi-count">' +
                 T('cashier.orders.itemCount', { count: o.itemCount || 0 }, (o.itemCount || 0) + ' 项') + ' / ' +
                 T('cashier.orders.qtyCount', { count: o.qtyCount || 0 }, (o.qtyCount || 0) + ' 件') + '</span></div>' +
+                (Number(o.tenderedAmount) > 0.001
+                    ? '<div class="oi-tender">' +
+                        T('cashier.orders.tenderedTotal', null, '顾客实交') + ' ' + money(o.tenderedAmount) +
+                        ' · ' + T('cashier.pay.change', null, '应找零') + ' ' + money(o.changeAmount || 0) +
+                      '</div>'
+                    : '') +
                 (o.status === '待审批' ? '<div class="oi-approve">' +
                     T('cashier.orders.refundRequest', null, '退单申请') + ' · ' + esc(refundReasonName(o.refundReason)) + ' ' + money(o.amount) +
                     ' · ' + T('cashier.orders.applicant', { name: o.requestedName || '—' }, '申请人 ' + (o.requestedName || '—')) +
@@ -466,6 +478,14 @@
             } else {
                 html += '<div class="dp-actions"><button class="btn-primary-big" onclick="continuePay(' + d.id + ')">' +
                     T('cashier.orders.continuePay', null, '继续收银 · 去结账') + '</button></div>';
+                // 进行中订单：订单查询页直接撤单 / 退菜（与点餐页共享同一套后端流程）
+                if (d.status === '进行中') {
+                    html += '<div class="dp-actions two">' +
+                        '<button class="btn-ghost-big" onclick="openReturn()">↩ ' +
+                        T('cashier.orders.returnDish', null, '退菜') + '</button>' +
+                        '<button class="btn-hold-big danger" onclick="cancelOrder()">⊘ ' +
+                        T('cashier.orders.cancelOrder', null, '撤单') + '</button></div>';
+                }
             }
         }
 
@@ -504,6 +524,127 @@
         App.post({ action: 'ordersResume', data: { orderId: id, operatorNo: App.operatorNo() } });
     };
 
+    // ===================== 撤单 / 退菜（进行中订单） =====================
+    /** 撤单：整单作废，释放桌台/取餐号，撤销后厨票 */
+    window.cancelOrder = function () {
+        var d = state.detail;
+        if (!d || !d.id) return;
+        if (state.cancelBusy) return;
+        var quick = d.orderMode === 'quick';
+        var msg = '订单 #' + (d.orderNo || d.id) + ' 将整单作废，菜品、后厨票和取餐队列一并撤销。'
+            + (quick ? '' : '\n桌台将释放为空闲。') + '\n操作不可撤销，确认撤单？';
+        if (!window.confirm(msg)) return;
+        state.cancelBusy = true;
+        App.post({
+            action: 'cancelTableOrder',
+            data: {
+                orderId: Number(d.id),
+                tableId: 0,
+                reason: '订单查询页手动撤单',
+                clientActionId: newPosActionId('cancel'),
+                operatorNo: App.operatorNo(),
+                device: App.deviceName ? App.deviceName() : '收银机'
+            }
+        });
+    };
+
+    /** 打开退菜弹窗：只列出未上桌且未退的数量 */
+    window.openReturn = function () {
+        var d = state.detail;
+        if (!d || !d.id) return;
+        state.returnOrderId = Number(d.id);
+        state.returnOpts = null;
+        state.returnQueue = [];
+        state.returnBusy = false;
+        $('returnReason').value = '订单查询页手动退菜';
+        $('returnPassword').value = '';
+        $('returnSubmit').disabled = false;
+        renderReturnItems();
+        $('returnModal').hidden = false;
+    };
+
+    window.closeReturn = function () {
+        if (state.returnBusy) return;
+        $('returnModal').hidden = true;
+    };
+
+    function renderReturnItems() {
+        var box = $('returnItems');
+        var items = (state.detail && state.detail.items) || [];
+        var rows = items.filter(function (it) { return Number(it.returnableQty) > 0; });
+        if (!rows.length) {
+            box.innerHTML = '<div class="dp-muted" style="padding:10px 0;">' +
+                T('cashier.orders.noReturnable', null, '没有可退的菜品（已上桌 / 已退 / 已退款）') + '</div>';
+            return;
+        }
+        box.innerHTML = rows.map(function (it) {
+            var max = Number(it.returnableQty) || 0;
+            return '<div class="dish-row" style="align-items:center;gap:8px;">' +
+                '<span style="flex:1;">' + esc(it.name) +
+                (it.spec ? ' <small>（' + esc(it.spec) + '）</small>' : '') +
+                '<br><small>可退 ' + max + ' 份 · ' + money(it.price) + '/份</small></span>' +
+                '<input type="number" class="return-qty" data-item="' + Number(it.id) + '"' +
+                ' min="0" max="' + max + '" value="0" style="width:64px;text-align:center;">' +
+                '</div>';
+        }).join('');
+    }
+
+    window.submitReturn = function () {
+        if (state.returnBusy) return;
+        var orderId = state.returnOrderId;
+        if (!orderId) return;
+        var queue = [];
+        var items = (state.detail && state.detail.items) || [];
+        var bad = false;
+        document.querySelectorAll('#returnItems .return-qty').forEach(function (inp) {
+            var qty = Math.max(0, parseInt(inp.value, 10) || 0);
+            if (qty <= 0) return;
+            var itemId = Number(inp.dataset.item);
+            var it = items.filter(function (x) { return Number(x.id) === itemId; })[0];
+            var max = it ? Number(it.returnableQty) || 0 : 0;
+            if (qty > max) { bad = true; return; }
+            queue.push({ itemId: itemId, qty: qty });
+        });
+        if (bad) { App.toast(T('cashier.orders.returnQtyTooLarge', null, '退菜数量不能超过可退数量'), 'warn'); return; }
+        if (!queue.length) { App.toast(T('cashier.orders.returnPick', null, '请填写要退的份数'), 'warn'); return; }
+        state.returnQueue = queue;
+        state.returnOpts = {
+            reason: ($('returnReason').value || '').trim() || '订单查询页手动退菜',
+            returnPassword: ($('returnPassword').value || '').trim()
+        };
+        state.returnBusy = true;
+        $('returnSubmit').disabled = true;
+        sendNextReturn();
+    };
+
+    function sendNextReturn() {
+        if (!state.returnQueue.length) { finishReturn(); return; }
+        var it = state.returnQueue[0];
+        App.post({
+            action: 'orderItemReturn',
+            data: {
+                orderId: state.returnOrderId,
+                itemId: it.itemId,
+                qty: it.qty,
+                reason: state.returnOpts.reason,
+                returnPassword: state.returnOpts.returnPassword,
+                clientActionId: newPosActionId('return'),
+                operatorNo: App.operatorNo(),
+                device: App.deviceName ? App.deviceName() : '收银机'
+            }
+        });
+    }
+
+    function finishReturn() {
+        state.returnBusy = false;
+        state.returnQueue = [];
+        $('returnSubmit').disabled = false;
+        $('returnModal').hidden = true;
+        App.toast(T('cashier.orders.returnSuccess', null, '退菜成功，金额与后厨票已同步'), 'success', 3000);
+        if (state.detailId) selectOrder(state.detailId);
+        loadList(state.page);
+    }
+
     /** 补打小票：由订单详情组装 ReceiptDto（与 pay.js buildReceipt 字段对齐） */
     window.reprintReceipt = function () {
         var d = state.detail;
@@ -523,10 +664,14 @@
         var opName = App.operatorName ? App.operatorName() : '';
         var opNo = App.operatorNo ? App.operatorNo() : '';
         var receipt = {
+            // V2 生效模板按 docType 查询（无模板时宿主保持旧固定版式）
+            docType: d.status === '已结账' ? 'settle' : 'prebill',
             shopName: shop.shopName || T('cashier.common.brandName', null, '立收富'),
             title: d.status === '已结账' ? T('cashier.orders.reprintSettle', null, '结账单（补打）') : T('cashier.orders.reprintPre', null, '预结单（补打）'),
             address: shop.address || '',
             phone: shop.phone || '',
+            contact: shop.phone || '',
+            orderTime: d.time || '',
             orderNo: String(d.orderNo || ''),
             pickupNo: String(d.pickupNo || ''),
             tableNo: String(d.tableNo || ''),
@@ -974,6 +1119,34 @@
         var data = (msg.data && msg.data.data) || null;
 
         switch (msg.action) {
+            // 撤单 / 退菜共用 C# 的桌台动作回执（actionKind 区分）
+            case 'tableActionResult': {
+                var kind = (msg.data && msg.data.actionKind) || '';
+                if (kind === 'cancel') {
+                    state.cancelBusy = false;
+                    if (ok) {
+                        App.toast(message || T('cashier.orders.cancelSuccess', null, '已撤单'), 'success', 3000);
+                        state.detailId = null;
+                        renderDetailEmpty();
+                        loadList(1);
+                    } else {
+                        App.toast(message || T('cashier.orders.cancelFailed', null, '撤单失败'), 'error', 4000);
+                    }
+                } else if (kind === 'return') {
+                    if (!state.returnBusy) break;
+                    if (!ok) {
+                        state.returnBusy = false;
+                        state.returnQueue = [];
+                        $('returnSubmit').disabled = false;
+                        App.toast(message || T('cashier.orders.returnFailed', null, '退菜失败'), 'error', 4000);
+                        break;
+                    }
+                    state.returnQueue.shift();
+                    sendNextReturn();
+                }
+                break;
+            }
+
             case 'ordersListResult':
                 state.loading = false;
                 if (ok) renderListResult(data);

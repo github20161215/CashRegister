@@ -33,12 +33,12 @@
         <!-- ============ 角色 tabs ============ -->
         <scroll-view class="chips" scroll-x :show-scrollbar="false">
           <view
-            v-for="r in roleNames"
-            :key="r"
+            v-for="r in roles"
+            :key="r.id"
             class="chip"
-            :class="{ on: cur === r }"
+            :class="{ on: curId === r.id }"
             @click="switchRole(r)"
-          >{{ roleLabel(r) }}</view>
+          >{{ roleLabel(r.name) }}<text v-if="r.shopCode" class="chip-shop"> · {{ r.shopCode }}</text></view>
         </scroll-view>
 
         <!-- ============ 计数 + 全选 ============ -->
@@ -89,17 +89,20 @@ export default {
       loaded: false,
       error: '',
       saving: false,
-      roleNames: [],
+      roles: [],
       catalog: {},
-      // 每个角色的勾选状态：{ 角色名: { key: 0|1 } }
+      // 每个角色的勾选状态：{ 角色id: { key: 0|1 } }
       permMap: {},
-      cur: '',
+      curId: 0,
       dirty: false
     }
   },
   computed: {
     checked() {
-      return this.permMap[this.cur] || {}
+      return this.permMap[this.curId] || {}
+    },
+    curRole() {
+      return this.roles.find(r => r.id === this.curId) || null
     },
     totalItems() {
       let n = 0
@@ -115,6 +118,7 @@ export default {
       uni.reLaunch({ url: '/pages/common/login/login' })
       return
     }
+    this.presetRoleId = query && query.roleId ? parseInt(query.roleId, 10) : 0
     this.presetRole = query && query.role ? decodeURIComponent(query.role) : ''
   },
   onShow() {
@@ -175,16 +179,19 @@ export default {
         const data = await boss.rolePerm()
         this.catalog = data.catalog || {}
         const map = {}
-        const names = []
-        ;(data.roles || []).forEach(r => {
-          names.push(r.name)
-          map[r.name] = Object.assign({}, r.permissions || {})
+        this.roles = (data.roles || []).map(r => {
+          map[r.id] = Object.assign({}, r.permissions || {})
+          return {
+            id: r.id,
+            name: r.name,
+            shopCode: r.shopCode || '',
+            isSystem: !!r.isSystem
+          }
         })
-        this.roleNames = names
         this.permMap = map
-        this.cur = (this.presetRole && names.indexOf(this.presetRole) >= 0)
-          ? this.presetRole
-          : (names[0] || '')
+        const byId = this.roles.find(r => r.id === this.presetRoleId)
+        const byName = this.presetRole ? this.roles.find(r => r.name === this.presetRole) : null
+        this.curId = (byId || byName || this.roles[0] || {}).id || 0
         this.loaded = true
       } catch (e) {
         if (e && e.code === 401) return
@@ -199,17 +206,17 @@ export default {
     },
 
     switchRole(r) {
-      if (this.cur === r) return
+      if (this.curId === r.id) return
       if (this.dirty) {
         uni.showToast({ title: this.$t('boss.permissions.unsaved'), icon: 'none' })
         return
       }
-      this.cur = r
+      this.curId = r.id
     },
 
     flip(key) {
-      const m = this.permMap[this.cur] || {}
-      this.$set(this.permMap, this.cur, Object.assign({}, m, { [key]: m[key] ? 0 : 1 }))
+      const m = this.permMap[this.curId] || {}
+      this.$set(this.permMap, this.curId, Object.assign({}, m, { [key]: m[key] ? 0 : 1 }))
       this.dirty = true
     },
 
@@ -219,15 +226,15 @@ export default {
       Object.values(this.catalog).forEach(items => {
         Object.keys(items).forEach(k => { next[k] = all ? 0 : 1 })
       })
-      this.$set(this.permMap, this.cur, next)
+      this.$set(this.permMap, this.curId, next)
       this.dirty = true
     },
 
     async save() {
-      if (this.saving || !this.cur) return
+      if (this.saving || !this.curRole) return
       this.saving = true
       try {
-        await boss.rolePermSave(this.cur, this.permMap[this.cur] || {})
+        await boss.rolePermSave(this.curRole.name, this.permMap[this.curId] || {}, this.curId)
         this.dirty = false
         uni.showToast({ title: this.$t('boss.permissions.saved'), icon: 'success' })
       } catch (e) {
@@ -320,6 +327,11 @@ export default {
   border-color: #2563EB;
   color: #fff;
   font-weight: 500;
+}
+.chip-shop {
+  margin-left: 4px;
+  font-size: 10px;
+  opacity: 0.65;
 }
 
 /* 计数行 */

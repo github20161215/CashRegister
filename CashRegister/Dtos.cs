@@ -1,4 +1,7 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace CashRegister
@@ -39,6 +42,40 @@ namespace CashRegister
     }
    
 
+    /// <summary>
+    /// 后端 code 字段既可能是数字 HTTP 状态码（200），也可能是字符串业务码
+    /// （E_ACTION_CONFLICT / E_RETURN_LIMIT）。统一按字符串读取，避免
+    /// System.Text.Json 抛 “Cannot get the value of a token type 'Number' as a string”。
+    /// </summary>
+    public sealed class FlexibleStringCodeConverter : JsonConverter<string>
+    {
+        // 默认情况下 string 转换器不会收到 JSON null；这里显式接管，
+        // 保证 "code": null 也回落到空字符串，页面不会拿到 null。
+        public override bool HandleNull => true;
+
+        public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            switch (reader.TokenType)
+            {
+                case JsonTokenType.String:
+                    return reader.GetString() ?? string.Empty;
+                case JsonTokenType.Number:
+                    if (reader.TryGetInt64(out var integer))
+                        return integer.ToString(CultureInfo.InvariantCulture);
+                    if (reader.TryGetDecimal(out var dec))
+                        return dec.ToString(CultureInfo.InvariantCulture);
+                    return reader.GetDouble().ToString(CultureInfo.InvariantCulture);
+                case JsonTokenType.Null:
+                    return string.Empty;
+                default:
+                    throw new JsonException($"Unsupported code token type: {reader.TokenType}");
+            }
+        }
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+            => writer.WriteStringValue(value ?? string.Empty);
+    }
+
     public class SaveResultDto
     {
         [JsonPropertyName("success")]
@@ -48,8 +85,10 @@ namespace CashRegister
         public string Message { get; set; } = string.Empty;
 
         // C40-04：后端错误码透传（E_ACTION_IN_FLIGHT / E_ACTION_CONFLICT 等），
-        // 前端按码决定清幂等键还是保留重试
+        // 前端按码决定清幂等键还是保留重试。
+        // 退菜等接口成功时后端返回数字 code: 200，必须兼容数字和字符串两种形态。
         [JsonPropertyName("code")]
+        [JsonConverter(typeof(FlexibleStringCodeConverter))]
         public string Code { get; set; } = "";
     }
     public class OrderDto
@@ -133,6 +172,10 @@ namespace CashRegister
     {
         public int TableId { get; set; }
         public int People { get; set; }
+        /// <summary>预约桌三选一：reservation=预约客人 / walkin=散客 / cancel=取消预约</summary>
+        public string Mode { get; set; } = string.Empty;
+        /// <summary>散客占用有订金的预约桌时的订金去向：原路退回 / 转门店储值 / 违约金没收</summary>
+        public string DepositDest { get; set; } = string.Empty;
         public string OperatorNo { get; set; } = string.Empty;
         public string Device { get; set; } = string.Empty;
     }
@@ -333,6 +376,8 @@ namespace CashRegister
         public bool Success { get; set; }
         public List<PosMenuItemDto> Data { get; set; } = new();
         public List<PosComboDto> Combos { get; set; } = new();
+        // 后端分类顺序（含暂无菜品的空分类），收银端点餐分类栏直接使用
+        public List<string> Categories { get; set; } = new();
     }
 
     // 结账页会员查询项（tbl_members）
@@ -404,15 +449,23 @@ namespace CashRegister
         public int MemberId { get; set; }
         public string Name { get; set; } = string.Empty;
         public double Amount { get; set; }
+        public double Principal { get; set; }                 // 充值本金（与 Amount 同口径）
         public double Gift { get; set; }
+        public double CreditAmount { get; set; }              // 到账总额 = 本金 + 赠送
         public int PromoId { get; set; }
         public string PromoName { get; set; } = string.Empty;
         public double Balance { get; set; }
+        public double BalanceBefore { get; set; }             // 充值前余额
+        public double BalanceAfter { get; set; }              // 充值后余额
+        public double GiftBalance { get; set; }               // 充值后赠送账本
+        public double RechargeTotal { get; set; }             // 累计充值（不含赠送）
+        public double GiftTotal { get; set; }                 // 累计赠送
         public string PayMethod { get; set; } = string.Empty;
         public bool Upgraded { get; set; }                    // 储值联动自动升级
         public string UpgradeFrom { get; set; } = string.Empty;
         public string UpgradeTo { get; set; } = string.Empty;
-        public bool SmsSent { get; set; }                     // 储值短信（模拟通道）
+        public bool SmsSent { get; set; }                     // B5-09 起固定 false（兼容旧客户端）
+        public bool Duplicate { get; set; }                   // 幂等重复请求：返回首次结果快照
     }
 
     // 单笔收款记录（tbl_order_payment）
@@ -1336,12 +1389,18 @@ namespace CashRegister
         public int SchemaVersion { get; set; }
         /// <summary>副标题（契约 §6.3 subtitle，可选）</summary>
         public string Subtitle { get; set; } = string.Empty;
-        /// <summary>单据类型："settle" 结账单 / "prebill" 预结单 / "guest" 客单（点餐单，不显示收款区块）</summary>
+        /// <summary>单据类型："settle" 结账单 / "prebill" 预结单 / "guest" 客单 / "recharge" 充值单 / "cancel"/"refund" 撤单退单</summary>
         public string DocType { get; set; } = string.Empty;
         public string ShopName { get; set; } = string.Empty;
         public string Title { get; set; } = "结账单";
         public string Address { get; set; } = string.Empty;
         public string Phone { get; set; } = string.Empty;
+        /// <summary>来源（堂食/扫码点餐/点餐宝…，V2 模板 source 字段）</summary>
+        public string Source { get; set; } = string.Empty;
+        /// <summary>订单时间（V2 模板 orderTime 字段）</summary>
+        public string OrderTime { get; set; } = string.Empty;
+        /// <summary>联系电话（V2 模板 contact 字段；留空时沿用 Phone）</summary>
+        public string Contact { get; set; } = string.Empty;
 
         public string OrderNo { get; set; } = string.Empty;
         public string PickupNo { get; set; } = string.Empty;
@@ -1373,6 +1432,44 @@ namespace CashRegister
 
         public string MemberName { get; set; } = string.Empty;
         public string MemberPhone { get; set; } = string.Empty;
+        /// <summary>会员卡号（V2 模板 memberCardNo；隐私开关由 Layout 控制）</summary>
+        public string MemberCardNo { get; set; } = string.Empty;
+        /// <summary>卡面号（V2 模板 memberFaceNo）</summary>
+        public string MemberFaceNo { get; set; } = string.Empty;
+        /// <summary>账户余额（V2 模板 balance）</summary>
+        public double Balance { get; set; }
+        /// <summary>账户积分（V2 模板 points）</summary>
+        public string Points { get; set; } = string.Empty;
+        /// <summary>获得积分（V2 模板 earnPoints）</summary>
+        public string EarnPoints { get; set; } = string.Empty;
+        /// <summary>优惠金额（V2 模板 discount；不填时按活动+会员折扣汇总）</summary>
+        public double Discount { get; set; }
+
+        /// <summary>退款合计（V2 撤单/退单模板 refundTotal）</summary>
+        public double RefundTotal { get; set; }
+        /// <summary>退款方式（V2 模板 refundMethod）</summary>
+        public string RefundMethod { get; set; } = string.Empty;
+
+        /// <summary>充值本金（V2 充值单 rechargeAmount）</summary>
+        public double RechargeAmount { get; set; }
+        /// <summary>赠送金额（V2 充值单 giftAmount）</summary>
+        public double GiftAmount { get; set; }
+        /// <summary>赠送积分（V2 充值单 giftPoints）</summary>
+        public string GiftPoints { get; set; } = string.Empty;
+        /// <summary>到账金额（V2 充值单 creditedAmount）</summary>
+        public double CreditedAmount { get; set; }
+
+        /// <summary>V2 生效版式（无自定义模板时为 null，走旧固定版式）</summary>
+        public TicketLayoutDto? Layout { get; set; }
+        /// <summary>V2 已脱敏展示上下文（服务端打印事件下发；local 由本机按 ReceiptDto 组装）</summary>
+        public ReceiptContextDto? Context { get; set; }
+        /// <summary>
+        /// 离线统一隐私模式（2026-11-18）：模板接口不可用时，无论缓存内容如何，
+        /// 强制隐藏全部会员敏感字段（姓名/手机号/卡号/卡面号/联系电话）。
+        /// 不接受页面载荷设置，只由宿主在布局查询失败时置位。
+        /// </summary>
+        [JsonIgnore]
+        public bool OfflinePrivacy { get; set; }
 
         public double ServiceFee { get; set; }                 // 服务费
         public string ServiceMode { get; set; } = string.Empty; // 比例/人头/固定（小票标签用）
@@ -1386,6 +1483,126 @@ namespace CashRegister
         public double CouponDiscount { get; set; }              // 券抵扣额
 
         public bool Settled { get; set; }
+    }
+
+    // ===================== 小票模板 V2（layoutVersion=2）=====================
+
+    /// <summary>单个字段版式（与 TicketTemplateRegistry 字段键一致）</summary>
+    public class TicketFieldLayoutDto
+    {
+        public string K { get; set; } = string.Empty;
+        public int On { get; set; }
+        public string FontSize { get; set; } = "normal";
+        public string Align { get; set; } = "left";
+        public int Privacy { get; set; }
+        public string Text { get; set; } = string.Empty;
+        public int Order { get; set; }
+    }
+
+    /// <summary>顶部图片版式；DataUrl 只由服务端下发，不落库</summary>
+    public class TicketImageLayoutDto
+    {
+        public string Path { get; set; } = string.Empty;
+        public int On { get; set; }
+        public string DataUrl { get; set; } = string.Empty;
+    }
+
+    /// <summary>V2 字段版式（layoutVersion 必须为 2）</summary>
+    public class TicketLayoutDto
+    {
+        public int LayoutVersion { get; set; }
+        public string Type { get; set; } = string.Empty;
+        public TicketImageLayoutDto? Image { get; set; }
+        public List<TicketFieldLayoutDto> Fields { get; set; } = new();
+    }
+
+    /// <summary>上下文菜品（价格/金额为已格式化的展示字符串）</summary>
+    public class ReceiptContextItemDto
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Spec { get; set; } = string.Empty;
+        public string Unit { get; set; } = string.Empty;
+        public int Qty { get; set; }
+        public string Price { get; set; } = string.Empty;
+        public string Amount { get; set; } = string.Empty;
+        public string Note { get; set; } = string.Empty;
+        public string Addon { get; set; } = string.Empty;
+        public string Taste { get; set; } = string.Empty;
+        public string SkuName { get; set; } = string.Empty;
+        public List<ReceiptContextItemDto> ComboItems { get; set; } = new();
+    }
+
+    /// <summary>
+    /// 统一票据上下文（字段键与 TicketTemplateRegistry 完全一致）。
+    /// 服务端打印事件下发的是已脱敏值；local 打印由 ReceiptDto 组装，
+    /// 敏感字段在 ReceiptPrinter 按 Layout.privacy 脱敏（与服务端规则一致）。
+    /// </summary>
+    public class ReceiptContextDto
+    {
+        public string Type { get; set; } = string.Empty;
+        public string DocType { get; set; } = string.Empty;
+        public string ShopName { get; set; } = string.Empty;
+        public string Subtitle { get; set; } = string.Empty;
+        public string PickupNo { get; set; } = string.Empty;
+        public string TableNo { get; set; } = string.Empty;
+        public int People { get; set; }
+        public string Source { get; set; } = string.Empty;
+        public string OrderNo { get; set; } = string.Empty;
+        public string OrderTime { get; set; } = string.Empty;
+        public string MemberCardNo { get; set; } = string.Empty;
+        public string MemberFaceNo { get; set; } = string.Empty;
+        public string MemberName { get; set; } = string.Empty;
+        public string MemberLevel { get; set; } = string.Empty;
+        public string MemberPhone { get; set; } = string.Empty;
+        public string Balance { get; set; } = string.Empty;
+        public string Points { get; set; } = string.Empty;
+        public string Receiver { get; set; } = string.Empty;
+        public string ReceiverPhone { get; set; } = string.Empty;
+        public string DeliveryAddress { get; set; } = string.Empty;
+        public string DeliveryTime { get; set; } = string.Empty;
+        public List<ReceiptContextItemDto> Items { get; set; } = new();
+        public string Total { get; set; } = string.Empty;
+        public string Discount { get; set; } = string.Empty;
+        public string CouponDiscount { get; set; } = string.Empty;
+        public string EarnPoints { get; set; } = string.Empty;
+        public string AmountDue { get; set; } = string.Empty;
+        public string Payment { get; set; } = string.Empty;
+        public string RefundTotal { get; set; } = string.Empty;
+        public string RefundMethod { get; set; } = string.Empty;
+        public string RechargeAmount { get; set; } = string.Empty;
+        public string GiftAmount { get; set; } = string.Empty;
+        public string GiftPoints { get; set; } = string.Empty;
+        public string CreditedAmount { get; set; } = string.Empty;
+        public string Remark { get; set; } = string.Empty;
+        public string OperatedAt { get; set; } = string.Empty;
+        public string Operator { get; set; } = string.Empty;
+        public string Waiter { get; set; } = string.Empty;
+        public string Contact { get; set; } = string.Empty;
+        public string Address { get; set; } = string.Empty;
+        public string Footer { get; set; } = string.Empty;
+        public string Image { get; set; } = string.Empty;
+        /// <summary>服务端已完成脱敏的字段键（禁止二次掩码）</summary>
+        public List<string> Masked { get; set; } = new();
+    }
+
+    /// <summary>生效版式查询响应（tpl-layout）</summary>
+    public class TicketLayoutResponseDto
+    {
+        public bool Success { get; set; }
+        /// <summary>服务端业务码（bossOk=200 / bossFail=400；成功响应不一定带 success）</summary>
+        public int Code { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public string ErrorCode { get; set; } = string.Empty;
+        public TicketLayoutDataDto? Data { get; set; }
+    }
+
+    public class TicketLayoutDataDto
+    {
+        public bool HasTemplate { get; set; }
+        public string TicketType { get; set; } = string.Empty;
+        public string DocTitle { get; set; } = string.Empty;
+        public TicketLayoutDto? Layout { get; set; }
+        public string ImageDataUrl { get; set; } = string.Empty;
     }
 
     // ==================== 服务费配置（tbl_service_fee_config） ====================
@@ -1436,7 +1653,46 @@ namespace CashRegister
         public bool MemberDiscount { get; set; } = true;
         public bool PromoDiscount { get; set; } = true;
         public int Sales { get; set; }
+        // 规格/加料组关系（按 ID；收银端菜品抽屉勾选后回传）
+        public List<int> SpecGroupIds { get; set; } = new();
+        public List<int> AddonGroupIds { get; set; } = new();
         public string Status { get; set; } = string.Empty;
+    }
+
+    // ==================== 规格组 / 加料组（收银端） ====================
+    public class ProductGroupOptionDto
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public bool Multi { get; set; }
+        public bool Required { get; set; }
+    }
+
+    public class ProductGroupOptionsDto
+    {
+        public List<ProductGroupOptionDto> SpecGroups { get; set; } = new();
+        public List<ProductGroupOptionDto> AddonGroups { get; set; } = new();
+    }
+
+    public class ProductGroupOptionsResponseDto
+    {
+        public bool Success { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public ProductGroupOptionsDto? Data { get; set; }
+    }
+
+    public class ProductGroupSaveResultDto
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Kind { get; set; } = string.Empty;
+    }
+
+    public class ProductGroupSaveResponseDto
+    {
+        public bool Success { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public ProductGroupSaveResultDto? Data { get; set; }
     }
 
     // 菜品图片上传结果

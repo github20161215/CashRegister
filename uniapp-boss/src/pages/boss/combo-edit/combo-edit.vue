@@ -2,7 +2,7 @@
   <view class="ce-page">
     <view class="nav-bar">
       <text class="nav-cancel" @click="goBack">{{ $t('boss.combo.cancel') }}</text>
-      <text class="nav-title">{{ $t('boss.combo.editTitle') }}</text>
+      <text class="nav-title">{{ id ? $t('boss.combo.editTitle') : $t('boss.combo.addTitle') }}</text>
       <text class="nav-save" :class="{ off: saving }" @click="save">{{ $t('boss.combo.save') }}</text>
     </view>
 
@@ -62,9 +62,17 @@
         </view>
       </view>
 
+      <view class="add-group" @click="addGroup">
+        <text>＋ {{ $t('boss.combo.addGroup') }}</text>
+      </view>
+
       <view class="toggle-row">
         <text class="f-label">{{ $t('boss.combo.enabled') }}</text>
         <switch :checked="form.status" color="#2563EB" style="transform: scale(0.8)" @change="(e) => (form.status = e.detail.value)" />
+      </view>
+
+      <view class="delete-combo" v-if="id" @click="deleteCombo">
+        <text>{{ $t('boss.combo.delete') }}</text>
       </view>
       <view class="bottom-pad" />
     </scroll-view>
@@ -141,11 +149,11 @@ export default {
       boss.comboDetail(this.id)
         .then((res) => {
           this.form = {
-            name: res.name,
-            price: String(res.price),
+            name: res.name || '',
+            price: res.price != null && Number(res.price) > 0 ? String(res.price) : '',
             timeType: res.timeType || '全天',
             timeDesc: res.timeDesc || '',
-            status: !!res.status,
+            status: res.status == null ? true : !!res.status,
             groups: (res.groups || []).map((g) => ({
               name: g.name,
               required: !!g.required,
@@ -154,8 +162,29 @@ export default {
             }))
           }
           this.pool = res.pool || []
+          // 新增套餐：默认给一个空分组，避免用户不知道可以添加
+          if (!this.id && !this.form.groups.length) this.addGroup()
         })
         .catch(() => uni.showToast({ title: this.$t('boss.combo.loadFailedDetail'), icon: 'none' }))
+    },
+    addGroup() {
+      this.form.groups.push({ name: '', required: true, pickCount: 1, productIds: [] })
+    },
+    deleteCombo() {
+      uni.showModal({
+        title: this.$t('boss.combo.deleteTitle'),
+        content: this.$t('boss.combo.deleteConfirm', { name: this.form.name }),
+        confirmColor: '#E5484D',
+        success: (r) => {
+          if (!r.confirm) return
+          boss.comboSave({ action: 'delete', id: this.id })
+            .then(() => {
+              uni.showToast({ title: this.$t('boss.combo.deleted'), icon: 'none' })
+              setTimeout(() => uni.navigateBack(), 600)
+            })
+            .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.combo.deleteFailed'), icon: 'none' }))
+        }
+      })
     },
     pickTimeType() {
       uni.showActionSheet({
@@ -393,6 +422,30 @@ export default {
   justify-content: space-between;
   padding: 6px 14px;
   margin-top: 2px;
+}
+.add-group {
+  margin: 12px 12px 0;
+  height: 42px;
+  border-radius: 12px;
+  border: 1px dashed #a9c2f5;
+  background: #f6f9ff;
+  color: #2563eb;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.delete-combo {
+  margin: 18px 12px 0;
+  height: 44px;
+  border-radius: 12px;
+  background: #fff;
+  color: #e5484d;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #f4c8ca;
 }
 .bottom-pad {
   height: 40px;

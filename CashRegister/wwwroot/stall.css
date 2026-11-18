@@ -256,6 +256,8 @@
     outline: none;
 }
 .form-row input[type="text"]:focus, .form-row select:focus { border-color: #2563eb; }
+.form-row select[multiple] { height: auto; min-height: 104px; padding: 6px; }
+.form-row select[multiple] option { padding: 5px 8px; border-radius: 6px; }
 .form-tip { font-size: 12px; color: #9ca3af; margin: -4px 0 14px 108px; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 

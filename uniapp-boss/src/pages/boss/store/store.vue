@@ -59,6 +59,9 @@
             <view class="tag" :class="shop.status === '营业中' ? 'green' : 'gray'">
               <text>{{ statusLabel(shop.status) }}</text>
             </view>
+            <view v-if="canEditShop" class="shop-edit" @click="openEdit">
+              <text>{{ $t('boss.store.edit') || '编辑' }}</text>
+            </view>
           </view>
           <view class="shop-addr">
             <lsf-icon name="shop" :size="14" />
@@ -157,6 +160,39 @@
         <view class="ver">{{ $t('boss.store.footer') }}</view>
       </template>
     </view>
+
+    <!-- 编辑门店资料：名称/地址/电话/营业时间/业态 -->
+    <view v-if="editOpen" class="edit-mask" @click.self="closeEdit">
+      <view class="edit-panel">
+        <view class="edit-title">{{ $t('boss.store.editTitle') }}</view>
+        <view class="edit-row">
+          <text class="edit-label">{{ $t('boss.store.shopName') }}</text>
+          <input v-model="editForm.shopName" class="edit-input" :placeholder="$t('boss.store.shopNamePlaceholder')" />
+        </view>
+        <view class="edit-row">
+          <text class="edit-label">{{ $t('boss.store.address') }}</text>
+          <input v-model="editForm.address" class="edit-input" :placeholder="$t('boss.store.addressPlaceholder')" />
+        </view>
+        <view class="edit-row">
+          <text class="edit-label">{{ $t('boss.store.phone') }}</text>
+          <input v-model="editForm.phone" class="edit-input" :placeholder="$t('boss.store.phonePlaceholder')" />
+        </view>
+        <view class="edit-row">
+          <text class="edit-label">{{ $t('boss.store.businessHours') }}</text>
+          <input v-model="editForm.businessHours" class="edit-input" :placeholder="$t('boss.store.businessHoursPlaceholder')" />
+        </view>
+        <view class="edit-row">
+          <text class="edit-label">{{ $t('boss.store.businessType') }}</text>
+          <input v-model="editForm.businessType" class="edit-input" :placeholder="$t('boss.store.businessTypePlaceholder')" />
+        </view>
+        <view class="edit-actions">
+          <button class="edit-btn ghost" :disabled="saving" @click="closeEdit">{{ $t('boss.store.cancel') }}</button>
+          <button class="edit-btn primary" :disabled="saving" @click="saveShop">
+            {{ saving ? $t('boss.store.saving') : $t('boss.store.save') }}
+          </button>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -188,7 +224,22 @@ export default {
       stats: {},
       groups: [],
       scope: 'shop',
-      canBack: false
+      canBack: false,
+      editOpen: false,
+      saving: false,
+      editForm: {
+        shopName: '',
+        address: '',
+        phone: '',
+        businessHours: '',
+        businessType: ''
+      }
+    }
+  },
+  computed: {
+    canEditShop() {
+      const role = (this.user && this.user.role) || ''
+      return ['老板', '店长', '管理员', 'owner', 'manager', 'admin'].includes(role)
     }
   },
   onLoad() {
@@ -347,6 +398,50 @@ export default {
         return
       }
       uni.showToast({ title: this.$t('boss.store.pagePending', { name: this.entryText(item, 'title') }), icon: 'none' })
+    },
+
+    /** 打开门店资料编辑 */
+    openEdit() {
+      this.editForm = {
+        shopName: this.shop.shopName || '',
+        address: this.shop.address || '',
+        phone: this.shop.phone || '',
+        businessHours: this.shop.businessHours || '',
+        businessType: this.shop.businessType || ''
+      }
+      this.editOpen = true
+    },
+
+    closeEdit() {
+      if (this.saving) return
+      this.editOpen = false
+    },
+
+    /** 保存门店资料：写当前登录账号的 shop_code，收银/点餐宝/H5 读同一行自动同步 */
+    async saveShop() {
+      if (this.saving) return
+      if (!String(this.editForm.shopName || '').trim()) {
+        uni.showToast({ title: this.$t('boss.store.nameRequired'), icon: 'none' })
+        return
+      }
+      this.saving = true
+      try {
+        const res = await boss.shopSave(this.editForm)
+        const shop = (res && res.shop) || {}
+        this.shop = { ...this.shop, ...shop }
+        storage.set('shop_info', this.shop)
+        this.editOpen = false
+        uni.showToast({ title: this.$t('boss.store.saveSuccess'), icon: 'none' })
+        // 重新拉取看板/统计，确认作用域与门店资料一致
+        this.loadShopInfo(true)
+      } catch (e) {
+        uni.showToast({
+          title: this.$t('boss.store.saveFailed') + (e && e.message ? '：' + e.message : ''),
+          icon: 'none'
+        })
+      } finally {
+        this.saving = false
+      }
     },
 
     /** 退出登录 */
@@ -527,6 +622,99 @@ export default {
 .tag.gray {
   background: #F1F5F9;
   color: #64748B;
+}
+
+.shop-edit {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid #BFD3F5;
+  background: #fff;
+  color: #2563EB;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+/* ===================== 编辑门店资料弹窗 ===================== */
+.edit-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  background: rgba(15, 23, 42, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.edit-panel {
+  width: 100%;
+  max-width: 420px;
+  background: #fff;
+  border-radius: 16px;
+  padding: 18px 18px 16px;
+  box-sizing: border-box;
+}
+
+.edit-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #0F172A;
+  margin-bottom: 14px;
+}
+
+.edit-row {
+  margin-bottom: 12px;
+}
+
+.edit-label {
+  display: block;
+  font-size: 12.5px;
+  color: #64748B;
+  margin-bottom: 6px;
+}
+
+.edit-input {
+  width: 100%;
+  height: 38px;
+  border: 1px solid #E2E8F0;
+  border-radius: 9px;
+  padding: 0 11px;
+  font-size: 14px;
+  color: #0F172A;
+  background: #F8FAFC;
+  box-sizing: border-box;
+}
+
+.edit-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.edit-btn {
+  flex: 1;
+  height: 40px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 40px;
+  padding: 0;
+  border: 0;
+}
+
+.edit-btn.ghost {
+  background: #F1F5F9;
+  color: #475569;
+}
+
+.edit-btn.primary {
+  background: #2563EB;
+  color: #fff;
+}
+
+.edit-btn[disabled] {
+  opacity: 0.55;
 }
 
 .shop-addr {

@@ -91,9 +91,11 @@
         drawerBusy: false,   // 开钱箱请求进行中（防连点）
         printing: false,     // 打印小票请求进行中（防连点）
         printSilent: false,  // 本次打印是否静默（结账后自动打印时不抢提示）
+        lastEarnPoints: 0,   // 最近一笔收款获得积分（V2 结账单 earnPoints 字段）
         replaceNext: false,  // true = 下一次数字键整体覆盖（点过快捷键之后）
         member: null,        // 选中的会员 {id,name,level,phone,balance}
         useBalance: false,   // 是否使用会员余额抵扣
+        payActionIds: {},    // 收款幂等键：按收款场景缓存，失败重试复用
         candidates: [],      // 多条匹配结果
         lookupFor: 'main',   // 会员查询来源：main（主面板）/ sheet（AA 收款弹窗）
         successMsg: '',      // 成功提示
@@ -110,6 +112,20 @@
 
     function $(id) { return document.getElementById(id); }
     function T(key, params, fallback) { return App.t(key, params, fallback); }
+    function payActionId(scope) {
+        scope = scope || 'main';
+        if (!state.payActionIds[scope]) {
+            state.payActionIds[scope] = 'pay-' + scope + '-' + Date.now().toString(36) +
+                '-' + Math.random().toString(36).slice(2, 10);
+        }
+        return state.payActionIds[scope];
+    }
+    function clearPayActionId(id) {
+        if (!id) return;
+        Object.keys(state.payActionIds).forEach(function (k) {
+            if (state.payActionIds[k] === id) delete state.payActionIds[k];
+        });
+    }
     function money(n) { return '¥' + (Math.round(n * 100) / 100).toFixed(2); }
     function round2(n) { return Math.round(n * 100) / 100; }
     function esc(s) { return (App.escapeHtml ? App.escapeHtml(String(s)) : String(s)); }
@@ -609,6 +625,7 @@
 
         // 储值弹窗：金额联动赠送预览 / 付款方式切换 / 点遮罩关闭
         $('rpAmount').addEventListener('input', previewRcGift);
+        $('payManualGift').addEventListener('input', onManualGiftInput);
         document.querySelectorAll('#rpPays .rp-pay').forEach(function (b) {
             b.onclick = function () {
                 rcPayMethod = b.dataset.pm;
@@ -1054,6 +1071,8 @@
     function selectMember(m) {
         state.member = {
             id: m.id, name: m.name, level: m.level, phone: m.phone,
+            cardNo: m.cardNo || '',
+            points: m.points != null ? m.points : '',
             balance: Number(m.balance) || 0,
             levelRate: Number(m.levelRate) || 1,          // 等级折扣率（0.95 = 95折）
             levelColor: m.levelColor || ''
@@ -1223,6 +1242,8 @@
                     balanceUsed: used,
                     memberId: used > 0 ? state.member.id : 0,
                     changeAmount: change,
+                    paidAmount: paid,          // 顾客实付/交付（净收款+找零），仅现金有意义
+                    clientActionId: payActionId('main'),
                     remark: '整单收款',
                     operatorNo: App.operatorNo(),
                     device: App.deviceName(),
@@ -1336,6 +1357,9 @@
 
         var a = state.aa;
         a.paying = false;
+        // 收款成功后才释放幂等键；失败保留同一键，网络抖动重试不会重复入账。
+        if (d.clientActionId) clearPayActionId(d.clientActionId);
+        else { delete state.payActionIds.main; delete state.payActionIds.quick; }
 
         // ========== 先定格，再刷新总额 —— 顺序不能反 ==========
         // 本单的「服务费 / 活动让利 / 会员折扣 / 券抵扣」都是随**首笔收款**落到订单行的，
@@ -1388,7 +1412,10 @@
 
         var msg = T('cashier.pay.aaPersonPaid', { amount: money(Number(d.thisPay) || 0) }, '收款 ' + money(Number(d.thisPay) || 0));
         if (Number(d.balanceUsed) > 0) msg += ' (' + T('cashier.pay.balanceDeduction', null, '余额抵扣') + ' ' + money(Number(d.balanceUsed)) + ')';
-        if (Number(d.pointsGiven) > 0) msg += ' · 积分 +' + d.pointsGiven;
+        if (Number(d.pointsGiven) > 0) {
+            msg += ' · 积分 +' + d.pointsGiven;
+            state.lastEarnPoints = Number(d.pointsGiven) || 0;
+        }
 
         if (d.settled) {
             // 收齐 → 整单统一结账完成（AA 全员收清才会走到这里）
@@ -1858,6 +1885,7 @@
                 shareAmount: tail,
                 aaPlanTotal: shareTotal(),
                 changeAmount: 0,
+                clientActionId: payActionId('aa-tail'),
                 remark: 'AA 尾差一次结清',
                 operatorNo: App.operatorNo(),
                 device: App.deviceName(),
@@ -2082,6 +2110,7 @@
                 shareAmount: sh.shareAmount,
                 aaPlanTotal: shareTotal(),   // 分摊计划合计 → 服务端据此识别「还有几位未收」
                 changeAmount: 0,
+                clientActionId: payActionId('aa-' + sh.seq),
                 remark: 'AA 分账 · 第' + sh.seq + '位',
                 operatorNo: App.operatorNo(),
                 device: App.deviceName(),
@@ -2246,10 +2275,14 @@
         var member = state.member || null;
 
         return {
+            docType: isSettle ? 'settle' : 'prebill',
             shopName: shop.shopName || '',
             title: isSettle ? '结账单' : '预结单',
             address: shop.address || '',
             phone: shop.phone || '',
+            contact: shop.phone || '',
+            source: d.source || d.orderSource || (d.tableNo ? '堂食' : ''),
+            orderTime: d.openTime || d.time || '',
             orderNo: String(d.orderNo || a.orderNo || ''),
             pickupNo: String(d.pickupNo || ''),
             tableNo: String(d.tableNo || a.tableNo || ''),
@@ -2279,6 +2312,14 @@
             payMethod: methods.join(' + '),
             memberName: (member && member.name) || memberName || '',
             memberPhone: (member && member.phone) || '',
+            // V2 模板字段（无自定义模板时 C# 仍走旧固定版式，新增字段不影响旧票面）
+            memberCardNo: (member && member.cardNo) || '',
+            memberFaceNo: '',
+            memberLevel: (member && member.level) || '',
+            balance: member ? round2(Number(member.balance) || 0) : 0,
+            points: member && member.points != null ? String(member.points) : '',
+            earnPoints: state.lastEarnPoints ? String(state.lastEarnPoints) : '',
+            discount: round2(promoAmount() + (Number(state.memberDisc) || 0)),
             settled: isSettle
         };
     }
@@ -2319,6 +2360,12 @@
     var rcPlans = [];          // 本店储值档位
     var rcPickPromoId = 0;
     var rcPayMethod = '现金';
+    var rcManualGift = null;   // 手工赠送金额；null=未填写，走活动档位
+    var rcActionId = '';       // 充值幂等键：同一次打开弹窗内稳定
+
+    function newRcActionId() {
+        return 'rc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+    }
 
     function openRecharge() {
         if (!state.member) {
@@ -2329,10 +2376,13 @@
         }
         rcPickPromoId = 0;
         rcPayMethod = '现金';
+        rcActionId = newRcActionId();
         $('rpMember').textContent = T('cashier.pay.rechargeCurrent', {
             name: state.member.name, phone: state.member.phone || '', balance: money(state.member.balance)
         }, state.member.name + ' · ' + (state.member.phone || '') + ' · 当前余额 ' + money(state.member.balance));
         $('rpAmount').value = '';
+        $('payManualGift').value = '';
+        rcManualGift = null;
         $('rpGift').hidden = true;
         $('rpSubmit').disabled = false;
         document.querySelectorAll('#rpPays .rp-pay').forEach(function (b) {
@@ -2364,6 +2414,8 @@
                 }
                 if (!p) return;
                 rcPickPromoId = p.promoId;
+                rcManualGift = null;
+                $('payManualGift').value = '';
                 $('rpAmount').value = p.recharge;
                 renderRcPlans();
                 previewRcGift();
@@ -2374,6 +2426,11 @@
     function previewRcGift() {
         var amt = parseFloat($('rpAmount').value) || 0;
         var g = $('rpGift');
+        if (rcManualGift !== null) {
+            g.innerHTML = '手工赠送 ' + money(rcManualGift) + '，到账 ' + money(amt + rcManualGift);
+            g.hidden = false;
+            return;
+        }
         var p = null;
         for (var i = 0; i < rcPlans.length; i++) {
             if (rcPlans[i].promoId === rcPickPromoId) { p = rcPlans[i]; break; }
@@ -2388,20 +2445,35 @@
         }
     }
 
+    function onManualGiftInput() {
+        var raw = ($('payManualGift').value || '').trim();
+        if (raw === '') {
+            rcManualGift = null;
+        } else {
+            rcManualGift = Math.max(0, parseFloat(raw) || 0);
+            rcPickPromoId = 0;
+            renderRcPlans();
+        }
+        previewRcGift();
+    }
+
     function confirmRecharge() {
         var amt = parseFloat($('rpAmount').value) || 0;
         if (amt <= 0) { App.toast(T('cashier.pay.rechargeAmountRequired', null, '请输入充值金额'), 'warn'); return; }
         $('rpSubmit').disabled = true;
-        App.post({
-            action: 'memberRecharge',
-            data: {
-                memberId: state.member.id,
-                amount: amt,
-                promoId: rcPickPromoId,
-                payMethod: rcPayMethod,
-                operatorNo: App.operatorNo()
-            }
-        });
+        var payload = {
+            memberId: state.member.id,
+            amount: amt,
+            promoId: rcPickPromoId,
+            payMethod: rcPayMethod,
+            clientActionId: rcActionId,
+            operatorNo: App.operatorNo()
+        };
+        if (rcManualGift !== null) {
+            payload.promoId = 0;
+            payload.manualGift = rcManualGift;
+        }
+        App.post({ action: 'memberRecharge', data: payload });
     }
 
     function onRechargeResult(d) {
@@ -2410,10 +2482,46 @@
         var dd = d.data || {};
         applyRechargedBalance(Number(dd.balance) || 0);
         closeRecharge();
+        printRechargeReceipt(dd);   // 充值成功自动出充值单（V2 模板按 recharge 类型生效）
         App.toast(dd.gift > 0
             ? T('cashier.pay.rechargeSuccessGift', { amount: money(dd.amount + dd.gift), gift: money(dd.gift) },
                 '充值成功！到账 ' + money(dd.amount + dd.gift) + '（赠 ' + money(dd.gift) + '）')
             : T('cashier.pay.rechargeSuccess', { amount: money(dd.amount) }, '充值成功，到账 ' + money(dd.amount)));
+    }
+
+    /** 充值单快照（本金/赠送/到账/支付），由宿主按 recharge 生效模板出纸 */
+    function printRechargeReceipt(dd) {
+        var shop = shopMeta();
+        var member = state.member || {};
+        var opName = App.operatorName ? App.operatorName() : '';
+        var opNo = App.operatorNo ? App.operatorNo() : '';
+        var principal = Number(dd.principal != null ? dd.principal : dd.amount) || 0;
+        var gift = Number(dd.gift) || 0;
+        App.post({
+            action: 'printReceipt',
+            data: {
+                docType: 'recharge',
+                title: T('cashier.pay.rechargeTitle', null, '充值单'),
+                shopName: shop.shopName || '',
+                address: shop.address || '',
+                phone: shop.phone || '',
+                contact: shop.phone || '',
+                memberCardNo: member.cardNo || '',
+                memberName: dd.name || member.name || '',
+                memberLevel: member.level || '',
+                memberPhone: member.phone || '',
+                balance: Number(dd.balance) || 0,
+                points: member.points != null ? String(member.points) : '',
+                rechargeAmount: principal,
+                giftAmount: gift,
+                giftPoints: dd.giftPoints != null ? String(dd.giftPoints) : '',
+                creditedAmount: Number(dd.creditAmount) || round2(principal + gift),
+                payment: dd.payMethod || rcPayMethod || '现金',
+                remark: dd.promoName || '',
+                operator: opName ? (opName + (opNo ? '（' + opNo + '）' : '')) : opNo,
+                settled: true
+            }
+        });
     }
 
     /** 充值成功后同步会员余额到结账页（余额显示 / 可用余额 / 抵扣开关） */
@@ -2512,6 +2620,7 @@
                 balanceUsed: 0,
                 memberId: 0,
                 changeAmount: 0,
+                clientActionId: payActionId('quick'),
                 remark: '快捷收款',
                 operatorNo: App.operatorNo(),
                 device: App.deviceName(),

@@ -360,6 +360,11 @@
                 <input type="number" id="rpAmount" min="1" max="100000" step="0.01" placeholder="输入充值金额" data-i18n-placeholder="cashier.pay.rechargeAmountPlaceholder">
             </div>
             <div class="rp-row">
+                <label>赠送金额</label>
+                <input type="number" id="payManualGift" min="0" max="100000" step="0.01" placeholder="0.00 · 店长手工赠送">
+            </div>
+            <div class="rp-note" style="margin-top:-6px;">手工赠送仅店长及以上可操作；填写后不再叠加储值活动档位。</div>
+            <div class="rp-row">
                 <label data-i18n="cashier.pay.paymentMethod">付款方式</label>
                 <div class="rp-pays" id="rpPays">
                     <button class="rp-pay on" data-pm="现金" data-i18n="cashier.pay.payCash">现金</button>

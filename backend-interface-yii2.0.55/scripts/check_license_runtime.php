@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+use app\services\crypto\Aes256Gcm;
+
+require_once __DIR__ . '/../services/crypto/Aes256Gcm.php';
+
 $requireQr = in_array('--require-qr', $argv, true);
 $jsonOutput = in_array('--json', $argv, true);
 $errors = [];
@@ -49,9 +53,7 @@ if ($effectiveMode === 'offline') {
     if (!is_array($qrDecoded) || $qrDecoded === [] || $qrCurrentRaw === '' || !isset($qrDecoded[$qrCurrentRaw])) {
         $errors[] = 'qr_keyring_incomplete';
     } else {
-        $qrKeyBytes = defined('SODIUM_CRYPTO_AEAD_AES256GCM_KEYBYTES')
-            ? (int)SODIUM_CRYPTO_AEAD_AES256GCM_KEYBYTES
-            : 32;
+        $qrKeyBytes = Aes256Gcm::KEY_BYTES;
         foreach ($qrDecoded as $version => $encoded) {
             $rawKey = is_string($encoded) ? base64_decode($encoded, true) : false;
             if ($rawKey === false || strlen($rawKey) !== $qrKeyBytes) {
@@ -73,8 +75,7 @@ if (is_array($config)) {
     if (!in_array((string)$config['deploymentMode'], ['cloud', 'offline'], true)) {
         $errors[] = 'invalid_deployment_mode';
     }
-    if (!function_exists('sodium_crypto_aead_aes256gcm_is_available')
-        || !sodium_crypto_aead_aes256gcm_is_available()) {
+    if (!Aes256Gcm::isAvailable()) {
         $errors[] = 'aes256gcm_unavailable';
     }
     foreach (['featureCatalog', 'routeCatalog'] as $key) {
@@ -106,9 +107,7 @@ if (is_array($config)) {
 
     $qrKeys = is_array($config['qrKeys']) ? $config['qrKeys'] : [];
     $currentVersion = (string)$config['qrCurrentKeyVersion'];
-    $keyBytes = defined('SODIUM_CRYPTO_AEAD_AES256GCM_KEYBYTES')
-        ? (int)SODIUM_CRYPTO_AEAD_AES256GCM_KEYBYTES
-        : 32;
+    $keyBytes = Aes256Gcm::KEY_BYTES;
     // Offline installs always need a QR keyring: customer table QR codes are
     // part of the LAN service, not an optional add-on.
     $qrRequired = $requireQr || (string)$config['deploymentMode'] === 'offline';

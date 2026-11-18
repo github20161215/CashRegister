@@ -6,6 +6,14 @@
         <lsf-icon name="back" :size="18" />
       </view>
       <text class="nav-title">{{ $t('boss.goods.title') }}</text>
+      <view class="nav-links">
+        <view class="nav-link" @click="openCategoryManage">
+          <text>{{ $t('boss.goods.categoryManagement') }}</text>
+        </view>
+        <view class="nav-link" @click="openComboManage">
+          <text>{{ $t('boss.goods.comboManagement') }}</text>
+        </view>
+      </view>
       <view class="nav-plus" @click="addGoods">
         <lsf-icon name="plus" :size="20" color="#1F2430" />
       </view>
@@ -166,6 +174,12 @@ export default {
     openSpecManage() {
       uni.navigateTo({ url: '/pages/boss/spec-manage/spec-manage' })
     },
+    openCategoryManage() {
+      uni.navigateTo({ url: '/pages/boss/category-manage/category-manage' })
+    },
+    openComboManage() {
+      uni.navigateTo({ url: '/pages/boss/combo-manage/combo-manage' })
+    },
     load(done) {
       this.loading = true
       boss.goodsList({ category: this.currentCat === '全部' ? '' : this.currentCat, keyword: this.keyword.trim() })
@@ -268,6 +282,21 @@ export default {
   font-size: 17px;
   font-weight: 600;
   color: #0f172a;
+}
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+}
+.nav-link {
+  padding: 5px 8px;
+  border-radius: 12px;
+  background: #eaf0fe;
+  color: #2563eb;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
 }
 .nav-plus {
   width: 34px;

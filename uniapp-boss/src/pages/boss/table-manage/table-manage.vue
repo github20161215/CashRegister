@@ -40,6 +40,7 @@
                 class="pl-tab"
                 :class="{ on: a === activeArea }"
                 @click="switchArea(a)"
+                @longpress="renameArea(a)"
               >
                 <text>{{ areaLabel(a) }}</text>
               </view>
@@ -263,6 +264,7 @@ export default {
       list: [],
       staff: [],
       areaTabs: [],
+      areaRows: [],
       extraAreas: [],
       activeArea: '全部',
       tableTypes: TABLE_TYPES,
@@ -346,7 +348,13 @@ export default {
         const data = await boss.tableList()
         this.list = data.list || []
         this.staff = data.staff || []
-        this.areaTabs = ['全部', ...(data.areas || [])]
+        try {
+          const areaData = await boss.tableAreaList()
+          this.areaRows = areaData.list || []
+          this.areaTabs = ['全部', ...(areaData.areas || data.areas || [])]
+        } catch (e) {
+          this.areaTabs = ['全部', ...(data.areas || [])]
+        }
         if (!this.areaTabs.includes(this.activeArea)) this.activeArea = '全部'
         this.loaded = true
       } catch (e) {
@@ -392,14 +400,47 @@ export default {
         title: this.$t('boss.tableManage.addAreaTitle'),
         editable: true,
         placeholderText: this.$t('boss.tableManage.addAreaPlaceholder'),
-        success: res => {
+        success: async res => {
           if (!res.confirm) return
           const name = (res.content || '').trim()
-          if (!name) return
-          if (!this.extraAreas.includes(name) && !this.areas.includes(name)) {
-            this.extraAreas.push(name)
+          if (!name) {
+            uni.showToast({ title: this.$t('boss.tableManage.areaNameRequired'), icon: 'none' })
+            return
           }
-          this.form.area = name
+          try {
+            await boss.tableAreaSave({ action: 'create', name })
+            await this.loadTables()
+            this.form.area = name
+            uni.showToast({ title: this.$t('boss.tableManage.areaSaved'), icon: 'success' })
+          } catch (e) {
+            uni.showToast({ title: e.message || this.$t('boss.tableManage.saveFailed'), icon: 'none' })
+          }
+        }
+      })
+    },
+
+    renameArea(area) {
+      if (!area || area === '全部') return
+      const row = this.areaRows.find(a => a.name === area)
+      if (!row || !row.id) return
+      uni.showModal({
+        title: this.$t('boss.tableManage.renameAreaTitle'),
+        editable: true,
+        content: area,
+        placeholderText: area,
+        success: async res => {
+          if (!res.confirm) return
+          const name = (res.content || '').trim()
+          if (!name || name === area) return
+          try {
+            await boss.tableAreaSave({ action: 'rename', id: row.id, name })
+            await this.loadTables()
+            this.activeArea = name
+            if (this.form.area === area) this.form.area = name
+            uni.showToast({ title: this.$t('boss.tableManage.areaRenamed'), icon: 'success' })
+          } catch (e) {
+            uni.showToast({ title: e.message || this.$t('boss.tableManage.saveFailed'), icon: 'none' })
+          }
         }
       })
     },

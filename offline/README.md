@@ -103,6 +103,21 @@ OFF-01 门禁：
 5. 升级 manifest 使用 RFC 8785 canonical 签名；`SHA256SUMS` 不是信任根；payload/migrations/deletions 只能落 `server/web/cashier`。
 6. `server.json`、`offline.env`、`mysql-root.txt`、`admin-initial-password.txt`、`clock.key`、许可证、恢复口令/厂商私钥不得明文进入备份、日志或诊断包。
 
+### 6.1 已知限制（2026-11-17）
+
+1. **多端登录共享令牌**：同一员工在所有设备（收银机、点餐宝、老板助手）共用一个
+   `tbl_cashiers.token`。可以避免“收银机再次登录把点餐宝顶下线”，但：
+   - 任一设备执行退出登录会注销该员工的全部设备；
+   - 多台设备并发首次登录仍存在极小的“最后写入者获胜”窗口；
+   - 当前**不支持按设备独立注销**。在完成独立设备会话表设计前，不得对外宣称支持
+     按设备管理登录。
+2. **登录前必须完成数据库迁移**：`tbl_cashiers.must_change_password` 由
+   `20261031_03_cashier_must_change_password.sql` 添加。缺少该列时，
+   `login / boss-login / sms-login / change-password` 返回 HTTP 503
+   `E_SCHEMA_MIGRATION_REQUIRED`，不会静默继续；安装器与升级器在迁移后也会做
+   只读列校验，缺列直接判定失败。运维遇到该错误时按正式升级流程执行迁移，
+   不要手工改表或跳过检查。
+
 ## 7. 备份与灾难恢复
 
 - 每个备份容器随机 32 字节 DEK；AES-256-GCM 加密数据。
@@ -135,6 +150,8 @@ Lishoufu-Offline-Update-<version>-from-<base>-win10-x64.zip
 
 - 本手册和 `offline/` 脚本可以版本化；运行时二进制放 `offline/cache/`/`offline/staging/`，不进入 Git。
 - 正式安装包、升级包、`SHA256SUMS`/签名、生产 `update.json` 只在 OFF-08 验收通过且获得明确授权后生成。
+- 正式打包前必须运行 `offline/scripts/check-release-keys.ps1` 且退出码为 0；
+  `off04-test-key` 只允许在本地/测试构建中用 `-AllowTestKey` 放行，交付包内不得出现。
 - 每次交付附：版本、manifest、SHA256SUMS、签名公钥 ID、运行时版本、验收证据目录。
 
 ## 10. 当前进度

@@ -45,6 +45,14 @@ export const boss = {
   },
 
   /**
+   * 保存本店门店资料（名称 / 地址 / 电话 / 营业时间 / 业态）
+   * 作用域 = 当前登录账号的 shop_code；收银端/点餐宝/H5 读同一行，自动同步。
+   */
+  shopSave(data) {
+    return post('tblgoods/boss-shop-save', data)
+  },
+
+  /**
    * 门店列表（门店管理 → 门店管理，分页）
    * @param {number} page     页码，从 1 开始
    * @param {number} pageSize 每页条数，默认 10
@@ -146,6 +154,16 @@ export const boss = {
   },
 
   /**
+   * 老板专用：给员工分配全局全门店角色（不进入普通角色下拉）
+   * 需要老板令牌 + 显式确认；店长调用返回 403。
+   */
+  staffAssignOwnerRole(id, role) {
+    return post('tblgoods/boss-staff-assign-owner-role', {
+      id, role, confirm: 'ASSIGN_ALL_SCOPE_ROLE'
+    })
+  },
+
+  /**
    * 角色权限读取
    * @returns {Promise<{catalog:{[group]:{[key]:label}}, roles:[{name,checked,permissions}]}>}
    */
@@ -158,8 +176,34 @@ export const boss = {
    * @param {string} role 角色名
    * @param {object} permissions { key: 0|1 }
    */
-  rolePermSave(role, permissions) {
-    return post('tblgoods/boss-role-perm-save', { role, permissions })
+  rolePermSave(role, permissions, roleId = 0) {
+    return post('tblgoods/boss-role-perm-save', { role, permissions, roleId })
+  },
+
+  /**
+   * 角色管理列表（B5-05）
+   * @returns {Promise<{roles:[{id,name,isSystem,posVisible,dataScope,permissions,checked,staffCount,remark}], catalog}>}
+   */
+  roleList() {
+    return post('tblgoods/boss-role-list', {})
+  },
+
+  /**
+   * 角色保存：新增 / 重命名 / 复制 / 修改权限
+   * @param {object} p
+   *   p.action 'create' | 'update' | 'copy'
+   *   p.id      update/copy 时的角色 id
+   *   p.name    角色名
+   *   p.permissions 权限矩阵（update/create）
+   *   p.remark / p.dataScope
+   */
+  roleSave(p = {}) {
+    return post('tblgoods/boss-role-save', p)
+  },
+
+  /** 删除自定义角色（内置角色/仍有员工使用时后端拒绝） */
+  roleDelete(id) {
+    return post('tblgoods/boss-role-delete', { id })
   },
 
   /**
@@ -243,14 +287,26 @@ export const boss = {
     return post('tblgoods/boss-table-save', acc)
   },
 
-  /** 开台 {tableId, people?} */
-  tableOpen(tableId, people = 0) {
-    return post('tblgoods/boss-table-open', { tableId, people })
+  /** 开台 {tableId, people?, mode?, depositDest?} mode=reservation|walkin；散客占用有订金预约时必须传 depositDest */
+  tableOpen(tableId, people = 0, mode = '', depositDest = '') {
+    const data = { tableId, people, mode }
+    if (depositDest) data.depositDest = depositDest
+    return post('tblgoods/boss-table-open', data)
   },
 
-  /** 清台 / 取消预订 {tableId} */
-  tableClean(tableId) {
-    return post('tblgoods/boss-table-clean', { tableId })
+  /** 清台 / 取消预订 {tableId, cancelReason?, depositDest?} */
+  tableClean(tableId, extra = {}) {
+    return post('tblgoods/boss-table-clean', Object.assign({ tableId }, extra))
+  },
+
+  /** 区域列表（持久化区域 + 历史区域） */
+  tableAreaList() {
+    return post('tblgoods/boss-table-area-list', {})
+  },
+
+  /** 区域新增/重命名/排序 {action:'create'|'rename'|'sort', name?, id?, ids?} */
+  tableAreaSave(data) {
+    return post('tblgoods/boss-table-area-save', data)
   },
 
   /** 新增预订 {tableId, customerName, reservedTime, deposit, depositPaid} */
@@ -347,6 +403,16 @@ export const boss = {
   /** 会员编辑 { id, action:'profile', name,phone,gender,birthday } 或 { id, action:'level', level } */
   memberSave(p = {}) {
     return post('tblgoods/boss-member-save', p)
+  },
+
+  /** 会员充值报价 { memberId, amount, promoId? } → 可用活动/门槛/本金/赠送/到账 */
+  memberRechargeQuote(p = {}) {
+    return post('tblgoods/boss-member-recharge-quote', p)
+  },
+
+  /** 会员储值充值 { memberId, amount, promoId?, payMethod, clientActionId } */
+  memberRecharge(p = {}) {
+    return post('tblgoods/boss-member-recharge', p)
   },
 
   /* ---------- 菜品 / 分类 / 规格 / 套餐 ---------- */

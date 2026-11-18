@@ -133,6 +133,13 @@
       }
     },
     {
+      "path": "pages/boss/role-manage/role-manage",
+      "style": {
+        "navigationBarTitleText": "角色管理",
+        "navigationStyle": "custom"
+      }
+    },
+    {
       "path": "pages/boss/promos/promos",
       "style": {
         "navigationBarTitleText": "优惠活动",

@@ -5,6 +5,7 @@ declare(strict_types=1);
 $root = dirname(__DIR__);
 $service = $root . '/backend-interface-yii2.0.55/services/license';
 require $service . '/LicenseFailure.php';
+require $root . '/backend-interface-yii2.0.55/services/crypto/Aes256Gcm.php';
 require $service . '/TokenCipher.php';
 require $service . '/TableQrService.php';
 require $service . '/H5SessionService.php';

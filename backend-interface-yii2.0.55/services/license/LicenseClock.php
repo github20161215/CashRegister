@@ -20,9 +20,27 @@ use Throwable;
  * A rollback or a future jump is never allowed to roll license expiry back;
  * an anomaly keeps business routes closed until a vendor-signed clock-sync
  * document advances the anchors.
+ *
+ * The offline installer writes clock.state before any request creates the
+ * tbl_license_clock row (a new-machine restore also deletes that row while
+ * keeping clock.state). A missing row with a valid HMAC state and no
+ * recorded anomaly history is therefore rebuilt from the signed state
+ * instead of being flagged as 'db-missing': the state already carries the
+ * monotonic anchors, so deleting the row cannot rewind time. A missing row
+ * with a non-zero signed anomalyCount stays fail-closed.
+ *
+ * clock.state version 2 makes the one-time repair of the pre-fix installer
+ * false positive explicit. Only a version 1 state with exactly one recorded
+ * anomaly (the old installer bootstrap shape) and a matching db-missing row
+ * may be migrated. The migrated state is written as version 2, so deleting
+ * the database row again can never repeat the migration: the anomaly stays
+ * latched until a vendor-signed clock-sync clears it.
  */
 final class LicenseClock
 {
+    /** Written by this build; version 1 is the pre-fix installer state. */
+    private const STATE_VERSION = 2;
+
     private const ANOMALY_SOURCES = [
         'rollback', 'future', 'issued-at', 'state-missing', 'state-invalid',
         'state-key-mismatch', 'state-installation-mismatch', 'key-invalid',
@@ -63,6 +81,7 @@ final class LicenseClock
         $stateAnchor = $state['doc'] !== null ? $this->parseUtc($state['doc']['lastTrustedUtc'] ?? null) : null;
         $stateMax = $state['doc'] !== null ? $this->parseUtc($state['doc']['maxSeenUtc'] ?? null) : null;
         $stateCount = $state['doc'] !== null ? max(0, (int)($state['doc']['anomalyCount'] ?? 0)) : 0;
+        $stateVersion = $state['doc'] !== null ? (int)($state['doc']['version'] ?? 0) : 0;
 
         $bootstrap = $row === null && !$stateExists;
         $anchor = $this->maxDate($dbAnchor, $stateAnchor);
@@ -83,7 +102,17 @@ final class LicenseClock
         } elseif ($state['error'] !== null) {
             $currentAnomaly = $state['error'];
         } elseif ($row === null) {
-            $currentAnomaly = 'db-missing';
+            // No DB row yet, but the state above is valid and signed. A fresh
+            // install writes clock.state with anomalyCount=0 before any
+            // request creates the row; treat the state anchors as
+            // authoritative and let persist() rebuild the row below. If the
+            // signed state already records anomaly history, a missing row
+            // must not clear the latch, so stay fail-closed.
+            if ($stateAnchor === null || $stateMax === null) {
+                $currentAnomaly = 'state-invalid';
+            } elseif ($stateCount > 0) {
+                $currentAnomaly = 'db-missing';
+            }
         } elseif ($maxSeen !== null && $this->isBefore($system, $maxSeen, $this->rollbackToleranceSeconds)) {
             $currentAnomaly = 'rollback';
         } elseif ($maxSeen !== null && $system->getTimestamp() > $maxSeen->getTimestamp() + $this->futureToleranceSeconds) {
@@ -96,7 +125,22 @@ final class LicenseClock
         // the restriction (v1.3 §8.4). Only a vendor-signed clock-sync does
         // (advance() writes last_source='clock-sync').
         $anomaly = $currentAnomaly;
-        if (!$bootstrap && $previousSource !== '' && in_array($previousSource, self::ANOMALY_SOURCES, true)) {
+        // A pre-fix build latched 'db-missing' on every fresh install: the
+        // installer wrote an anomalyCount=0 state, the first evaluation
+        // created the row with last_source='db-missing' and count 1. This
+        // exact shape may be migrated once. The version 2 state produced by
+        // persist() is the durable marker that prevents a later row deletion
+        // from clearing a genuine anomaly the same way.
+        $legacyDbMissing = $previousSource === 'db-missing'
+            && $state['error'] === null
+            && $stateVersion === 1
+            && $stateCount === 1
+            && $dbCount === 1
+            && $stateAnchor !== null
+            && $stateMax !== null;
+        if (!$bootstrap && $previousSource !== ''
+            && in_array($previousSource, self::ANOMALY_SOURCES, true)
+            && !$legacyDbMissing) {
             $anomaly = $previousSource;
         }
 
@@ -287,7 +331,7 @@ final class LicenseClock
         DateTimeImmutable $updatedAt
     ): bool {
         $doc = [
-            'version' => 1,
+            'version' => self::STATE_VERSION,
             'keyId' => (string)$this->key['keyId'],
             'installationId' => $this->installationId,
             'lastTrustedUtc' => $this->formatUtc($anchor),
@@ -318,7 +362,7 @@ final class LicenseClock
         $raw = @file_get_contents($this->statePath);
         $doc = is_string($raw) ? json_decode($raw, true) : null;
         if (!is_array($doc)
-            || (int)($doc['version'] ?? 0) !== 1
+            || !in_array((int)($doc['version'] ?? 0), [1, self::STATE_VERSION], true)
             || !is_string($doc['keyId'] ?? null)
             || !is_string($doc['installationId'] ?? null)
             || !is_string($doc['lastTrustedUtc'] ?? null)
@@ -358,7 +402,7 @@ final class LicenseClock
         DateTimeImmutable $updatedAt
     ): string {
         return hash('sha256', LicenseCanonicalizer::encode([
-            'version' => 1,
+            'version' => self::STATE_VERSION,
             'keyId' => (string)$this->key['keyId'],
             'installationId' => $this->installationId,
             'lastTrustedUtc' => $this->formatUtc($anchor),

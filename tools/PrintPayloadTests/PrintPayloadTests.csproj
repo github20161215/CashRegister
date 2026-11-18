@@ -20,6 +20,8 @@
     <Compile Include="..\..\CashRegister\PrintLedger.cs" Link="PrintLedger.cs" />
     <Compile Include="..\..\CashRegister\PrintPayloadGuard.cs" Link="PrintPayloadGuard.cs" />
     <Compile Include="..\..\CashRegister\ReceiptPrinter.cs" Link="ReceiptPrinter.cs" />
+    <!-- 2026-11-18：V2 版式 GDI 渲染/校验（ReceiptPrinter 依赖，必须与生产同源） -->
+    <Compile Include="..\..\CashRegister\TicketLayoutRenderer.cs" Link="TicketLayoutRenderer.cs" />
     <Compile Include="..\..\CashRegister\ReceiptFonts.cs" Link="ReceiptFonts.cs" />
     <Compile Include="..\..\CashRegister\CashDrawer.cs" Link="CashDrawer.cs" />
     <!-- C44-07：PrintAgent 与其可替换依赖（IPrintAgentApi/IPrintTransport/IPrintLedgerStore）

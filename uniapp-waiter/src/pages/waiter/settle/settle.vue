@@ -100,6 +100,7 @@ export default {
       memberId: 0, memberDiscount: 0,
       remark: '',
       receivedText: '',
+      payActionId: '',          // 收款幂等键：失败重试复用，成功后释放
       currentMethod: 'wechat',
       // 服务端仅支持：现金 / 扫码支付 / 银行卡 / 会员余额
       methods: [
@@ -199,11 +200,15 @@ export default {
     },
     buildPayload(amount, change) {
       const isMember = this.currentMethod === 'member'
+      if (!this.payActionId) {
+        this.payActionId = 'waiter-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+      }
       return {
         orderId: this.orderId,
         method: this.currentMethodObj.server || '扫码支付',
         amount,
         changeAmount: change,
+        clientActionId: this.payActionId,
         memberId: isMember ? this.memberId : (this.memberId || 0),
         balanceUsed: isMember ? amount : 0,
         promoId: this.promoId,
@@ -247,6 +252,7 @@ export default {
         this.submitting = false
         if (res.success) {
           const d = res.data || {}
+          this.payActionId = ''   // 本笔成功后释放幂等键，下一笔生成新键
           if (d.settled) {
             // 已收齐 → 结账成功页
             uni.redirectTo({

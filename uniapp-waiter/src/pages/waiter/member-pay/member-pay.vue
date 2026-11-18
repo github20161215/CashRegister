@@ -128,6 +128,7 @@ export default {
       promoId: 0, promoName: '', promoAmount: 0,
       phone: '', members: [], selected: null, searched: false,
       useBalance: true, printFront: true, notifySms: false,
+      payActionBase: '',       // 收款幂等键：失败重试复用，成功后释放
       submitting: false
     }
   },
@@ -189,12 +190,16 @@ export default {
 
       const doPay = (cashPart, payMethod) => {
         this.submitting = true
+        if (!this.payActionBase) {
+          this.payActionBase = 'waiter-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+        }
         // 1) 会员余额抵扣（先收）
         const tasks = []
         if (balanceUsed > 0) {
           tasks.push(pay.orderPay({
             orderId: this.orderId, method: '会员余额', amount: balanceUsed,
             memberId: this.selected.id, balanceUsed,
+            clientActionId: this.payActionBase + '-bal',
             promoId: this.promoId, promoName: this.promoName, promoAmount: this.promoAmount,
             remark: this.$t('waiter.memberPay.balanceRemark', { name: this.selected.name })
           }))
@@ -202,6 +207,7 @@ export default {
         if (cashPart > 0) {
           tasks.push(pay.orderPay({
             orderId: this.orderId, method: payMethod, amount: cashPart,
+            clientActionId: this.payActionBase + '-cash',
             promoId: balanceUsed > 0 ? 0 : this.promoId,
             promoName: balanceUsed > 0 ? '' : this.promoName,
             promoAmount: balanceUsed > 0 ? 0 : this.promoAmount,
@@ -210,6 +216,7 @@ export default {
         }
         Promise.all(tasks).then(results => {
           this.submitting = false
+          this.payActionBase = ''   // 两笔均成功后释放；失败保留同一键重试
           const last = results[results.length - 1] || {}
           const d = last.data || {}
           if (last.success && d.settled) {

@@ -12,7 +12,8 @@
  * 何时用：结构变更并验证无误后，重新生成快照，保持与库一致。
  */
 
-$DB   = 'CashRegister';
+// 可通过 DB_NAME 指定源库（迁移验证时用隔离库导出，避免触碰业务库）
+$DB   = getenv('DB_NAME') ?: 'CashRegister';
 $HOST = '127.0.0.1';
 $PORT = 3306;
 // 本地开发默认账号；其它环境请用 DB_USER / DB_PASS 环境变量覆盖

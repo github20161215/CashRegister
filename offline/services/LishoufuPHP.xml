@@ -7,7 +7,8 @@
   <workingdirectory>%BASE%\..\php</workingdirectory>
   <startmode>Automatic</startmode>
   <depend>LishoufuMySQL</depend>
-  <env name="PHP_FCGI_MAX_REQUESTS" value="500" />
+  <!-- 本地后台会持续轮询；0 表示不因 FastCGI 请求计数正常退出。 -->
+  <env name="PHP_FCGI_MAX_REQUESTS" value="0" />
   <env name="LSF_DATA_DIR" value="C:\ProgramData\Lishoufu\data" />
   <!-- OFF-04 hard offline identity: conflicts with offline.env fail closed. -->
   <env name="DEPLOYMENT_MODE" value="offline" />

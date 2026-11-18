@@ -134,7 +134,7 @@
             if (msg.action === 'renderPosMenu') {
                 state.menu = msg.data || [];
                 state.combos = msg.combos || [];
-                buildCategories();
+                buildCategories(msg.categories || []);
                 renderCategories();
                 renderProducts();
             } else if (msg.action === 'renderTableOrder') {
@@ -979,10 +979,14 @@
     }
 
     // ===================== 菜单 =====================
-    function buildCategories() {
+    function buildCategories(ordered) {
         var cats = [];
+        // 后端分类顺序优先（含空分类）；旧后端没有 categories 字段时回退按菜品去重
+        (ordered || []).forEach(function (c) {
+            if (c && cats.indexOf(c) < 0) cats.push(c);
+        });
         state.menu.forEach(function (p) {
-            if (cats.indexOf(p.category) < 0) cats.push(p.category);
+            if (p.category && cats.indexOf(p.category) < 0) cats.push(p.category);
         });
         state.categories = cats;
     }

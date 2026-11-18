@@ -1,0 +1,124 @@
+{
+  "shopCode": "T-UI-TPL-E2E9A4",
+  "machineCode": "UITPLE2E9A4",
+  "pass": 29,
+  "fail": 0,
+  "results": [
+    {
+      "name": "编辑器加载九页签",
+      "ok": true
+    },
+    {
+      "name": "页签切换：settle",
+      "ok": true
+    },
+    {
+      "name": "页签切换：recharge",
+      "ok": true
+    },
+    {
+      "name": "页签切换：exchange",
+      "ok": true
+    },
+    {
+      "name": "页签切换：guest",
+      "ok": true
+    },
+    {
+      "name": "页签切换：cancel_refund",
+      "ok": true
+    },
+    {
+      "name": "页签切换：kitchen",
+      "ok": true
+    },
+    {
+      "name": "页签切换：takeaway_merchant",
+      "ok": true
+    },
+    {
+      "name": "页签切换：takeaway_customer",
+      "ok": true
+    },
+    {
+      "name": "页签切换：takeaway_kitchen",
+      "ok": true
+    },
+    {
+      "name": "前台票作用域禁用 / 档口模板仍可用",
+      "ok": true
+    },
+    {
+      "name": "充值单强制全店（作用域禁用）",
+      "ok": true
+    },
+    {
+      "name": "结账单默认预览含手机号码",
+      "ok": true
+    },
+    {
+      "name": "字段开关关闭后预览不再输出手机号码",
+      "ok": true
+    },
+    {
+      "name": "字段开关重新开启后预览恢复手机号码",
+      "ok": true
+    },
+    {
+      "name": "字号 small 生效（预览 class）",
+      "ok": true
+    },
+    {
+      "name": "字号 large 生效（预览 class）",
+      "ok": true
+    },
+    {
+      "name": "对齐 right 生效（预览 class）",
+      "ok": true
+    },
+    {
+      "name": "字段顺序上移生效（footer 首位）",
+      "ok": true
+    },
+    {
+      "name": "保存后预览仍保持 footer 首位",
+      "ok": true
+    },
+    {
+      "name": "保存后重载：顺序/对齐已持久化",
+      "ok": true
+    },
+    {
+      "name": "恢复内置版式：footer 回到末位且弹出确认",
+      "ok": true
+    },
+    {
+      "name": "预览竞态：慢的旧响应不覆盖新结果",
+      "ok": true
+    },
+    {
+      "name": "未保存修改切换类型有提示",
+      "ok": true
+    },
+    {
+      "name": "预留类型灰显且拒绝保存",
+      "ok": true
+    },
+    {
+      "name": "损坏模板：编辑器明确提示并停止预览",
+      "ok": true
+    },
+    {
+      "name": "损坏模板：禁止直接保存",
+      "ok": true
+    },
+    {
+      "name": "损坏模板：恢复内置版式后编辑器可用",
+      "ok": true
+    },
+    {
+      "name": "损坏模板：恢复并保存后列表不再标记损坏",
+      "ok": true
+    }
+  ]
+}

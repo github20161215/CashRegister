@@ -25,28 +25,24 @@ Object.assign(App, {
 const DEFAULT_PERMS = [
     { key: 'open_order',      name: '开台 / 点单 / 结账', groupLabel: '收银与点单', description: '收银与点餐的日常操作', sensitive: 0 },
     { key: 'refund',          name: '退菜 / 整单取消',   groupLabel: '收银与点单', description: '敏感权限 · 每次需店长授权', sensitive: 1 },
-    { key: 'discount',        name: '整单折扣（≤20%）',  groupLabel: '收银与点单', description: '敏感权限 · 超额需店长授权', sensitive: 1 },
-    { key: 'gift',            name: '赠菜',              groupLabel: '收银与点单', description: '敏感权限', sensitive: 1 },
     { key: 'member_recharge', name: '会员开卡 / 充值',   groupLabel: '会员与营销', description: '含储值金额录入', sensitive: 0 },
     { key: 'member_balance',  name: '手动调整会员余额',  groupLabel: '会员与营销', description: '敏感权限', sensitive: 1 },
     { key: 'coupon_verify',   name: '核销优惠券',        groupLabel: '会员与营销', description: '扫码或输码核销', sensitive: 0 },
     { key: 'price_change',    name: '修改价格 / 数量',   groupLabel: '商品与库存', description: '仅限当日本单', sensitive: 0 },
     { key: 'soldout',         name: '商品沽清',          groupLabel: '商品与库存', description: '售罄 / 补回', sensitive: 0 },
-    { key: 'view_cost',       name: '查看成本价',        groupLabel: '商品与库存', description: '敏感权限', sensitive: 1 },
     { key: 'view_report',     name: '查看营业报表',      groupLabel: '报表与交班', description: '当日 / 历史营业数据', sensitive: 0 },
     { key: 'do_shift',        name: '执行交班 / 日结',   groupLabel: '报表与交班', description: '含现金清点确认', sensitive: 0 },
 ];
 
 const DEFAULT_ROLE_DEFAULTS = {
-    '老板':   { open_order:1, refund:1, discount:1, gift:1, member_recharge:1, member_balance:1, coupon_verify:1, price_change:1, soldout:1, view_cost:1, view_report:1, do_shift:1 },
-    '店长':   { open_order:1, refund:1, discount:1, gift:1, member_recharge:1, member_balance:1, coupon_verify:1, price_change:1, soldout:1, view_cost:1, view_report:1, do_shift:1 },
-    '收银员': { open_order:1, refund:1, discount:1, gift:0, member_recharge:1, member_balance:0, coupon_verify:1, price_change:1, soldout:1, view_cost:0, view_report:0, do_shift:1 },
-    '服务员': { open_order:1, refund:0, discount:0, gift:0, member_recharge:0, member_balance:0, coupon_verify:1, price_change:0, soldout:1, view_cost:0, view_report:0, do_shift:0 },
-    '后厨':   { open_order:0, refund:0, discount:0, gift:0, member_recharge:0, member_balance:0, coupon_verify:0, price_change:0, soldout:1, view_cost:0, view_report:0, do_shift:0 },
+    '店长':   { open_order:1, refund:1, member_recharge:1, member_balance:1, coupon_verify:1, price_change:1, soldout:1, view_report:1, do_shift:1 },
+    '收银员': { open_order:1, refund:1, member_recharge:1, member_balance:0, coupon_verify:1, price_change:1, soldout:1, view_report:0, do_shift:1 },
+    '服务员': { open_order:1, refund:0, member_recharge:0, member_balance:0, coupon_verify:1, price_change:0, soldout:1, view_report:0, do_shift:0 },
+    '后厨':   { open_order:0, refund:0, member_recharge:0, member_balance:0, coupon_verify:0, price_change:0, soldout:1, view_report:0, do_shift:0 },
 };
 
 // 数据范围（对应 tbl_roles.data_scope）：shop=仅本店 / all=全部门店（老板）
-const DEFAULT_ROLE_SCOPES = { '老板': 'all', '店长': 'shop', '收银员': 'shop', '服务员': 'shop', '后厨': 'shop' };
+const DEFAULT_ROLE_SCOPES = { '店长': 'shop', '收银员': 'shop', '服务员': 'shop', '后厨': 'shop' };
 
 // 数据范围的展示文案
 const SCOPE_TEXT = {
@@ -76,14 +72,11 @@ const ROLE_KEYS = {
 const PERM_KEYS = {
     open_order: { name: 'permOpen', desc: 'permOpenDesc' },
     refund: { name: 'permRefund', desc: 'permRefundDesc' },
-    discount: { name: 'permDiscount', desc: 'permDiscountDesc' },
-    gift: { name: 'permGift', desc: 'permSensitive' },
     member_recharge: { name: 'permRecharge', desc: 'permRechargeDesc' },
     member_balance: { name: 'permBalance', desc: 'permBalanceDesc' },
     coupon_verify: { name: 'permCoupon', desc: 'permCouponDesc' },
     price_change: { name: 'permPrice', desc: 'permPriceDesc' },
     soldout: { name: 'permSoldout', desc: 'permSoldoutDesc' },
-    view_cost: { name: 'permCost', desc: 'permSensitive' },
     view_report: { name: 'permReport', desc: 'permReportDesc' },
     do_shift: { name: 'permShift', desc: 'permShiftDesc' }
 };

@@ -74,6 +74,48 @@ public sealed class Phase2Tests
     }
 
     [Fact]
+    public async Task MigrationRunnerRejectsUpgradeWhenRequiredColumnIsMissing()
+    {
+        var root = NewTempDirectory();
+        try
+        {
+            var package = BuildPackage(root, includeMigrations: true);
+            using var verified = PackageVerifier.Verify(
+                package.PackagePath,
+                package.KeyRing,
+                Path.Combine(root, "extract"),
+                "1.0.0");
+            var journals = new JournalStore(Path.Combine(root, "data"));
+            var top = new UpgradeJournal { RunId = "run-migration-schema", PhaseSeq = 1, Phase = "database-dumped" };
+            journals.WriteInitial(
+                top,
+                new FileJournal { RunId = top.RunId, PhaseSeq = 1 },
+                new MigrationJournal { RunId = top.RunId, PhaseSeq = 1 });
+            var install = CreateInstalledCatalog(root);
+            var executor = new FakeMigrationExecutor
+            {
+                Catalog = InstalledCatalogMap(),
+                HasRequiredColumn = false,
+            };
+            var runner = new MigrationRunner(executor, install);
+
+            var ex = await Assert.ThrowsAsync<MigrationException>(() => runner.ApplyAsync(
+                verified,
+                Database(),
+                journals,
+                top,
+                TimeSpan.FromSeconds(3)));
+
+            Assert.Contains("tbl_cashiers.must_change_password", ex.Message);
+            Assert.NotEqual("applied", journals.ReadMigrations().State);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task MigrationRunnerRejectsDatabaseCatalogExtraEntry()
     {
         var root = NewTempDirectory();
@@ -1215,6 +1257,17 @@ public sealed class Phase2Tests
             = new(StringComparer.Ordinal);
 
         public List<string> Applied { get; } = new();
+
+        /// <summary>Post-migration required-column probe result (default: present).</summary>
+        public bool HasRequiredColumn { get; set; } = true;
+
+        public Task<bool> HasColumnAsync(
+            DatabaseConnection database,
+            string table,
+            string column,
+            TimeSpan timeout,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(HasRequiredColumn);
 
         public Task<IReadOnlyDictionary<string, DatabaseMigrationCatalogEntry>> GetCatalogAsync(
             DatabaseConnection database,

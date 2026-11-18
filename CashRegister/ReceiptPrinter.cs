@@ -45,11 +45,34 @@ namespace CashRegister
             return name!;
         }
 
+        /// <summary>
+        /// 打印前校验 V2 版式（fail-closed）：结构非法/图片不可读在 spool 之前失败，
+        /// 避免打出半张默认票。layout=null 表示无自定义模板，保持旧固定版式。
+        /// </summary>
+        internal static void ValidatePayload(ReceiptDto r)
+        {
+            TicketLayoutRenderer.ValidateFor(r);
+        }
+
+        /// <summary>
+        /// 旧固定版式的会员信息输出（离线隐私兜底）：
+        /// OfflinePrivacy=true 时强制隐藏姓名/手机号/付款人姓名，不输出任何形式的 PII。
+        /// </summary>
+        internal static string LegacyMemberName(ReceiptDto r)
+            => r.OfflinePrivacy ? "" : (r.MemberName ?? "");
+
+        internal static string LegacyMemberPhone(ReceiptDto r)
+            => r.OfflinePrivacy ? "" : (r.MemberPhone ?? "");
+
+        internal static string LegacyPayerName(ReceiptDto r, string payerName)
+            => r.OfflinePrivacy ? "" : (payerName ?? "");
+
         /// <summary>打印到指定的系统打印机（打印机管理页「打印测试」/ 指定设备出单用）</summary>
         public static void PrintTo(string printerName, ReceiptDto r)
         {
             if (string.IsNullOrWhiteSpace(printerName))
                 throw new InvalidOperationException(L.T("NoPrinterSpecified"));
+            ValidatePayload(r);
 
             using var pd = new PrintDocument();
             pd.PrinterSettings.PrinterName = printerName;
@@ -78,6 +101,7 @@ namespace CashRegister
         {
             if (string.IsNullOrWhiteSpace(printerName))
                 throw new PrintPrinterMissingException(L.T("NoPrinterSpecified"));
+            ValidatePayload(r);
 
             using var pd = new PrintDocument();
             pd.PrinterSettings.PrinterName = printerName;
@@ -107,6 +131,12 @@ namespace CashRegister
         /// </summary>
         internal static void RenderContract(Graphics g, RectangleF area, ReceiptDto r)
         {
+            // V2 自定义模板：字段开关/顺序/字号/对齐/隐私全部按服务端版式出票
+            if (r.Layout != null)
+            {
+                TicketLayoutRenderer.Render(g, area, r, r.Layout);
+                return;
+            }
             g.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;
             g.SmoothingMode = SmoothingMode.None;
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
@@ -301,6 +331,12 @@ namespace CashRegister
         /// <summary>把结账清单排版绘制到指定区域（坐标单位 = 1/100 英寸，与打印时一致）</summary>
         internal static void Render(Graphics g, RectangleF area, ReceiptDto r)
         {
+            // V2 自定义模板（local 收银端出单）：与预览/ESC-POS 同源语义
+            if (r.Layout != null)
+            {
+                TicketLayoutRenderer.Render(g, area, r, r.Layout);
+                return;
+            }
             g.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;   // 热敏点阵更锐利
             g.SmoothingMode = SmoothingMode.None;
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
@@ -441,7 +477,8 @@ namespace CashRegister
                     {
                         i++;
                         string left = "  " + i + ". ";
-                        if (!string.IsNullOrWhiteSpace(p.PayerName)) left += p.PayerName + "  ";
+                        string payer = LegacyPayerName(r, p.PayerName);
+                        if (!string.IsNullOrWhiteSpace(payer)) left += payer + "  ";
                         left += string.IsNullOrWhiteSpace(p.Method) ? L.T("PaymentFallback") : p.Method;
                         double got = Math.Round(p.Amount + p.BalanceUsed, 2);
                         y = LR(g, left, Money(got), fNorm, leftX, W, y);
@@ -457,10 +494,12 @@ namespace CashRegister
                 if (r.Remain > 0.005)
                     y = LR(g, L.T("RemainDue"), Money(r.Remain), fBold, leftX, W, y);
                 if (!string.IsNullOrWhiteSpace(r.PayMethod)) y = KV(g, L.T("PaymentMethod"), r.PayMethod, fNorm, leftX, W, y);
-                if (!string.IsNullOrWhiteSpace(r.MemberName))
+                string memberName = LegacyMemberName(r);
+                if (!string.IsNullOrWhiteSpace(memberName))
                 {
-                    string m = r.MemberName;
-                    if (!string.IsNullOrWhiteSpace(r.MemberPhone)) m += "  " + r.MemberPhone;
+                    string m = memberName;
+                    string memberPhone = LegacyMemberPhone(r);
+                    if (!string.IsNullOrWhiteSpace(memberPhone)) m += "  " + memberPhone;
                     y = KV(g, L.T("Member"), m, fNorm, leftX, W, y);
                 }
             }
@@ -605,6 +644,17 @@ namespace CashRegister
         // ---------- 基础绘制原语 ----------
         // 票据金额/数量固定用不变文化：阿拉伯语/泰语等本地日历和数字形状不能影响票面金额。
         private static string Money(double n) => Math.Round(n, 2).ToString("0.00", CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// 页面单位（Display，打印机为 1/100 英寸）与设备像素的换算系数：
+        /// 每设备像素对应的页面单位数 = 100 / DpiX。
+        /// TextRenderer（GDI）按设备像素测量/绘制，而票面版面按页面单位计算，
+        /// 不换算会在 203dpi 热敏机上把可用宽度算成一半，导致提前折行、表头叠字
+        /// （2026-11-17 前台票排版故障根因）。
+        /// </summary>
+        private static float UnitsPerPixel(Graphics g)
+            => g.DpiX > 0f ? 100f / g.DpiX : 1f;
+
         private static string Num(double n) => n == Math.Floor(n)
             ? ((int)n).ToString(CultureInfo.InvariantCulture)
             : n.ToString("0.##", CultureInfo.InvariantCulture);
@@ -658,52 +708,57 @@ namespace CashRegister
         private static float Center(Graphics g, string text, Font f, float leftX, float W, float y, float gapAfter)
         {
             if (string.IsNullOrEmpty(text)) return y;
-            SizeF sz = ReceiptText.MeasureWrapped(g, text, f, W);
+            float up = UnitsPerPixel(g);
+            SizeF sz = ReceiptText.MeasureWrapped(g, text, f, W, up);
             ReceiptText.DrawWrapped(g, text, f,
-                new RectangleF(leftX, y, W, sz.Height), StringAlignment.Center);
+                new RectangleF(leftX, y, W, sz.Height), StringAlignment.Center, up);
             return y + sz.Height + gapAfter;
         }
 
         /// <summary>左对齐一行</summary>
         private static float g_Text(Graphics g, string text, Font f, float leftX, float y, float gapAfter)
         {
-            SizeF sz = ReceiptText.MeasureLine(g, text, f);
-            ReceiptText.DrawLine(g, text, f, leftX, y);
+            float up = UnitsPerPixel(g);
+            SizeF sz = ReceiptText.MeasureLine(g, text, f, up);
+            ReceiptText.DrawLine(g, text, f, leftX, y, up);
             return y + sz.Height + gapAfter;
         }
 
         /// <summary>标签：值（值紧跟标签，过长自动换行）</summary>
         private static float KV(Graphics g, string k, string v, Font f, float leftX, float W, float y, float gapAfter = 1.5f)
         {
+            float up = UnitsPerPixel(g);
             string label = k + ": ";
-            SizeF szk = ReceiptText.MeasureLine(g, label, f);
-            ReceiptText.DrawLine(g, label, f, leftX, y);
+            SizeF szk = ReceiptText.MeasureLine(g, label, f, up);
+            ReceiptText.DrawLine(g, label, f, leftX, y, up);
             float vx = leftX + szk.Width;
             float vw = Math.Max(10f, leftX + W - vx);
-            SizeF szv = ReceiptText.MeasureWrapped(g, v, f, vw);
+            SizeF szv = ReceiptText.MeasureWrapped(g, v, f, vw, up);
             ReceiptText.DrawWrapped(g, v, f,
-                new RectangleF(vx, y, vw, szv.Height), StringAlignment.Near);
+                new RectangleF(vx, y, vw, szv.Height), StringAlignment.Near, up);
             return y + Math.Max(szk.Height, szv.Height) + gapAfter;
         }
 
         /// <summary>左文本 + 右文本（同一行，右侧右对齐；左侧过长时自动换行）</summary>
         private static float LR(Graphics g, string left, string right, Font f, float leftX, float W, float y, float gapAfter = 1.5f)
         {
-            SizeF szr = ReceiptText.MeasureLine(g, right, f);
+            float up = UnitsPerPixel(g);
+            SizeF szr = ReceiptText.MeasureLine(g, right, f, up);
             float rightX = leftX + W - szr.Width - 4f;
             float maxLeft = Math.Max(10f, W - szr.Width - 10f);
-            SizeF szl = ReceiptText.MeasureWrapped(g, left, f, maxLeft);
+            SizeF szl = ReceiptText.MeasureWrapped(g, left, f, maxLeft, up);
             ReceiptText.DrawWrapped(g, left, f,
-                new RectangleF(leftX, y, maxLeft, szl.Height), StringAlignment.Near);
-            ReceiptText.DrawLine(g, right, f, rightX, y);
+                new RectangleF(leftX, y, maxLeft, szl.Height), StringAlignment.Near, up);
+            ReceiptText.DrawLine(g, right, f, rightX, y, up);
             return y + Math.Max(szl.Height, szr.Height) + gapAfter;
         }
 
         /// <summary>右对齐一个文本（返回其高度）</summary>
         private static float RightAt(Graphics g, string text, Font f, float right, float y)
         {
-            SizeF sz = ReceiptText.MeasureLine(g, text, f);
-            ReceiptText.DrawLine(g, text, f, right - sz.Width, y);
+            float up = UnitsPerPixel(g);
+            SizeF sz = ReceiptText.MeasureLine(g, text, f, up);
+            ReceiptText.DrawLine(g, text, f, right - sz.Width, y, up);
             return sz.Height;
         }
 
@@ -721,12 +776,20 @@ namespace CashRegister
         /// <summary>
         /// 列宽：拉丁/CJK 用原比例；缅甸/高棉/老挝/泰/藏/阿拉伯等文字较长，
         /// 收窄品名列、放宽数量与单价列，避免表头互相压盖。
+        ///
+        /// 默认列宽 40/14/21（金额 25%）：58mm 小票机可打印宽约 189 单位、
+        /// 版面 W≈169 单位，原 44/14/19（金额 23%）会让"数量/单价/金额"三列
+        /// 只剩 1~2 单位的缝，打印出来数字粘在一起（2026-11-17 前台票反馈）。
         /// </summary>
+        private const float ColNameDefault = 0.40f;
+        private const float ColQtyDefault = 0.14f;
+        private const float ColPriceDefault = 0.21f;
+
         private static (float Name, float Qty, float Price) ColSpec()
         {
             string sample = L.T("ColumnQty") + L.T("ColumnUnitPrice");
             bool wide = sample.Any(c => ReceiptFonts.ScriptOf(c) != ReceiptScript.Default);
-            return wide ? (0.36f, 0.22f, 0.20f) : (0.44f, 0.14f, 0.19f);
+            return wide ? (0.36f, 0.22f, 0.20f) : (ColNameDefault, ColQtyDefault, ColPriceDefault);
         }
 
         private static float HeaderRow(Graphics g, Font f, float leftX, float W, float y)
@@ -739,7 +802,7 @@ namespace CashRegister
 
             Font headerFont = f;
             Font? compact = null;
-            if (colName != 0.44f && f.Size > 7f)
+            if (colName != ColNameDefault && f.Size > 7f)
             {
                 compact = ReceiptFonts.Base(7f, f.Style);
                 headerFont = compact;
@@ -747,14 +810,15 @@ namespace CashRegister
             try
             {
                 string name = L.T("ColumnName");
-                DrawHeaderCell(g, name, headerFont, leftX, W * colName - 8f, alignRight: false, y);
+                // 表头右边界与明细数字列一致，避免表头与数字错位。
+                DrawHeaderCell(g, name, headerFont, leftX, W * colName - 2f, alignRight: false, y);
                 DrawHeaderCell(g, L.T("ColumnQty"), headerFont,
-                    x2 + W * colQty - 2f, W * colQty - 8f, alignRight: true, y);
+                    x2 + W * colQty, W * colQty + 2f, alignRight: true, y);
                 DrawHeaderCell(g, L.T("ColumnUnitPrice"), headerFont,
-                    x3 + W * colPrice - 2f, W * colPrice - 8f, alignRight: true, y);
+                    x3 + W * colPrice, W * colPrice + 2f, alignRight: true, y);
                 DrawHeaderCell(g, L.T("ColumnAmount"), headerFont,
-                    x4 + amountWidth - 16f, amountWidth - 20f, alignRight: true, y);
-                SizeF sz = ReceiptText.MeasureLine(g, name, headerFont);
+                    x4 + amountWidth - 8f, amountWidth - 10f, alignRight: true, y);
+                SizeF sz = ReceiptText.MeasureLine(g, name, headerFont, UnitsPerPixel(g));
                 return y + sz.Height + 1.5f;
             }
             finally
@@ -772,12 +836,13 @@ namespace CashRegister
         {
             Font use = f;
             Font? fitted = null;
-            if (maxWidth > 1f && ReceiptText.MeasureLine(g, text, f).Width > maxWidth)
+            float up = UnitsPerPixel(g);
+            if (maxWidth > 1f && ReceiptText.MeasureLine(g, text, f, up).Width > maxWidth)
             {
                 for (float size = f.Size - 0.5f; size >= 5f; size -= 0.5f)
                 {
                     Font candidate = ReceiptFonts.Base(size, f.Style);
-                    if (ReceiptText.MeasureLine(g, text, candidate).Width <= maxWidth)
+                    if (ReceiptText.MeasureLine(g, text, candidate, up).Width <= maxWidth)
                     {
                         fitted = candidate;
                         use = candidate;
@@ -788,7 +853,7 @@ namespace CashRegister
             }
 
             if (alignRight) RightAt(g, text, use, edge, y);
-            else ReceiptText.DrawLine(g, text, use, edge, y);
+            else ReceiptText.DrawLine(g, text, use, edge, y, up);
             fitted?.Dispose();
         }
 
@@ -802,6 +867,7 @@ namespace CashRegister
                                      Font fSub = null)
         {
             var (colName, colQty, colPrice) = ColSpec();
+            float up = UnitsPerPixel(g);
             float x1 = leftX;
             float w1 = W * colName - 2f;
             float x2 = leftX + W * colName;
@@ -811,9 +877,9 @@ namespace CashRegister
             string nm = name;
             if (!string.IsNullOrWhiteSpace(spec)) nm += "（" + spec + "）";
 
-            SizeF szn = ReceiptText.MeasureWrapped(g, nm, f, w1);
+            SizeF szn = ReceiptText.MeasureWrapped(g, nm, f, w1, up);
             ReceiptText.DrawWrapped(g, nm, f,
-                new RectangleF(x1, y, w1, szn.Height), StringAlignment.Near);
+                new RectangleF(x1, y, w1, szn.Height), StringAlignment.Near, up);
 
             float h2 = RightAt(g, Num(qty), f, x2 + W * colQty, y);
             float h3 = RightAt(g, Money(price), f, x3 + W * colPrice, y);
@@ -822,23 +888,26 @@ namespace CashRegister
 
             float h = Math.Max(szn.Height, Math.Max(h2, Math.Max(h3, h4)));
 
+            // 加料/做法/备注行下方没有数字列，按整行宽度折行，避免只用品名列宽度
+            // 把「做法：不要香菜」拆成两行（2026-11-17 前台票反馈）。
+            float subW = Math.Max(w1, W - 2f);
             float subY = y + h;
             Font fs = fSub ?? f;
             if (!string.IsNullOrWhiteSpace(addon))
             {
                 string addonLine = "＋" + L.T("AddonLabel", addon.Trim());
-                SizeF sza = ReceiptText.MeasureWrapped(g, addonLine, fs, w1);
+                SizeF sza = ReceiptText.MeasureWrapped(g, addonLine, fs, subW, up);
                 ReceiptText.DrawWrapped(g, addonLine, fs,
-                    new RectangleF(x1, subY, w1, sza.Height), StringAlignment.Near);
+                    new RectangleF(x1, subY, subW, sza.Height), StringAlignment.Near, up);
                 subY += sza.Height;
                 h += sza.Height;
             }
             if (!string.IsNullOrWhiteSpace(taste))
             {
                 string tasteLine = "　" + L.T("TasteLabel", taste.Trim());
-                SizeF szt = ReceiptText.MeasureWrapped(g, tasteLine, fs, w1);
+                SizeF szt = ReceiptText.MeasureWrapped(g, tasteLine, fs, subW, up);
                 ReceiptText.DrawWrapped(g, tasteLine, fs,
-                    new RectangleF(x1, subY, w1, szt.Height), StringAlignment.Near);
+                    new RectangleF(x1, subY, subW, szt.Height), StringAlignment.Near, up);
                 subY += szt.Height;
                 h += szt.Height;
             }
@@ -846,9 +915,9 @@ namespace CashRegister
             if (!string.IsNullOrWhiteSpace(note))
             {
                 string noteLine = "　" + L.T("RemarkLabel") + "：" + note.Trim();
-                SizeF szn2 = ReceiptText.MeasureWrapped(g, noteLine, fs, w1);
+                SizeF szn2 = ReceiptText.MeasureWrapped(g, noteLine, fs, subW, up);
                 ReceiptText.DrawWrapped(g, noteLine, fs,
-                    new RectangleF(x1, subY, w1, szn2.Height), StringAlignment.Near);
+                    new RectangleF(x1, subY, subW, szn2.Height), StringAlignment.Near, up);
                 h += szn2.Height;
             }
 

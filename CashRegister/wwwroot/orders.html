@@ -174,6 +174,31 @@
         </div>
     </div>
 
+    <!-- ============ 退菜弹窗 ============ -->
+    <div class="modal-mask" id="returnModal" hidden onclick="if(event.target===this)closeReturn()">
+        <div class="modal refund-modal">
+            <div class="modal-head">
+                <span class="modal-title">↩ <span>退菜</span> <small class="danger">冲减金额与后厨票</small></span>
+                <button class="modal-close" onclick="closeReturn()">⊘</button>
+            </div>
+            <div class="modal-body">
+                <div class="refund-warn">⚠ 仅「进行中」订单可退菜；已上桌的菜品不可退。</div>
+                <div id="returnItems" style="max-height:260px;overflow:auto;border:1px solid #EDF1F7;border-radius:10px;padding:6px 10px;margin-bottom:12px;"></div>
+                <div class="f-label">退菜原因</div>
+                <input type="text" id="returnReason" value="订单查询页手动退菜" maxlength="100">
+                <div class="f-label" style="margin-top:10px;">退菜密码 <small>店长 / 管理员免密；收银员需输入本人退菜密码</small></div>
+                <input type="password" id="returnPassword" inputmode="numeric" maxlength="8" placeholder="4-8 位数字，免密可留空">
+            </div>
+            <div class="modal-foot">
+                <span class="f-applied" id="returnTip">退菜会冲减订单金额并撤销后厨票</span>
+                <div class="foot-btns">
+                    <button class="btn-cancel" onclick="closeReturn()">取消</button>
+                    <button class="btn-primary" id="returnSubmit" onclick="submitReturn()">✓ 确认退菜</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="i18n.js"></script>
     <script src="common.js"></script>
     <script src="orders.js"></script>

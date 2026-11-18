@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace app\print;
 
+require_once __DIR__ . '/TicketTemplateRegistry.php';
+require_once __DIR__ . '/ReceiptContext.php';
+
 /**
  * receipt_json 公共生成器（WP-03/R-3.5，C33-06，契约 §6.3 schema，schemaVersion=1）。
  *
@@ -47,6 +50,9 @@ final class ReceiptJsonBuilder
         'settle', 'prebill', 'guest',
     ];
 
+    /** 无菜品明细的单据（充值/订金/交班/寄存）：items 允许为空 */
+    public const ITEMS_OPTIONAL_TYPES = ['recharge', 'deposit', 'shift', 'storage'];
+
     public static function docTypeTitle(string $docType): string
     {
         return self::TITLES[$docType] ?? '';
@@ -61,8 +67,9 @@ final class ReceiptJsonBuilder
      * @param array $event  打印事件（含 eventType/sourceCode/occurredAt/operatorName，可含 subtitle/footer）
      * @param array $order  订单行（OrderNo/TableNo/pickupNo）
      * @param array $lines  明细行（name/spec/addon/taste/skuName/qty/price|unitPrice[/amount]）
+     * @param array $options layout/context/ticketType/shopInfo/imageDataUrl（2026-11-18 V2 打印链路）
      */
-    public static function build(array $event, array $order, array $lines): array
+    public static function build(array $event, array $order, array $lines, array $options = []): array
     {
         $docType = (string)($event['eventType'] ?? ($event['event_type'] ?? ''));
 
@@ -75,8 +82,19 @@ final class ReceiptJsonBuilder
         if (in_array($docType, self::ORDER_TYPES, true) && $orderNo === '') {
             throw new \RuntimeException('E_PAYLOAD_INVALID: 订单类单据缺少 orderNo（docType=' . $docType . '）');
         }
-        if (!$lines) {
+        if (!$lines && !in_array($docType, self::ITEMS_OPTIONAL_TYPES, true)) {
             throw new \RuntimeException('E_PAYLOAD_INVALID: 明细行 items 为空（docType=' . $docType . '）');
+        }
+
+        // ---- 生效版式（可选）：任何结构/解码失败必须整票失败，禁止打印默认票 ----
+        $layout = $options['layout'] ?? null;
+        $ticketType = (string)($options['ticketType'] ?? TicketTemplateRegistry::templateTypeForDocType($docType));
+        if ($layout !== null) {
+            try {
+                TicketTemplateRegistry::assertNormalizedLayout($ticketType, $layout);
+            } catch (\InvalidArgumentException $e) {
+                throw new \RuntimeException('E_TPL_LAYOUT_INVALID: 生效模板结构非法（docType=' . $docType . '）');
+            }
         }
 
         $items = [];
@@ -141,6 +159,26 @@ final class ReceiptJsonBuilder
         $footer = trim((string)($event['footer'] ?? ''));
         if ($footer !== '') $out['footer'] = $footer;
         $out['printedAt'] = date('Y-m-d H:i:s');
+
+        // ---- V2 生效版式 + 统一上下文（无自定义模板时不附加，保持旧固定版式）----
+        if ($layout !== null) {
+            $locale = TicketFieldLabels::normalizeLocale((string)($options['locale'] ?? ''));
+            $context = $options['context'] ?? null;
+            if (!is_array($context)) {
+                $context = ReceiptContext::fromEvent($docType, $event + [
+                    'context' => (array)($options['context'] ?? []),
+                ], $order, $lines, (array)($options['shopInfo'] ?? []));
+            }
+            $context = ReceiptContext::finalize($context, $layout);
+            $out['ticketType'] = $ticketType;
+            $out['locale'] = $locale;
+            $out['layout'] = $layout;
+            $out['context'] = $context;
+            $imageData = (string)($options['imageDataUrl'] ?? '');
+            if ($imageData !== '' && !empty($layout['image']['on'])) {
+                $out['layout']['image']['dataUrl'] = $imageData;
+            }
+        }
         return $out;
     }
 }

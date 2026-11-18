@@ -50,6 +50,15 @@ trait TblgoodsBossTrait
 	}
 
 
+	/** 门店资料编辑权限：老板（全部门店）或店长/管理员（本店） */
+	private function canManageShop($boss)
+	{
+		$shop = (string)($boss->shop_code ?? '');
+		if ($this->roleScope($boss->role, $shop) === 'all') return true;
+		return in_array((string)$boss->role, ['店长', '管理员'], true);
+	}
+
+
 	/** 按手机号查老板端账号（不限店铺：老板可能在多店都有账号，取最早注册的一条） */
 	private function findBossByPhone($phone)
 	{
@@ -61,11 +70,26 @@ trait TblgoodsBossTrait
 	}
 
 
-	/** 签发登录令牌（有效期 7 天，重新登录会顶掉旧令牌） */
+	/** 签发登录令牌（有效期 7 天；现有令牌有效时沿用并顺延，避免多端互踢） */
 	private function issueBossToken($cashier)
 	{
-		$token = bin2hex(random_bytes(16));
 		$now = date('Y-m-d H:i:s');
+		$existing = trim((string)($cashier->token ?? ''));
+		$expires  = (string)($cashier->token_expires_at ?? '');
+
+		// 同一员工可能同时在收银机和点餐宝登录（收银机常用店长/收银员工号）。
+		// 旧实现每次登录都换新令牌，一端登录立即把另一端顶下线：点餐宝开台
+		// 收到 401，只能提示「登录已过期，请重新登录」（2026-11-17 现场反馈）。
+		// 现有令牌仍有效时沿用并顺延 7 天，避免多端互踢；已过期/已登出才签发新令牌。
+		if ($existing !== '' && ($expires === '' || $expires >= $now)) {
+			\Yii::$app->db->createCommand()->update('tbl_cashiers', [
+				'token_expires_at' => date('Y-m-d H:i:s', time() + 7 * 86400),
+				'last_login_at'    => $now,
+			], ['id' => $cashier->id])->execute();
+			return $existing;
+		}
+
+		$token = bin2hex(random_bytes(16));
 		\Yii::$app->db->createCommand()->update('tbl_cashiers', [
 			'token'            => $token,
 			'token_expires_at' => date('Y-m-d H:i:s', time() + 7 * 86400),
@@ -212,7 +236,7 @@ trait TblgoodsBossTrait
 		$shopCode = (string)$boss->shop_code;
 		$db = \Yii::$app->db;
 		// 数据范围：老板（角色 data_scope=all）看全部门店汇总，其余角色只看本店
-		$cross = $this->isCrossShop($boss->role);
+		$cross = $this->isCrossShop($boss->role, (string)$boss->shop_code);
 
 		$shop = $db->createCommand(
 			'SELECT shop_name, shop_code, business_type, phone, address, business_hours
@@ -337,6 +361,94 @@ trait TblgoodsBossTrait
 			],
 			'groups' => $groups,
 		]);
+	}
+
+
+	/**
+	 * 老板端：保存本店门店资料（名称 / 地址 / 电话 / 营业时间 / 业态）
+	 * POST JSON: { shopName?, address?, phone?, businessHours?, businessType? }
+	 * 路由：index.php?r=tblgoods/boss-shop-save
+	 *
+	 * 作用域固定为当前登录账号的 shop_code，绝不使用 currentShopCode()：
+	 * 老板端网页没有机器码，若走默认店会把资料写到别的门店（2026-11-16 反馈）。
+	 * 收银端 / 点餐宝 / H5 读取同一张 tbl_sys_shop_info，保存后自动同步，无需额外推送。
+	 */
+	public function actionBossShopSave()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+
+		$boss = $this->currentBoss();
+		if (!$boss) {
+			return $this->bossFail('登录已过期，请重新登录', 401);
+		}
+		if (!$this->canManageShop($boss)) {
+			return $this->bossFail('仅老板、店长或管理员可修改门店资料', 403);
+		}
+
+		$db = \Yii::$app->db;
+		$shopCode = (string)$boss->shop_code;
+		if ($shopCode === '') {
+			return $this->bossFail('当前账号未绑定门店，无法保存门店资料');
+		}
+
+		$body = $this->requestBody();
+		$map = [
+			'shopName'      => 'shop_name',
+			'address'       => 'address',
+			'phone'         => 'phone',
+			'businessHours' => 'business_hours',
+			'businessType'  => 'business_type',
+		];
+		$upd = [];
+		foreach ($map as $in => $col) {
+			if (!array_key_exists($in, $body)) continue;
+			$val = trim((string)$body[$in]);
+			if ($col === 'shop_name') {
+				if ($val === '') return $this->bossFail('门店名称不能为空');
+				$val = mb_substr($val, 0, 100);
+			} elseif ($col === 'address') {
+				$val = mb_substr($val, 0, 200);
+			} elseif ($col === 'phone') {
+				$val = mb_substr($val, 0, 30);
+			} elseif ($col === 'business_hours') {
+				$val = mb_substr($val, 0, 50);
+			} elseif ($col === 'business_type') {
+				$val = mb_substr($val, 0, 20);
+			}
+			$upd[$col] = $val === '' ? null : $val;
+		}
+		if (!$upd) {
+			return $this->bossFail('没有需要保存的内容');
+		}
+
+		$exists = $db->createCommand(
+			'SELECT id FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+			[':c' => $shopCode])->queryOne();
+		if (!$exists) {
+			return $this->bossFail('门店不存在，请联系管理员检查安装数据');
+		}
+
+		$upd['updated_at'] = date('Y-m-d H:i:s');
+		$db->createCommand()->update('tbl_sys_shop_info', $upd, ['shop_code' => $shopCode])->execute();
+
+		$shop = $db->createCommand(
+			'SELECT shop_name, shop_code, business_type, phone, address, business_hours
+			   FROM tbl_sys_shop_info WHERE shop_code = :c LIMIT 1',
+			[':c' => $shopCode])->queryOne() ?: [];
+
+		$this->writeOpLog($boss->employee_no, '修改门店资料', $shopCode,
+			'门店名称/地址/联系方式已更新', '重要', '老板助手', (string)$boss->name);
+
+		return $this->bossOk([
+			'shop' => [
+				'shopName'      => (string)($shop['shop_name'] ?? ''),
+				'shopCode'      => (string)($shop['shop_code'] ?? $shopCode),
+				'businessType'  => (string)($shop['business_type'] ?? ''),
+				'phone'         => (string)($shop['phone'] ?? ''),
+				'address'       => (string)($shop['address'] ?? ''),
+				'businessHours' => (string)($shop['business_hours'] ?? ''),
+			],
+		], '门店资料已保存');
 	}
 
 
@@ -739,7 +851,7 @@ trait TblgoodsBossTrait
 		$db = \Yii::$app->db;
 		$shopCode = (string)$boss->shop_code;
 		// 数据范围：老板（角色 data_scope=all）覆盖全部门店，其余角色仅本店
-		$cross = $this->isCrossShop($boss->role);
+		$cross = $this->isCrossShop($boss->role, (string)$boss->shop_code);
 
 		$staff = $cross
 			? $db->createCommand('SELECT employee_no, name, role FROM tbl_cashiers')->queryAll()
@@ -965,12 +1077,12 @@ trait TblgoodsBossTrait
 		if (!$boss) {
 			return $this->bossFail('登录已过期，请重新登录', 401);
 		}
-		if ($this->roleScope($boss->role) !== 'all') {
+		if ($this->roleScope($boss->role, (string)$boss->shop_code) !== 'all') {
 			return $this->bossFail('仅老板（全部门店范围）可管理老板账号', 403);
 		}
 
 		$db = \Yii::$app->db;
-		$hiddenRoles = $db->createCommand('SELECT `name` FROM tbl_roles WHERE pos_visible = 0')->queryColumn();
+		$hiddenRoles = $db->createCommand("SELECT `name` FROM tbl_roles WHERE shop_code = '' AND pos_visible = 0")->queryColumn();
 		if (!$hiddenRoles) {
 			$hiddenRoles = ['__none__'];
 		}
@@ -1028,7 +1140,7 @@ trait TblgoodsBossTrait
 		if (!$boss) {
 			return $this->bossFail('登录已过期，请重新登录', 401);
 		}
-		if ($this->roleScope($boss->role) !== 'all') {
+		if ($this->roleScope($boss->role, (string)$boss->shop_code) !== 'all') {
 			return $this->bossFail('仅老板（全部门店范围）可管理老板账号', 403);
 		}
 
@@ -1058,7 +1170,7 @@ trait TblgoodsBossTrait
 
 		// 角色必须属于「收银端隐藏」角色
 		$roleOk = $db->createCommand(
-			'SELECT COUNT(*) FROM tbl_roles WHERE `name` = :n AND pos_visible = 0',
+			"SELECT COUNT(*) FROM tbl_roles WHERE `name` = :n AND shop_code = '' AND pos_visible = 0",
 			[':n' => $role])->queryScalar();
 		if (!$roleOk) {
 			return $this->bossFail('仅可创建收银端隐藏角色（如老板）的账号');
@@ -1139,7 +1251,7 @@ trait TblgoodsBossTrait
 		if (!$boss) {
 			return $this->bossFail('登录已过期，请重新登录', 401);
 		}
-		if ($this->roleScope($boss->role) !== 'all') {
+		if ($this->roleScope($boss->role, (string)$boss->shop_code) !== 'all') {
 			return $this->bossFail('仅老板（全部门店范围）可管理老板账号', 403);
 		}
 
@@ -1193,9 +1305,9 @@ trait TblgoodsBossTrait
 		if (!$this->canManageStaff($boss)) {
 			return $this->bossFail('仅老板或店长可管理员工账号', 403);
 		}
-		$shop = $this->currentShopCode();
+		$shop = (string)$boss->shop_code;
 
-		$roles = $this->staffRoles();
+		$roles = $this->staffRoles($shop);
 		$ph = [];
 		$params = [':shop' => $shop];
 		foreach ($roles as $i => $n) {
@@ -1294,12 +1406,35 @@ trait TblgoodsBossTrait
 		if ($returnPwd !== '' && !preg_match('/^\d{4,8}$/', $returnPwd)) {
 			return $this->bossFail('退菜密码只能是 4-8 位数字');
 		}
-		if (!in_array($role, $this->staffRoles(), true)) {
-			return $this->bossFail('请选择正确的岗位角色');
-		}
-
 		$db = \Yii::$app->db;
-		$shop = $this->currentShopCode();
+		$shop = (string)$boss->shop_code;
+		$bossIsOwner = $this->roleScope($boss->role, $shop) === 'all';
+		// 目标员工归属门店：编辑时以员工现有门店为准（老板可跨店编辑），新增时用老板所在门店
+		$targetShop = $shop;
+		$currentRole = '';
+		if ($id > 0) {
+			$existing = $db->createCommand(
+				'SELECT shop_code, role FROM tbl_cashiers WHERE id = :id LIMIT 1', [':id' => $id])->queryOne();
+			if ($existing) {
+				$currentRole = (string)$existing['role'];
+				if ((string)$existing['shop_code'] !== '') $targetShop = (string)$existing['shop_code'];
+			}
+		}
+		// B5 M1-R2：普通员工角色下拉/保存只接受 data_scope<>all 的角色；
+		// 全门店角色只能由老板走 owner-only 接口分配。老板编辑既有全门店角色员工时，
+		// 若角色未变化则允许保留（否则会锁死老板改姓名/手机号）。
+		$assignable = in_array($role, $this->staffRoles($targetShop), true);
+		$keepExistingOwnerRole = $bossIsOwner && $id > 0 && $role === $currentRole
+			&& $this->isAllScopeGlobalRole($role);
+		if (!$assignable && !$keepExistingOwnerRole) {
+			if ($this->isAllScopeGlobalRole($role)) {
+				if (!$bossIsOwner) {
+					return $this->bossFail('全门店角色只能由老板分配，店长不能分配', 403);
+				}
+				return $this->bossFail('全门店角色需通过老板专用分配接口（boss-staff-assign-owner-role）');
+			}
+			return $this->bossFail('该角色不属于目标员工所在门店，不能分配');
+		}
 
 		// 手机号全局唯一
 		if ($phone !== '') {
@@ -1318,7 +1453,7 @@ trait TblgoodsBossTrait
 			if (!$row) {
 				return $this->bossFail('账号不存在');
 			}
-			if ($this->roleScope($boss->role) !== 'all' && (string)$row['shop_code'] !== $shop) {
+			if ($this->roleScope($boss->role, (string)$boss->shop_code) !== 'all' && (string)$row['shop_code'] !== $shop) {
 				return $this->bossFail('无权操作其他门店的员工', 403);
 			}
 			$oldPhone = $db->createCommand(
@@ -1419,7 +1554,7 @@ trait TblgoodsBossTrait
 		if (!$row) {
 			return $this->bossFail('账号不存在');
 		}
-		if ($this->roleScope($boss->role) !== 'all' && (string)$row->shop_code !== $this->currentShopCode()) {
+		if ($this->roleScope($boss->role, (string)$boss->shop_code) !== 'all' && (string)$row->shop_code !== (string)$boss->shop_code) {
 			return $this->bossFail('无权操作其他门店的员工', 403);
 		}
 		if ((int)$row->id === (int)$boss->id) {
@@ -1439,6 +1574,76 @@ trait TblgoodsBossTrait
 
 
 	/**
+	 * 老板专用：把「全局全门店角色」分配给员工（M1-R2）。
+	 * POST JSON: { id, role, confirm:'ASSIGN_ALL_SCOPE_ROLE' }
+	 * 普通员工角色下拉/保存接口不接受 data_scope=all；只有本接口 + 老板令牌 + 显式确认可分配。
+	 * 路由：index.php?r=tblgoods/boss-staff-assign-owner-role
+	 */
+	public function actionBossStaffAssignOwnerRole()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$bossShop = (string)$boss->shop_code;
+		if ($this->roleScope($boss->role, $bossShop) !== 'all') {
+			return $this->bossFail('仅老板可分配全门店角色', 403);
+		}
+
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id = (int)($data['id'] ?? 0);
+		$role = trim((string)($data['role'] ?? ''));
+		$confirm = trim((string)($data['confirm'] ?? ''));
+		if ($confirm !== 'ASSIGN_ALL_SCOPE_ROLE') {
+			return $this->bossFail('分配全门店角色需要显式确认');
+		}
+		if ($id <= 0 || $role === '') return $this->bossFail('缺少员工或角色参数');
+
+		$db = \Yii::$app->db;
+		$target = $db->createCommand(
+			'SELECT id, employee_no, name, role, shop_code FROM tbl_cashiers WHERE id = :id LIMIT 1',
+			[':id' => $id])->queryOne();
+		if (!$target) return $this->bossFail('员工账号不存在');
+
+		// M1-R4 P2：与角色创建/更新共用同一把锁，保证冲突检查 + 写入原子串行
+		$lock = $this->acquireRoleNameLock();
+		if ($lock === '') {
+			return $this->bossFail('角色数据正在变更，请稍后重试', 409);
+		}
+		try {
+
+		$roleRow = $db->createCommand(
+			"SELECT id, `name` FROM tbl_roles
+			  WHERE `name` = :n AND shop_code = '' AND data_scope = 'all' LIMIT 1",
+			[':n' => $role])->queryOne();
+		if (!$roleRow) return $this->bossFail('目标角色不是可分配的全局全门店角色');
+
+		// M1-R3：目标员工门店若存在同名门店角色，按名称解析会命中门店角色，
+		// 写入全门店角色名会“分配成功但权限不生效”。必须 fail closed，且不改任何字段。
+		$targetShop = (string)$target['shop_code'];
+		if ($targetShop !== '') {
+			$sameNameShopRole = (int)$db->createCommand(
+				'SELECT COUNT(*) FROM tbl_roles WHERE `name` = :n AND shop_code = :s',
+				[':n' => $role, ':s' => $targetShop])->queryScalar();
+			if ($sameNameShopRole > 0) {
+				return $this->bossFail(
+					'目标员工门店存在同名角色「' . $role . '」，无法安全分配全门店角色',
+					409,
+					['conflict' => 'same_name_shop_role', 'shopCode' => $targetShop]
+				);
+			}
+		}
+
+		$db->createCommand()->update('tbl_cashiers', ['role' => $role], ['id' => $id])->execute();
+		$this->writeOpLog($boss->employee_no, '分配全门店角色', (string)$target['employee_no'],
+			'「' . $target['name'] . '」角色 ' . $target['role'] . ' → ' . $role, '重要', '老板助手', (string)$boss->name);
+		return $this->bossOk(['id' => $id, 'role' => $role], '全门店角色已分配');
+		} finally {
+			$this->releaseRoleNameLock($lock);
+		}
+	}
+
+
+	/**
 	 * 角色权限读取（全部收银端角色 + 权限目录 + 各角色已勾选项）
 	 * POST JSON: {}
 	 * 路由：index.php?r=tblgoods/boss-role-perm
@@ -1453,25 +1658,48 @@ trait TblgoodsBossTrait
 			return $this->bossFail('仅老板或店长可配置角色权限', 403);
 		}
 
+		$bossShop = (string)$boss->shop_code;
+		$isOwner = $this->roleScope($boss->role, $bossShop) === 'all';
 		$catalog = $this->permCatalog();
-		$roles = $this->staffRoles();
-		$permRows = \Yii::$app->db->createCommand(
-			'SELECT `name`, permissions FROM tbl_roles')->queryAll();
-		$permMap = [];
-		foreach ($permRows as $r) {
-			$permMap[$r['name']] = json_decode((string)$r['permissions'], true) ?: [];
-		}
+		$roles = $this->editableRoles($bossShop, $isOwner);
+		$db = \Yii::$app->db;
 
 		$roleList = [];
 		foreach ($roles as $name) {
-			$p = $permMap[$name] ?? [];
-			$checked = 0;
-			foreach ($catalog as $items) {
-				foreach (array_keys($items) as $k) {
-					if (!empty($p[$k])) $checked++;
-				}
+			if ($isOwner) {
+				$rows = $db->createCommand(
+					"SELECT id, `name`, shop_code, is_system, pos_visible, permissions
+					   FROM tbl_roles WHERE `name` = :n AND data_scope <> 'all'
+					  ORDER BY shop_code ASC, id ASC",
+					[':n' => $name])->queryAll();
+			} else {
+				$rows = $db->createCommand(
+					"SELECT id, `name`, shop_code, is_system, pos_visible, permissions
+					   FROM tbl_roles WHERE `name` = :n AND shop_code = :s AND data_scope <> 'all'
+					  ORDER BY id ASC",
+					[':n' => $name, ':s' => $bossShop])->queryAll();
 			}
-			$roleList[] = ['name' => $name, 'checked' => $checked, 'permissions' => $p];
+			foreach ($rows as $r) {
+				$p = json_decode((string)$r['permissions'], true);
+				if (!is_array($p)) $p = [];
+				$checked = 0;
+				$normalized = [];
+				foreach ($catalog as $items) {
+					foreach (array_keys($items) as $k) {
+						$normalized[$k] = empty($p[$k]) ? 0 : 1;
+						if ($normalized[$k]) $checked++;
+					}
+				}
+				$roleList[] = [
+					'id' => (int)$r['id'],
+					'name' => (string)$r['name'],
+					'shopCode' => (string)$r['shop_code'],
+					'checked' => $checked,
+					'permissions' => $normalized,
+					'isSystem' => (int)$r['is_system'],
+					'posVisible' => (int)$r['pos_visible'],
+				];
+			}
 		}
 
 		return $this->bossOk(['catalog' => $catalog, 'roles' => $roleList]);
@@ -1494,35 +1722,431 @@ trait TblgoodsBossTrait
 		}
 
 		$data  = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$roleId = (int)($data['roleId'] ?? $data['id'] ?? 0);
 		$role  = trim((string)($data['role'] ?? ''));
 		$perms = (array)($data['permissions'] ?? []);
-		if (!in_array($role, $this->staffRoles(), true)) {
-			return $this->bossFail('请选择正确的岗位角色');
-		}
+		$bossShop = (string)$boss->shop_code;
+		$isOwner = $this->roleScope($boss->role, $bossShop) === 'all';
+		$db = \Yii::$app->db;
 
-		// 只接受目录内的键，值为 0/1
-		$clean = [];
-		foreach ($this->permCatalog() as $items) {
-			foreach (array_keys($items) as $k) {
-				$clean[$k] = empty($perms[$k]) ? 0 : 1;
+		if ($roleId > 0) {
+			$row = $db->createCommand(
+				'SELECT id, `name`, shop_code, is_system, data_scope, permissions FROM tbl_roles WHERE id = :i LIMIT 1',
+				[':i' => $roleId])->queryOne();
+		} else {
+			if ($role === '') return $this->bossFail('请选择正确的岗位角色');
+			$params = [':n' => $role];
+			$sql = 'SELECT id, `name`, shop_code, is_system, data_scope, permissions FROM tbl_roles WHERE `name` = :n';
+			if ($isOwner) {
+				$sql .= " AND (shop_code = :s OR shop_code = '') ORDER BY CASE WHEN shop_code = :s2 THEN 0 ELSE 1 END";
+				$params[':s'] = $bossShop;
+				$params[':s2'] = $bossShop;
+			} else {
+				$sql .= ' AND shop_code = :s';
+				$params[':s'] = $bossShop;
 			}
+			$sql .= ' LIMIT 1';
+			$row = $db->createCommand($sql, $params)->queryOne();
+		}
+		if (!$row) return $this->bossFail('角色不存在');
+		if ((string)$row['data_scope'] === 'all') {
+			return $this->bossFail('全门店角色固定全部权限，不可修改');
+		}
+		if (!$isOwner && (string)$row['shop_code'] !== $bossShop) {
+			return $this->bossFail('无权修改其他门店或全局角色权限', 403);
+		}
+		if (!$isOwner && (int)$row['is_system'] === 1) {
+			return $this->bossFail('店长不能修改全局内置角色权限', 403);
 		}
 
-		$row = \Yii::$app->db->createCommand(
-			'SELECT id FROM tbl_roles WHERE `name` = :n LIMIT 1', [':n' => $role])->queryOne();
-		if (!$row) {
-			return $this->bossFail('角色不存在');
-		}
-		\Yii::$app->db->createCommand()->update('tbl_roles', [
+		// 只接受目录内的键，值为 0/1（allowlist）
+		$unknown = [];
+		$clean = $this->normalizePermissions($perms, $unknown);
+
+		$upd = [
 			'permissions' => json_encode($clean, JSON_UNESCAPED_UNICODE),
 			'updated_at'  => date('Y-m-d H:i:s'),
-		], ['id' => $row['id']])->execute();
+		];
+		if ($this->roleHasUpdatedByColumn()) $upd['updated_by'] = (string)$boss->employee_no;
+		$db->createCommand()->update('tbl_roles', $upd, ['id' => $row['id']])->execute();
 
 		$on = array_sum($clean);
-		$this->writeOpLog($boss->employee_no, '修改角色权限', $role,
-			"调整「{$role}」权限，开启 {$on} 项", '重要', '老板助手');
+		$this->writeOpLog($boss->employee_no, '修改角色权限', (string)$row['name'],
+			"调整「{$row['name']}」权限，开启 {$on} 项", '重要', '老板助手');
 
-		return $this->bossOk(['role' => $role, 'checked' => $on], '权限已保存');
+		return $this->bossOk(['role' => (string)$row['name'], 'roleId' => (int)$row['id'], 'checked' => $on], '权限已保存');
+	}
+
+
+	/** tbl_roles 是否已具备 updated_by（兼容未执行 M1 迁移的旧库） */
+	private function roleHasUpdatedByColumn()
+	{
+		static $has = null;
+		if ($has === null) {
+			try {
+				$has = (int)\Yii::$app->db->createCommand(
+					"SELECT COUNT(*) FROM information_schema.COLUMNS
+					  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tbl_roles' AND COLUMN_NAME = 'updated_by'"
+				)->queryScalar() > 0;
+			} catch (\Throwable $e) {
+				$has = false;
+			}
+		}
+		return $has;
+	}
+
+
+	/**
+	 * 角色管理列表（B5-05）
+	 * POST JSON: {}
+	 * 返回：{ roles:[{id,name,isSystem,posVisible,dataScope,permissions,checked,staffCount,remark}],
+	 *        catalog:{组:{key:label}} }
+	 * 路由：index.php?r=tblgoods/boss-role-list
+	 */
+	public function actionBossRoleList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		if (!$this->canManageStaff($boss)) {
+			return $this->bossFail('仅老板或店长可管理角色', 403);
+		}
+
+		$db = \Yii::$app->db;
+		$bossShop = (string)$boss->shop_code;
+		$isOwner = $this->roleScope($boss->role, $bossShop) === 'all';
+		$cols = 'id, `name`, shop_code, is_system, permissions, data_scope, pos_visible, remark, sort_order, created_at, updated_at';
+		if ($this->roleHasUpdatedByColumn()) $cols .= ', updated_by';
+
+		if ($isOwner) {
+			$rows = $db->createCommand(
+				"SELECT {$cols} FROM tbl_roles ORDER BY shop_code ASC, sort_order ASC, id ASC"
+			)->queryAll();
+		} else {
+			// 店长：全局模板（只读）+ 本门店角色；同名时门店角色覆盖全局模板
+			$rows = $db->createCommand(
+				"SELECT {$cols} FROM tbl_roles
+				  WHERE (shop_code = :s) OR (shop_code = '' AND pos_visible = 1 AND data_scope <> 'all')
+				  ORDER BY CASE WHEN shop_code = :s2 THEN 0 ELSE 1 END, sort_order ASC, id ASC",
+				[':s' => $bossShop, ':s2' => $bossShop])->queryAll();
+		}
+		$seen = [];
+		$deduped = [];
+		foreach ($rows as $r) {
+			$name = (string)$r['name'];
+			if (isset($seen[$name])) continue;
+			$seen[$name] = true;
+			$deduped[] = $r;
+		}
+
+		$staffCounts = [];
+		foreach ($db->createCommand(
+			'SELECT role, shop_code, COUNT(*) n FROM tbl_cashiers GROUP BY role, shop_code')->queryAll() as $r) {
+			$staffCounts[(string)$r['role'] . "\0" . (string)$r['shop_code']] = (int)$r['n'];
+		}
+
+		$catalog = $this->permCatalog();
+		$permKeys = [];
+		foreach ($catalog as $items) foreach (array_keys($items) as $k) $permKeys[$k] = true;
+
+		$list = [];
+		foreach ($deduped as $r) {
+			$perms = json_decode((string)($r['permissions'] ?? ''), true);
+			if (!is_array($perms)) $perms = [];
+			$isAll = (string)$r['data_scope'] === 'all';
+			$isGlobal = (string)$r['shop_code'] === '';
+			$checked = 0;
+			$normalized = [];
+			foreach (array_keys($permKeys) as $k) {
+				$normalized[$k] = empty($perms[$k]) ? 0 : 1;
+				if ($normalized[$k]) $checked++;
+			}
+			$staffCount = (string)$r['shop_code'] === ''
+				? array_sum(array_map(static function ($k) use ($staffCounts, $r) {
+					return strpos($k, (string)$r['name'] . "\0") === 0 ? $staffCounts[$k] : 0;
+				}, array_keys($staffCounts)))
+				: ($staffCounts[(string)$r['name'] . "\0" . (string)$r['shop_code']] ?? 0);
+			$list[] = [
+				'id'          => (int)$r['id'],
+				'name'        => (string)$r['name'],
+				'shopCode'    => (string)$r['shop_code'],
+				'isSystem'    => (int)$r['is_system'] === 1,
+				'posVisible'  => (int)$r['pos_visible'] === 1,
+				'dataScope'   => $isAll ? 'all' : 'shop',
+				'allPermissions' => $isAll,
+				'permissions' => $isAll ? array_fill_keys(array_keys($permKeys), 1) : $normalized,
+				'checked'     => $isAll ? count($permKeys) : $checked,
+				'staffCount'  => $staffCount,
+				'remark'      => (string)($r['remark'] ?? ''),
+				'sortOrder'   => (int)($r['sort_order'] ?? 0),
+				'updatedBy'   => (string)($r['updated_by'] ?? ''),
+				'canEdit'     => !$isAll && ($isOwner || !$isGlobal),
+				'canRename'   => !$isAll && (int)$r['is_system'] === 0 && ($isOwner || !$isGlobal),
+				'canDelete'   => !$isAll && (int)$r['is_system'] === 0 && ($isOwner || !$isGlobal),
+			];
+		}
+		return $this->bossOk(['roles' => $list, 'catalog' => $catalog, 'isOwner' => $isOwner]);
+	}
+
+
+	/**
+	 * 角色保存：新增 / 重命名 / 复制 / 修改权限（B5-05）
+	 * POST JSON:
+	 *   { action:'create', name, permissions?, remark?, dataScope? }
+	 *   { action:'update', id, name, permissions, remark?, dataScope? }
+	 *   { action:'copy',   id, name }
+	 * 约束：
+	 *   - 权限 key 必须来自后端 allowlist，未知 key 直接拒绝；
+	 *   - 系统内置角色允许改权限，但不允许重命名（代码按角色名做数据范围判断）；
+	 *   - 角色名全局唯一。
+	 * 路由：index.php?r=tblgoods/boss-role-save
+	 */
+	public function actionBossRoleSave()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		if (!$this->canManageStaff($boss)) {
+			return $this->bossFail('仅老板或店长可管理角色', 403);
+		}
+
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$action = trim((string)($data['action'] ?? 'create'));
+		$id = (int)($data['id'] ?? 0);
+		$name = trim((string)($data['name'] ?? ''));
+		$remark = trim((string)($data['remark'] ?? ''));
+		$bossShop = (string)$boss->shop_code;
+		$isOwner = $this->roleScope($boss->role, $bossShop) === 'all';
+		// B5 M1-R1 P0-1：只有真正的全门店老板才能设置 all；店长请求一律强制 shop
+		$scope = ($isOwner && ((string)($data['dataScope'] ?? 'shop') === 'all')) ? 'all' : 'shop';
+		$db = \Yii::$app->db;
+
+		if ($name === '' || mb_strlen($name) > 40) {
+			return $this->bossFail('请输入角色名称（40 字以内）');
+		}
+
+		// M1-R4 P2：冲突检查 + 写入必须在同一把数据库命名锁内串行化
+		$lock = $this->acquireRoleNameLock();
+		if ($lock === '') {
+			return $this->bossFail('角色数据正在变更，请稍后重试', 409);
+		}
+		try {
+
+		if ($action === 'copy') {
+			$src = $db->createCommand('SELECT * FROM tbl_roles WHERE id = :i LIMIT 1', [':i' => $id])->queryOne();
+			if (!$src) return $this->bossFail('被复制的角色不存在');
+			if ((string)$src['data_scope'] === 'all') {
+				return $this->bossFail('全门店最高权限角色不可复制');
+			}
+			if (!$isOwner && (string)$src['shop_code'] !== '' && (string)$src['shop_code'] !== $bossShop) {
+				return $this->bossFail('无权复制其他门店的角色', 403);
+			}
+			// 店长复制全局模板 → 强制落到本店；老板复制保持源角色门店归属
+			$targetShop = $isOwner ? (string)$src['shop_code'] : $bossShop;
+			$targetScope = $isOwner ? ((string)$src['data_scope'] === 'all' ? 'all' : 'shop') : 'shop';
+			if ($targetScope === 'all') $targetShop = '';
+			$dup = $db->createCommand(
+				'SELECT id FROM tbl_roles WHERE `name` = :n AND shop_code = :s LIMIT 1',
+				[':n' => $name, ':s' => $targetShop])->queryOne();
+			if ($dup) return $this->bossFail('本门店已存在同名角色');
+			if ($this->roleNameScopeConflict($name, $targetShop, $targetScope)) {
+				return $this->bossFail($targetScope === 'all'
+					? '全门店角色名不能与任何门店角色重名'
+					: '门店角色名不能与全门店角色重名');
+			}
+			$maxSort = (int)$db->createCommand('SELECT IFNULL(MAX(sort_order), 0) FROM tbl_roles')->queryScalar();
+			$cols = [
+				'name' => $name,
+				'shop_code' => $targetShop,
+				'is_system' => 0,
+				'permissions' => (string)($src['permissions'] ?? '{}'),
+				'data_scope' => $targetScope,
+				'pos_visible' => 1,
+				'remark' => $remark !== '' ? $remark : (string)($src['remark'] ?? ''),
+				'sort_order' => $maxSort + 1,
+			];
+			if ($this->roleHasUpdatedByColumn()) $cols['created_by'] = (string)$boss->employee_no;
+			$db->createCommand()->insert('tbl_roles', $cols)->execute();
+			$newId = (int)$db->getLastInsertID();
+			$this->writeOpLog($boss->employee_no, '复制角色', $name, '复制自「' . $src['name'] . '」', '', '老板助手', (string)$boss->name);
+			return $this->bossOk(['id' => $newId, 'name' => $name, 'shopCode' => $targetShop], '角色已复制');
+		}
+
+		if ($id > 0) {
+			$role = $db->createCommand('SELECT * FROM tbl_roles WHERE id = :i LIMIT 1', [':i' => $id])->queryOne();
+			if (!$role) return $this->bossFail('角色不存在');
+			if ((string)$role['data_scope'] === 'all') {
+				return $this->bossFail('全门店角色固定全部权限，不可修改');
+			}
+			if ((string)$role['data_scope'] !== 'all' && $scope === 'all') {
+				return $this->bossFail('既有角色不能原地升级为全门店，请新建全局全门店角色');
+			}
+			if (!$isOwner && (string)$role['shop_code'] !== $bossShop) {
+				return $this->bossFail('无权修改其他门店或全局角色', 403);
+			}
+			if (!$isOwner && (int)$role['is_system'] === 1) {
+				return $this->bossFail('店长不能修改全局内置角色', 403);
+			}
+			$isSystem = (int)$role['is_system'] === 1;
+			if ($isSystem && $scope === 'all') {
+				return $this->bossFail('内置角色不可设为全门店范围');
+			}
+			if ($isSystem && $name !== (string)$role['name']) {
+				return $this->bossFail('内置角色不可重命名，只能修改权限');
+			}
+			if ($name !== (string)$role['name']) {
+				$dup = $db->createCommand(
+					'SELECT id FROM tbl_roles WHERE `name` = :n AND shop_code = :s AND id <> :i LIMIT 1',
+					[':n' => $name, ':s' => (string)$role['shop_code'], ':i' => $id])->queryOne();
+				if ($dup) return $this->bossFail('本门店已存在同名角色');
+				if ($this->roleNameScopeConflict($name, (string)$role['shop_code'], $scope, $id)) {
+					return $this->bossFail('门店角色名不能与全门店角色重名');
+				}
+			}
+
+			$permsIn = array_key_exists('permissions', $data) ? (array)$data['permissions'] : null;
+			$unknown = [];
+			$clean = $permsIn === null
+				? (json_decode((string)$role['permissions'], true) ?: [])
+				: $this->normalizePermissions($permsIn, $unknown);
+			if ($unknown) {
+				return $this->bossFail('权限包含未定义的 key：' . implode(', ', array_slice($unknown, 0, 10)),
+					400, ['unknownPermissions' => array_values($unknown)]);
+			}
+
+			$upd = [
+				'name' => $name,
+				'permissions' => json_encode($clean, JSON_UNESCAPED_UNICODE),
+				'data_scope' => $scope,
+				'remark' => $remark,
+				'updated_at' => date('Y-m-d H:i:s'),
+			];
+			if ($this->roleHasUpdatedByColumn()) $upd['updated_by'] = (string)$boss->employee_no;
+
+			$tx = $db->beginTransaction();
+			try {
+				$db->createCommand()->update('tbl_roles', $upd, ['id' => $id])->execute();
+				// 角色改名 → 只同步该角色归属门店的员工；全局角色跳过有同名门店角色的门店
+				if ((string)$role['name'] !== $name) {
+					if ((string)$role['shop_code'] !== '') {
+						$db->createCommand()->update('tbl_cashiers', ['role' => $name],
+							['role' => (string)$role['name'], 'shop_code' => (string)$role['shop_code']])->execute();
+					} else {
+						// 两表 shop_code 排序规则不同，先取门店列表再作为值传入，避免 1267
+						$overrideShops = $db->createCommand(
+							"SELECT shop_code FROM tbl_roles WHERE `name` = :n AND shop_code <> ''",
+							[':n' => (string)$role['name']])->queryColumn();
+						$cond = ['role' => (string)$role['name']];
+						if ($overrideShops) {
+							$cond = ['and', ['role' => (string)$role['name']], ['not in', 'shop_code', $overrideShops]];
+						}
+						$db->createCommand()->update('tbl_cashiers', ['role' => $name], $cond)->execute();
+					}
+				}
+				$tx->commit();
+			} catch (\Throwable $e) {
+				if ($tx->isActive) $tx->rollBack();
+				return $this->bossFail('保存失败：' . $e->getMessage());
+			}
+			$this->writeOpLog($boss->employee_no, '保存角色', $name,
+				'权限开启 ' . array_sum($clean) . ' 项，数据范围：' . ($scope === 'all' ? '全部门店' : '仅本店'),
+				'重要', '老板助手', (string)$boss->name);
+			return $this->bossOk(['id' => $id, 'name' => $name, 'shopCode' => (string)$role['shop_code']], '角色已保存');
+		}
+
+		// 新增：店长只能建本店角色；老板可指定门店，data_scope=all 落为全局模板
+		$targetShop = $isOwner ? trim((string)($data['shopCode'] ?? $bossShop)) : $bossShop;
+		if ($scope === 'all') $targetShop = '';
+		$dup = $db->createCommand(
+			'SELECT id FROM tbl_roles WHERE `name` = :n AND shop_code = :s LIMIT 1',
+			[':n' => $name, ':s' => $targetShop])->queryOne();
+		if ($dup) return $this->bossFail('本门店已存在同名角色');
+		if ($this->roleNameScopeConflict($name, $targetShop, $scope)) {
+			return $this->bossFail($scope === 'all'
+				? '全门店角色名不能与任何门店角色重名'
+				: '门店角色名不能与全门店角色重名');
+		}
+		$permsIn = (array)($data['permissions'] ?? []);
+		$unknown = [];
+		$clean = $this->normalizePermissions($permsIn, $unknown);
+		if ($unknown) {
+			return $this->bossFail('权限包含未定义的 key：' . implode(', ', array_slice($unknown, 0, 10)),
+				400, ['unknownPermissions' => array_values($unknown)]);
+		}
+		$maxSort = (int)$db->createCommand('SELECT IFNULL(MAX(sort_order), 0) FROM tbl_roles')->queryScalar();
+		$cols = [
+			'name' => $name,
+			'shop_code' => $targetShop,
+			'is_system' => 0,
+			'permissions' => json_encode($clean, JSON_UNESCAPED_UNICODE),
+			'data_scope' => $scope,
+			'pos_visible' => 1,
+			'remark' => $remark,
+			'sort_order' => $maxSort + 1,
+		];
+		if ($this->roleHasUpdatedByColumn()) $cols['created_by'] = (string)$boss->employee_no;
+		$db->createCommand()->insert('tbl_roles', $cols)->execute();
+		$newId = (int)$db->getLastInsertID();
+		$this->writeOpLog($boss->employee_no, '新增角色', $name,
+			'权限开启 ' . array_sum($clean) . ' 项', '重要', '老板助手', (string)$boss->name);
+		return $this->bossOk(['id' => $newId, 'name' => $name, 'shopCode' => $targetShop], '角色已创建');
+		} finally {
+			$this->releaseRoleNameLock($lock);
+		}
+	}
+
+
+	/**
+	 * 删除角色（B5-05）
+	 * POST JSON: { id }
+	 * 内置角色不可删除；仍有员工使用的角色必须拒绝并要求先迁移员工。
+	 * 路由：index.php?r=tblgoods/boss-role-delete
+	 */
+	public function actionBossRoleDelete()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		if (!$this->canManageStaff($boss)) {
+			return $this->bossFail('仅老板或店长可管理角色', 403);
+		}
+
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id = (int)($data['id'] ?? 0);
+		$db = \Yii::$app->db;
+		$bossShop = (string)$boss->shop_code;
+		$isOwner = $this->roleScope($boss->role, $bossShop) === 'all';
+		$role = $db->createCommand(
+			'SELECT id, `name`, shop_code, is_system, data_scope FROM tbl_roles WHERE id = :i LIMIT 1',
+			[':i' => $id])->queryOne();
+		if (!$role) return $this->bossFail('角色不存在');
+		if ((int)$role['is_system'] === 1) {
+			return $this->bossFail('内置角色不可删除');
+		}
+		if ((string)$role['data_scope'] === 'all') {
+			return $this->bossFail('全门店角色不可删除');
+		}
+		if (!$isOwner && (string)$role['shop_code'] !== $bossShop) {
+			return $this->bossFail('无权删除其他门店或全局角色', 403);
+		}
+
+		$q = \app\models\TblCashiers::find()->where(['role' => (string)$role['name']]);
+		if ((string)$role['shop_code'] !== '') {
+			// 门店角色只统计本店引用；全局角色由老板删除时统计全部门店
+			$q->andWhere(['shop_code' => (string)$role['shop_code']]);
+		}
+		$used = (int)$q->count();
+		if ($used > 0) {
+			return $this->bossFail(
+				'角色「' . $role['name'] . '」还有 ' . $used . ' 名员工使用，请先把这些员工迁移到其他角色',
+				400,
+				['staffCount' => $used]
+			);
+		}
+
+		$db->createCommand()->delete('tbl_roles', ['id' => $id])->execute();
+		$this->writeOpLog($boss->employee_no, '删除角色', (string)$role['name'], '删除自定义角色', '重要', '老板助手', (string)$boss->name);
+		return $this->bossOk(['id' => $id], '角色已删除');
 	}
 
 
@@ -2150,6 +2774,16 @@ trait TblgoodsBossTrait
 			]);
 		}
 		try {
+			// Validate the signing key before touching the old token as well.
+			$this->tableQrService();
+		} catch (\Throwable $e) {
+			return $this->bossFail('桌台二维码密钥未配置，请联系安装人员', 503, [
+				'errorCode' => $e instanceof \app\services\license\LicenseFailure
+					? $e->errorCode()
+					: 'E_TABLE_QR_KEY_MISSING',
+			]);
+		}
+		try {
 			$token = $this->tableQrService()->createOrRotate($shop, $tableId);
 			$url = $base . '#/pages/index/index?qrToken=' . rawurlencode($token);
 			$this->writeOpLog(
@@ -2228,7 +2862,16 @@ trait TblgoodsBossTrait
 		}
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$r = $this->tableOpenCore($this->bossTableCtx($boss), $data);
-		return $r['ok'] ? $this->bossOk($r['data'] ?? [], $r['message']) : $this->bossFail($r['message']);
+		$out = is_array($r['data'] ?? null) ? $r['data'] : [];
+		if (!empty($r['requiresChoice'])) {
+			$out['requiresChoice'] = true;
+		}
+		return !empty($r['ok'])
+			? $this->bossOk($out, (string)($r['message'] ?? ''))
+			: $this->bossFail((string)($r['message'] ?? '开台失败'), 400, [
+				'data' => $out,
+				'requiresChoice' => !empty($r['requiresChoice']),
+			]);
 	}
 
 
@@ -2301,6 +2944,37 @@ trait TblgoodsBossTrait
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$r = $this->tableMergeCore($this->bossTableCtx($boss), $data);
 		return $r['ok'] ? $this->bossOk($r['data'] ?? [], $r['message']) : $this->bossFail($r['message']);
+	}
+
+
+	/**
+	 * 区域列表（持久化区域 + 历史区域）
+	 * 路由：index.php?r=tblgoods/boss-table-area-list（需 token）
+	 */
+	public function actionBossTableAreaList()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		return $this->bossOk($this->tableAreaListCore((string)$boss->shop_code));
+	}
+
+
+	/**
+	 * 新增 / 重命名 / 排序区域
+	 * 路由：index.php?r=tblgoods/boss-table-area-save（需 token）
+	 * 参数：action=create|rename|sort, name, id, ids[]
+	 */
+	public function actionBossTableAreaSave()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$r = $this->tableAreaSaveCore($this->bossTableCtx($boss), $data);
+		return !empty($r['ok'])
+			? $this->bossOk($r['data'] ?? [], (string)($r['message'] ?? ''))
+			: $this->bossFail((string)($r['message'] ?? '区域保存失败'));
 	}
 
 
@@ -3068,17 +3742,51 @@ trait TblgoodsBossTrait
 			? $liveDishMap[$id]
 			: (json_decode((string)$row['Dishes'], true) ?: []);
 		$payments = [];
+		$tenderedTotal = 0.0;
+		$changeTotal = 0.0;
+		$actualIncome = 0.0;
+		$balanceUsedTotal = 0.0;
 		foreach ($db->createCommand(
-			"SELECT method, amount, balance_used, change_amount, payer_name, paid_at
+			"SELECT method, amount, balance_used, change_amount, tendered_amount, payer_name, paid_at
 			   FROM tbl_order_payment WHERE order_id = :i AND status = 'success' ORDER BY id ASC",
 			[':i' => $id])->queryAll() as $p) {
+			$net = round((float)$p['amount'], 2);
+			$bal = round((float)$p['balance_used'], 2);
+			$change = round((float)$p['change_amount'], 2);
+			$tendered = round((float)$p['tendered_amount'], 2);
+			if ($tendered <= 0.001) $tendered = round($net + $change, 2);
+			$income = round($net + $bal, 2);
+			$tenderedTotal += $tendered;
+			$changeTotal += $change;
+			$actualIncome += $income;
+			$balanceUsedTotal += $bal;
 			$payments[] = [
 				'method' => (string)$p['method'],
-				'amount' => round((float)$p['amount'], 2),
-				'balanceUsed' => round((float)$p['balance_used'], 2),
-				'changeAmount' => round((float)$p['change_amount'], 2),
+				'amount' => $net,
+				'balanceUsed' => $bal,
+				'changeAmount' => $change,
+				'tenderedAmount' => $tendered,
+				'actualIncome' => $income,
 				'paidAt' => (string)$p['paid_at'],
 			];
+		}
+		if (!$payments) {
+			$actualIncome = round((float)$row['ReceivedAmount'] + (float)$row['BalanceUsed'], 2);
+			$changeTotal = round((float)$row['ChangeAmount'], 2);
+			$tenderedTotal = round((float)($row['TenderedAmount'] ?? 0), 2);
+			if ($tenderedTotal <= 0.001) $tenderedTotal = round($actualIncome + $changeTotal, 2);
+			$balanceUsedTotal = round((float)$row['BalanceUsed'], 2);
+		}
+		if ($payments) {
+			if ($changeTotal <= 0.001 && (float)$row['ChangeAmount'] > 0.001) {
+				$changeTotal = round((float)$row['ChangeAmount'], 2);
+			}
+			$orderTendered = round((float)($row['TenderedAmount'] ?? 0), 2);
+			if ($orderTendered > 0.001) {
+				$tenderedTotal = $orderTendered;
+			} elseif ($tenderedTotal <= 0.001) {
+				$tenderedTotal = round($actualIncome + $changeTotal, 2);
+			}
 		}
 		// 优惠明细
 		$discounts = [];
@@ -3101,6 +3809,16 @@ trait TblgoodsBossTrait
 			'waiter'    => (string)$row['Waiter'],
 			'memberName' => (string)$row['MemberName'],
 			'amount'    => round((float)$row['Amount'], 2),
+			'dueAmount' => round((float)$row['Amount'], 2),
+			'tenderedAmount' => round($tenderedTotal, 2),
+			'paidAmount'     => round($tenderedTotal, 2),
+			'changeAmount'   => round($changeTotal, 2),
+			'changeTotal'    => round($changeTotal, 2),
+			'tenderedTotal'  => round($tenderedTotal, 2),
+			'netAppliedAmount' => round($actualIncome, 2),
+			'actualIncome'     => round($actualIncome, 2),
+			'balanceUsedAmount'=> round($balanceUsedTotal, 2),
+			'receivedAmount'   => round($actualIncome - $balanceUsedTotal, 2),
 			'subtotal'  => round((float)$row['Subtotal'], 2),
 			'serviceFee' => round((float)$row['ServiceFee'], 2),
 			'discounts' => $discounts,
@@ -3357,7 +4075,8 @@ trait TblgoodsBossTrait
 
 		$logs = [];
 		foreach ($db->createCommand(
-			'SELECT id, type, title, amount, pay_method, points_change, status, remark, created_at
+			'SELECT id, type, title, amount, principal_amount, gift_amount, promotion_id, promotion_name,
+			        balance_before, balance_after, pay_method, points_change, status, remark, created_at
 			 FROM tbl_member_logs WHERE member_id = :i ORDER BY id DESC LIMIT 15',
 			[':i' => $id])->queryAll() as $r) {
 			$logs[] = [
@@ -3365,6 +4084,12 @@ trait TblgoodsBossTrait
 				'type' => (string)$r['type'],
 				'title' => (string)$r['title'],
 				'amount' => round((float)$r['amount'], 2),
+				'principalAmount' => round((float)($r['principal_amount'] ?? 0), 2),
+				'giftAmount' => round((float)($r['gift_amount'] ?? 0), 2),
+				'promotionId' => (int)($r['promotion_id'] ?? 0),
+				'promotionName' => (string)($r['promotion_name'] ?? ''),
+				'balanceBefore' => round((float)($r['balance_before'] ?? 0), 2),
+				'balanceAfter' => round((float)($r['balance_after'] ?? 0), 2),
 				'payMethod' => (string)$r['pay_method'],
 				'pointsChange' => (int)$r['points_change'],
 				'status' => (string)$r['status'],
@@ -3388,9 +4113,12 @@ trait TblgoodsBossTrait
 			'gender' => (string)$m['gender'],
 			'birthday' => (string)$m['birthday'],
 			'level' => (string)$m['level'],
-			'balance' => round((float)$m['balance'] + (float)$m['gift_balance'], 2),
-			'balanceBase' => round((float)$m['balance'], 2),
+			// tbl_members.balance 已包含赠送金额；本金 = 余额 − 赠送账本，避免重复加总。
+			'balance' => round((float)$m['balance'], 2),
+			'balanceBase' => round(max(0, (float)$m['balance'] - (float)$m['gift_balance']), 2),
 			'balanceGift' => round((float)$m['gift_balance'], 2),
+			'rechargeTotal' => round((float)$m['recharge_total'], 2),
+			'giftTotal' => round((float)$m['gift_total'], 2),
 			'points' => (int)$m['points'],
 			'totalConsume' => round((float)$m['total_consume'], 2),
 			'consumeCount' => (int)$m['consume_count'],
@@ -3400,6 +4128,53 @@ trait TblgoodsBossTrait
 			'logs' => $logs,
 			'levels' => $levels,
 		]);
+	}
+
+
+	/**
+	 * 会员充值报价（老板端）
+	 * 路由：index.php?r=tblgoods/boss-member-recharge-quote
+	 * 入参：memberId、amount(本金)、promoId(可选)
+	 */
+	public function actionBossMemberRechargeQuote()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		if (!in_array((string)$boss->role, $this->bossRoles(), true)) {
+			return $this->bossFail('当前账号无权查看充值报价', 403);
+		}
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$r = $this->memberRechargeQuoteCore((string)$boss->shop_code, $data);
+		return !empty($r['ok'])
+			? $this->bossOk($r['data'] ?? [], (string)($r['message'] ?? ''))
+			: $this->bossFail((string)($r['message'] ?? '充值报价失败'));
+	}
+
+
+	/**
+	 * 会员储值充值（老板端）
+	 * 路由：index.php?r=tblgoods/boss-member-recharge
+	 * 入参：memberId、amount、promoId(可选)、payMethod、clientActionId(必填)
+	 */
+	public function actionBossMemberRecharge()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$boss = $this->currentBoss();
+		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		if (!in_array((string)$boss->role, $this->bossRoles(), true)) {
+			return $this->bossFail('当前账号无权进行会员充值', 403);
+		}
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$r = $this->memberRechargeCore(
+			(string)$boss->shop_code,
+			$data,
+			(string)$boss->employee_no,
+			(string)$boss->name
+		);
+		return !empty($r['ok'])
+			? $this->bossOk($r['data'] ?? [], (string)($r['message'] ?? ''))
+			: $this->bossFail((string)($r['message'] ?? '充值失败'));
 	}
 
 
@@ -3565,6 +4340,7 @@ trait TblgoodsBossTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$boss = $this->currentBoss();
 		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		if (!$this->canManageGoods($boss)) return $this->bossFail('仅老板、店长或管理员可管理菜品', 403);
 		$db = \Yii::$app->db;
 		$shop = $this->currentShopCode();
 		$body = $this->requestBody();
@@ -3642,6 +4418,27 @@ trait TblgoodsBossTrait
 		if ($name === '' || $category === '' || $price <= 0) {
 			return $this->bossFail('请填写菜品名称、分类与售价');
 		}
+
+		// B5-01：新建/编辑菜品只能选择「启用中」的分类。
+		// 兼容老数据：分类表里完全没有该名称时，仅允许编辑原有菜品并保持原分类不变。
+		$catRow = $db->createCommand(
+			'SELECT id, status, deleted_at FROM tbl_product_categories WHERE shop_code = :c AND name = :n LIMIT 1',
+			[':c' => $shop, ':n' => $category])->queryOne();
+		if ($catRow) {
+			if ((int)$catRow['status'] !== 1 || !empty($catRow['deleted_at'])) {
+				return $this->bossFail('分类「' . $category . '」已停用或已删除，请选择启用中的分类');
+			}
+		} else {
+			$legacyCat = '';
+			if ($id > 0) {
+				$legacyCat = (string)$db->createCommand(
+					'SELECT category FROM tbl_products WHERE shop_code = :c AND id = :i',
+					[':c' => $shop, ':i' => $id])->queryScalar();
+			}
+			if ($id === 0 || $legacyCat !== $category) {
+				return $this->bossFail('分类「' . $category . '」不存在或已停用，请先在分类管理中添加或启用');
+			}
+		}
 		// 规格 / 加料：新逻辑按「组 ID」整份提交；不传表示不动（兼容老客户端仍走 spec/addons 文本）
 		$specGroupsIn  = array_key_exists('specGroups', $body)  ? (array)$body['specGroups']  : null;
 		$addonGroupsIn = array_key_exists('addonGroups', $body) ? (array)$body['addonGroups'] : null;
@@ -3651,8 +4448,8 @@ trait TblgoodsBossTrait
 			'name'         => $name,
 			'category'     => $category,
 			'price'        => $price,
-			'orig_price'   => $body['origPrice'] !== null && $body['origPrice'] !== '' ? round((float)$body['origPrice'], 2) : null,
-			'member_price' => $body['memberPrice'] !== null && $body['memberPrice'] !== '' ? round((float)$body['memberPrice'], 2) : null,
+			'orig_price'   => ($body['origPrice'] ?? null) !== null && ($body['origPrice'] ?? '') !== '' ? round((float)$body['origPrice'], 2) : null,
+			'member_price' => ($body['memberPrice'] ?? null) !== null && ($body['memberPrice'] ?? '') !== '' ? round((float)$body['memberPrice'], 2) : null,
 			'unit'         => trim((string)($body['unit'] ?? '份')) ?: '份',
 			'tag'          => trim((string)($body['tag'] ?? '')),
 			'spec'         => trim((string)($body['spec'] ?? '')),
@@ -3687,6 +4484,27 @@ trait TblgoodsBossTrait
 		$this->writeOpLog($boss->employee_no, '新增菜品', $data['code'] . ' ' . $name,
 			'¥' . $price, '', '老板助手', (string)$boss->name);
 		return $this->bossOk(['id' => $newId, 'code' => $data['code']], '菜品已创建');
+	}
+
+
+	/**
+	 * 按 ID 关系重算一批菜品的 spec 兼容文本（组名逗号分隔）。
+	 * B5-02：规格管理页关联/解除菜品后，菜品编辑页与老接口读到的文本保持一致。
+	 */
+	private function refreshProductSpecText($db, $shop, array $productIds)
+	{
+		foreach (array_values(array_unique(array_map('intval', $productIds))) as $pid) {
+			if ($pid <= 0) continue;
+			// 只按 group_id 关联：两张表的 shop_code 排序规则不同，列与列比较会触发 1267
+			$names = $db->createCommand(
+				'SELECT g.name FROM tbl_product_spec_group r
+				   JOIN tbl_goods_spec_group g ON g.id = r.group_id
+				  WHERE r.shop_code = :c AND r.product_id = :p AND g.status = 1
+				  ORDER BY r.sort, g.sort, g.id',
+				[':c' => $shop, ':p' => $pid])->queryColumn();
+			$db->createCommand()->update('tbl_products', ['spec' => implode(',', $names)],
+				['id' => $pid, 'shop_code' => $shop])->execute();
+		}
 	}
 
 
@@ -3814,6 +4632,7 @@ trait TblgoodsBossTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$boss = $this->currentBoss();
 		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		if (!$this->canManageGoods($boss)) return $this->bossFail('仅老板、店长或管理员可管理分类', 403);
 		$db = \Yii::$app->db;
 		$shop = $this->currentShopCode();
 		$body = $this->requestBody();
@@ -3821,31 +4640,70 @@ trait TblgoodsBossTrait
 
 		if ($action === 'order') {
 			$ids = array_map('intval', (array)($body['ids'] ?? []));
-			foreach ($ids as $i => $cid) {
-				$db->createCommand()->update('tbl_product_categories', ['sort' => $i + 1],
-					['id' => $cid, 'shop_code' => $shop])->execute();
+			$tx = $db->beginTransaction();
+			try {
+				foreach ($ids as $i => $cid) {
+					$db->createCommand()->update('tbl_product_categories', ['sort' => $i + 1],
+						['id' => $cid, 'shop_code' => $shop])->execute();
+				}
+				$tx->commit();
+			} catch (\Throwable $e) {
+				if ($tx->isActive) $tx->rollBack();
+				return $this->bossFail('排序保存失败：' . $e->getMessage());
 			}
 			return $this->bossOk([], '排序已保存');
 		}
 		if ($action === 'trash') {
-			// 移入回收站（30 天内可恢复）
+			// 移入回收站（30 天内可恢复）；有商品的分类必须先迁移商品，禁止直接删除
 			$id = (int)($body['id'] ?? 0);
-			$name = (string)$db->createCommand('SELECT name FROM tbl_product_categories WHERE shop_code = :c AND id = :i',
-				[':c' => $shop, ':i' => $id])->queryScalar();
+			$cat = $db->createCommand(
+				'SELECT id, name, deleted_at FROM tbl_product_categories WHERE shop_code = :c AND id = :i LIMIT 1',
+				[':c' => $shop, ':i' => $id])->queryOne();
+			if (!$cat) return $this->bossFail('分类不存在');
+			if (!empty($cat['deleted_at'])) return $this->bossFail('分类已在回收站中');
+			$inUse = (int)$db->createCommand(
+				'SELECT COUNT(*) FROM tbl_products WHERE shop_code = :c AND category = :n',
+				[':c' => $shop, ':n' => (string)$cat['name']])->queryScalar();
+			if ($inUse > 0) {
+				return $this->bossFail('分类「' . $cat['name'] . '」下还有 ' . $inUse . ' 个菜品，请先把菜品迁移到其他分类后再删除');
+			}
 			$db->createCommand()->update('tbl_product_categories', ['deleted_at' => date('Y-m-d H:i:s')],
 				['id' => $id, 'shop_code' => $shop])->execute();
-			$this->writeOpLog($boss->employee_no, '删除分类', (string)$name, '', '', '老板助手', (string)$boss->name);
+			$this->writeOpLog($boss->employee_no, '删除分类', (string)$cat['name'], '移入回收站', '', '老板助手', (string)$boss->name);
 			return $this->bossOk([], '已移入回收站');
 		}
 		if ($action === 'restore') {
 			$id = (int)($body['id'] ?? 0);
+			$cat = $db->createCommand(
+				'SELECT id, name, deleted_at FROM tbl_product_categories WHERE shop_code = :c AND id = :i LIMIT 1',
+				[':c' => $shop, ':i' => $id])->queryOne();
+			if (!$cat) return $this->bossFail('分类不存在');
+			if (empty($cat['deleted_at'])) return $this->bossOk([], '分类未删除，无需恢复');
+			$dup = $db->createCommand(
+				'SELECT id FROM tbl_product_categories
+				  WHERE shop_code = :c AND name = :n AND deleted_at IS NULL AND id <> :i LIMIT 1',
+				[':c' => $shop, ':n' => (string)$cat['name'], ':i' => $id])->queryScalar();
+			if ($dup) return $this->bossFail('已存在同名分类「' . $cat['name'] . '」，请先改名后再恢复');
 			$db->createCommand()->update('tbl_product_categories', ['deleted_at' => null],
 				['id' => $id, 'shop_code' => $shop])->execute();
 			return $this->bossOk([], '已恢复');
 		}
 		if ($action === 'purge') {
+			// 彻底删除：只允许删回收站内、且没有商品引用的分类
 			$id = (int)($body['id'] ?? 0);
+			$cat = $db->createCommand(
+				'SELECT id, name, deleted_at FROM tbl_product_categories WHERE shop_code = :c AND id = :i LIMIT 1',
+				[':c' => $shop, ':i' => $id])->queryOne();
+			if (!$cat) return $this->bossFail('分类不存在');
+			if (empty($cat['deleted_at'])) return $this->bossFail('请先把分类移入回收站，再彻底删除');
+			$inUse = (int)$db->createCommand(
+				'SELECT COUNT(*) FROM tbl_products WHERE shop_code = :c AND category = :n',
+				[':c' => $shop, ':n' => (string)$cat['name']])->queryScalar();
+			if ($inUse > 0) {
+				return $this->bossFail('分类「' . $cat['name'] . '」下还有 ' . $inUse . ' 个菜品，不能彻底删除');
+			}
 			$db->createCommand()->delete('tbl_product_categories', ['id' => $id, 'shop_code' => $shop])->execute();
+			$this->writeOpLog($boss->employee_no, '彻底删除分类', (string)$cat['name'], '', '重要', '老板助手', (string)$boss->name);
 			return $this->bossOk([], '已彻底删除');
 		}
 		if ($action === 'trash-list') {
@@ -3868,14 +4726,24 @@ trait TblgoodsBossTrait
 		if ($id > 0) {
 			$oldName = $db->createCommand('SELECT name FROM tbl_product_categories WHERE shop_code = :c AND id = :i',
 				[':c' => $shop, ':i' => $id])->queryScalar();
-			$db->createCommand()->update('tbl_product_categories', ['name' => $name, 'sort' => (int)($body['sort'] ?? 0)],
-				['id' => $id, 'shop_code' => $shop])->execute();
+			if ($oldName === false || $oldName === null) return $this->bossFail('分类不存在');
 			$oldName = (string)$oldName;
-			if ($oldName !== $name) {
-				// 分类改名后同步商品上的分类文本
-				$db->createCommand('UPDATE tbl_products SET category = :n WHERE shop_code = :c AND category = :o',
-					[':n' => $name, ':c' => $shop, ':o' => $oldName])->execute();
+			$tx = $db->beginTransaction();
+			try {
+				$db->createCommand()->update('tbl_product_categories', ['name' => $name, 'sort' => (int)($body['sort'] ?? 0)],
+					['id' => $id, 'shop_code' => $shop])->execute();
+				if ($oldName !== $name) {
+					// 分类改名后同步商品上的分类文本（收银端/顾客端下次刷新读到同一份分类）
+					$db->createCommand('UPDATE tbl_products SET category = :n WHERE shop_code = :c AND category = :o',
+						[':n' => $name, ':c' => $shop, ':o' => $oldName])->execute();
+				}
+				$tx->commit();
+			} catch (\Throwable $e) {
+				if ($tx->isActive) $tx->rollBack();
+				return $this->bossFail('保存失败：' . $e->getMessage());
 			}
+			$this->writeOpLog($boss->employee_no, '编辑分类', $oldName,
+				$oldName . ' → ' . $name, '', '老板助手', (string)$boss->name);
 			return $this->bossOk(['id' => $id], '分类已保存');
 		}
 		$maxSort = (int)$db->createCommand('SELECT IFNULL(MAX(sort), 0) FROM tbl_product_categories WHERE shop_code = :c AND deleted_at IS NULL',
@@ -3884,7 +4752,9 @@ trait TblgoodsBossTrait
 			'shop_code' => $shop, 'name' => $name, 'sort' => $maxSort + 1,
 			'status' => (int)($body['status'] ?? 1), 'created_at' => date('Y-m-d H:i:s'),
 		])->execute();
-		return $this->bossOk(['id' => (int)$db->getLastInsertID()], '分类已创建');
+		$newId = (int)$db->getLastInsertID();
+		$this->writeOpLog($boss->employee_no, '新增分类', $name, '', '', '老板助手', (string)$boss->name);
+		return $this->bossOk(['id' => $newId], '分类已创建');
 	}
 
 
@@ -3897,12 +4767,20 @@ trait TblgoodsBossTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$boss = $this->currentBoss();
 		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		if (!$this->canManageGoods($boss)) return $this->bossFail('仅老板、店长或管理员可管理分类', 403);
 		$db = \Yii::$app->db;
 		$body = $this->requestBody();
 		$id = (int)($body['id'] ?? 0);
 		$on = (int)!empty($body['on']);
+		$shop = $this->currentShopCode();
+		$cat = $db->createCommand(
+			'SELECT id, name FROM tbl_product_categories WHERE shop_code = :c AND id = :i AND deleted_at IS NULL LIMIT 1',
+			[':c' => $shop, ':i' => $id])->queryOne();
+		if (!$cat) return $this->bossFail('分类不存在');
 		$db->createCommand()->update('tbl_product_categories', ['status' => $on],
-			['id' => $id, 'shop_code' => $this->currentShopCode()])->execute();
+			['id' => $id, 'shop_code' => $shop])->execute();
+		$this->writeOpLog($boss->employee_no, $on ? '启用分类' : '隐藏分类', (string)$cat['name'],
+			'', '', '老板助手', (string)$boss->name);
 		return $this->bossOk([], $on ? '已上架' : '已隐藏');
 	}
 
@@ -3923,19 +4801,44 @@ trait TblgoodsBossTrait
 			'SELECT id, name, type, required, sort, in_sku, min_sel, max_sel FROM tbl_goods_spec_group
 			  WHERE shop_code = :c AND status = 1 ORDER BY sort, id',
 			[':c' => $shop])->queryAll();
+
+		// 菜品池（关联菜品弹窗数据源）与「组→菜品」关系一次性取全量，避免逐组 N+1
+		$products = [];
+		foreach ($db->createCommand(
+			'SELECT id, name, category, soldout FROM tbl_products WHERE shop_code = :c ORDER BY category, id',
+			[':c' => $shop])->queryAll() as $p) {
+			$products[] = [
+				'id'       => (int)$p['id'],
+				'name'     => (string)$p['name'],
+				'category' => (string)$p['category'],
+				'soldout'  => (int)$p['soldout'] === 1,
+			];
+		}
+		$relByGroup = [];
+		foreach ($db->createCommand(
+			'SELECT product_id, group_id, in_sku FROM tbl_product_spec_group WHERE shop_code = :c ORDER BY product_id',
+			[':c' => $shop])->queryAll() as $r) {
+			$relByGroup[(int)$r['group_id']][] = [
+				'productId' => (int)$r['product_id'],
+				'inSku'     => (int)($r['in_sku'] ?? 0) === 1,
+			];
+		}
+
 		$list = [];
 		foreach ($groups as $g) {
 			$items = $db->createCommand(
 				'SELECT id, name, price_diff, image, is_default FROM tbl_goods_spec_item WHERE group_id = :g AND status = 1 ORDER BY sort, id',
 				[':g' => (int)$g['id']])->queryAll();
-			// 关联菜品数：优先按 ID 关系统计，未回填关系的老菜品仍按 spec 组名文本兜底
-			$relate = (int)$db->createCommand(
-				'SELECT COUNT(DISTINCT p.id) FROM tbl_products p
-				   LEFT JOIN tbl_product_spec_group r
-				          ON r.product_id = p.id AND r.group_id = :g AND r.shop_code = p.shop_code
-				  WHERE p.shop_code = :c AND p.soldout = 0
-				    AND (r.id IS NOT NULL OR p.spec LIKE :kw)',
-				[':c' => $shop, ':g' => (int)$g['id'], ':kw' => '%' . $g['name'] . '%'])->queryScalar();
+			$relations = $relByGroup[(int)$g['id']] ?? [];
+			$relatedIds = array_column($relations, 'productId');
+			// 关联菜品数：优先按 ID 关系；未回填关系的老菜品仍按 spec 组名文本兜底
+			$legacyIds = [];
+			foreach ($db->createCommand(
+				'SELECT id FROM tbl_products WHERE shop_code = :c AND spec LIKE :kw',
+				[':c' => $shop, ':kw' => '%' . $g['name'] . '%'])->queryColumn() as $pid) {
+				$legacyIds[] = (int)$pid;
+			}
+			$allRelated = array_values(array_unique(array_merge($relatedIds, $legacyIds)));
 			$itemsOut = [];
 			foreach ($items as $it) {
 				$itemsOut[] = [
@@ -3947,18 +4850,20 @@ trait TblgoodsBossTrait
 				];
 			}
 			$list[] = [
-				'id'       => (int)$g['id'],
-				'name'     => (string)$g['name'],
-				'required' => (int)$g['required'],
-				'multi'    => (int)$g['type'] === 2,
-				'inSku'    => (int)($g['in_sku'] ?? 0) === 1,
-				'minSel'   => (int)($g['min_sel'] ?? 0),
-				'maxSel'   => (int)($g['max_sel'] ?? 0),
-				'relate'   => $relate,
-				'items'    => $itemsOut,
+				'id'         => (int)$g['id'],
+				'name'       => (string)$g['name'],
+				'required'   => (int)$g['required'],
+				'multi'      => (int)$g['type'] === 2,
+				'inSku'      => (int)($g['in_sku'] ?? 0) === 1,
+				'minSel'     => (int)($g['min_sel'] ?? 0),
+				'maxSel'     => (int)($g['max_sel'] ?? 0),
+				'relate'     => count($allRelated),
+				'productIds' => $allRelated,
+				'relations'  => $relations,
+				'items'      => $itemsOut,
 			];
 		}
-		return $this->bossOk(['list' => $list]);
+		return $this->bossOk(['list' => $list, 'products' => $products]);
 	}
 
 
@@ -3971,6 +4876,7 @@ trait TblgoodsBossTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$boss = $this->currentBoss();
 		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		if (!$this->canManageGoods($boss)) return $this->bossFail('仅老板、店长或管理员可管理规格', 403);
 		$db = \Yii::$app->db;
 		$shop = $this->currentShopCode();
 		$body = $this->requestBody();
@@ -3978,9 +4884,124 @@ trait TblgoodsBossTrait
 
 		if ($action === 'delete') {
 			$id = (int)($body['id'] ?? 0);
-			$db->createCommand()->update('tbl_goods_spec_group', ['status' => 0],
-				['id' => $id, 'shop_code' => $shop])->execute();
+			$group = $db->createCommand(
+				'SELECT id, name FROM tbl_goods_spec_group WHERE id = :i AND shop_code = :c AND status = 1 LIMIT 1',
+				[':i' => $id, ':c' => $shop])->queryOne();
+			if (!$group) return $this->bossFail('规格组不存在');
+
+			// B5-02：仍被菜品引用的规格组必须拒绝删除，并列出引用菜品
+			$refs = $db->createCommand(
+				'SELECT DISTINCT p.id, p.name FROM tbl_product_spec_group r
+				   JOIN tbl_products p ON p.id = r.product_id AND p.shop_code = r.shop_code
+				  WHERE r.shop_code = :c AND r.group_id = :g
+				  ORDER BY p.id',
+				[':c' => $shop, ':g' => $id])->queryAll();
+			if (!$refs) {
+				// 老数据：没有关系表记录时按 spec 文本兜底
+				$refs = $db->createCommand(
+					'SELECT id, name FROM tbl_products WHERE shop_code = :c AND spec LIKE :kw ORDER BY id',
+					[':c' => $shop, ':kw' => '%' . $group['name'] . '%'])->queryAll();
+			}
+			if ($refs) {
+				$names = [];
+				foreach (array_slice($refs, 0, 10) as $r) $names[] = (string)$r['name'];
+				$more = count($refs) > 10 ? ' 等 ' . count($refs) . ' 个菜品' : '';
+				return $this->bossFail(
+					'规格组「' . $group['name'] . '」仍被 ' . count($refs) . ' 个菜品引用：'
+					. implode('、', $names) . $more . '。请先在「关联菜品」中解除引用后再删除',
+					400,
+					['products' => array_map(static function ($r) {
+						return ['id' => (int)$r['id'], 'name' => (string)$r['name']];
+					}, $refs)]
+				);
+			}
+
+			$tx = $db->beginTransaction();
+			try {
+				$db->createCommand()->update('tbl_goods_spec_group', ['status' => 0, 'updated_at' => date('Y-m-d H:i:s')],
+					['id' => $id, 'shop_code' => $shop])->execute();
+				$db->createCommand()->update('tbl_goods_spec_item', ['status' => 0],
+					['group_id' => $id])->execute();
+				$db->createCommand()->delete('tbl_product_spec_group',
+					['shop_code' => $shop, 'group_id' => $id])->execute();
+				$tx->commit();
+			} catch (\Throwable $e) {
+				if ($tx->isActive) $tx->rollBack();
+				return $this->bossFail('删除失败：' . $e->getMessage());
+			}
+			$this->writeOpLog($boss->employee_no, '删除规格组', (string)$group['name'], '', '重要', '老板助手', (string)$boss->name);
 			return $this->bossOk([], '规格组已删除');
+		}
+
+		if ($action === 'relate') {
+			// B5-02：从规格管理页关联/解除菜品，写入与菜品编辑页同一张关系表
+			$id = (int)($body['id'] ?? 0);
+			$group = $db->createCommand(
+				'SELECT id, name, type, in_sku FROM tbl_goods_spec_group
+				  WHERE id = :i AND shop_code = :c AND status = 1 LIMIT 1',
+				[':i' => $id, ':c' => $shop])->queryOne();
+			if (!$group) return $this->bossFail('规格组不存在');
+
+			$productIds = [];
+			foreach ((array)($body['productIds'] ?? []) as $pid) {
+				$pid = (int)$pid;
+				if ($pid > 0) $productIds[$pid] = $pid;
+			}
+			$productIds = array_values($productIds);
+
+			if ($productIds) {
+				$ph = [];
+				$params = [':c' => $shop];
+				foreach ($productIds as $i => $pid) {
+					$ph[] = ':p' . $i;
+					$params[':p' . $i] = $pid;
+				}
+				$valid = $db->createCommand(
+					'SELECT id FROM tbl_products WHERE shop_code = :c AND id IN (' . implode(',', $ph) . ')',
+					$params)->queryColumn();
+				if (count($valid) !== count($productIds)) {
+					return $this->bossFail('存在本店不存在的菜品，请重新选择');
+				}
+			}
+
+			// 记录变化前后涉及的菜品，统一刷新 spec 兼容文本；
+			// 已存在的关联保留该菜品原有的 in_sku 设置，新增关联才用规格组默认值。
+			$beforeRows = $db->createCommand(
+				'SELECT product_id, in_sku FROM tbl_product_spec_group WHERE shop_code = :c AND group_id = :g',
+				[':c' => $shop, ':g' => $id])->queryAll();
+			$beforeIds = [];
+			$beforeInSku = [];
+			foreach ($beforeRows as $r) {
+				$pid = (int)$r['product_id'];
+				$beforeIds[] = $pid;
+				$beforeInSku[$pid] = (int)$r['in_sku'];
+			}
+			$affected = array_values(array_unique(array_merge($beforeIds, $productIds)));
+
+			$defaultInSku = ((int)$group['in_sku'] === 1 && (int)$group['type'] === 1) ? 1 : 0;
+			$tx = $db->beginTransaction();
+			try {
+				$db->createCommand()->delete('tbl_product_spec_group',
+					['shop_code' => $shop, 'group_id' => $id])->execute();
+				$sort = 0;
+				foreach ($productIds as $pid) {
+					$db->createCommand()->insert('tbl_product_spec_group', [
+						'shop_code'  => $shop,
+						'product_id' => $pid,
+						'group_id'   => $id,
+						'in_sku'     => array_key_exists($pid, $beforeInSku) ? $beforeInSku[$pid] : $defaultInSku,
+						'sort'       => $sort++,
+					])->execute();
+				}
+				$this->refreshProductSpecText($db, $shop, $affected);
+				$tx->commit();
+			} catch (\Throwable $e) {
+				if ($tx->isActive) $tx->rollBack();
+				return $this->bossFail('关联失败：' . $e->getMessage());
+			}
+			$this->writeOpLog($boss->employee_no, '规格关联菜品', (string)$group['name'],
+				'关联 ' . count($productIds) . ' 个菜品', '', '老板助手', (string)$boss->name);
+			return $this->bossOk(['id' => $id, 'count' => count($productIds)], '关联已保存');
 		}
 
 		$id = (int)($body['id'] ?? 0);
@@ -3997,59 +5018,69 @@ trait TblgoodsBossTrait
 		if ($id === 0 && !$itemsIn) return $this->bossFail('请至少添加一个规格项');
 
 		$now = date('Y-m-d H:i:s');
-		if ($id > 0) {
-			$db->createCommand()->update('tbl_goods_spec_group',
-				['name' => $name, 'required' => $required, 'type' => $multi ? 2 : 1,
-				 'in_sku' => $inSku, 'min_sel' => $minSel, 'max_sel' => $maxSel, 'updated_at' => $now],
-				['id' => $id, 'shop_code' => $shop])->execute();
-		} else {
-			$maxSort = (int)$db->createCommand('SELECT IFNULL(MAX(sort), 0) FROM tbl_goods_spec_group WHERE shop_code = :c',
-				[':c' => $shop])->queryScalar();
-			$db->createCommand()->insert('tbl_goods_spec_group', [
-				'store_id' => 0, 'shop_code' => $shop, 'name' => $name,
-				'type' => $multi ? 2 : 1, 'required' => $required,
-				'in_sku' => $inSku, 'min_sel' => $minSel, 'max_sel' => $maxSel,
-				'sort' => $maxSort + 1, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
-			])->execute();
-			$id = (int)$db->getLastInsertID();
-		}
-		// 规格项：带 id 的走更新、不带 id 的新建，保证 SKU 组合键与历史订单引用的规格项 ID 稳定
-		$keepIds = [];
-		$sort = 0;
-		foreach ($itemsIn as $it) {
-			$iname = trim((string)($it['name'] ?? ''));
-			if ($iname === '') continue;
-			$cols = [
-				'name'       => $iname,
-				'price_diff' => round((float)($it['priceDiff'] ?? 0), 2),
-				'image'      => $this->imagePath($it['image'] ?? ''),
-				'is_default' => (int)!empty($it['isDefault']),
-				'sort'       => $sort++,
-				'status'     => 1,
-				'updated_at' => $now,
-			];
-			$iid = (int)($it['id'] ?? 0);
-			$hit = 0;
-			if ($iid > 0) {
-				$hit = (int)$db->createCommand(
-					'SELECT id FROM tbl_goods_spec_item WHERE id = :i AND group_id = :g',
-					[':i' => $iid, ':g' => $id])->queryScalar();
-			}
-			if ($hit > 0) {
-				$db->createCommand()->update('tbl_goods_spec_item', $cols, ['id' => $hit])->execute();
-				$keepIds[] = $hit;
+		$isNew = $id === 0;
+		$tx = $db->beginTransaction();
+		try {
+			if (!$isNew) {
+				$db->createCommand()->update('tbl_goods_spec_group',
+					['name' => $name, 'required' => $required, 'type' => $multi ? 2 : 1,
+					 'in_sku' => $inSku, 'min_sel' => $minSel, 'max_sel' => $maxSel, 'updated_at' => $now],
+					['id' => $id, 'shop_code' => $shop])->execute();
 			} else {
-				$cols['group_id']   = $id;
-				$cols['created_at'] = $now;
-				$db->createCommand()->insert('tbl_goods_spec_item', $cols)->execute();
-				$keepIds[] = (int)$db->getLastInsertID();
+				$maxSort = (int)$db->createCommand('SELECT IFNULL(MAX(sort), 0) FROM tbl_goods_spec_group WHERE shop_code = :c',
+					[':c' => $shop])->queryScalar();
+				$db->createCommand()->insert('tbl_goods_spec_group', [
+					'store_id' => 0, 'shop_code' => $shop, 'name' => $name,
+					'type' => $multi ? 2 : 1, 'required' => $required,
+					'in_sku' => $inSku, 'min_sel' => $minSel, 'max_sel' => $maxSel,
+					'sort' => $maxSort + 1, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
+				])->execute();
+				$id = (int)$db->getLastInsertID();
 			}
+			// 规格项：带 id 的走更新、不带 id 的新建，保证 SKU 组合键与历史订单引用的规格项 ID 稳定
+			$keepIds = [];
+			$sort = 0;
+			foreach ($itemsIn as $it) {
+				$iname = trim((string)($it['name'] ?? ''));
+				if ($iname === '') continue;
+				$cols = [
+					'name'       => $iname,
+					'price_diff' => round((float)($it['priceDiff'] ?? 0), 2),
+					'image'      => $this->imagePath($it['image'] ?? ''),
+					'is_default' => (int)!empty($it['isDefault']),
+					'sort'       => $sort++,
+					'status'     => 1,
+					'updated_at' => $now,
+				];
+				$iid = (int)($it['id'] ?? 0);
+				$hit = 0;
+				if ($iid > 0) {
+					$hit = (int)$db->createCommand(
+						'SELECT id FROM tbl_goods_spec_item WHERE id = :i AND group_id = :g',
+						[':i' => $iid, ':g' => $id])->queryScalar();
+				}
+				if ($hit > 0) {
+					$db->createCommand()->update('tbl_goods_spec_item', $cols, ['id' => $hit])->execute();
+					$keepIds[] = $hit;
+				} else {
+					$cols['group_id']   = $id;
+					$cols['created_at'] = $now;
+					$db->createCommand()->insert('tbl_goods_spec_item', $cols)->execute();
+					$keepIds[] = (int)$db->getLastInsertID();
+				}
+			}
+			// 未保留的项软删除（status=0），不物理删除，避免 SKU 组合与历史订单引用悬空
+			$cond = ['group_id' => $id];
+			if ($keepIds) $cond = ['and', $cond, ['not in', 'id', $keepIds]];
+			$db->createCommand()->update('tbl_goods_spec_item',
+				['status' => 0, 'updated_at' => $now], $cond)->execute();
+			$tx->commit();
+		} catch (\Throwable $e) {
+			if ($tx->isActive) $tx->rollBack();
+			return $this->bossFail('保存失败：' . $e->getMessage());
 		}
-		// 未保留的项软删除（status=0），不物理删除，避免 SKU 组合与历史订单引用悬空
-		$cond = ['group_id' => $id];
-		if ($keepIds) $cond = ['and', $cond, ['not in', 'id', $keepIds]];
-		$db->createCommand()->update('tbl_goods_spec_item',
-			['status' => 0, 'updated_at' => $now], $cond)->execute();
+		$this->writeOpLog($boss->employee_no, $isNew ? '新增规格组' : '编辑规格组', $name,
+			count($itemsIn) . ' 个规格项', '', '老板助手', (string)$boss->name);
 		return $this->bossOk(['id' => $id], '规格组已保存');
 	}
 
@@ -4653,26 +5684,32 @@ trait TblgoodsBossTrait
 		$body = $this->requestBody();
 		$id = (int)($body['id'] ?? 0);
 
-		$c = $db->createCommand('SELECT * FROM tbl_combos WHERE shop_code = :c AND id = :i',
-			[':c' => $shop, ':i' => $id])->queryOne();
-		if (!$c) return $this->bossFail('套餐不存在');
+		// id=0 表示「新增套餐」：只回菜品池，前端用空表单进入编辑态
+		$c = null;
+		if ($id > 0) {
+			$c = $db->createCommand('SELECT * FROM tbl_combos WHERE shop_code = :c AND id = :i',
+				[':c' => $shop, ':i' => $id])->queryOne();
+			if (!$c) return $this->bossFail('套餐不存在');
+		}
 
 		$groups = [];
-		foreach ($db->createCommand('SELECT id, name, pick_count, required FROM tbl_combo_groups WHERE combo_id = :i ORDER BY sort, id',
-			[':i' => $id])->queryAll() as $g) {
-			$items = [];
-			foreach ($db->createCommand('SELECT id, product_id, product_name, product_price, extra_price FROM tbl_combo_items WHERE group_id = :g ORDER BY sort, id',
-				[':g' => (int)$g['id']])->queryAll() as $it) {
-				$items[] = [
-					'id' => (int)$it['id'], 'productId' => (int)$it['product_id'],
-					'name' => (string)$it['product_name'], 'price' => (float)$it['product_price'],
-					'extra' => (float)$it['extra_price'],
+		if ($id > 0) {
+			foreach ($db->createCommand('SELECT id, name, pick_count, required FROM tbl_combo_groups WHERE combo_id = :i ORDER BY sort, id',
+				[':i' => $id])->queryAll() as $g) {
+				$items = [];
+				foreach ($db->createCommand('SELECT id, product_id, product_name, product_price, extra_price FROM tbl_combo_items WHERE group_id = :g ORDER BY sort, id',
+					[':g' => (int)$g['id']])->queryAll() as $it) {
+					$items[] = [
+						'id' => (int)$it['id'], 'productId' => (int)$it['product_id'],
+						'name' => (string)$it['product_name'], 'price' => (float)$it['product_price'],
+						'extra' => (float)$it['extra_price'],
+					];
+				}
+				$groups[] = [
+					'id' => (int)$g['id'], 'name' => (string)$g['name'],
+					'pickCount' => (int)$g['pick_count'], 'required' => (int)$g['required'], 'items' => $items,
 				];
 			}
-			$groups[] = [
-				'id' => (int)$g['id'], 'name' => (string)$g['name'],
-				'pickCount' => (int)$g['pick_count'], 'required' => (int)$g['required'], 'items' => $items,
-			];
 		}
 		$pool = [];
 		foreach ($db->createCommand(
@@ -4681,9 +5718,12 @@ trait TblgoodsBossTrait
 			$pool[] = ['id' => (int)$p['id'], 'name' => (string)$p['name'], 'price' => (float)$p['price'], 'category' => (string)$p['category']];
 		}
 		return $this->bossOk([
-			'id' => $id, 'name' => (string)$c['name'], 'price' => (float)$c['price'],
-			'timeType' => (string)$c['time_type'], 'timeDesc' => (string)$c['time_desc'],
-			'status' => (string)$c['status'] === '在用' ? 1 : 0,
+			'id' => $id,
+			'name' => $c ? (string)$c['name'] : '',
+			'price' => $c ? (float)$c['price'] : 0,
+			'timeType' => $c ? (string)$c['time_type'] : '全天',
+			'timeDesc' => $c ? (string)$c['time_desc'] : '',
+			'status' => $c ? ((string)$c['status'] === '在用' ? 1 : 0) : 1,
 			'groups' => $groups, 'pool' => $pool,
 		]);
 	}
@@ -4698,17 +5738,44 @@ trait TblgoodsBossTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$boss = $this->currentBoss();
 		if (!$boss) return $this->bossFail('登录已过期，请重新登录', 401);
+		if (!$this->canManageGoods($boss)) return $this->bossFail('仅老板、店长或管理员可管理套餐', 403);
 		$db = \Yii::$app->db;
 		$shop = $this->currentShopCode();
 		$body = $this->requestBody();
 		$id = (int)($body['id'] ?? 0);
+		$action = (string)($body['action'] ?? 'save');
 
-		$c = $db->createCommand('SELECT id FROM tbl_combos WHERE shop_code = :c AND id = :i',
-			[':c' => $shop, ':i' => $id])->queryOne();
-		if (!$c) return $this->bossFail('套餐不存在');
+		if ($action === 'delete') {
+			$row = $db->createCommand('SELECT id, name FROM tbl_combos WHERE shop_code = :c AND id = :i',
+				[':c' => $shop, ':i' => $id])->queryOne();
+			if (!$row) return $this->bossFail('套餐不存在');
+			$txn = $db->beginTransaction();
+			try {
+				$gids = $db->createCommand('SELECT id FROM tbl_combo_groups WHERE combo_id = :i', [':i' => $id])->queryColumn();
+				if ($gids) {
+					$db->createCommand()->delete('tbl_combo_items', ['group_id' => array_map('intval', $gids)])->execute();
+				}
+				$db->createCommand()->delete('tbl_combo_groups', ['combo_id' => $id])->execute();
+				// 只删套餐自身；tbl_products 普通菜品不受影响
+				$db->createCommand()->delete('tbl_combos', ['id' => $id, 'shop_code' => $shop])->execute();
+				$txn->commit();
+			} catch (\Throwable $e) {
+				if ($txn->isActive) $txn->rollBack();
+				return $this->bossFail('删除失败：' . $e->getMessage());
+			}
+			$this->writeOpLog($boss->employee_no, '删除套餐', (string)$row['name'], '', '重要', '老板助手', (string)$boss->name);
+			return $this->bossOk(['id' => $id], '套餐已删除');
+		}
 
-		if ((string)($body['action'] ?? '') === 'toggle') {
+		if ($id > 0) {
+			$c = $db->createCommand('SELECT id FROM tbl_combos WHERE shop_code = :c AND id = :i',
+				[':c' => $shop, ':i' => $id])->queryOne();
+			if (!$c) return $this->bossFail('套餐不存在');
+		}
+
+		if ($action === 'toggle') {
 			$on = (int)!empty($body['on']);
+			if ($id <= 0) return $this->bossFail('套餐不存在');
 			$db->createCommand()->update('tbl_combos', ['status' => $on ? '在用' : '停用', 'updated_at' => date('Y-m-d H:i:s')],
 				['id' => $id])->execute();
 			return $this->bossOk([], $on ? '套餐已上架' : '套餐已下架');
@@ -4716,30 +5783,75 @@ trait TblgoodsBossTrait
 
 		$name = trim((string)($body['name'] ?? ''));
 		$price = round((float)($body['price'] ?? 0), 2);
+		$statusIn = array_key_exists('status', $body) ? $body['status'] : true;
+		$status = ($statusIn === false || $statusIn === 0 || $statusIn === '0' || $statusIn === '停用')
+			? '停用' : '在用';
 		if ($name === '' || $price <= 0) return $this->bossFail('请填写套餐名称与售价');
 		$timeType = trim((string)($body['timeType'] ?? '全天')) ?: '全天';
+		if (!in_array($timeType, ['全天', '时段'], true)) $timeType = '全天';
 		$timeDesc = trim((string)($body['timeDesc'] ?? ''));
+
+		$groupsIn = (array)($body['groups'] ?? []);
+		if ($id === 0 && !$groupsIn) return $this->bossFail('请至少添加一个内容组');
+
+		// 校验分组与菜品（新建和编辑同一口径）
+		$productIds = [];
+		foreach ($groupsIn as $gIn) {
+			$gName = trim((string)($gIn['name'] ?? ''));
+			if ($gName === '') return $this->bossFail('内容组名称不能为空');
+			$pids = array_values(array_unique(array_filter(array_map('intval', (array)($gIn['productIds'] ?? [])))));
+			if (!$pids) return $this->bossFail('内容组「' . $gName . '」请至少选择一个菜品');
+			$pick = max(1, (int)($gIn['pickCount'] ?? 1));
+			if (!empty($gIn['required']) && $pick > count($pids)) {
+				return $this->bossFail('内容组「' . $gName . '」必选 ' . $pick . ' 份，但只选了 ' . count($pids) . ' 个菜品');
+			}
+			foreach ($pids as $pid) $productIds[] = $pid;
+		}
+		$productIds = array_values(array_unique($productIds));
+		if ($productIds) {
+			$ph = [];
+			$params = [':c' => $shop];
+			foreach ($productIds as $i => $pid) { $ph[] = ':p' . $i; $params[':p' . $i] = $pid; }
+			$valid = $db->createCommand(
+				'SELECT id FROM tbl_products WHERE shop_code = :c AND id IN (' . implode(',', $ph) . ')',
+				$params)->queryColumn();
+			if (count($valid) !== count($productIds)) {
+				return $this->bossFail('存在本店不存在的菜品，请重新选择');
+			}
+		}
 
 		$txn = $db->beginTransaction();
 		try {
-			$db->createCommand()->update('tbl_combos', [
-				'name' => $name, 'price' => $price,
-				'time_type' => $timeType, 'time_desc' => $timeDesc,
-				'updated_at' => date('Y-m-d H:i:s'),
-			], ['id' => $id])->execute();
+			if ($id > 0) {
+				$db->createCommand()->update('tbl_combos', [
+					'name' => $name, 'price' => $price,
+					'time_type' => $timeType, 'time_desc' => $timeDesc,
+					'status' => $status,
+					'updated_at' => date('Y-m-d H:i:s'),
+				], ['id' => $id, 'shop_code' => $shop])->execute();
+			} else {
+				$maxSort = (int)$db->createCommand(
+					'SELECT IFNULL(MAX(sort), 0) FROM tbl_combos WHERE shop_code = :c', [':c' => $shop])->queryScalar();
+				$db->createCommand()->insert('tbl_combos', [
+					'shop_code' => $shop, 'name' => $name, 'price' => $price,
+					'time_type' => $timeType, 'time_desc' => $timeDesc, 'status' => $status,
+					'sort' => $maxSort + 1,
+				])->execute();
+				$id = (int)$db->getLastInsertID();
+			}
 
-			$groupsIn = (array)($body['groups'] ?? []);
 			if ($groupsIn) {
 				$oldGroupIds = [];
 				foreach ($db->createCommand('SELECT id FROM tbl_combo_groups WHERE combo_id = :i', [':i' => $id])->queryAll() as $g) {
 					$oldGroupIds[] = (int)$g['id'];
 				}
-				$db->createCommand()->delete('tbl_combo_items', ['group_id' => $oldGroupIds])->execute();
+				if ($oldGroupIds) {
+					$db->createCommand()->delete('tbl_combo_items', ['group_id' => $oldGroupIds])->execute();
+				}
 				$db->createCommand()->delete('tbl_combo_groups', ['combo_id' => $id])->execute();
 				$sort = 0;
 				foreach ($groupsIn as $gIn) {
 					$gName = trim((string)($gIn['name'] ?? ''));
-					if ($gName === '') continue;
 					$db->createCommand()->insert('tbl_combo_groups', [
 						'combo_id' => $id, 'name' => $gName,
 						'pick_count' => max(1, (int)($gIn['pickCount'] ?? 1)),
@@ -4747,7 +5859,7 @@ trait TblgoodsBossTrait
 					])->execute();
 					$gid = (int)$db->getLastInsertID();
 					$isort = 0;
-					foreach ((array)($gIn['productIds'] ?? []) as $pid) {
+					foreach (array_values(array_unique(array_filter(array_map('intval', (array)($gIn['productIds'] ?? []))))) as $pid) {
 						$p = $db->createCommand('SELECT id, name, price FROM tbl_products WHERE shop_code = :c AND id = :i',
 							[':c' => $shop, ':i' => (int)$pid])->queryOne();
 						if (!$p) continue;
@@ -4759,11 +5871,12 @@ trait TblgoodsBossTrait
 				}
 			}
 			$txn->commit();
-		} catch (\Exception $e) {
+		} catch (\Throwable $e) {
 			if ($txn->isActive) $txn->rollBack();
 			return $this->bossFail('保存失败：' . $e->getMessage());
 		}
-		$this->writeOpLog($boss->employee_no, '编辑套餐', (string)$name, '¥' . $price, '', '老板助手', (string)$boss->name);
+		$this->writeOpLog($boss->employee_no, $action === 'save' && (int)($body['id'] ?? 0) === 0 ? '新增套餐' : '编辑套餐',
+			(string)$name, '¥' . $price . '，' . count($groupsIn) . ' 个分组', '', '老板助手', (string)$boss->name);
 		return $this->bossOk(['id' => $id], '套餐已保存');
 	}
 
@@ -4795,5 +5908,5 @@ trait TblgoodsBossTrait
         if (!$op) {
             return false;
         }
-        return in_array($op->role, ['店长', '管理员']) || $this->isCrossShop($op->role);
+        return in_array($op->role, ['店长', '管理员']) || $this->isCrossShop($op->role, (string)$op->shop_code);
     }}

@@ -102,6 +102,12 @@ $pdo->prepare(
      VALUES (:shop,'H5-01','集成测试区',2,'空闲',1,0)"
 )->execute([':shop' => $shop]);
 $tableId = (int)$pdo->lastInsertId();
+// 老板端二维码 URL 依赖门店 H5 下单地址；隔离库无安装器种子，测试内显式配置。
+$pdo->prepare(
+    "INSERT INTO tbl_shop_settings (shop_code,skey,svalue,updated_at)
+     VALUES (:shop,'h5_order_url','http://192.168.1.10:8080/h5/',NOW())
+     ON DUPLICATE KEY UPDATE svalue=VALUES(svalue), updated_at=VALUES(updated_at)"
+)->execute([':shop' => $shop]);
 $pdo->prepare(
     "INSERT INTO tbl_products (shop_code,code,name,category,price,soldout,use_stock,price_mode)
      VALUES (:shop,'H5-P01','H5测试菜','测试',12.50,0,0,'unit')"

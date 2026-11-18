@@ -211,6 +211,10 @@ export default {
     this.isEdit = this.id > 0
     this.bootstrap()
   },
+  onShow() {
+    // 从分类/规格管理页返回时刷新选择器，保证“另一侧修改后立即显示”
+    if (this.isEdit) this.loadPickers()
+  },
   computed: {
     addonsText() {
       return (this.addonsSel || []).map((id) => this.nameOfGroup(this.addonGroups, id)).filter(Boolean).join('、')
@@ -228,15 +232,19 @@ export default {
       // 后端只回相对路径（uploads/goods/...），统一交给公共方法补后端基址
       return resolveImgUrl(p)
     },
-    bootstrap() {
+    /** 分类/规格/加料选择器：分类只取启用中的（B5-01） */
+    loadPickers() {
       boss.categoryList().then((res) => {
-        this.categories = (res.list || []).map((c) => c.name)
+        this.categories = (res.list || []).filter((c) => c.status === 1).map((c) => c.name)
         if (!this.isEdit && !this.form.category && this.categories.length) {
           this.form.category = this.categories[0]
         }
       }).catch(() => {})
       boss.addonList().then((res) => { this.addonGroups = res.list || [] }).catch(() => {})
       boss.specList().then((res) => { this.specGroups = res.list || [] }).catch(() => {})
+    },
+    bootstrap() {
+      this.loadPickers()
       if (this.isEdit) this.loadDetail()
     },
     loadDetail() {

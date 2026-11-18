@@ -59,17 +59,44 @@
     </main>
 
     <!-- ===================== 开台弹窗 ===================== -->
-    <div class="mask" id="openMask" hidden>
+    <div class="mask" id="openMask" hidden data-mode="">
         <div class="modal">
             <h3 data-i18n="cashier.tables.openTable">开台</h3>
             <p class="sub" id="openSub">--</p>
+            <p class="hint" id="openModeHint" hidden></p>
             <div class="form-row">
                 <label data-i18n="cashier.tables.people">就餐人数</label>
                 <input type="number" id="openPeople" min="1" max="99" value="4">
             </div>
+            <div class="form-row" id="openDepositRow" hidden>
+                <label data-i18n="cashier.tables.depositDestLabel">订金去向</label>
+                <select id="openDepositDest">
+                    <option value="" data-i18n="cashier.tables.depositDestPlaceholder">请选择订金去向</option>
+                    <option value="原路退回" data-i18n="cashier.deposit.originalRoute">原路退回</option>
+                    <option value="转门店储值" data-i18n="cashier.deposit.toBalance">转门店储值</option>
+                    <option value="违约金没收" data-i18n="cashier.deposit.forfeit">违约金没收</option>
+                </select>
+            </div>
             <div class="modal-actions">
                 <button class="btn-cancel" onclick="closeModal('openMask')" data-i18n="cashier.tables.cancel">取消</button>
                 <button class="btn-ok" onclick="submitOpen()" data-i18n="cashier.tables.confirmOpen">确认开台</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== 预约桌三选一 ===================== -->
+    <div class="mask" id="resvChoiceMask" hidden>
+        <div class="modal">
+            <h3 data-i18n="cashier.tables.reservationChoice">预约桌操作</h3>
+            <p class="sub" id="resvChoiceSub">--</p>
+            <p class="hint" data-i18n="cashier.tables.reservationChoiceHint">请选择预约客人到店、散客占用或取消预约；散客占用会先取消原预约。</p>
+            <div style="display:flex;flex-direction:column;gap:8px;margin:14px 0;">
+                <button class="btn-ok" onclick="chooseReservationGuest()" data-i18n="cashier.tables.reservationGuest">预约客人到店</button>
+                <button class="btn-outline" onclick="chooseWalkIn()" data-i18n="cashier.tables.walkIn">散客占用</button>
+                <button class="btn-cancel" onclick="chooseCancelReservation()" data-i18n="cashier.tables.cancelReservation">取消预约</button>
+            </div>
+            <div class="modal-actions">
+                <button class="btn-cancel" onclick="closeModal('resvChoiceMask')" data-i18n="cashier.tables.cancel">关闭</button>
             </div>
         </div>
     </div>
@@ -84,8 +111,20 @@
                 <input type="text" id="resCustomer" placeholder="如 王女士">
             </div>
             <div class="form-row">
+                <label data-i18n="cashier.tables.reservePhone">联系电话</label>
+                <input type="tel" id="resPhone" placeholder="选填">
+            </div>
+            <div class="form-row">
+                <label data-i18n="cashier.tables.reserveDate">预约日期</label>
+                <input type="date" id="resDate">
+            </div>
+            <div class="form-row">
                 <label data-i18n="cashier.tables.arrivalTime">到店时间</label>
                 <input type="time" id="resTime" value="18:30">
+            </div>
+            <div class="form-row">
+                <label data-i18n="cashier.tables.reserveEnd">结束时间</label>
+                <input type="time" id="resEnd" value="20:30">
             </div>
             <div class="form-row">
                 <label><span data-i18n="cashier.tables.depositHint">预订金</span><span class="hint" data-i18n="cashier.tables.depositUnit">元，可填 0</span></label>

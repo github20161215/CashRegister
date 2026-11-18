@@ -40,6 +40,14 @@
         </view>
 
         <text class="spec-foot">{{ groupFoot(g) }}</text>
+        <view class="spec-acts">
+          <view class="s-act" @click="openRelate(g)">
+            <text>{{ $t('boss.spec.relateDishes') }}</text>
+          </view>
+          <view class="s-act danger" @click="deleteGroup(g)">
+            <text>{{ $t('boss.spec.deleteGroup') }}</text>
+          </view>
+        </view>
       </view>
 
       <view class="empty" v-if="!loading && list.length === 0">
@@ -110,6 +118,35 @@
         </view>
       </view>
     </view>
+
+    <!-- 关联菜品弹窗（B5-02：与菜品编辑页写同一张关系表） -->
+    <view class="mask" v-if="showRelate" @click="showRelate = false">
+      <view class="modal" @click.stop>
+        <text class="modal-title">{{ $t('boss.spec.relateDishes') }} · {{ relateGroup ? relateGroup.name : '' }}</text>
+        <text class="relate-hint">{{ $t('boss.spec.relateHint') }}</text>
+        <scroll-view class="relate-list" scroll-y>
+          <view
+            class="relate-row"
+            v-for="p in products"
+            :key="p.id"
+            @click="toggleRelate(p.id)"
+          >
+            <view class="cb" :class="{ on: relateSel.indexOf(p.id) >= 0 }">
+              <text v-if="relateSel.indexOf(p.id) >= 0">✓</text>
+            </view>
+            <text class="relate-name">{{ p.name }}</text>
+            <text class="relate-cat">{{ p.category }}</text>
+          </view>
+          <view class="empty" v-if="!products.length">
+            <text class="empty-text">{{ $t('cashier.combo.noMatch') }}</text>
+          </view>
+        </scroll-view>
+        <view class="modal-acts">
+          <view class="m-btn ghost" @click="showRelate = false">{{ $t('boss.spec.cancel') }}</view>
+          <view class="m-btn primary" @click="saveRelate">{{ $t('boss.spec.relateSave') }}</view>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -126,10 +163,14 @@ export default {
   data() {
     return {
       list: [],
+      products: [],
       loading: false,
       showEdit: false,
       editId: 0,
-      editForm: { name: '', required: false, multi: false, inSku: false, minSel: '0', maxSel: '0', items: [] }
+      editForm: { name: '', required: false, multi: false, inSku: false, minSel: '0', maxSel: '0', items: [] },
+      showRelate: false,
+      relateGroup: null,
+      relateSel: []
     }
   },
   onLoad() {
@@ -201,9 +242,49 @@ export default {
     load() {
       this.loading = true
       boss.specList()
-        .then((res) => { this.list = res.list || [] })
+        .then((res) => {
+          this.list = res.list || []
+          this.products = res.products || []
+        })
         .catch(() => uni.showToast({ title: this.$t('boss.spec.loadFailed'), icon: 'none' }))
         .finally(() => { this.loading = false })
+    },
+    openRelate(g) {
+      this.relateGroup = g
+      this.relateSel = (g.productIds || []).slice()
+      this.showRelate = true
+    },
+    toggleRelate(id) {
+      const i = this.relateSel.indexOf(id)
+      if (i >= 0) this.relateSel.splice(i, 1)
+      else this.relateSel.push(id)
+    },
+    saveRelate() {
+      if (!this.relateGroup) return
+      boss.specSave({ action: 'relate', id: this.relateGroup.id, productIds: this.relateSel.slice() })
+        .then(() => {
+          this.showRelate = false
+          uni.showToast({ title: this.$t('boss.spec.relateSaved'), icon: 'none' })
+          this.load()
+        })
+        .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.spec.saveFailed'), icon: 'none' }))
+    },
+    deleteGroup(g) {
+      uni.showModal({
+        title: this.$t('boss.spec.deleteGroup'),
+        content: this.$t('boss.spec.deleteConfirm', { name: g.name }),
+        confirmColor: '#E5484D',
+        success: (r) => {
+          if (!r.confirm) return
+          boss.specSave({ action: 'delete', id: g.id })
+            .then(() => {
+              uni.showToast({ title: this.$t('boss.spec.deleted'), icon: 'none' })
+              this.load()
+            })
+            // 被菜品引用时后端返回具体菜名，原样展示
+            .catch((e) => uni.showToast({ title: (e && e.message) || this.$t('boss.spec.operationFailed'), icon: 'none' }))
+        }
+      })
     },
     editGroup(g) {
       this.editId = g.id
@@ -419,6 +500,66 @@ export default {
 .spec-foot {
   font-size: 11px;
   color: #a8b0c0;
+}
+.spec-acts {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #f0f2f7;
+}
+.s-act {
+  padding: 5px 12px;
+  border-radius: 14px;
+  background: #eaf0fe;
+  color: #2563eb;
+  font-size: 12px;
+}
+.s-act.danger {
+  background: #fdeeee;
+  color: #e5484d;
+}
+.relate-hint {
+  font-size: 12px;
+  color: #8a94a6;
+  text-align: center;
+  margin: -8px 0 10px;
+}
+.relate-list {
+  max-height: 300px;
+  margin-bottom: 12px;
+}
+.relate-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 2px;
+  border-bottom: 1px solid #f0f2f7;
+}
+.cb {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1px solid #d5dbe6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: #fff;
+  flex-shrink: 0;
+}
+.cb.on {
+  background: #2563eb;
+  border-color: #2563eb;
+}
+.relate-name {
+  flex: 1;
+  font-size: 14px;
+  color: #1f2430;
+}
+.relate-cat {
+  font-size: 12px;
+  color: #8a94a6;
 }
 .empty {
   padding: 60px 0;

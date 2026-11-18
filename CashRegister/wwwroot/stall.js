@@ -99,9 +99,17 @@
                 ? '<span class="status-tag open">' + T('cashier.stall.open', null, '营业中') + '</span>'
                 : '<span class="status-tag closed">' + T('cashier.stall.closed', null, '已停业') + '</span>';
 
+            // 多对多：printerIds 为权威关系，printerId 仅主打印机兼容列
+            var pids = (s.printerIds && s.printerIds.length)
+                ? s.printerIds : (s.printerId ? [s.printerId] : []);
+            var hasPrinter = pids.length > 0;
+            var printerText = (s.printers && s.printers.length)
+                ? s.printers.map(function (p) { return p.name; }).join(' / ')
+                : (s.printerName || '');
+
             // 厨打机状态列
             var printerHtml;
-            if (!s.printerId) printerHtml = '<span class="stat-value gray">—</span>';
+            if (!hasPrinter) printerHtml = '<span class="stat-value gray">—</span>';
             else if (s.printerStatus === '在线') printerHtml = '<span class="stat-value green">' + T('cashier.stall.online', null, '在线') + '</span>';
             else if (s.printerStatus === '离线') printerHtml = '<span class="stat-value red">' +
                 T('cashier.stall.offlineMinutes', { count: s.offlineMinutes || 0 },
@@ -132,12 +140,12 @@
             } else {
                 actions =
                     '<button class="btn-action" onclick="openEdit(' + s.id + ')">' +
-                        (s.printerId ? T('cashier.stall.settings', null, '设置') : T('cashier.stall.bindDevice', null, '绑定设备')) + '</button>' +
+                        (hasPrinter ? T('cashier.stall.settings', null, '设置') : T('cashier.stall.bindDevice', null, '绑定设备')) + '</button>' +
                     '<button class="btn-action primary" onclick="setStatus(' + s.id + ',\'营业中\')">' + T('cashier.stall.restoreBusiness', null, '恢复营业') + '</button>';
             }
 
             var sub = T('cashier.stall.stallCode', { code: esc(s.code || '-') }, '档口 ' + esc(s.code || '-')) + ' · ' +
-                (s.printerId ? esc(s.printerName) : T('cashier.stall.unbound', null, '未绑定设备'));
+                (hasPrinter ? esc(printerText) : T('cashier.stall.unbound', null, '未绑定设备'));
 
             return '' +
                 '<div class="stall-card' + cardCls + '">' +
@@ -286,7 +294,12 @@
             return '<option value="' + p.id + '">' + esc(p.name) + '（' + esc(p.connection) +
                 (p.address ? ' ' + esc(p.address) : '') + ' · ' + esc(p.status) + '）</option>';
         }).join('');
-        sel.value = s && s.printerId ? String(s.printerId) : '0';
+        var chosen = s
+            ? ((s.printerIds && s.printerIds.length) ? s.printerIds : (s.printerId ? [s.printerId] : []))
+            : [];
+        Array.prototype.forEach.call(sel.options, function (o) {
+            o.selected = o.value !== '0' && chosen.map(Number).indexOf(Number(o.value)) >= 0;
+        });
         // 打印规则
         var tickets = s ? String(s.ticketTypes || '制作单').split(',') : ['制作单'];
         Array.prototype.forEach.call($('fTickets').querySelectorAll('input'), function (c) {
@@ -303,13 +316,17 @@
     window.saveStall = function () {
         var name = $('fName').value.trim();
         if (!name) { App.toast(T('cashier.stall.nameRequired', null, '请填写档口名称'), 'warn'); return; }
+        var printerIds = [];
+        Array.prototype.forEach.call($('fPrinter').options, function (o) {
+            if (o.selected && Number(o.value) > 0) printerIds.push(Number(o.value));
+        });
         App.post({
             action: 'stallSave',
             data: opData({
                 id: state.editId,
                 name: name,
                 code: $('fCode').value.trim(),
-                printerId: parseInt($('fPrinter').value, 10) || 0,
+                printerIds: printerIds,
                 autoPrint: $('fAuto').checked ? 1 : 0,
                 ticketTypes: pickTickets().join(','),
                 copies: parseInt($('fCopies').value, 10) || 1,

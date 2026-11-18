@@ -1,7 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace CashRegister
@@ -45,6 +48,84 @@ namespace CashRegister
                 ? string.Join(",", values)
                 : "";
 
+        private static readonly JsonSerializerOptions WebJson =
+            new JsonSerializerOptions(JsonSerializerDefaults.Web);
+
+        /// <summary>
+        /// POST JSON 并反序列化为 DTO。
+        ///
+        /// 业务失败时后端可能返回 `"data": []`（PHP 的 `?? []`），而 DTO 的 Data
+        /// 是对象或 null。System.Text.Json 无法把 [] 绑定到对象，会抛 JsonException，
+        /// 上层只能显示“网络异常，请检查收银服务”，把真正的业务原因（订单不存在/
+        /// 未授权/缺少参数等）吞掉。这里先按原样反序列化；仅当因 data 类型不匹配
+        /// 而失败时，把 data 置为 null 再试一次，让 Success/Message 正常回传。
+        /// </summary>
+        private async Task<T?> PostTypedAsync<T>(string route, object? payload) where T : class
+            => await PostTypedAsync<T>(route, payload, CancellationToken.None);
+
+        private async Task<T?> PostTypedAsync<T>(string route, object? payload, CancellationToken token)
+            where T : class
+        {
+            var response = await _httpClient.PostAsJsonAsync(route, payload ?? new { }, token);
+            string raw = await response.Content.ReadAsStringAsync();
+            if (string.IsNullOrWhiteSpace(raw))
+                throw new JsonException("服务端返回空响应");
+
+            try
+            {
+                return JsonSerializer.Deserialize<T>(raw, WebJson);
+            }
+            catch (JsonException original)
+            {
+                string? sanitized = null;
+                try { sanitized = NullOutNonObjectData(raw); }
+                catch (JsonException) { /* 非 JSON（如 502/404 HTML） */ }
+                if (sanitized == null)
+                {
+                    // 保留调用方原来的 JsonException 语义（上层映射为“网络异常”），
+                    // 但补一句可诊断的提示：不是 JSON 通常是网关/PHP 服务错误页。
+                    string hint = raw.TrimStart().StartsWith("<", StringComparison.Ordinal)
+                        ? "（服务端返回 HTML 错误页，请检查 PHP/nginx 日志）"
+                        : "";
+                    throw new JsonException(original.Message + hint, original);
+                }
+                return JsonSerializer.Deserialize<T>(sanitized, WebJson);
+            }
+        }
+
+        /// <summary>把根对象里的 data 置为 null 后返回；无需替换时返回 null。</summary>
+        private static string? NullOutNonObjectData(string raw)
+        {
+            using var doc = JsonDocument.Parse(raw);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+
+            bool hasData = false;
+            foreach (var p in doc.RootElement.EnumerateObject())
+            {
+                if (!string.Equals(p.Name, "data", StringComparison.OrdinalIgnoreCase)) continue;
+                hasData = true;
+                if (p.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Null) return null;
+                break;
+            }
+            if (!hasData) return null;
+
+            using var ms = new MemoryStream();
+            using (var w = new Utf8JsonWriter(ms))
+            {
+                w.WriteStartObject();
+                foreach (var p in doc.RootElement.EnumerateObject())
+                {
+                    w.WritePropertyName(p.Name);
+                    if (string.Equals(p.Name, "data", StringComparison.OrdinalIgnoreCase))
+                        w.WriteNullValue();
+                    else
+                        p.Value.WriteTo(w);
+                }
+                w.WriteEndObject();
+            }
+            return Encoding.UTF8.GetString(ms.ToArray());
+        }
+
         // 获取商品列表
         public async Task<List<ProductDto>> GetProductsAsync()
         {
@@ -65,13 +146,11 @@ namespace CashRegister
         // 提交结算
         public async Task<CheckoutResponseDto> CheckoutAsync(CheckoutRequestDto request)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/checkout", request);
-            return await response.Content.ReadFromJsonAsync<CheckoutResponseDto>();
+            return await PostTypedAsync<CheckoutResponseDto>("index.php?r=tblgoods/checkout", request) ?? new CheckoutResponseDto();
         }
         public async Task<SaveResultDto> SaveProductAsync(ProductDto product)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/save", product);
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/save", product) ?? new SaveResultDto();
         }
 
         public async Task<List<OrderDto>> GetOrdersAsync()
@@ -89,50 +168,43 @@ namespace CashRegister
         //桌台：开台（返回成功/失败与消息）
         public async Task<SaveResultDto> OpenTableAsync(OpenTableRequestDto request)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/table-open", request);
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/table-open", request) ?? new SaveResultDto();
         }
 
         //桌台：新增 / 编辑（桌型、可预订、启停、服务员…）
         public async Task<SaveResultDto> TableSaveAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/table-save", data);
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/table-save", data) ?? new SaveResultDto();
         }
 
         //桌台：清台 / 取消预订
         public async Task<SaveResultDto> TableCleanAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/table-clean", data);
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/table-clean", data) ?? new SaveResultDto();
         }
 
         //桌台：新增预订
         public async Task<SaveResultDto> TableReserveAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/table-reserve", data);
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/table-reserve", data) ?? new SaveResultDto();
         }
 
         //桌台：换台
         public async Task<SaveResultDto> TableMoveAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/table-move", data);
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/table-move", data) ?? new SaveResultDto();
         }
 
         //桌台：并台
         public async Task<SaveResultDto> TableMergeAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/table-merge", data);
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/table-merge", data) ?? new SaveResultDto();
         }
 
         //桌台：撤台（进行中订单整单作废 + 释放桌台）
         public async Task<SaveResultDto> TableOrderCancelAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/table-order-cancel", data);
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/table-order-cancel", data) ?? new SaveResultDto();
         }
 
         // C50-01：撤单回执必须携带 HTTP 状态与 code，供页面按 cancel 槽精确清幂等键
@@ -158,22 +230,20 @@ namespace CashRegister
         //点餐：按明细行退菜
         public async Task<SaveResultDto> OrderItemReturnAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/order-item-return", data);
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/order-item-return", data) ?? new SaveResultDto();
         }
 
         //点餐：桌台订单明细（已下单菜品 + 桌台/订单信息）
         public async Task<TableOrderDetailResponseDto> GetTableOrderDetailAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/table-order-detail", data);
-            return await response.Content.ReadFromJsonAsync<TableOrderDetailResponseDto>() ?? new TableOrderDetailResponseDto();
+            return await PostTypedAsync<TableOrderDetailResponseDto>("index.php?r=tblgoods/table-order-detail", data)
+                ?? new TableOrderDetailResponseDto();
         }
 
         //点餐：点菜 / 加菜下单
         public async Task<SaveResultDto> TableOrderSubmitAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/table-order-submit", data);
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>() ?? new SaveResultDto();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/table-order-submit", data) ?? new SaveResultDto();
         }
 
         //点餐：菜单（tbl_products 真实菜品 + 各菜品规格组 + 在售套餐）
@@ -186,249 +256,241 @@ namespace CashRegister
         //结账：桌台结账（订单已结账 + 桌台待清台）
         public async Task<SaveResultDto> TableCheckoutAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/table-checkout", data);
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>() ?? new SaveResultDto();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/table-checkout", data)
+                ?? new SaveResultDto();
         }
 
         //结账：会员查询（按手机号 / 后四位）
         public async Task<PosMemberLookupResponseDto> MemberLookupAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/pos-member-lookup", data);
-            return await response.Content.ReadFromJsonAsync<PosMemberLookupResponseDto>() ?? new PosMemberLookupResponseDto();
+            return await PostTypedAsync<PosMemberLookupResponseDto>("index.php?r=tblgoods/pos-member-lookup", data)
+                ?? new PosMemberLookupResponseDto();
         }
 
         //会员：储值档位（本店启用的储值赠送活动）
         public async Task<RechargePlansResponseDto> GetRechargePlansAsync()
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/member-recharge-plans", new { });
-            return await response.Content.ReadFromJsonAsync<RechargePlansResponseDto>() ?? new RechargePlansResponseDto();
+            return await PostTypedAsync<RechargePlansResponseDto>("index.php?r=tblgoods/member-recharge-plans", new { })
+                ?? new RechargePlansResponseDto();
         }
 
-        //会员：储值充值（实收 + 按活动赠送）
+        //会员：储值充值（实收 + 按活动/手工赠送）
         public async Task<MemberRechargeResponseDto> MemberRechargeAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/member-recharge", data);
-            return await response.Content.ReadFromJsonAsync<MemberRechargeResponseDto>() ?? new MemberRechargeResponseDto();
+            return await PostTypedAsync<MemberRechargeResponseDto>("index.php?r=tblgoods/member-recharge", data)
+                ?? new MemberRechargeResponseDto();
+        }
+
+        //小票模板：生效版式（local 打印入口出票前按任务上下文重新查询）
+        // 无自定义模板返回 HasTemplate=false（旧固定版式）；损坏返回 Success=false + ErrorCode。
+        public async Task<TicketLayoutResponseDto> GetTicketLayoutAsync(string type, string docType, int stallId = 0)
+        {
+            // 短超时：离线收银必须尽快回落旧固定版式，不能阻塞出票。
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2.5));
+            return await PostTypedAsync<TicketLayoutResponseDto>("index.php?r=tblgoods/tpl-layout",
+                new { type, docType, stallId }, cts.Token) ?? new TicketLayoutResponseDto();
         }
 
         //会员：等级列表（含每级人数）
         public async Task<MemberLevelListResponseDto> GetMemberLevelsAsync()
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/level-list", new { });
-            return await response.Content.ReadFromJsonAsync<MemberLevelListResponseDto>() ?? new MemberLevelListResponseDto();
+            return await PostTypedAsync<MemberLevelListResponseDto>("index.php?r=tblgoods/level-list", new { }) ?? new MemberLevelListResponseDto();
         }
 
         //会员：等级保存（新增/编辑）
         public async Task<ActionResultResponseDto> SaveMemberLevelAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/level-save", data);
-            return await response.Content.ReadFromJsonAsync<ActionResultResponseDto>() ?? new ActionResultResponseDto();
+            return await PostTypedAsync<ActionResultResponseDto>("index.php?r=tblgoods/level-save", data) ?? new ActionResultResponseDto();
         }
 
         //会员：恢复默认等级
         public async Task<ActionResultResponseDto> ResetMemberLevelsAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/level-reset", data);
-            return await response.Content.ReadFromJsonAsync<ActionResultResponseDto>() ?? new ActionResultResponseDto();
+            return await PostTypedAsync<ActionResultResponseDto>("index.php?r=tblgoods/level-reset", data) ?? new ActionResultResponseDto();
         }
 
         //会员：创建会员（快速开卡）
         public async Task<MemberCreateResponseDto> MemberCreateAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/member-create", data);
-            return await response.Content.ReadFromJsonAsync<MemberCreateResponseDto>() ?? new MemberCreateResponseDto();
+            return await PostTypedAsync<MemberCreateResponseDto>("index.php?r=tblgoods/member-create", data) ?? new MemberCreateResponseDto();
         }
 
         //会员：退卡（退未消费本金）
         public async Task<MemberRefundCardResponseDto> MemberRefundCardAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/member-refund-card", data);
-            return await response.Content.ReadFromJsonAsync<MemberRefundCardResponseDto>() ?? new MemberRefundCardResponseDto();
+            return await PostTypedAsync<MemberRefundCardResponseDto>("index.php?r=tblgoods/member-refund-card", data) ?? new MemberRefundCardResponseDto();
         }
 
         //会员：券规则预览（开卡弹窗「开卡可领」）
         public async Task<CouponRulesResponseDto> GetCouponRulesAsync()
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/member-coupon-rules", new { });
-            return await response.Content.ReadFromJsonAsync<CouponRulesResponseDto>() ?? new CouponRulesResponseDto();
+            return await PostTypedAsync<CouponRulesResponseDto>("index.php?r=tblgoods/member-coupon-rules", new { }) ?? new CouponRulesResponseDto();
         }
 
         //会员：持券列表（详情面板 / 结账页选券）
         public async Task<MemberCouponListResponseDto> GetMemberCouponsAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/member-coupon-list", data);
-            return await response.Content.ReadFromJsonAsync<MemberCouponListResponseDto>() ?? new MemberCouponListResponseDto();
+            return await PostTypedAsync<MemberCouponListResponseDto>("index.php?r=tblgoods/member-coupon-list", data) ?? new MemberCouponListResponseDto();
         }
 
         //会员：手动发券（会员管理页「发券」按钮）
         public async Task<CouponIssueResponseDto> IssueMemberCouponAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/member-coupon-issue", data);
-            return await response.Content.ReadFromJsonAsync<CouponIssueResponseDto>() ?? new CouponIssueResponseDto();
+            return await PostTypedAsync<CouponIssueResponseDto>("index.php?r=tblgoods/member-coupon-issue", data) ?? new CouponIssueResponseDto();
         }
 
         //收款：订单收款进度与分笔明细（已收 / 剩余 / 每笔记录）
         public async Task<OrderPayInfoResponseDto> GetOrderPayInfoAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/pos-order-pay-info", data);
-            return await response.Content.ReadFromJsonAsync<OrderPayInfoResponseDto>() ?? new OrderPayInfoResponseDto();
+            return await PostTypedAsync<OrderPayInfoResponseDto>("index.php?r=tblgoods/pos-order-pay-info", data) ?? new OrderPayInfoResponseDto();
         }
 
         //收款：记一笔收款（AA 分账 / 分笔收款，收齐自动结账）
         public async Task<OrderPayResponseDto> OrderPayAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/pos-order-pay", data);
-            return await response.Content.ReadFromJsonAsync<OrderPayResponseDto>() ?? new OrderPayResponseDto();
+            return await PostTypedAsync<OrderPayResponseDto>("index.php?r=tblgoods/pos-order-pay", data) ?? new OrderPayResponseDto();
         }
 
         //服务费：读取本店服务费配置（无配置返回默认「不收」）
         public async Task<ServiceFeeConfigResponseDto> GetServiceFeeConfigAsync()
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/service-fee-get", new { });
-            return await response.Content.ReadFromJsonAsync<ServiceFeeConfigResponseDto>() ?? new ServiceFeeConfigResponseDto();
+            return await PostTypedAsync<ServiceFeeConfigResponseDto>("index.php?r=tblgoods/service-fee-get", new { }) ?? new ServiceFeeConfigResponseDto();
         }
 
         //服务费：保存本店服务费配置
         public async Task<ActionResultResponseDto> SaveServiceFeeConfigAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/service-fee-save", data);
-            return await response.Content.ReadFromJsonAsync<ActionResultResponseDto>() ?? new ActionResultResponseDto();
+            return await PostTypedAsync<ActionResultResponseDto>("index.php?r=tblgoods/service-fee-save", data) ?? new ActionResultResponseDto();
         }
 
         //商品管理：分页列表 + 统计 + 分类计数（每页 15 条）
         public async Task<ProductPageResponseDto> GetProductPageAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/page-list", data);
-            return await response.Content.ReadFromJsonAsync<ProductPageResponseDto>() ?? new ProductPageResponseDto();
+            return await PostTypedAsync<ProductPageResponseDto>("index.php?r=product/page-list", data) ?? new ProductPageResponseDto();
         }
 
         //商品管理：新增 / 编辑商品
         public async Task<ProductActionResultDto> ProductSaveAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/save", data);
-            return await response.Content.ReadFromJsonAsync<ProductActionResultDto>() ?? new ProductActionResultDto();
+            return await PostTypedAsync<ProductActionResultDto>("index.php?r=product/save", data) ?? new ProductActionResultDto();
+        }
+
+        //商品管理：规格组 / 加料组选项（菜品抽屉勾选）
+        public async Task<ProductGroupOptionsResponseDto> GetProductGroupOptionsAsync()
+        {
+            return await PostTypedAsync<ProductGroupOptionsResponseDto>("index.php?r=product/group-options", new { })
+                ?? new ProductGroupOptionsResponseDto();
+        }
+
+        //商品管理：新建规格组 / 加料组
+        public async Task<ProductGroupSaveResponseDto> SaveProductGroupAsync(object data)
+        {
+            return await PostTypedAsync<ProductGroupSaveResponseDto>("index.php?r=product/group-save", data)
+                ?? new ProductGroupSaveResponseDto();
         }
 
         //商品管理：改价 / 恢复原价
         public async Task<ProductActionResultDto> ProductPriceAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/price", data);
-            return await response.Content.ReadFromJsonAsync<ProductActionResultDto>() ?? new ProductActionResultDto();
+            return await PostTypedAsync<ProductActionResultDto>("index.php?r=product/price", data) ?? new ProductActionResultDto();
         }
 
         //商品管理：改库存
         public async Task<ProductActionResultDto> ProductStockAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/stock", data);
-            return await response.Content.ReadFromJsonAsync<ProductActionResultDto>() ?? new ProductActionResultDto();
+            return await PostTypedAsync<ProductActionResultDto>("index.php?r=product/stock", data) ?? new ProductActionResultDto();
         }
 
         //商品管理：停售 / 恢复在售
         public async Task<ProductActionResultDto> ProductToggleAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/toggle", data);
-            return await response.Content.ReadFromJsonAsync<ProductActionResultDto>() ?? new ProductActionResultDto();
+            return await PostTypedAsync<ProductActionResultDto>("index.php?r=product/toggle", data) ?? new ProductActionResultDto();
         }
 
         //商品管理：批量改价（按比例 / 按金额）
         public async Task<ProductActionResultDto> ProductBatchPriceAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/batch-price", data);
-            return await response.Content.ReadFromJsonAsync<ProductActionResultDto>() ?? new ProductActionResultDto();
+            return await PostTypedAsync<ProductActionResultDto>("index.php?r=product/batch-price", data) ?? new ProductActionResultDto();
         }
 
         //商品管理：分类 新增 / 重命名 / 删除
         public async Task<ProductActionResultDto> CategoryAddAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/category-add", data);
-            return await response.Content.ReadFromJsonAsync<ProductActionResultDto>() ?? new ProductActionResultDto();
+            return await PostTypedAsync<ProductActionResultDto>("index.php?r=product/category-add", data) ?? new ProductActionResultDto();
         }
         public async Task<ProductActionResultDto> CategoryRenameAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/category-rename", data);
-            return await response.Content.ReadFromJsonAsync<ProductActionResultDto>() ?? new ProductActionResultDto();
+            return await PostTypedAsync<ProductActionResultDto>("index.php?r=product/category-rename", data) ?? new ProductActionResultDto();
         }
         public async Task<ProductActionResultDto> CategoryDeleteAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/category-delete", data);
-            return await response.Content.ReadFromJsonAsync<ProductActionResultDto>() ?? new ProductActionResultDto();
+            return await PostTypedAsync<ProductActionResultDto>("index.php?r=product/category-delete", data) ?? new ProductActionResultDto();
         }
 
         //商品管理：菜品图片上传（base64 → 服务端 web/uploads/products，返回可访问 URL）
         public async Task<ProductImageResultDto> UploadProductImageAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/upload-image", data);
-            return await response.Content.ReadFromJsonAsync<ProductImageResultDto>() ?? new ProductImageResultDto();
+            return await PostTypedAsync<ProductImageResultDto>("index.php?r=product/upload-image", data) ?? new ProductImageResultDto();
         }
 
         //套餐设置：列表（含在售菜品，供选菜弹窗）
         public async Task<ComboListResponseDto> GetComboListAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/combo-list", data);
-            return await response.Content.ReadFromJsonAsync<ComboListResponseDto>() ?? new ComboListResponseDto();
+            return await PostTypedAsync<ComboListResponseDto>("index.php?r=product/combo-list", data) ?? new ComboListResponseDto();
         }
 
         //套餐设置：详情（编辑回显）
         public async Task<ComboDetailResponseDto> GetComboDetailAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/combo-detail", data);
-            return await response.Content.ReadFromJsonAsync<ComboDetailResponseDto>() ?? new ComboDetailResponseDto();
+            return await PostTypedAsync<ComboDetailResponseDto>("index.php?r=product/combo-detail", data) ?? new ComboDetailResponseDto();
         }
 
         //套餐设置：新增 / 编辑
         public async Task<ComboActionResultDto> ComboSaveAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/combo-save", data);
-            return await response.Content.ReadFromJsonAsync<ComboActionResultDto>() ?? new ComboActionResultDto();
+            return await PostTypedAsync<ComboActionResultDto>("index.php?r=product/combo-save", data) ?? new ComboActionResultDto();
         }
 
         //套餐设置：在用 / 停用
         public async Task<ComboActionResultDto> ComboToggleAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/combo-toggle", data);
-            return await response.Content.ReadFromJsonAsync<ComboActionResultDto>() ?? new ComboActionResultDto();
+            return await PostTypedAsync<ComboActionResultDto>("index.php?r=product/combo-toggle", data) ?? new ComboActionResultDto();
         }
 
         //套餐设置：删除
         public async Task<ComboActionResultDto> ComboDeleteAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/combo-delete", data);
-            return await response.Content.ReadFromJsonAsync<ComboActionResultDto>() ?? new ComboActionResultDto();
+            return await PostTypedAsync<ComboActionResultDto>("index.php?r=product/combo-delete", data) ?? new ComboActionResultDto();
         }
 
         //优惠活动：列表 + 统计
         public async Task<PromoListResponseDto> GetPromoListAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/promo-list", data);
-            return await response.Content.ReadFromJsonAsync<PromoListResponseDto>() ?? new PromoListResponseDto();
+            return await PostTypedAsync<PromoListResponseDto>("index.php?r=product/promo-list", data) ?? new PromoListResponseDto();
         }
 
         //优惠活动：新增 / 编辑
         public async Task<PromoActionResultDto> PromoSaveAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/promo-save", data);
-            return await response.Content.ReadFromJsonAsync<PromoActionResultDto>() ?? new PromoActionResultDto();
+            return await PostTypedAsync<PromoActionResultDto>("index.php?r=product/promo-save", data) ?? new PromoActionResultDto();
         }
 
         //优惠活动：启用 / 停用
         public async Task<PromoActionResultDto> PromoToggleAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/promo-toggle", data);
-            return await response.Content.ReadFromJsonAsync<PromoActionResultDto>() ?? new PromoActionResultDto();
+            return await PostTypedAsync<PromoActionResultDto>("index.php?r=product/promo-toggle", data) ?? new PromoActionResultDto();
         }
 
         //优惠活动：复制重开
         public async Task<PromoActionResultDto> PromoCopyAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/promo-copy", data);
-            return await response.Content.ReadFromJsonAsync<PromoActionResultDto>() ?? new PromoActionResultDto();
+            return await PostTypedAsync<PromoActionResultDto>("index.php?r=product/promo-copy", data) ?? new PromoActionResultDto();
         }
 
         //收银端活动匹配（结账页：按本单菜品/会员/时刻算出可用的活动与让利额）
         public async Task<PromoMatchResponseDto> PosPromoMatchAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=product/pos-promo-match", data);
-            return await response.Content.ReadFromJsonAsync<PromoMatchResponseDto>() ?? new PromoMatchResponseDto();
+            return await PostTypedAsync<PromoMatchResponseDto>("index.php?r=product/pos-promo-match", data) ?? new PromoMatchResponseDto();
         }
 
         //交接班
@@ -447,20 +509,17 @@ namespace CashRegister
         //交接班 —— 开班（录备用金）
         public async Task<ShiftOpenResponseDto> ShiftOpenAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/shiftopen", data);
-            return await response.Content.ReadFromJsonAsync<ShiftOpenResponseDto>() ?? new ShiftOpenResponseDto();
+            return await PostTypedAsync<ShiftOpenResponseDto>("index.php?r=tblgoods/shiftopen", data) ?? new ShiftOpenResponseDto();
         }
         //交接班 —— 记一笔现金支出
         public async Task<ShiftCashOutResponseDto> ShiftCashOutAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/shiftcashout", data);
-            return await response.Content.ReadFromJsonAsync<ShiftCashOutResponseDto>() ?? new ShiftCashOutResponseDto();
+            return await PostTypedAsync<ShiftCashOutResponseDto>("index.php?r=tblgoods/shiftcashout", data) ?? new ShiftCashOutResponseDto();
         }
         //交接班 —— 确认交班（落库班次记录）
         public async Task<ShiftCloseResponseDto> ShiftCloseAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/shiftconfirm", data);
-            return await response.Content.ReadFromJsonAsync<ShiftCloseResponseDto>() ?? new ShiftCloseResponseDto();
+            return await PostTypedAsync<ShiftCloseResponseDto>("index.php?r=tblgoods/shiftconfirm", data) ?? new ShiftCloseResponseDto();
         }
         //库存
         public async Task<List<StockDto>> GetStockAsync()
@@ -489,8 +548,7 @@ namespace CashRegister
 
         public async Task<SaveResultDto> UpdateStallStatusAsync(int id, string status)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=stalls/update-status", new { id, status });
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=stalls/update-status", new { id, status }) ?? new SaveResultDto();
         }
         // 打印机管理
         public async Task<List<PrinterDto>> GetPrintersAsync()
@@ -666,8 +724,7 @@ namespace CashRegister
 
         public async Task<SaveResultDto> VerifyCouponAsync(string code)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=groupcoupon/verify", new { code });
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=groupcoupon/verify", new { code }) ?? new SaveResultDto();
         }
         // 云店管理
         public async Task<CloudShopDataDto> GetCloudShopAsync()
@@ -789,8 +846,7 @@ namespace CashRegister
         // 重置员工密码（newPwd 为空时由服务端生成随机初始密码）
         public async Task<SaveResultDto> StaffResetPwdAsync(string employeeNo, string newPwd, string operatorNo = "", string device = "")
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/staff-reset-pwd", new { employeeNo, newPwd, operatorNo, device });
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/staff-reset-pwd", new { employeeNo, newPwd, operatorNo, device }) ?? new SaveResultDto();
         }
 
         // 员工账号只允许停用，不提供删除（原 staff-delete 接口已改为一律拒绝）
@@ -805,22 +861,19 @@ namespace CashRegister
         // 新建员工（工号后端自动生成）
         public async Task<StaffCreateResultDto> StaffCreateAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/staff-create", data);
-            return await response.Content.ReadFromJsonAsync<StaffCreateResultDto>();
+            return await PostTypedAsync<StaffCreateResultDto>("index.php?r=tblgoods/staff-create", data) ?? new StaffCreateResultDto();
         }
 
         // 启用/停用员工账号
         public async Task<SaveResultDto> StaffToggleAsync(string employeeNo, string targetStatus, string operatorNo = "", string device = "")
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/staff-toggle", new { employeeNo, targetStatus, operatorNo, device });
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/staff-toggle", new { employeeNo, targetStatus, operatorNo, device }) ?? new SaveResultDto();
         }
 
         // 保存员工权限
         public async Task<SaveResultDto> StaffPermsSaveAsync(string employeeNo, object permissions, string operatorNo = "", string device = "")
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/staff-perms-save", new { employeeNo, permissions, operatorNo, device });
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/staff-perms-save", new { employeeNo, permissions, operatorNo, device }) ?? new SaveResultDto();
         }
 
         // 角色与权限清单
@@ -833,15 +886,13 @@ namespace CashRegister
         // 保存角色（新建/修改）
         public async Task<SaveResultDto> RoleSaveAsync(object data)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/role-save", data);
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/role-save", data) ?? new SaveResultDto();
         }
 
         // 删除角色
         public async Task<SaveResultDto> RoleDeleteAsync(int id, string operatorNo)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/role-delete", new { id, operatorNo });
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/role-delete", new { id, operatorNo }) ?? new SaveResultDto();
         }
 
         // 补记一条操作日志
@@ -862,8 +913,7 @@ namespace CashRegister
         // 清空操作日志
         public async Task<SaveResultDto> OpLogClearAsync(string operatorNo)
         {
-            var response = await _httpClient.PostAsJsonAsync("index.php?r=tblgoods/oplog-clear", new { operatorNo });
-            return await response.Content.ReadFromJsonAsync<SaveResultDto>();
+            return await PostTypedAsync<SaveResultDto>("index.php?r=tblgoods/oplog-clear", new { operatorNo }) ?? new SaveResultDto();
         }
 
         // 通用 POST 透传：页面 data 原样转发后端，返回完整响应原文（Form1 统一解析 code/message/data）

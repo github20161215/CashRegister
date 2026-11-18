@@ -2,8 +2,8 @@
     "schemaVersion": 1,
     "schema": {
         "path": "schema.sql",
-        "size": 125305,
-        "sha256": "a8f2abd8aed728cef7c5531c6c3715c60295c25a8a060949fb4f2169caf61f1b"
+        "size": 131328,
+        "sha256": "8aa5b415f0dfeb06efb61cd8ff22d7f2504c2e2f89ebd636e9deef7eb32866da"
     },
     "migrations": [
         {
@@ -25,6 +25,36 @@
             "path": "20261031_04_license_clock_sync.sql",
             "size": 1324,
             "sha256": "df5e6b1eebc1237a5d957c86e17e1b829704f38c2427e1211fa8bc9de61340a3"
+        },
+        {
+            "path": "20261106_01_m1_categories_roles.sql",
+            "size": 3250,
+            "sha256": "88940042b5e4dfe14542120b22ce414da98a6c47d315cead331dfad570a90d61"
+        },
+        {
+            "path": "20261106_02_m1_role_scope.sql",
+            "size": 2642,
+            "sha256": "13517f016d267834feed618d14cc44407bfb902db6427f8787320cfac1d53f33"
+        },
+        {
+            "path": "20261106_03_m1_role_shops_guard.sql",
+            "size": 1440,
+            "sha256": "b895fd96ebfc23b043d3349a8292796b50b59460775e3efb6d767b4dbe709552"
+        },
+        {
+            "path": "20261106_04_m2_tables_reservations.sql",
+            "size": 12396,
+            "sha256": "3e4882c0f07c9bfb428739ee626a30ad7d9a98a5a49b7e2760a42fe5f7e9866b"
+        },
+        {
+            "path": "20261107_01_m3_payment_recharge_coupon.sql",
+            "size": 10487,
+            "sha256": "e86b073a9101d89de317de695fd1f9ab05cbe95eb369834d6490484fe705b6f7"
+        },
+        {
+            "path": "20261107_02_m4_stall_print_kds.sql",
+            "size": 17669,
+            "sha256": "f6b6583be70b764f841b30bf13d51d54b45f78d31a0ff51d9453851967cc3351"
         }
     ]
 }

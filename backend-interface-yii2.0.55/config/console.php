@@ -34,6 +34,7 @@ $config = [
         'print-worker' => ['class' => 'app\console\controllers\PrintWorkerController'],
         'license-renew' => ['class' => 'app\console\controllers\LicenseRenewController'],
         'license-maintenance' => ['class' => 'app\console\controllers\LicenseMaintenanceController'],
+        'reservation-maintenance' => ['class' => 'app\console\controllers\ReservationMaintenanceController'],
     ],
 ];
 

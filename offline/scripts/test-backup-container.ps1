@@ -598,12 +598,40 @@ INSERT INTO tbl_print_worker_heartbeat(shop_code,worker_id,last_beat_at,last_bat
         Assert-True "lock-holder-acquired" $locked "holder did not lock"
         $concurrentBackup = Invoke-PhpScript $BackupScript @("--data-root=$DataRoot", "--container=$Container", "--verify", "--recovery-passphrase-file=$PassFile", "--json")
         Assert-True "concurrent-backup-rejected" ($concurrentBackup.ExitCode -eq 2 -and $concurrentBackup.Text -match "already running") "exit=$($concurrentBackup.ExitCode) out=$($concurrentBackup.Text)"
+
+        # Restore's real service gate requires the restore-with-services
+        # contract when the four services are installed (even when Stopped):
+        # a random token plus a matching maintenance.flag. Supply the real
+        # contract, then still exercise the real shared lock below.
+        $maintenanceToken = [guid]::NewGuid().ToString("N")
+        $flagPath = Join-Path $BackupsDir "maintenance.flag"
+        $serviceStates = [ordered]@{}
+        foreach ($name in @("LishoufuWeb", "LishoufuPHP", "LishoufuPrintWorker", "LishoufuSvc")) {
+            $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+            $serviceStates[$name] = if ($null -eq $svc) { "Missing" } else { [string]$svc.Status }
+        }
+        $flag = [ordered]@{
+            version = 1
+            token = $maintenanceToken
+            startedAt = (Get-Date).ToString("o")
+            wrapperPid = $PID
+            installRoot = $Stage
+            dataRoot = $DataRoot
+            servicesBefore = $serviceStates
+            originallyRunning = @()
+            servicesStopped = $true
+            servicesAfterStop = $serviceStates
+        }
+        Write-Utf8 $flagPath (($flag | ConvertTo-Json -Depth 5) + "`n")
+
         $concurrentRestore = Invoke-PhpScript (Join-Path $RepoRoot "offline/scripts/restore-instance.php") @(
-            "--install-root=$Stage", "--data-root=$DataRoot", "--recover-only", "--json"
+            "--install-root=$Stage", "--data-root=$DataRoot", "--recover-only", "--json",
+            "--maintenance-token=$maintenanceToken"
         )
         Assert-True "concurrent-restore-rejected" ($concurrentRestore.ExitCode -eq 2 -and $concurrentRestore.Text -match "already running") "exit=$($concurrentRestore.ExitCode) out=$($concurrentRestore.Text)"
     } finally {
         if ($holder -and -not $holder.HasExited) { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue }
+        Remove-Item -LiteralPath (Join-Path $BackupsDir "maintenance.flag") -Force -ErrorAction SilentlyContinue
     }
 } finally {
     Remove-TestTree $ExtractDir

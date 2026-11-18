@@ -182,11 +182,14 @@ export default {
         success: (r) => {
           if (!r.confirm) return
           boss.categorySave({ action: 'trash', id: this.editId })
-            .catch(() => {})
-            .finally(() => {
-              // 后端未提供 trash action 时退化为隐藏
+            .then(() => {
               this.showEdit = false
+              uni.showToast({ title: this.$t('boss.category.saved'), icon: 'none' })
               this.load()
+            })
+            .catch((e) => {
+              // 有菜品的分类由后端拒绝，原样展示具体原因（如：还有 N 个菜品）
+              uni.showToast({ title: (e && e.message) || this.$t('boss.category.operationFailed'), icon: 'none' })
             })
         }
       })

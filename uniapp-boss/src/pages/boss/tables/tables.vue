@@ -165,9 +165,42 @@
           <text class="fld-l">{{ $t('boss.tables.area') }}</text>
           <input class="fld-in" v-model="addForm.area" :placeholder="$t('boss.tables.areaPlaceholder')" />
         </view>
+        <view v-if="allAreas.length" class="area-chips">
+          <text
+            v-for="a in allAreas"
+            :key="a"
+            class="area-chip"
+            :class="{ on: addForm.area === a }"
+            @click="addForm.area = a"
+          >{{ a }}</text>
+        </view>
         <view class="fld">
           <text class="fld-l">{{ $t('boss.tables.capacity') }}</text>
           <input class="fld-in" v-model="addForm.people" type="number" placeholder="4" />
+        </view>
+        <view class="fld">
+          <text class="fld-l">{{ $t('boss.tableManage.tableType') }}</text>
+          <picker :range="tableTypes" @change="onTypeChange">
+            <view class="fld-in picker-val">{{ tableTypeLabel(addForm.tableType) }}</view>
+          </picker>
+        </view>
+        <view class="fld">
+          <text class="fld-l">{{ $t('boss.tableManage.waiter') }}</text>
+          <picker :range="waiterLabels" @change="onWaiterChange">
+            <view class="fld-in picker-val">{{ waiterLabel }}</view>
+          </picker>
+        </view>
+        <view class="fld">
+          <text class="fld-l">{{ $t('boss.tableManage.bookable') }}</text>
+          <view class="switch" :class="{ on: addForm.bookable }" @click="addForm.bookable = !addForm.bookable">
+            <view class="switch-dot"></view>
+          </view>
+        </view>
+        <view class="fld">
+          <text class="fld-l">{{ $t('boss.tableManage.enabled') }}</text>
+          <view class="switch" :class="{ on: addForm.enabled }" @click="addForm.enabled = !addForm.enabled">
+            <view class="switch-dot"></view>
+          </view>
         </view>
         <view class="sh-btns">
           <view class="sh-btn ghost" @click="showAdd = false"><text>{{ $t('boss.tables.cancel') }}</text></view>
@@ -184,7 +217,16 @@
           <text class="fld-l">{{ $t('boss.tables.diners') }}</text>
           <input class="fld-in" v-model="openForm.people" type="number" :placeholder="$t('boss.tables.dinersPlaceholder')" />
         </view>
-        <view class="sh-tip">{{ $t('boss.tables.openHint') }}</view>
+        <view v-if="openForm.mode === 'reservation'" class="sh-tip">{{ $t('boss.tables.reservationGuestHint') }}</view>
+        <view v-else-if="openForm.mode === 'walkin'" class="sh-tip warn">{{ $t('boss.tables.walkInHint') }}</view>
+        <view v-else class="sh-tip">{{ $t('boss.tables.openHint') }}</view>
+        <view v-if="showDepositDest" class="fld">
+          <text class="fld-l">{{ $t('cashier.tables.depositDestLabel') }}</text>
+          <picker :range="depositDestLabels" @change="onDepositDestChange">
+            <view class="fld-in picker-val">{{ depositDestLabel }}</view>
+          </picker>
+        </view>
+        <view v-if="showDepositDest" class="sh-tip warn">{{ $t('cashier.tables.walkInDepositHint', { amount: '¥' + openForm.deposit }) }}</view>
         <view class="sh-btns">
           <view class="sh-btn ghost" @click="showOpen = false"><text>{{ $t('boss.tables.cancel') }}</text></view>
           <view class="sh-btn main" @click="submitOpen"><text>{{ $t('boss.tables.confirmOpen') }}</text></view>
@@ -201,8 +243,24 @@
           <input class="fld-in" v-model="reserveForm.customerName" :placeholder="$t('boss.tables.customerPlaceholder')" />
         </view>
         <view class="fld">
+          <text class="fld-l">{{ $t('boss.tables.customerPhone') }}</text>
+          <input class="fld-in" v-model="reserveForm.phone" type="number" :placeholder="$t('boss.tables.customerPhonePlaceholder')" />
+        </view>
+        <view class="fld">
+          <text class="fld-l">{{ $t('boss.tables.bookDate') }}</text>
+          <input class="fld-in" v-model="reserveForm.bookDate" placeholder="YYYY-MM-DD" />
+        </view>
+        <view class="fld">
           <text class="fld-l">{{ $t('boss.tables.arrivalTime') }}</text>
           <input class="fld-in" v-model="reserveForm.reservedTime" placeholder="18:30" />
+        </view>
+        <view class="fld">
+          <text class="fld-l">{{ $t('boss.tables.endTime') }}</text>
+          <input class="fld-in" v-model="reserveForm.endTime" placeholder="20:30" />
+        </view>
+        <view class="fld">
+          <text class="fld-l">{{ $t('boss.tables.diners') }}</text>
+          <input class="fld-in" v-model="reserveForm.guestCount" type="number" :placeholder="$t('boss.tables.dinersPlaceholder')" />
         </view>
         <view class="fld">
           <text class="fld-l">{{ $t('boss.tables.depositAmount') }}</text>
@@ -245,11 +303,19 @@ export default {
       pickId: 0,
       pickNo: '',
       showAdd: false,
-      addForm: { id: 0, tableNo: '', area: '', people: '4' },
+      addForm: {
+        id: 0, tableNo: '', area: '', people: '4',
+        tableType: '方桌', bookable: true, enabled: true, waiterNo: ''
+      },
+      staff: [],
+      tableTypes: ['方桌', '圆桌', '卡座', '包间'],
       showOpen: false,
-      openForm: { id: 0, tableNo: '', people: '4' },
+      openForm: { id: 0, tableNo: '', people: '4', mode: '', deposit: 0, depositDest: '' },
       showReserve: false,
-      reserveForm: { id: 0, tableNo: '', customerName: '', reservedTime: '', deposit: '', depositPaid: true }
+      reserveForm: {
+        id: 0, tableNo: '', customerName: '', phone: '', bookDate: '',
+        reservedTime: '', endTime: '', guestCount: '', deposit: '', depositPaid: true
+      }
     }
   },
   computed: {
@@ -258,6 +324,21 @@ export default {
       const visible = this.list.filter(t => t.state !== 'disabled')
       if (this.activeArea === '全部') return visible
       return visible.filter(t => t.area === this.activeArea)
+    },
+    allAreas() {
+      return this.areas.filter(a => a !== '全部')
+    },
+    waiterOptions() {
+      const opts = this.staff.map(s => ({ no: s.employeeNo, label: `${s.name} ${s.employeeNo}` }))
+      opts.unshift({ no: '', label: this.$t('boss.tableManage.defaultWaiter') })
+      return opts
+    },
+    waiterLabels() {
+      return this.waiterOptions.map(o => o.label)
+    },
+    waiterLabel() {
+      const hit = this.waiterOptions.find(o => o.no === this.addForm.waiterNo)
+      return hit ? hit.label : this.waiterOptions[0].label
     },
     modeTip() {
       const map = {
@@ -268,6 +349,26 @@ export default {
         'reserve': this.$t('boss.tables.modeReserve')
       }
       return map[this.mode] || ''
+    },
+    /** 散客占用有订金的预约桌时才显示订金去向；订金为 0 不弹多余表单 */
+    showDepositDest() {
+      return this.openForm.mode === 'walkin' && Number(this.openForm.deposit || 0) > 0
+    },
+    depositDestLabels() {
+      return [
+        this.$t('cashier.deposit.originalRoute'),
+        this.$t('cashier.deposit.toBalance'),
+        this.$t('cashier.deposit.forfeit')
+      ]
+    },
+    depositDestLabel() {
+      const map = {
+        '原路退回': 'cashier.deposit.originalRoute',
+        '转门店储值': 'cashier.deposit.toBalance',
+        '违约金没收': 'cashier.deposit.forfeit'
+      }
+      const key = map[this.openForm.depositDest]
+      return key ? this.$t(key) : this.$t('cashier.tables.depositDestPlaceholder')
     }
   },
   onLoad() {
@@ -306,6 +407,7 @@ export default {
         this.list = data.list || []
         this.areas = data.areas && data.areas.length ? data.areas : []
         this.summary = data.summary || {}
+        this.staff = data.staff || []
         if (!this.areas.includes(this.activeArea) && this.activeArea !== '全部') {
           this.activeArea = '全部'
         }
@@ -353,10 +455,7 @@ export default {
       }
       if (this.mode === 'reserve') {
         if (t.state !== 'idle') return
-        this.reserveForm = {
-          id: t.id, tableNo: t.tableNo,
-          customerName: '', reservedTime: '', deposit: '', depositPaid: true
-        }
+        this.reserveForm = this.blankReserveForm(t)
         this.showReserve = true
         return
       }
@@ -367,13 +466,13 @@ export default {
           itemList: [this.$t('boss.tables.actionOpen'), this.$t('boss.tables.actionReserve')],
           success: res => {
             if (res.tapIndex === 0) {
-              this.openForm = { id: t.id, tableNo: t.tableNo, people: String(t.people || 4) }
+              this.openForm = {
+                id: t.id, tableNo: t.tableNo, people: String(t.people || 4),
+                mode: '', deposit: 0, depositDest: ''
+              }
               this.showOpen = true
             } else {
-              this.reserveForm = {
-                id: t.id, tableNo: t.tableNo,
-                customerName: '', reservedTime: '', deposit: '', depositPaid: true
-              }
+              this.reserveForm = this.blankReserveForm(t)
               this.showReserve = true
             }
           }
@@ -395,21 +494,7 @@ export default {
           }
         })
       } else if (t.state === 'reserved') {
-        uni.showModal({
-          title: this.$t('boss.tables.cancelReserveTitle'),
-          content: this.$t('boss.tables.cancelReserveConfirm', { table: t.tableNo, customer: t.customerName }),
-          confirmColor: '#DC2626',
-          success: async res => {
-            if (!res.confirm) return
-            try {
-              await boss.tableClean(t.id)
-              uni.showToast({ title: this.$t('boss.tables.reservationCancelled'), icon: 'success' })
-              this.loadTables()
-            } catch (e) {
-              uni.showToast({ title: e.message || this.$t('boss.tables.operationFailed'), icon: 'none' })
-            }
-          }
-        })
+        this.showReservationChoice(t)
       } else if (t.state === 'dining') {
         uni.showActionSheet({
           itemList: [this.$t('boss.tables.actionMove'), this.$t('boss.tables.actionMerge')],
@@ -423,8 +508,32 @@ export default {
     },
 
     /* ---------- 添加桌台 ---------- */
+    tableTypeLabel(type) {
+      const keys = { 方桌: 'tableSquare', 圆桌: 'tableRound', 卡座: 'tableBooth', 包间: 'tablePrivate' }
+      return keys[type] ? this.$t('boss.tableManage.' + keys[type]) : type
+    },
+
+    onTypeChange(e) {
+      const opt = this.tableTypes[Number(e.detail.value)]
+      if (opt) this.addForm.tableType = opt
+    },
+
+    onWaiterChange(e) {
+      const opt = this.waiterOptions[Number(e.detail.value)]
+      if (opt) this.addForm.waiterNo = opt.no
+    },
+
     startAdd() {
-      this.addForm = { id: 0, tableNo: '', area: this.activeArea === '全部' ? '' : this.activeArea, people: '4' }
+      this.addForm = {
+        id: 0,
+        tableNo: '',
+        area: this.activeArea === '全部' ? '' : this.activeArea,
+        people: '4',
+        tableType: '方桌',
+        bookable: true,
+        enabled: true,
+        waiterNo: ''
+      }
       this.showAdd = true
     },
 
@@ -433,12 +542,20 @@ export default {
       if (!f.tableNo.trim() || !f.area.trim()) {
         return uni.showToast({ title: this.$t('boss.tables.missingTableFields'), icon: 'none' })
       }
+      const people = Number(f.people)
+      if (!Number.isInteger(people) || people < 1 || people > 99) {
+        return uni.showToast({ title: this.$t('boss.tableManage.capacityInvalid'), icon: 'none' })
+      }
       try {
         await boss.tableSave({
           id: f.id,
           tableNo: f.tableNo.trim(),
           area: f.area.trim(),
-          people: parseInt(f.people) || 4
+          people,
+          tableType: f.tableType,
+          bookable: f.bookable ? 1 : 0,
+          enabled: f.enabled ? 1 : 0,
+          waiterNo: f.waiterNo
         })
         this.showAdd = false
         uni.showToast({ title: this.$t('boss.tables.added'), icon: 'success' })
@@ -449,23 +566,136 @@ export default {
     },
 
     /* ---------- 开台 ---------- */
+    onDepositDestChange(e) {
+      const dests = ['原路退回', '转门店储值', '违约金没收']
+      this.openForm.depositDest = dests[Number(e.detail.value)] || ''
+    },
+
     async submitOpen() {
       const f = this.openForm
-      const people = parseInt(f.people) || 0
-      if (people < 1) {
+      const people = Number(f.people)
+      if (!Number.isInteger(people) || people < 1 || people > 99) {
         return uni.showToast({ title: this.$t('boss.tables.enterDiners'), icon: 'none' })
       }
+      const deposit = Number(f.deposit || 0)
+      const needDepositDest = f.mode === 'walkin' && deposit > 0
+      if (needDepositDest && ['原路退回', '转门店储值', '违约金没收'].indexOf(f.depositDest) < 0) {
+        return uni.showToast({ title: this.$t('cashier.tables.depositDestInvalid'), icon: 'none' })
+      }
       try {
-        await boss.tableOpen(f.id, people)
+        await boss.tableOpen(f.id, people, f.mode || '', needDepositDest ? f.depositDest : '')
         this.showOpen = false
-        uni.showToast({ title: this.$t('boss.tables.opened'), icon: 'success' })
+        uni.showToast({
+          title: f.mode === 'reservation' ? this.$t('boss.tables.reservationOpened') : this.$t('boss.tables.opened'),
+          icon: 'success'
+        })
         this.loadTables()
       } catch (e) {
+        if (e && e.requiresChoice) {
+          const rv = (e.data && e.data.reservation) || null
+          this.showReservationChoice({ id: f.id, tableNo: f.tableNo, people, reservation: rv })
+          return
+        }
         uni.showToast({ title: e.message || this.$t('boss.tables.openFailed'), icon: 'none' })
       }
     },
 
+    /* ---------- 预约桌三选一 ---------- */
+    showReservationChoice(t) {
+      const rv = t.reservation || {}
+      uni.showActionSheet({
+        itemList: [
+          this.$t('boss.tables.reservationGuest'),
+          this.$t('boss.tables.walkIn'),
+          this.$t('boss.tables.cancelReservation')
+        ],
+        success: res => {
+          if (res.tapIndex === 0) {
+            this.openForm = {
+              id: t.id,
+              tableNo: t.tableNo,
+              people: String(rv.guestCount || t.people || 4),
+              mode: 'reservation',
+              deposit: 0,
+              depositDest: ''
+            }
+            this.showOpen = true
+          } else if (res.tapIndex === 1) {
+            const deposit = Number(rv.depositAmount || t.deposit || 0)
+            this.openForm = {
+              id: t.id,
+              tableNo: t.tableNo,
+              people: String(t.people || 4),
+              mode: 'walkin',
+              deposit: deposit > 0 ? deposit : 0,
+              depositDest: ''
+            }
+            this.showOpen = true
+          } else if (res.tapIndex === 2) {
+            this.cancelReservedTable(t, rv)
+          }
+        }
+      })
+    },
+
+    cancelReservedTable(t, rv) {
+      const deposit = Number((rv && rv.depositAmount) || t.deposit || 0)
+      const finish = (dest) => {
+        uni.showModal({
+          title: this.$t('boss.tables.cancelReserveTitle'),
+          content: this.$t('boss.tables.cancelReserveConfirm', { table: t.tableNo, customer: t.customerName || '' }),
+          confirmColor: '#DC2626',
+          success: async res => {
+            if (!res.confirm) return
+            try {
+              await boss.tableClean(t.id, {
+                cancelReason: '到店取消',
+                depositDest: dest
+              })
+              uni.showToast({ title: this.$t('boss.tables.reservationCancelled'), icon: 'success' })
+              this.loadTables()
+            } catch (e) {
+              uni.showToast({ title: e.message || this.$t('boss.tables.operationFailed'), icon: 'none' })
+            }
+          }
+        })
+      }
+      if (deposit <= 0) {
+        finish('')
+        return
+      }
+      uni.showActionSheet({
+        itemList: [
+          this.$t('cashier.deposit.originalRoute'),
+          this.$t('cashier.deposit.toBalance'),
+          this.$t('cashier.deposit.forfeit')
+        ],
+        success: res => {
+          const dests = ['原路退回', '转门店储值', '违约金没收']
+          finish(dests[res.tapIndex] || '')
+        }
+      })
+    },
+
     /* ---------- 新增预订 ---------- */
+    blankReserveForm(t) {
+      const now = new Date()
+      const pad = n => String(n).padStart(2, '0')
+      const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+      return {
+        id: t.id,
+        tableNo: t.tableNo,
+        customerName: '',
+        phone: '',
+        bookDate: today,
+        reservedTime: '18:30',
+        endTime: '20:30',
+        guestCount: String(t.people || 4),
+        deposit: '',
+        depositPaid: true
+      }
+    },
+
     startReserve() {
       if (this.mode === 'reserve') {
         this.cancelMode()
@@ -484,14 +714,28 @@ export default {
       if (!f.customerName.trim()) {
         return uni.showToast({ title: this.$t('boss.tables.customerRequired'), icon: 'none' })
       }
-      if (!/^\d{1,2}:\d{2}$/.test(f.reservedTime.trim())) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test((f.bookDate || '').trim())) {
+        return uni.showToast({ title: this.$t('boss.tables.bookDateInvalid'), icon: 'none' })
+      }
+      if (!/^\d{1,2}:\d{2}$/.test((f.reservedTime || '').trim())) {
         return uni.showToast({ title: this.$t('boss.tables.arrivalInvalid'), icon: 'none' })
+      }
+      if (!/^\d{1,2}:\d{2}$/.test((f.endTime || '').trim())) {
+        return uni.showToast({ title: this.$t('boss.tables.endTimeInvalid'), icon: 'none' })
+      }
+      const guestCount = Number(f.guestCount || 0)
+      if (!Number.isInteger(guestCount) || guestCount < 1 || guestCount > 99) {
+        return uni.showToast({ title: this.$t('boss.tableManage.capacityInvalid'), icon: 'none' })
       }
       try {
         await boss.tableReserve({
           tableId: f.id,
           customerName: f.customerName.trim(),
+          phone: (f.phone || '').trim(),
+          bookDate: f.bookDate.trim(),
           reservedTime: f.reservedTime.trim(),
+          endTime: f.endTime.trim(),
+          guestCount,
           deposit: parseFloat(f.deposit) || 0,
           depositPaid: f.depositPaid
         })

@@ -212,7 +212,116 @@ trait TblgoodsKdsTrait
 			'cookConf'   => json_decode((string)($d['cook_conf'] ?? ''), true) ?: null,
 			'serveConf'  => json_decode((string)($d['serve_conf'] ?? ''), true) ?: null,
 			'printConf'  => $this->kdsPrintConf($d),
+			'stagePrint' => $this->kdsStagePrintPayload($d),
+			'stageRoutes' => $this->kdsStageRoutesPayload((string)$d['shop_code']),
+			'templates'  => $this->kdsTemplatesPayload((string)$d['shop_code']),
 		];
+	}
+
+
+	/** 五阶段开关出参 */
+	private function kdsStagePrintPayload($d)
+	{
+		$cfg = $this->kdsStagePrintConfig((string)$d['shop_code']);
+		return [
+			'order'  => (int)($cfg['stage_order'] ?? 0) === 1,
+			'prep'   => (int)($cfg['stage_prep'] ?? 1) === 1,
+			'cook'   => (int)($cfg['stage_cook'] ?? 0) === 1,
+			'serve'  => (int)($cfg['stage_serve'] ?? 0) === 1,
+			'return' => (int)($cfg['stage_return'] ?? 1) === 1,
+			'version'=> max(1, (int)($cfg['config_version'] ?? 1)),
+		];
+	}
+
+
+	/**
+	 * 门店级五阶段打印配置（下单/配菜/制作/传菜/退菜）。
+	 * 无记录时返回默认值（配菜、退菜开；下单/制作/传菜关，与既有行为一致）。
+	 */
+	protected function kdsStagePrintConfig($shopCode, $forUpdate = false)
+	{
+		$db = \Yii::$app->db;
+		$default = [
+			'shop_code' => (string)$shopCode, 'stage_order' => 0, 'stage_prep' => 1,
+			'stage_cook' => 0, 'stage_serve' => 0, 'stage_return' => 1, 'config_version' => 1,
+		];
+		try {
+			$row = $db->createCommand(
+				'SELECT * FROM kds_print_config WHERE shop_code = :c LIMIT 1' . ($forUpdate ? ' FOR UPDATE' : ''),
+				[':c' => (string)$shopCode])->queryOne();
+			if ($row) return $row;
+			try {
+				$db->createCommand()->insert('kds_print_config', [
+					'shop_code' => (string)$shopCode,
+					'stage_order' => 0, 'stage_prep' => 1, 'stage_cook' => 0,
+					'stage_serve' => 0, 'stage_return' => 1, 'config_version' => 1,
+				])->execute();
+			} catch (\Throwable $e) {
+				// 并发首插冲突：忽略，下面重读
+			}
+			return $db->createCommand(
+				'SELECT * FROM kds_print_config WHERE shop_code = :c LIMIT 1',
+				[':c' => (string)$shopCode])->queryOne() ?: $default;
+		} catch (\Throwable $e) {
+			// 旧库尚未执行 M4 迁移：按既有默认行为返回，不阻断下单/划菜。
+			return $default;
+		}
+	}
+
+
+	/** 阶段开关 + 当前配置版本（阶段事件幂等键使用） */
+	protected function kdsStageEnabled($shopCode, $stage)
+	{
+		$map = ['order' => 'stage_order', 'prep' => 'stage_prep', 'cook' => 'stage_cook',
+			'serve' => 'stage_serve', 'return' => 'stage_return'];
+		$col = $map[$stage] ?? '';
+		if ($col === '') return [false, 1];
+		$cfg = $this->kdsStagePrintConfig($shopCode);
+		return [(int)($cfg[$col] ?? 0) === 1, max(1, (int)($cfg['config_version'] ?? 1))];
+	}
+
+
+	/** 阶段路由载荷（设置页） */
+	private function kdsStageRoutesPayload($shopCode)
+	{
+		$out = [];
+		foreach (\Yii::$app->db->createCommand(
+			'SELECT r.id, r.stage, r.stall_id, r.printer_id, r.template_id, r.enabled, r.sort,
+			        s.name AS stall_name, p.name AS printer_name, t.name AS template_name
+			   FROM kds_stage_route r
+			   LEFT JOIN tbl_stalls s ON s.id = r.stall_id AND s.shop_code = r.shop_code
+			   LEFT JOIN tbl_printers p ON p.id = r.printer_id AND p.shop_code = r.shop_code
+			   LEFT JOIN print_templates t ON t.id = r.template_id AND t.shop_code = r.shop_code
+			  WHERE r.shop_code = :c
+			  ORDER BY FIELD(r.stage, "order","prep","cook","serve","return"), r.sort ASC, r.id ASC',
+			[':c' => (string)$shopCode])->queryAll() as $r) {
+			$out[] = [
+				'id' => (int)$r['id'], 'stage' => (string)$r['stage'],
+				'stallId' => (int)$r['stall_id'], 'stallName' => (string)($r['stall_name'] ?? ''),
+				'printerId' => (int)$r['printer_id'], 'printerName' => (string)($r['printer_name'] ?? ''),
+				'templateId' => (int)$r['template_id'], 'templateName' => (string)($r['template_name'] ?? ''),
+				'enabled' => (int)$r['enabled'] === 1, 'sort' => (int)$r['sort'],
+			];
+		}
+		return $out;
+	}
+
+
+	/** 打印模板载荷（设置页） */
+	private function kdsTemplatesPayload($shopCode)
+	{
+		$out = [];
+		foreach (\Yii::$app->db->createCommand(
+			'SELECT id, name, stage, title, subtitle, footer, enabled
+			   FROM print_templates WHERE shop_code = :c ORDER BY id ASC',
+			[':c' => (string)$shopCode])->queryAll() as $r) {
+			$out[] = [
+				'id' => (int)$r['id'], 'name' => (string)$r['name'], 'stage' => (string)$r['stage'],
+				'title' => (string)$r['title'], 'subtitle' => (string)$r['subtitle'],
+				'footer' => (string)$r['footer'], 'enabled' => (int)$r['enabled'] === 1,
+			];
+		}
+		return $out;
 	}
 
 
@@ -327,14 +436,174 @@ trait TblgoodsKdsTrait
 				'stallRoute' => array_key_exists('stallRoute', $data['printConf']) ? !empty($data['printConf']['stallRoute']) : true,
 			], JSON_UNESCAPED_UNICODE);
 		}
-		if ($upd) {
-			\Yii::$app->db->createCommand()->update('tbl_kds_devices', $upd, ['id' => (int)$device['id']])->execute();
+		$shop = (string)$device['shop_code'];
+		$db = \Yii::$app->db;
+		$hasStagePrint = array_key_exists('stagePrint', $data) && is_array($data['stagePrint']);
+		$hasRoutes = array_key_exists('stageRoutes', $data) && is_array($data['stageRoutes']);
+
+		// ---- 先在事务外完成全部校验，避免「校验失败但前半段已写」 ----
+		$routeRows = [];
+		if ($hasRoutes) {
+			try {
+				$validStages = ['order', 'prep', 'cook', 'serve', 'return'];
+				$validStalls = [];
+				foreach ($db->createCommand('SELECT id FROM tbl_stalls WHERE shop_code = :c', [':c' => $shop])->queryColumn() as $sid) {
+					$validStalls[(int)$sid] = true;
+				}
+				$validPrinters = [];
+				foreach ($db->createCommand('SELECT id FROM tbl_printers WHERE shop_code = :c', [':c' => $shop])->queryColumn() as $pid) {
+					$validPrinters[(int)$pid] = true;
+				}
+				$validTemplates = [];
+				foreach ($db->createCommand('SELECT id FROM print_templates WHERE shop_code = :c', [':c' => $shop])->queryColumn() as $tid) {
+					$validTemplates[(int)$tid] = true;
+				}
+				$sort = 0;
+				$seen = [];
+				foreach ($data['stageRoutes'] as $r) {
+					if (!is_array($r)) continue;
+					$stage = trim((string)($r['stage'] ?? ''));
+					if (!in_array($stage, $validStages, true)) throw new \Exception('阶段参数错误：' . $stage);
+					$stallId = max(0, (int)($r['stallId'] ?? 0));
+					$printerId = max(0, (int)($r['printerId'] ?? 0));
+					$templateId = max(0, (int)($r['templateId'] ?? 0));
+					if ($stallId > 0 && !isset($validStalls[$stallId])) throw new \Exception('档口不存在或不属于本店：' . $stallId);
+					if ($printerId > 0 && !isset($validPrinters[$printerId])) throw new \Exception('打印机不存在或不属于本店：' . $printerId);
+					if ($templateId > 0 && !isset($validTemplates[$templateId])) throw new \Exception('打印模板不存在或不属于本店：' . $templateId);
+					$uk = $stage . ':' . $stallId;
+					if (isset($seen[$uk])) throw new \Exception('同一阶段/档口重复配置：' . $uk);
+					$seen[$uk] = true;
+					$routeRows[] = [
+						'shop_code' => $shop, 'stage' => $stage, 'stall_id' => $stallId,
+						'printer_id' => $printerId, 'template_id' => $templateId,
+						'enabled' => array_key_exists('enabled', $r) && empty($r['enabled']) ? 0 : 1,
+						'sort' => $sort++,
+						'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
+					];
+				}
+			} catch (\Throwable $e) {
+				return $this->bossFail('保存阶段路由失败：' . $e->getMessage());
+			}
 		}
+
+		// ---- 五阶段开关 / 阶段路由 / 设备字段同一次原子保存 ----
+		$tx = $db->beginTransaction();
+		try {
+			if ($hasStagePrint) {
+				$sp = $data['stagePrint'];
+				$map = ['order' => 'stage_order', 'prep' => 'stage_prep', 'cook' => 'stage_cook',
+					'serve' => 'stage_serve', 'return' => 'stage_return'];
+				// 行锁读取当前配置；无记录时在同一事务内初始化，失败随事务回滚。
+				$cur = $this->kdsStagePrintConfig($shop, true);
+				if (!isset($cur['id'])) throw new \RuntimeException('五阶段打印配置初始化失败');
+				$set = [];
+				$changed = false;
+				foreach ($map as $key => $col) {
+					$val = !empty($sp[$key]) ? 1 : 0;
+					$set[$col] = $val;
+					if ((int)($cur[$col] ?? 0) !== $val) $changed = true;
+				}
+				$set['config_version'] = max(1, (int)($cur['config_version'] ?? 1)) + ($changed ? 1 : 0);
+				$db->createCommand()->update('kds_print_config', $set, ['shop_code' => $shop])->execute();
+			}
+			if ($hasRoutes) {
+				$db->createCommand()->delete('kds_stage_route', ['shop_code' => $shop])->execute();
+				foreach ($routeRows as $row) {
+					$db->createCommand()->insert('kds_stage_route', $row)->execute();
+				}
+			}
+			if ($upd) {
+				$db->createCommand()->update('tbl_kds_devices', $upd, ['id' => (int)$device['id']])->execute();
+			}
+			$tx->commit();
+		} catch (\Throwable $e) {
+			if ($tx->isActive) $tx->rollBack();
+			return $this->bossFail('保存设置失败：' . $e->getMessage());
+		}
+
 		$this->writeOpLog((string)$device['logged_phone'], 'KDS 保存设置', (string)$device['name'],
 			implode(',', array_keys($upd)), '', 'KDS');
 		$fresh = \Yii::$app->db->createCommand(
 			'SELECT * FROM tbl_kds_devices WHERE id = :i LIMIT 1', [':i' => (int)$device['id']])->queryOne();
 		return $this->bossOk(['device' => $this->kdsDevicePayload($fresh)], '设置已保存');
+	}
+
+
+	/** KDS 打印模板列表 路由：index.php?r=tblgoods/kds-template-list */
+	public function actionKdsTemplateList()
+	{
+		$device = $this->kdsDevice();
+		if (!$device) return $this->bossFail('设备未登录或登录已过期', 401);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		return $this->bossOk(['templates' => $this->kdsTemplatesPayload((string)$device['shop_code'])]);
+	}
+
+
+	/** KDS 打印模板保存（新增/编辑） 路由：index.php?r=tblgoods/kds-template-save */
+	public function actionKdsTemplateSave()
+	{
+		$device = $this->kdsDevice();
+		if (!$device) return $this->bossFail('设备未登录或登录已过期', 401);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$db = \Yii::$app->db;
+		$shop = (string)$device['shop_code'];
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id = (int)($data['id'] ?? 0);
+		$name = mb_substr(trim((string)($data['name'] ?? '')), 0, 50);
+		$stage = trim((string)($data['stage'] ?? ''));
+		if ($name === '') return $this->bossFail('请填写模板名称');
+		if ($stage !== '' && !in_array($stage, ['order', 'prep', 'cook', 'serve', 'return'], true)) {
+			return $this->bossFail('模板适用阶段不正确');
+		}
+		$fields = [
+			'name' => $name, 'stage' => $stage,
+			'title' => mb_substr(trim((string)($data['title'] ?? '')), 0, 50),
+			'subtitle' => mb_substr(trim((string)($data['subtitle'] ?? '')), 0, 100),
+			'footer' => mb_substr(trim((string)($data['footer'] ?? '')), 0, 200),
+			'enabled' => array_key_exists('enabled', $data) && empty($data['enabled']) ? 0 : 1,
+			'updated_at' => date('Y-m-d H:i:s'),
+		];
+		$dup = $db->createCommand(
+			'SELECT id FROM print_templates WHERE shop_code = :c AND name = :n AND id <> :i LIMIT 1',
+			[':c' => $shop, ':n' => $name, ':i' => $id])->queryScalar();
+		if ($dup) return $this->bossFail('模板名称已存在');
+		if ($id > 0) {
+			$exist = $db->createCommand('SELECT id FROM print_templates WHERE id = :i AND shop_code = :c',
+				[':i' => $id, ':c' => $shop])->queryScalar();
+			if (!$exist) return $this->bossFail('模板不存在或不属于本店');
+			$db->createCommand()->update('print_templates', $fields, ['id' => $id])->execute();
+		} else {
+			$fields['shop_code'] = $shop;
+			$fields['created_at'] = date('Y-m-d H:i:s');
+			$db->createCommand()->insert('print_templates', $fields)->execute();
+			$id = (int)$db->getLastInsertID();
+		}
+		$this->writeOpLog((string)$device['logged_phone'], 'KDS 打印模板', $name,
+			($stage !== '' ? $stage . ' · ' : '') . '标题 ' . ($fields['title'] ?: '默认'), '', 'KDS');
+		return $this->bossOk(['id' => $id, 'templates' => $this->kdsTemplatesPayload($shop)], '模板已保存');
+	}
+
+
+	/** KDS 打印模板删除 路由：index.php?r=tblgoods/kds-template-delete */
+	public function actionKdsTemplateDelete()
+	{
+		$device = $this->kdsDevice();
+		if (!$device) return $this->bossFail('设备未登录或登录已过期', 401);
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$db = \Yii::$app->db;
+		$shop = (string)$device['shop_code'];
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id = (int)($data['id'] ?? 0);
+		$row = $db->createCommand('SELECT id, name FROM print_templates WHERE id = :i AND shop_code = :c',
+			[':i' => $id, ':c' => $shop])->queryOne();
+		if (!$row) return $this->bossFail('模板不存在或不属于本店');
+		$refN = (int)$db->createCommand(
+			'SELECT COUNT(*) FROM kds_stage_route WHERE shop_code = :c AND template_id = :t',
+			[':c' => $shop, ':t' => $id])->queryScalar();
+		if ($refN > 0) return $this->bossFail('模板仍被 KDS 阶段路由引用，请先移除路由');
+		$db->createCommand()->delete('print_templates', ['id' => $id, 'shop_code' => $shop])->execute();
+		$this->writeOpLog((string)$device['logged_phone'], '删除打印模板', (string)$row['name'], '', 'KDS');
+		return $this->bossOk(['templates' => $this->kdsTemplatesPayload($shop)], '模板已删除');
 	}
 
 
@@ -454,8 +723,20 @@ trait TblgoodsKdsTrait
 			if (!$exist) {
 				$pid = (int)$it['product_id'];
 				if (!isset($stallCache[$pid])) {
-					$stallCache[$pid] = (int)$db->createCommand(
+					// 原始档口：优先旧字段 tbl_products.stall_id；为空时按分类矩阵解析一次，
+					// 供 KDS 阶段打印与退菜原路路由使用（B5-12）。
+					$stallId = (int)$db->createCommand(
 						'SELECT stall_id FROM tbl_products WHERE id = :p LIMIT 1', [':p' => $pid])->queryScalar() ?: 0;
+					if ($stallId <= 0) {
+						$catId = $this->kdsProductCategoryId($db, $shop, $pid);
+						if ($catId > 0) {
+							$stallId = (int)$db->createCommand(
+								'SELECT stall_id FROM stall_category_map
+								  WHERE shop_code = :c AND category_id = :cat ORDER BY stall_id ASC LIMIT 1',
+								[':c' => $shop, ':cat' => $catId])->queryScalar() ?: 0;
+						}
+					}
+					$stallCache[$pid] = $stallId;
 				}
 				$tableNo = (string)$o['TableNo'];
 				$orderType = $tableNo !== '' ? '堂食' : '自取';
@@ -590,13 +871,16 @@ trait TblgoodsKdsTrait
 		$db = \Yii::$app->db;
 		$shop = (string)$device['shop_code'];
 		$affected = 0;
+		$stagePrints = [];
 
 		foreach ($items as $it) {
 			$id = (int)($it['id'] ?? 0);
 			$qty = (int)($it['qty'] ?? 0);
 			if ($id <= 0 || $qty <= 0) continue;
 			$row = $db->createCommand(
-				'SELECT id, total_qty, done_qty, return_qty, state FROM tbl_kds_tickets WHERE id = :i AND shop_code = :c LIMIT 1',
+				'SELECT id, order_id, order_no, item_id, product_id, product_name, spec, addon, taste,
+				        item_note, table_no, stall_id, total_qty, done_qty, return_qty, state
+				   FROM tbl_kds_tickets WHERE id = :i AND shop_code = :c LIMIT 1',
 				[':i' => $id, ':c' => $shop])->queryOne();
 			if (!$row || $row['state'] !== $fromState) continue;
 			// 可划数量 = 未退数量。已退的份数不能继续被划菜/推进环节，否则 KDS
@@ -613,6 +897,9 @@ trait TblgoodsKdsTrait
 				// 卡片会显示「×0」（客户反馈：点 3 份的菜，划菜后变成 0 份）。
 				// 与 actionKdsRevert 的换状态归零保持一致。
 				$upd['done_qty'] = 0;
+				// B5-11：配菜完成 → 进入制作（cook）；制作完成 → 进入传菜（serve）。
+				$nextPrintStage = $stage === 'prep' ? 'cook' : ($stage === 'cook' ? 'serve' : '');
+				if ($nextPrintStage !== '') $stagePrints[] = [$row, $nextPrintStage, $effective];
 			}
 			$db->createCommand()->update('tbl_kds_tickets', $upd, ['id' => $id])->execute();
 			$affected++;
@@ -621,7 +908,56 @@ trait TblgoodsKdsTrait
 			$this->writeOpLog((string)$device['logged_phone'], 'KDS 划菜', (string)$device['name'],
 				"环节 {$stage}，{$affected} 个菜品", '', 'KDS');
 		}
+
+		// 阶段打印：无打印机/事件写入失败都不得阻塞划菜业务。
+		foreach ($stagePrints as [$ticket, $printStage, $printQty]) {
+			list($on, $ver) = $this->kdsStageEnabled($shop, $printStage);
+			if (!$on) continue;
+			try {
+				$catId = $this->kdsProductCategoryId($db, $shop, (int)$ticket['product_id']);
+				$line = $this->stagePrintLine([
+					'id' => (int)$ticket['item_id'],
+					'product_id' => (int)$ticket['product_id'],
+					'product_name' => (string)$ticket['product_name'],
+					'spec' => (string)$ticket['spec'],
+					'addon' => (string)$ticket['addon'],
+					'taste' => (string)$ticket['taste'],
+					'item_note' => (string)$ticket['item_note'],
+					'price' => 0,
+				], $printQty, $catId, (int)$ticket['stall_id']);
+				$order = [
+					'Id' => (int)$ticket['order_id'],
+					'OrderNo' => (string)$ticket['order_no'],
+					'TableNo' => (string)$ticket['table_no'],
+				];
+				$this->appendStagePrintEvent($db, $shop, $printStage, $order, [$line],
+					['device' => 'KDS', 'opName' => (string)$device['name']],
+					$ver, $this->stagePrintRequestId($printStage, (int)$ticket['order_id'],
+						'K' . (int)$ticket['id'] . 'x' . $printQty, $ver));
+			} catch (\Throwable $e) {
+				\Yii::warning('KDS 阶段打印事件写入失败：' . $e->getMessage(), 'print');
+			}
+		}
 		return $this->bossOk(['affected' => $affected, 'nextState' => $nextState], '划菜成功');
+	}
+
+
+	/** 菜品分类 id（KDS 阶段打印路由用，按请求缓存） */
+	private function kdsProductCategoryId($db, $shop, $productId)
+	{
+		static $cache = [];
+		$key = $shop . '|' . (int)$productId;
+		if (array_key_exists($key, $cache)) return $cache[$key];
+		$category = (string)$db->createCommand(
+			'SELECT category FROM tbl_products WHERE id = :p AND shop_code = :c LIMIT 1',
+			[':p' => (int)$productId, ':c' => $shop])->queryScalar();
+		$cid = 0;
+		if (trim($category) !== '') {
+			$cid = (int)$db->createCommand(
+				'SELECT id FROM tbl_product_categories WHERE shop_code = :c AND name = :n LIMIT 1',
+				[':c' => $shop, ':n' => trim($category)])->queryScalar();
+		}
+		return $cache[$key] = $cid;
 	}
 
 

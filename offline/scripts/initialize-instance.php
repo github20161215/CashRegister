@@ -31,14 +31,26 @@ $shopName = (string)($opts['shop-name'] ?? '示范门店');
 $shopCode = (string)($opts['shop-code'] ?? 'SH-0001');
 $adminNo = (string)($opts['admin-no'] ?? 'ADMIN');
 $adminName = (string)($opts['admin-name'] ?? '管理员');
+$adminPhone = preg_replace('/\D/', '', (string)($opts['admin-phone'] ?? ''));
 $adminPassword = (string)($opts['admin-password'] ?? '');
 $reportPath = (string)($opts['report'] ?? ($dataRoot . '/diagnostics/install-report.json'));
 $allowExisting = isset($opts['allow-existing']);
 $licensePublicKeysJson = trim((string)($opts['license-public-keys-json'] ?? '{}'));
 $licensePublicKeysFile = (string)($opts['license-public-keys-file'] ?? ($sourceRoot . '/server/license/public-keys.json'));
-$productVersion = (string)($opts['product-version'] ?? '2026.10.31.1');
+$productVersion = (string)($opts['product-version'] ?? '2026.11.16.2');
 $lanIpOption = trim((string)($opts['lan-ip'] ?? ''));
 $httpPort = (int)($opts['http-port'] ?? 8081);
+$failureReportPath = (string)($opts['failure-report'] ?? ($dataRoot . '/diagnostics/initialize-failure.json'));
+// Secrets are captured by reference so the failure handler can redact them if a
+// child process or PDO error echoes connection material.
+$dbPass = '';
+$rootPass = '';
+$initialPassword = '';
+$installPhase = 'startup';
+$cryptoProbeStatus = 'not-probed';
+if ($adminPhone !== '' && preg_match('/^1[3-9]\d{9}$/', $adminPhone) !== 1) {
+    fail('admin phone must be an 11-digit mainland mobile number');
+}
 
 function out(string $message): void { echo $message, PHP_EOL; }
 
@@ -97,6 +109,22 @@ function printableAscii(string $text, int $maxBytes = 500): string
     $text = str_replace(["\r\n", "\r", "\n", "\t"], ' ', $text);
     $text = preg_replace('/[^\x20-\x7E]/', '?', $text) ?? '';
     return strlen($text) > $maxBytes ? substr($text, 0, $maxBytes) . '...' : $text;
+}
+
+/**
+ * The failure report is designed to be attachable to a support ticket. Remove
+ * generated database credentials before anything is persisted or printed.
+ *
+ * @param list<string> $secrets
+ */
+function redactSecrets(string $text, array $secrets): string
+{
+    foreach ($secrets as $secret) {
+        if (is_string($secret) && strlen($secret) >= 6) {
+            $text = str_replace($secret, '[redacted]', $text);
+        }
+    }
+    return preg_replace('/((?:password|passwd|pwd)\s*[=:]\s*)[^\s;]+/i', '$1[redacted]', $text) ?? $text;
 }
 
 /**
@@ -224,7 +252,15 @@ $mysqlCleanup = [
     'warnings' => [],
     'errors' => [],
 ];
-set_exception_handler(static function (Throwable $e) use (&$mysqlCleanup): void {
+set_exception_handler(static function (Throwable $e) use (
+    &$mysqlCleanup,
+    &$installPhase,
+    &$dbPass,
+    &$rootPass,
+    &$initialPassword,
+    &$cryptoProbeStatus,
+    $failureReportPath
+): void {
     $message = $e instanceof InitializeFailure
         ? $e->getMessage()
         : get_class($e) . ': ' . $e->getMessage();
@@ -233,9 +269,41 @@ set_exception_handler(static function (Throwable $e) use (&$mysqlCleanup): void 
     } elseif (!empty($mysqlCleanup['warnings'])) {
         $message .= ' | mysql cleanup: ' . implode('; ', $mysqlCleanup['warnings']);
     }
+    $message = str_replace(["\r\n", "\r", "\n"], ' ', $message);
+
+    // Machine-readable evidence for the installer and support. It must never
+    // contain keys, passwords, tokens or ciphertext.
+    try {
+        $cryptoClass = 'app\\services\\crypto\\Aes256Gcm';
+        $cryptoProbed = $cryptoProbeStatus === 'probed' && class_exists($cryptoClass, false);
+        $failure = [
+            'success' => false,
+            'generatedAt' => gmdate('c'),
+            'phase' => $installPhase,
+            'error' => printableAscii(redactSecrets($message, [$dbPass, $rootPass, $initialPassword]), 2000),
+            'errorClass' => get_class($e),
+            'cryptoProbeStatus' => $cryptoProbed ? 'probed' : 'not-probed',
+            // Unprobed values must stay null. Reporting false here would claim
+            // a probe failed rather than never having run.
+            'aes256gcmBackend' => $cryptoProbed ? $cryptoClass::backend() : null,
+            'sodiumAvailable' => $cryptoProbed ? $cryptoClass::sodiumAvailable() : null,
+            'opensslAvailable' => $cryptoProbed ? $cryptoClass::opensslAvailable() : null,
+        ];
+        $failureJson = json_encode(
+            $failure,
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR
+        );
+        $failureDir = dirname($failureReportPath);
+        if (!is_dir($failureDir)) @mkdir($failureDir, 0770, true);
+        if (is_dir($failureDir)) {
+            @file_put_contents($failureReportPath, $failureJson . "\n", LOCK_EX);
+        }
+    } catch (Throwable $ignored) {
+        // The OFF-03_FAIL line below is still emitted; diagnostics are best-effort.
+    }
+
     // Keep the one-line OFF-03_FAIL contract even when a child process emitted
     // a multi-line error on stderr.
-    $message = str_replace(["\r\n", "\r", "\n"], ' ', $message);
     fwrite(STDERR, "OFF-03_FAIL {$message}" . PHP_EOL);
     exit(2);
 });
@@ -270,6 +338,25 @@ if (isset($opts['print-lan-ip'])) {
 if (is_file($reportPath) && !@unlink($reportPath)) {
     fail("cannot remove stale install report: {$reportPath}");
 }
+if (is_file($failureReportPath) && !@unlink($failureReportPath)) {
+    fail("cannot remove stale failure report: {$failureReportPath}");
+}
+
+// Probe AES-256-GCM before the data-directory preflight. The failure report
+// must describe the real environment even when the install refuses to reuse an
+// existing MySQL data directory. If the staged crypto service is missing, the
+// probe stays not-probed and the report uses null crypto fields; false would
+// falsely claim the backends were probed and unavailable.
+$cryptoServiceDir = $sourceRoot . '/server/backend/services/crypto';
+if (is_file($cryptoServiceDir . '/Aes256Gcm.php')) {
+    require_once $cryptoServiceDir . '/Aes256Gcm.php';
+    $cryptoProbeStatus = 'probed';
+    $installPhase = 'crypto-availability';
+    if (!\app\services\crypto\Aes256Gcm::isAvailable()) {
+        fail('AES-256-GCM is unavailable: neither libsodium AES-NI nor OpenSSL aes-256-gcm is usable');
+    }
+}
+$installPhase = 'preflight';
 
 if (is_dir($dataRoot . '/mysql/data') && !$allowExisting && count(scandir($dataRoot . '/mysql/data')) > 2) {
     fail("data directory already initialized: {$dataRoot}/mysql/data (use --allow-existing only for diagnostics)");
@@ -300,6 +387,24 @@ foreach (['LicenseFailure.php', 'LicenseCanonicalizer.php', 'Dpapi.php', 'Atomic
     require_once $licenseServiceDir . '/' . $licenseFile;
 }
 if (!defined('SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES')) fail('PHP sodium extension is required');
+
+// The early probe normally loaded and verified the adapter already. This is
+// the defensive path for a staged tree that did not contain the crypto service
+// at startup; fail closed with a clear message and keep the failure report at
+// cryptoProbeStatus=not-probed/null.
+if ($cryptoProbeStatus !== 'probed') {
+    if (!is_file($cryptoServiceDir . '/Aes256Gcm.php')) {
+        fail("missing staged crypto service: {$cryptoServiceDir}/Aes256Gcm.php");
+    }
+    require_once $cryptoServiceDir . '/Aes256Gcm.php';
+    $cryptoProbeStatus = 'probed';
+    $installPhase = 'crypto-availability';
+    if (!\app\services\crypto\Aes256Gcm::isAvailable()) {
+        fail('AES-256-GCM is unavailable: neither libsodium AES-NI nor OpenSSL aes-256-gcm is usable');
+    }
+    $installPhase = 'preflight';
+}
+
 if (is_file($licensePublicKeysFile)) {
     $fileJson = file_get_contents($licensePublicKeysFile);
     if (!is_string($fileJson)) fail("cannot read license public keys: {$licensePublicKeysFile}");
@@ -351,10 +456,12 @@ $base = str_replace('\\', '/', $sourceRoot . '/server/mysql');
 $data = str_replace('\\', '/', $dataRoot . '/mysql/data');
 $log = str_replace('\\', '/', $dataRoot . '/data/logs/mysql-install.log');
 
+$installPhase = 'mysql-init';
 out('initialize MySQL data directory');
 [$code, , $err] = run([$mysqld, '--initialize-insecure', "--basedir={$base}", "--datadir={$data}", "--log-error={$log}"]);
 if ($code !== 0) fail("mysqld initialize failed: {$err}");
 
+$installPhase = 'mysql-start';
 out('start temporary MySQL');
 $rootPass = '';
 $mysqlPipes = [];
@@ -376,7 +483,7 @@ try {
     $rootPdo = new PDO("mysql:host=127.0.0.1;port={$mysqlPort};charset=utf8mb4", 'root', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
     $rootPdo->exec("CREATE DATABASE `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
     $rootPdo->exec("CREATE USER '{$dbUser}'@'127.0.0.1' IDENTIFIED BY " . $rootPdo->quote($dbPass));
-    $rootPdo->exec("GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES ON `{$dbName}`.* TO '{$dbUser}'@'127.0.0.1'");
+    $rootPdo->exec("GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES, CREATE TEMPORARY TABLES ON `{$dbName}`.* TO '{$dbUser}'@'127.0.0.1'");
     $rootPdo->exec("CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY " . $rootPdo->quote($rootPass));
     $rootPdo->exec("ALTER USER 'root'@'localhost' IDENTIFIED BY " . $rootPdo->quote($rootPass));
     $rootPdo->exec("ALTER USER 'root'@'127.0.0.1' IDENTIFIED BY " . $rootPdo->quote($rootPass));
@@ -384,6 +491,7 @@ try {
     $rootPdo->exec('FLUSH PRIVILEGES');
     $rootPdo = null;
 
+    $installPhase = 'mysql-schema';
     $resourceRoot = rtrim((string)($opts['migrations-dir'] ?? ($sourceRoot . '/server/migrations')), "\/");
     $manifestPath = $resourceRoot . '/migrations.json';
     if (!is_file($manifestPath)) fail("migrations manifest missing: {$manifestPath}");
@@ -409,6 +517,25 @@ try {
     $schemaEntry = $verifyEntry($manifest['schema']);
     $migrationEntries = [];
     foreach ($manifest['migrations'] as $entry) $migrationEntries[] = $verifyEntry($entry);
+
+    // P1（2026-11-17）：首次登录强制改密迁移必须进入正式升级清单，且顺序在
+    // 01/02 之后、04 之前。缺项或乱序时直接停止安装，不允许带着旧结构继续。
+    $requiredMigration = '20261031_03_cashier_must_change_password.sql';
+    $migrationOrder = array_column($migrationEntries, 'path');
+    $requiredIndex = array_search($requiredMigration, $migrationOrder, true);
+    if ($requiredIndex === false) {
+        fail("migrations manifest missing required migration: {$requiredMigration}");
+    }
+    foreach (['20261031_01_order_reversal.sql', '20261031_02_front_printer_binding.sql'] as $prev) {
+        $prevIndex = array_search($prev, $migrationOrder, true);
+        if ($prevIndex !== false && $prevIndex > $requiredIndex) {
+            fail("migration order invalid: {$requiredMigration} must follow {$prev}");
+        }
+    }
+    $nextIndex = array_search('20261031_04_license_clock_sync.sql', $migrationOrder, true);
+    if ($nextIndex !== false && $nextIndex < $requiredIndex) {
+        fail("migration order invalid: {$requiredMigration} must precede 20261031_04_license_clock_sync.sql");
+    }
 
     $appPdo = new PDO("mysql:host=127.0.0.1;port={$mysqlPort};dbname={$dbName};charset=utf8mb4", $dbUser, $dbPass, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
@@ -453,26 +580,39 @@ port={$mysqlPort}
     $applyEntry($schemaEntry, 'schema');
     foreach ($migrationEntries as $entry) $applyEntry($entry, 'migration');
 
+    // P1（2026-11-17）：迁移跑完后做只读结构校验。must_change_password 缺失时
+    // 禁止继续创建管理员/写配置——否则首次登录会以 HTTP 500 暴露，现场无法定位。
+    $mustChangeCol = (int)$appPdo->query(
+        "SELECT COUNT(*) FROM information_schema.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tbl_cashiers'
+            AND COLUMN_NAME = 'must_change_password'"
+    )->fetchColumn();
+    if ($mustChangeCol < 1) {
+        fail('schema verification failed: tbl_cashiers.must_change_password is missing; '
+            . "ensure migration {$requiredMigration} is included and applied");
+    }
+
     [$rootEmptyCode] = run([$mysql, '--host=127.0.0.1', "--port={$mysqlPort}", '-uroot', '-e', 'SELECT 1']);
     $rootEmptyRejected = $rootEmptyCode !== 0;
 
+    $installPhase = 'mysql-admin';
     $initialPassword = $adminPassword !== '' ? $adminPassword : bin2hex(random_bytes(9));
     $hash = password_hash($initialPassword, PASSWORD_DEFAULT);
     $stmt = $appPdo->prepare('INSERT INTO tbl_cashiers(employee_no,name,phone,password_hash,role,shop_code,status,must_change_password)
         VALUES(:no,:name,:phone,:hash,\'店长\',:shop,\'正常\',1)');
-    $stmt->execute([':no' => $adminNo, ':name' => $adminName, ':phone' => '', ':hash' => $hash, ':shop' => $shopCode]);
+    $stmt->execute([':no' => $adminNo, ':name' => $adminName, ':phone' => $adminPhone, ':hash' => $hash, ':shop' => $shopCode]);
     $appPdo->prepare('INSERT INTO tbl_sys_shop_info(shop_name,shop_code,business_type,business_hours)
         VALUES(:name,:code,\'中餐\',\'00:00-23:59\')')->execute([':name' => $shopName, ':code' => $shopCode]);
     $appPdo->prepare("INSERT INTO tbl_shop_settings(shop_code,skey,svalue,updated_at)
         VALUES(:shop,'h5_order_url',:url,:now)
         ON DUPLICATE KEY UPDATE svalue=VALUES(svalue),updated_at=VALUES(updated_at)")
         ->execute([':shop' => $shopCode, ':url' => $lanUrl, ':now' => gmdate('Y-m-d H:i:s')]);
-    $adminRow = $appPdo->query("SELECT employee_no, role, status, password_hash, must_change_password FROM tbl_cashiers WHERE employee_no = " . $appPdo->quote($adminNo) . " LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $adminRow = $appPdo->query("SELECT employee_no, phone, role, status, password_hash, must_change_password FROM tbl_cashiers WHERE employee_no = " . $appPdo->quote($adminNo) . " LIMIT 1")->fetch(PDO::FETCH_ASSOC);
     $shopRow = $appPdo->query("SELECT shop_name, shop_code FROM tbl_sys_shop_info WHERE shop_code = " . $appPdo->quote($shopCode) . " LIMIT 1")->fetch(PDO::FETCH_ASSOC);
     $h5OrderUrlRow = $appPdo->query("SELECT svalue FROM tbl_shop_settings WHERE shop_code = " . $appPdo->quote($shopCode) . " AND skey = 'h5_order_url' LIMIT 1")->fetchColumn();
     $dbVerify = [
         'tablesCount' => (int)$appPdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='{$dbName}'")->fetchColumn(),
-        'admin' => $adminRow ? ['employeeNo' => $adminRow['employee_no'], 'role' => $adminRow['role'], 'status' => $adminRow['status'], 'hashPrefix' => substr((string)$adminRow['password_hash'], 0, 7), 'mustChangePassword' => (int)$adminRow['must_change_password']] : null,
+        'admin' => $adminRow ? ['employeeNo' => $adminRow['employee_no'], 'phone' => $adminRow['phone'], 'role' => $adminRow['role'], 'status' => $adminRow['status'], 'hashPrefix' => substr((string)$adminRow['password_hash'], 0, 7), 'mustChangePassword' => (int)$adminRow['must_change_password']] : null,
         'passwordVerify' => $adminRow ? password_verify($initialPassword, (string)$adminRow['password_hash']) : false,
         'shop' => $shopRow,
         'h5OrderUrl' => $h5OrderUrlRow === false ? null : (string)$h5OrderUrlRow,
@@ -485,6 +625,7 @@ port={$mysqlPort}
 if (!empty($mysqlCleanup['errors'])) {
     fail('temporary MySQL cleanup failed: ' . implode('; ', $mysqlCleanup['errors']));
 }
+$installPhase = 'mysql-stopped';
 
 if ($adminPassword === '') {
     file_put_contents($dataRoot . '/config/admin-initial-password.txt', $initialPassword . "\n", LOCK_EX);
@@ -508,6 +649,7 @@ $hardwareComponents = [
 ];
 $fingerprint = hash('sha256', strtoupper($mg[1] ?? 'UNKNOWN') . '|' . ($vs[1] ?? 'UNKNOWN') . '|' . $installationId);
 
+$installPhase = 'license-clock';
 $licenseDir = $dataRoot . '/license';
 $clockKeyId = 'clock-v1';
 $clockKey = \app\services\license\ClockKey::generate();
@@ -542,17 +684,16 @@ if (!is_file($licenseDir . '/clock.key') || !is_file($licenseDir . '/clock.state
 }
 
 // Table QR tokens are AES-256-GCM sealed with a per-installation keyring. The
-// key never leaves ProgramData (offline.env is ACL-restricted). Without AES-GCM
-// the table flow cannot issue scannable URLs, so fail the install instead of
-// producing a shop whose QR codes cannot be read.
-if (!function_exists('sodium_crypto_aead_aes256gcm_is_available')
-    || !sodium_crypto_aead_aes256gcm_is_available()) {
+// key never leaves ProgramData (offline.env is ACL-restricted). Capability was
+// verified at preflight; resolve the backend again so the success report
+// records the implementation actually used by this install.
+$installPhase = 'qr-keyring';
+$aes256gcmBackend = \app\services\crypto\Aes256Gcm::backend();
+if ($aes256gcmBackend === 'unavailable') {
     fail('AES-256-GCM is unavailable; table QR tokens cannot be issued');
 }
 $qrCurrentKeyVersion = 'qr-v1';
-$qrKeyBytes = defined('SODIUM_CRYPTO_AEAD_AES256GCM_KEYBYTES')
-    ? (int)SODIUM_CRYPTO_AEAD_AES256GCM_KEYBYTES
-    : 32;
+$qrKeyBytes = \app\services\crypto\Aes256Gcm::KEY_BYTES;
 $qrKeys = [$qrCurrentKeyVersion => base64_encode(random_bytes($qrKeyBytes))];
 $qrKeysJson = json_encode($qrKeys, JSON_UNESCAPED_SLASHES);
 if ($qrKeysJson === false) fail('cannot encode QR keyring');
@@ -562,6 +703,7 @@ $componentsJson = json_encode($hardwareComponents, JSON_UNESCAPED_SLASHES);
 if ($publicKeysJson === false || $componentsJson === false) {
     fail('cannot encode license configuration');
 }
+$installPhase = 'config-write';
 $envValues = [
     'DEPLOYMENT_MODE' => 'offline',
     'LICENSE_ENFORCEMENT' => '1',
@@ -626,6 +768,7 @@ file_put_contents($dataRoot . '/config/installation.json', json_encode([
     'createdAt' => gmdate('c'),
 ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) . "\n", LOCK_EX);
 
+$installPhase = 'uploads-junction';
 $uploadsTarget = $dataRoot . '/data/uploads';
 $link = $installRoot . '/server/backend/web/uploads';
 $junction = ['path' => $link, 'target' => $uploadsTarget, 'created' => false, 'message' => 'not attempted'];
@@ -673,6 +816,7 @@ if ($junction['created']) {
 }
 if (!$junction['created']) fail('uploads junction failed: ' . $junction['message']);
 
+$installPhase = 'acl';
 $acl = [];
 $system = '*S-1-5-18';
 $admins = '*S-1-5-32-544';
@@ -787,6 +931,7 @@ if ($adminPassword === '' && !is_file($dataRoot . '/config/admin-initial-passwor
 // account is LocalSystem (SYSTEM); Users never traverse this subtree.
 $runAcl(['icacls.exe', $dataRoot . '\license', '/inheritance:r', '/grant:r', "{$system}:(OI)(CI)F", "{$admins}:(OI)(CI)F", '/C']);
 
+$installPhase = 'report-write';
 $report = [
     'success' => true,
     'generatedAt' => gmdate('c'),
@@ -794,6 +939,7 @@ $report = [
     'dataRoot' => $dataRoot,
     'installationId' => $installationId,
     'productVersion' => $productVersion,
+    'aes256gcmBackend' => $aes256gcmBackend,
     'hardwareFingerprint' => [
         'version' => 1,
         'algorithm' => 'sha256',

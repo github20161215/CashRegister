@@ -61,6 +61,7 @@ require_once $serviceRoot . '/license/LicenseCanonicalizer.php';
 require_once $serviceRoot . '/license/Dpapi.php';
 require_once $serviceRoot . '/license/AtomicFile.php';
 require_once $serviceRoot . '/license/LicenseVerifier.php';
+require_once $serviceRoot . '/crypto/Aes256Gcm.php';
 require_once $serviceRoot . '/backup/BackupContainer.php';
 
 function failWith(string $message): void

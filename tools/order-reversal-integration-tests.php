@@ -275,7 +275,8 @@ $orderB = makeOrder($pdo, $shop, 'REV-CANCEL-B', 'T-02', '进行中',
 $itemB = makeItem($pdo, $shop, $orderB, $pidB, '事务回滚菜', 3, 0);
 $kdsB = makeKdsTicket($pdo, $shop, $orderB, 'REV-CANCEL-B', $itemB, $pidB, '事务回滚菜', 3);
 $failBase = 'test_cancel_rollback';
-$failReq = $failBase . '#can#' . $orderB;
+// M4 起退菜/撤单事件幂等键为 <clientActionId>#return-can#v<configVersion>#<orderId>。
+$failReq = $failBase . '#return-can#v1#' . $orderB;
 execSql($pdo,
     "INSERT INTO tbl_print_events(shop_code,request_id,event_id,event_type,source_code,biz_type,biz_no,
          order_id,payload,payload_hash,plan_status,created_at)

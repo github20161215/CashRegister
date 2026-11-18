@@ -412,7 +412,7 @@ trait TblgoodsH5Trait
 	 * UI on localhost would otherwise generate table QR labels pointing phones
 	 * at themselves. A missing or loopback h5_order_url is a hard failure.
 	 */
-	private function h5OrderBase($shop)
+	protected function h5OrderBase($shop)
 	{
 		$base = trim((string)$this->shopSetting($shop, 'h5_order_url', ''));
 		if ($base === '') {

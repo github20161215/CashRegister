@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace app\services\backup;
 
+use app\services\crypto\Aes256Gcm;
 use RuntimeException;
 
 /**
@@ -143,7 +144,7 @@ final class BackupContainer
                     throw new RuntimeException('backup payload changed while reading');
                 }
                 $nonce = self::chunkNonce($noncePrefix, $index);
-                $cipher = sodium_crypto_aead_aes256gcm_encrypt($chunk, $headerBytes, $nonce, $dek);
+                $cipher = Aes256Gcm::encrypt($chunk, $headerBytes, $nonce, $dek);
                 if (!is_string($cipher) || strlen($cipher) !== $want + self::TAG_BYTES) {
                     throw new RuntimeException('backup chunk encryption failed');
                 }
@@ -214,7 +215,7 @@ final class BackupContainer
                     throw new RuntimeException('backup chunk is truncated');
                 }
                 $nonce = self::chunkNonce($prefix, $index);
-                $plain = sodium_crypto_aead_aes256gcm_decrypt($cipher, $opened['headerBytes'], $nonce, $dek);
+                $plain = Aes256Gcm::decrypt($cipher, $opened['headerBytes'], $nonce, $dek);
                 if (!is_string($plain) || strlen($plain) !== $want) {
                     throw new RuntimeException('backup authentication failed');
                 }
@@ -251,7 +252,7 @@ final class BackupContainer
         if ($nonce === false || strlen($nonce) !== self::NONCE_BYTES || $wrapped === false || $wrapped === '') {
             throw new RuntimeException('local recipient is invalid');
         }
-        $dek = sodium_crypto_aead_aes256gcm_decrypt(
+        $dek = Aes256Gcm::decrypt(
             $wrapped,
             self::localAd($recipient),
             $nonce,
@@ -282,7 +283,7 @@ final class BackupContainer
             throw new RuntimeException('recovery recipient is invalid');
         }
         $kek = self::derivePassphraseKey($passphrase, $salt);
-        $dek = sodium_crypto_aead_aes256gcm_decrypt($wrapped, self::passphraseAd($recipient), $nonce, $kek);
+        $dek = Aes256Gcm::decrypt($wrapped, self::passphraseAd($recipient), $nonce, $kek);
         sodium_memzero($kek);
         if (!is_string($dek) || strlen($dek) !== self::KEY_BYTES) {
             throw new RuntimeException('recovery passphrase is incorrect');
@@ -309,7 +310,7 @@ final class BackupContainer
             'parallelism' => 1,
             'nonce' => base64_encode($nonce),
         ];
-        $wrapped = sodium_crypto_aead_aes256gcm_encrypt($dek, self::passphraseAd($recipient), $nonce, $kek);
+        $wrapped = Aes256Gcm::encrypt($dek, self::passphraseAd($recipient), $nonce, $kek);
         sodium_memzero($kek);
         if (!is_string($wrapped)) throw new RuntimeException('cannot wrap backup DEK for passphrase');
         $recipient['wrappedDek'] = base64_encode($wrapped);
@@ -397,9 +398,10 @@ final class BackupContainer
         if (strlen($dek) !== self::KEY_BYTES) throw new RuntimeException('backup DEK must be 32 bytes');
         if (strlen($localKey) !== self::KEY_BYTES) throw new RuntimeException('local backup key must be 32 bytes');
         if (preg_match('/^[A-Za-z0-9._-]{1,40}$/D', $keyId) !== 1) throw new RuntimeException('local keyId is invalid');
+        self::assertAesGcm();
         $nonce = random_bytes(self::NONCE_BYTES);
         $recipient = ['type' => 'local-dpapi', 'keyId' => $keyId, 'nonce' => base64_encode($nonce)];
-        $wrapped = sodium_crypto_aead_aes256gcm_encrypt($dek, self::localAd($recipient), $nonce, $localKey);
+        $wrapped = Aes256Gcm::encrypt($dek, self::localAd($recipient), $nonce, $localKey);
         if (!is_string($wrapped)) throw new RuntimeException('cannot wrap backup DEK for local key');
         $recipient['wrappedDek'] = base64_encode($wrapped);
         return $recipient;
@@ -445,8 +447,7 @@ final class BackupContainer
 
     private static function assertAesGcm(): void
     {
-        if (!function_exists('sodium_crypto_aead_aes256gcm_is_available')
-            || !sodium_crypto_aead_aes256gcm_is_available()) {
+        if (!Aes256Gcm::isAvailable()) {
             throw new RuntimeException('AES-256-GCM is unavailable');
         }
     }

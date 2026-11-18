@@ -24,6 +24,55 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# The force-kill scenario builds a console stub with Add-Type -OutputAssembly,
+# which only works under Windows PowerShell 5.1. Gate here, before any MySQL
+# run or compilation: on PowerShell 7 re-launch with powershell.exe, and if
+# that is not possible fail immediately with the exact command to use.
+$isWindowsPowerShell51 = (
+    $PSVersionTable.PSEdition -eq "Desktop" -and
+    [int]$PSVersionTable.PSVersion.Major -eq 5 -and
+    [int]$PSVersionTable.PSVersion.Minor -ge 1
+)
+if (-not $isWindowsPowerShell51) {
+    $windowsPowerShell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+    $manualCommand = "`"$windowsPowerShell`" -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+    if ($env:OFF03_FAILURE_INJECTION_RELAUNCH -eq "1" -or -not (Test-Path -LiteralPath $windowsPowerShell)) {
+        throw "This test requires Windows PowerShell 5.1; current host is $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion). Run: $manualCommand"
+    }
+
+    # Resolve relative path arguments here: the child process inherits the OS
+    # working directory, which PowerShell's Set-Location does not update.
+    $basePath = $PWD.ProviderPath
+    if ([string]::IsNullOrWhiteSpace($basePath)) { $basePath = [Environment]::CurrentDirectory }
+    $forward = [ordered]@{}
+    foreach ($name in @("OutDir", "PhpExe", "PhpIni", "SourceRoot", "InitScript")) {
+        if ($PSBoundParameters.ContainsKey($name) -and -not [string]::IsNullOrWhiteSpace([string]$PSBoundParameters[$name])) {
+            $value = [string]$PSBoundParameters[$name]
+            if (-not [IO.Path]::IsPathRooted($value)) { $value = Join-Path $basePath $value }
+            $forward[$name] = [IO.Path]::GetFullPath($value)
+        }
+    }
+    if ($PSBoundParameters.ContainsKey("Port")) { $forward["Port"] = [string]$Port }
+
+    $nativeArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $PSCommandPath)
+    foreach ($name in $forward.Keys) {
+        $nativeArgs += "-$name"
+        $nativeArgs += $forward[$name]
+    }
+
+    Write-Host "Windows PowerShell 5.1 required; current host is $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion). Relaunching with $windowsPowerShell"
+    $env:OFF03_FAILURE_INJECTION_RELAUNCH = "1"
+    try {
+        & $windowsPowerShell @nativeArgs
+        $relaunchExitCode = $LASTEXITCODE
+    } finally {
+        Remove-Item Env:\OFF03_FAILURE_INJECTION_RELAUNCH -ErrorAction SilentlyContinue
+    }
+    if ($null -eq $relaunchExitCode) { $relaunchExitCode = 1 }
+    exit $relaunchExitCode
+}
+
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if ($OutDir -eq "") { $OutDir = Join-Path $RepoRoot "work/offline-off-03-2026-10-31/failure-injection" }
 if ($PhpExe -eq "") { $PhpExe = Join-Path $RepoRoot "offline/staging/server/php/php.exe" }
@@ -321,6 +370,9 @@ New-Item -ItemType Directory -Force -Path (Join-Path $forceInstallRoot "server/b
 New-HardlinkTree (Join-Path $SourceRoot "server/php") (Join-Path $stubSourceRoot "server/php")
 New-HardlinkTree (Join-Path $SourceRoot "server/mysql") (Join-Path $stubSourceRoot "server/mysql")
 New-HardlinkTree (Join-Path $SourceRoot "server/backend/services/license") (Join-Path $stubSourceRoot "server/backend/services/license")
+# AES-256-GCM capability is resolved from the installed crypto service before
+# MySQL starts, so the stubbed runtime must include it as well.
+New-HardlinkTree (Join-Path $SourceRoot "server/backend/services/crypto") (Join-Path $stubSourceRoot "server/backend/services/crypto")
 $stubMysqladmin = Join-Path $stubSourceRoot "server/mysql/bin/mysqladmin.exe"
 $realMysqladmin = Join-Path $stubSourceRoot "server/mysql/bin/mysqladmin-real.exe"
 Move-Item -LiteralPath $stubMysqladmin -Destination $realMysqladmin

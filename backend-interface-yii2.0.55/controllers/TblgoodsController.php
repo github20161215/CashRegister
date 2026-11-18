@@ -22,6 +22,7 @@ class TblgoodsController extends \yii\web\Controller
 	use TblgoodsH5Trait;
 	use TblgoodsPrinterTrait;
 	use TblgoodsTicketTrait;
+	use TblgoodsTicketV2Trait;
 	use PrintTaskTrait;
 	use TblgoodsWaiterTrait;
 	use TblgoodsLicenseTrait;
@@ -96,7 +97,8 @@ class TblgoodsController extends \yii\web\Controller
 			'ping', 'login', 'boss-login', 'sms-login', 'sms-send', 'kds-login', 'kds-ping', 'bind-verify',
 			'staff-roster',   // 点餐宝登录页员工名册（只含工号/姓名/角色，TblgoodsWaiterTrait）
 			'shop-info', 'table-list', 'pos-menu', 'pos-promo-match',
-			'table-open', 'table-order-submit', 'table-order-detail',
+			// 员工开台/点餐必须走 token 或绑定设备（M5-R1 P0）；顾客匿名走 h5-table-open/h5-order-submit。
+			'table-order-detail',
 			'pos-order-pay-info', 'pos-pay-methods',
 			'h5-member-login', 'h5-member-sendcode', 'h5-claim-coupon', 'h5-promo-coupons', 'h5-order-status',
 			'h5-session-open', 'h5-table-open', 'h5-table-detail', 'h5-order-recover',
@@ -130,7 +132,8 @@ class TblgoodsController extends \yii\web\Controller
 		return [
 			'printerslist', 'printer-detect', 'printer-test', 'printer-save',
 			'printer-delete', 'printer-toggle', 'printer-set-default',
-			'stall-list', 'stall-save', 'stall-auto',
+			'stall-list', 'stall-save', 'stall-auto', 'stall-delete',
+			'kds-template-list', 'kds-template-save', 'kds-template-delete',
 		];
 	}
 
@@ -154,6 +157,8 @@ class TblgoodsController extends \yii\web\Controller
 		return [
 			// 退款 / 退卡 / 退菜 / 撤台（资金冲退与订单作废）
 			'pos-order-refund', 'pos-refund-approve', 'order-item-return', 'table-order-cancel',
+			// 点餐宝预约详情（含客户信息；必须登录令牌 + 本店作用域）
+			'waiter-reservation-detail',
 			// 员工与权限管理
 			'staff-create', 'staff-delete', 'staff-toggle', 'staff-reset-pwd', 'staff-perms-save',
 			'role-delete', 'role-save', 'level-save', 'level-reset',
@@ -220,6 +225,56 @@ class TblgoodsController extends \yii\web\Controller
 		return false;
 	}
 
+	/**
+	 * 路由 → 角色权限 key（B5-05）。
+	 * 只映射收银端已有权限目录内的操作；未列出的路由保持原行为。
+	 * 权限 key 与老板端「角色权限」页、收银端 tbl_roles.permissions 完全一致。
+	 */
+	protected function routePermissionMap()
+	{
+		return [
+			// 订单与结账
+			'table-open'            => 'open_order',
+			'table-order-submit'    => 'open_order',
+			'pos-order-pay'         => 'checkout',
+			'table-checkout'        => 'checkout',
+			'pos-order-hold'        => 'hold_order',
+			'pos-order-refund'      => 'refund',
+			'pos-refund-approve'    => 'refund',
+			'order-item-return'     => 'refund',
+			'table-order-cancel'    => 'refund',
+			// 会员与营销
+			'member-create'         => 'member_edit',
+			'member-recharge'       => 'member_recharge',
+			'member-refund-card'    => 'member_balance',
+			'credit-save'           => 'member_balance',
+			'credit-settle'         => 'member_balance',
+			'credits-settle'        => 'member_balance',
+			'groupcoupon-verify'    => 'coupon_verify',
+			'member-coupon-issue'   => 'coupon_verify',
+			// 商品与库存
+			'product-toggle'        => 'soldout',
+			'toggle'                => 'soldout',
+			'soldout-toggle'        => 'soldout',
+			'soldout-restore-all'   => 'soldout',
+			'soldout-all'           => 'soldout',
+			'soldout-by-qty'        => 'soldout',
+			'price'                 => 'price_change',
+			'batch-price'           => 'price_change',
+			// 报表与交班
+			'reportsummary'         => 'view_report',
+			'reportexport'          => 'export_recon',
+			'pos-order-export'      => 'export_recon',
+			'stock-export'          => 'export_recon',
+			'shiftsummary'          => 'view_shift',
+			'shiftcurrent'          => 'view_shift',
+			'shiftopen'             => 'do_shift',
+			'shiftcashout'          => 'do_shift',
+			'shiftconfirm'          => 'do_shift',
+			'oplog-list'            => 'view_log',
+		];
+	}
+
 	public function beforeAction($action)
 	{
 		$res = \Yii::$app->response;
@@ -238,7 +293,22 @@ class TblgoodsController extends \yii\web\Controller
 		if (!$this->authGate($action->id)) {
 			return false;
 		}
+		// P1（2026-11-17）：登录/改密前做只读结构检查。缺迁移时明确 503 +
+		// E_SCHEMA_MIGRATION_REQUIRED，不能在 enforcePasswordChange/登录动作里
+		// 以 500 Unknown column 暴露，更不允许吞错继续登录。
+		if (in_array($action->id, ['login', 'boss-login', 'sms-login', 'change-password'], true)) {
+			$schemaError = $this->cashierSchemaError();
+			if ($schemaError !== null) {
+				$res->format = \yii\web\Response::FORMAT_JSON;
+				$res->data = $schemaError;
+				return false;
+			}
+		}
 		if (!$this->enforcePasswordChange($action->id)) {
+			return false;
+		}
+		// ===== 角色权限（B5-05）：权限显式关闭时后端必须 403，不能只靠前端隐藏按钮 =====
+		if (!$this->enforceRoutePermission($action->id)) {
 			return false;
 		}
 		if (!$this->checkLicenseAdminGate($action->id)) {

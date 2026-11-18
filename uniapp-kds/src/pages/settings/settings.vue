@@ -263,14 +263,33 @@
                 <text class="pr-tag" :class="s.status === '营业中' ? 'online' : 'none'">{{ stallStatusLabel(s.status) }}</text>
                 <view class="switch small" :class="{ on: s.autoPrint }" @click.stop="toggleStallAuto(s)"><view class="dot"></view></view>
               </view>
-              <view class="sr-printer" :class="{ warn: !s.printerId }">
+              <view class="sr-printer" :class="{ warn: !(s.printerIds || []).length }">
                 <text class="srp-ico">🖨</text>
-                <text class="srp-txt">{{ s.printerId ? (s.printerName + ' · ' + (s.printerAddress || $t('kds.settings.localUsb'))) : $t('kds.settings.defaultPrinterConnection') }}</text>
+                <text class="srp-txt">{{ (s.printers && s.printers.length) ? s.printers.map(p => p.name).join(' / ') : ((s.printerIds || []).length ? s.printerName : $t('kds.settings.defaultPrinterConnection')) }}</text>
                 <text class="srp-edit">{{ $t('kds.settings.change') }} ›</text>
               </view>
             </view>
             <view class="empty-hint" v-if="!stallList.length">{{ $t('kds.settings.stallEmpty') }}</view>
             <view class="add-row" @click="editStall(null)">＋ {{ $t('kds.settings.addStall') }}</view>
+          </view>
+
+          <!-- 阶段路由 / 模板（B5-12） -->
+          <view class="sec-label" v-if="section === 'cook'">🧭 {{ $t('kds.settings.stageRouteTitle') }}</view>
+          <view class="c-card" v-if="section === 'cook'">
+            <view class="row-card" @click="openStageRoutes">
+              <view class="row-main">
+                <view class="row-title">🧭 {{ $t('kds.settings.stageRouteTitle') }}</view>
+                <view class="row-sub">{{ $t('kds.settings.stageRouteHelp') }}</view>
+              </view>
+              <view class="row-right"><text class="row-val">{{ stageRoutes.length }}</text><text class="arrow">›</text></view>
+            </view>
+            <view class="row-card" @click="openTemplates">
+              <view class="row-main">
+                <view class="row-title">📄 {{ $t('kds.settings.templateTitle') }}</view>
+                <view class="row-sub">{{ $t('kds.settings.templateHelp') }}</view>
+              </view>
+              <view class="row-right"><text class="row-val">{{ printTemplates.length }}</text><text class="arrow">›</text></view>
+            </view>
           </view>
 
           <view class="sec-label" v-if="section === 'serve'">🥤 {{ $t('kds.settings.directRules') }}</view>
@@ -535,6 +554,15 @@
           <view class="switch" :class="{ on: tmpPrinterForm.enabled }" @click="tmpPrinterForm.enabled = !tmpPrinterForm.enabled"><view class="dot"></view></view></view>
         <view class="st-row"><text>{{ $t('kds.settings.setDefaultPrinter') }}</text>
           <view class="switch" :class="{ on: tmpPrinterForm.isDefault }" @click="tmpPrinterForm.isDefault = !tmpPrinterForm.isDefault"><view class="dot"></view></view></view>
+        <view class="fm-sec">🍳 {{ $t('kds.settings.bindStalls') }} · {{ $t('kds.settings.multiSelectHint') }}</view>
+        <view class="bind-item" v-for="s in stallList" :key="s.id" @click="togglePrinterStall(s.id)">
+          <view class="bi-main">
+            <view class="bi-name">{{ s.name }}<text class="pr-tag" v-if="s.code" style="margin-left:6px">{{ s.code }}</text></view>
+            <view class="bi-sub">{{ stallStatusLabel(s.status) }}</view>
+          </view>
+          <view class="mc-check" :class="{ on: (tmpPrinterForm.stallIds || []).indexOf(s.id) >= 0 }">✓</view>
+        </view>
+        <view class="empty-hint" v-if="!stallList.length">{{ $t('kds.settings.stallEmpty') }}</view>
         <view class="dt-tip">
           <text class="et-ico">ℹ️</text>
           <text>{{ $t('kds.settings.networkPrinterHelp') }}</text>
@@ -556,21 +584,21 @@
         <view class="fm-row"><text class="fm-label">{{ $t('kds.settings.stallCode') }}</text>
           <input class="fm-input" v-model="tmpStallForm.code" :placeholder="$t('kds.settings.stallCodePlaceholder')" placeholder-class="ph" /></view>
 
-        <view class="fm-sec">🖨 {{ $t('kds.settings.bindPrinter') }}</view>
-        <view class="bind-item" @click="tmpStallForm.printerId = 0">
+        <view class="fm-sec">🖨 {{ $t('kds.settings.bindPrinter') }} · {{ $t('kds.settings.multiSelectHint') }}</view>
+        <view class="bind-item" @click="tmpStallForm.printerIds = []">
           <view class="bi-main">
             <view class="bi-name">{{ $t('kds.settings.noPrinterBinding') }}</view>
             <view class="bi-sub">{{ defaultPrinterName }}</view>
           </view>
-          <view class="mc-check" :class="{ on: tmpStallForm.printerId === 0 }">✓</view>
+          <view class="mc-check" :class="{ on: !(tmpStallForm.printerIds || []).length }">✓</view>
         </view>
         <view class="bind-item" v-for="p in printerList" :key="p.id"
-          :class="{ dis: !p.enabled }" @click="p.enabled && (tmpStallForm.printerId = p.id)">
+          :class="{ dis: !p.enabled }" @click="p.enabled && toggleStallPrinter(p.id)">
           <view class="bi-main">
             <view class="bi-name">{{ p.name }}<text class="pr-tag default" v-if="p.isDefault" style="margin-left:6px">{{ $t('kds.settings.default') }}</text></view>
             <view class="bi-sub">{{ printerTypeLabel(p.type) }} · {{ printerConnectionLabel(p.connection) }} · {{ p.address || p.localName || $t('kds.settings.notSetAddress') }}{{ p.enabled ? '' : $t('kds.settings.stallDisabledSuffix') }}</view>
           </view>
-          <view class="mc-check" :class="{ on: tmpStallForm.printerId === p.id }">✓</view>
+          <view class="mc-check" :class="{ on: (tmpStallForm.printerIds || []).indexOf(p.id) >= 0 }">✓</view>
         </view>
         <view class="empty-hint" v-if="!printerList.length">{{ $t('kds.settings.stallPrinterEmpty') }}</view>
 
@@ -579,6 +607,108 @@
         <view class="kds-modal-foot">
           <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.cancel') }}</button>
           <button class="kds-btn kds-btn-primary" @click="saveStallForm">✓ {{ $t('kds.settings.save') }}</button>
+        </view>
+      </view>
+    </view>
+
+    <!-- ======== 弹窗：KDS 阶段路由列表 ======== -->
+    <view class="kds-mask" v-if="modal === 'stageRoutes'" @click="modal = null">
+      <view class="kds-modal" @click.stop>
+        <view class="kds-modal-title">🧭 {{ $t('kds.settings.stageRouteTitle') }}</view>
+        <view class="dt-tip"><text class="et-ico">ℹ️</text><text>{{ $t('kds.settings.stageRouteHelp') }}</text></view>
+        <view class="ap-item" v-for="r in stageRoutes" :key="r.id" @click="openRouteEdit(r)">
+          <view class="mc-ico">{{ stageIcon(r.stage) }}</view>
+          <view class="md-main">
+            <view class="md-name">{{ stageName(r.stage) }} · {{ r.stallName || $t('kds.settings.allStalls') }}</view>
+            <view class="md-desc">🖨 {{ r.printerName || $t('kds.settings.noPrinter') }} · 📄 {{ r.templateName || $t('kds.settings.defaultTemplate') }}</view>
+          </view>
+          <text class="pr-btn danger" @click.stop="deleteRoute(r)">{{ $t('kds.settings.delete') }}</text>
+        </view>
+        <view class="empty-hint" v-if="!stageRoutes.length">{{ $t('kds.settings.stageRouteEmpty') }}</view>
+        <view class="add-row" @click="openRouteEdit(null)">＋ {{ $t('kds.settings.addRoute') }}</view>
+        <view class="kds-modal-foot">
+          <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.close') }}</button>
+        </view>
+      </view>
+    </view>
+
+    <!-- ======== 弹窗：新增/编辑阶段路由 ======== -->
+    <view class="kds-mask" v-if="modal === 'routeEdit'" @click="modal = null">
+      <view class="kds-modal" @click.stop>
+        <view class="kds-modal-title">🧭 {{ $t('kds.settings.routeStage') }}</view>
+        <view class="fm-row"><text class="fm-label">{{ $t('kds.settings.routeStage') }}</text>
+          <view class="seg">
+            <text class="seg-i" v-for="s in stageList" :key="s.key"
+              :class="{ on: tmpRoute.stage === s.key }" @click="tmpRoute.stage = s.key">{{ $t('kds.settings.' + s.nameKey) }}</text>
+          </view>
+        </view>
+        <view class="fm-sec">🍳 {{ $t('kds.settings.routeStall') }}</view>
+        <view class="bind-item" v-for="s in stallOptions" :key="'rs' + s.id" @click="tmpRoute.stallId = s.id">
+          <view class="bi-main"><view class="bi-name">{{ s.name }}</view></view>
+          <view class="mc-check" :class="{ on: tmpRoute.stallId === s.id }">✓</view>
+        </view>
+        <view class="fm-sec">🖨 {{ $t('kds.settings.routePrinter') }}</view>
+        <view class="bind-item" v-for="p in printerOptions" :key="'rp' + p.id" @click="tmpRoute.printerId = p.id">
+          <view class="bi-main"><view class="bi-name">{{ p.name }}</view></view>
+          <view class="mc-check" :class="{ on: tmpRoute.printerId === p.id }">✓</view>
+        </view>
+        <view class="fm-sec">📄 {{ $t('kds.settings.routeTemplate') }}</view>
+        <view class="bind-item" v-for="t in templateOptions" :key="'rt' + t.id" @click="tmpRoute.templateId = t.id">
+          <view class="bi-main"><view class="bi-name">{{ t.name }}</view></view>
+          <view class="mc-check" :class="{ on: tmpRoute.templateId === t.id }">✓</view>
+        </view>
+        <view class="kds-modal-foot">
+          <button class="kds-btn kds-btn-ghost" @click="modal = 'stageRoutes'">{{ $t('kds.settings.cancel') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="saveRoute">✓ {{ $t('kds.settings.save') }}</button>
+        </view>
+      </view>
+    </view>
+
+    <!-- ======== 弹窗：打印模板列表 ======== -->
+    <view class="kds-mask" v-if="modal === 'templates'" @click="modal = null">
+      <view class="kds-modal" @click.stop>
+        <view class="kds-modal-title">📄 {{ $t('kds.settings.templateTitle') }}</view>
+        <view class="dt-tip"><text class="et-ico">ℹ️</text><text>{{ $t('kds.settings.templateHelp') }}</text></view>
+        <view class="ap-item" v-for="t in printTemplates" :key="t.id" @click="editTemplate(t)">
+          <view class="mc-ico">📄</view>
+          <view class="md-main">
+            <view class="md-name">{{ t.name }}{{ t.enabled === false ? ' · ' + $t('kds.settings.disabled') : '' }}</view>
+            <view class="md-desc">{{ t.stage ? stageName(t.stage) + ' · ' : '' }}{{ t.title || $t('kds.settings.defaultTemplate') }}</view>
+          </view>
+          <text class="pr-btn danger" @click.stop="deleteTemplate(t)">{{ $t('kds.settings.delete') }}</text>
+        </view>
+        <view class="empty-hint" v-if="!printTemplates.length">{{ $t('kds.settings.templateEmpty') }}</view>
+        <view class="add-row" @click="editTemplate(null)">＋ {{ $t('kds.settings.addTemplate') }}</view>
+        <view class="kds-modal-foot">
+          <button class="kds-btn kds-btn-ghost" @click="modal = null">{{ $t('kds.settings.close') }}</button>
+        </view>
+      </view>
+    </view>
+
+    <!-- ======== 弹窗：新增/编辑打印模板 ======== -->
+    <view class="kds-mask" v-if="modal === 'templateEdit'" @click="modal = null">
+      <view class="kds-modal" @click.stop>
+        <view class="kds-modal-title">📄 {{ tmpTemplate.id ? $t('kds.settings.editTemplate') : $t('kds.settings.addTemplate') }}</view>
+        <view class="fm-row"><text class="fm-label">{{ $t('kds.settings.templateName') }}</text>
+          <input class="fm-input" v-model="tmpTemplate.name" :placeholder="$t('kds.settings.templateNamePlaceholder')" placeholder-class="ph" /></view>
+        <view class="fm-row"><text class="fm-label">{{ $t('kds.settings.templateStage') }}</text>
+          <view class="seg">
+            <text class="seg-i" :class="{ on: tmpTemplate.stage === '' }" @click="tmpTemplate.stage = ''">{{ $t('kds.settings.allStages') }}</text>
+            <text class="seg-i" v-for="s in stageList" :key="'ts' + s.key"
+              :class="{ on: tmpTemplate.stage === s.key }" @click="tmpTemplate.stage = s.key">{{ $t('kds.settings.' + s.nameKey) }}</text>
+          </view>
+        </view>
+        <view class="fm-row"><text class="fm-label">{{ $t('kds.settings.templateTitleField') }}</text>
+          <input class="fm-input" v-model="tmpTemplate.title" :placeholder="$t('kds.settings.defaultTemplate')" placeholder-class="ph" /></view>
+        <view class="fm-row"><text class="fm-label">{{ $t('kds.settings.templateSubtitle') }}</text>
+          <input class="fm-input" v-model="tmpTemplate.subtitle" placeholder="" placeholder-class="ph" /></view>
+        <view class="fm-row"><text class="fm-label">{{ $t('kds.settings.templateFooter') }}</text>
+          <input class="fm-input" v-model="tmpTemplate.footer" placeholder="" placeholder-class="ph" /></view>
+        <view class="st-row"><text>{{ $t('kds.settings.enableDevice') }}</text>
+          <view class="switch" :class="{ on: tmpTemplate.enabled }" @click="tmpTemplate.enabled = !tmpTemplate.enabled"><view class="dot"></view></view></view>
+        <view class="kds-modal-foot">
+          <button class="kds-btn kds-btn-ghost" @click="modal = 'templates'">{{ $t('kds.settings.cancel') }}</button>
+          <button class="kds-btn kds-btn-primary" @click="saveTemplate">✓ {{ $t('kds.settings.save') }}</button>
         </view>
       </view>
     </view>
@@ -627,18 +757,22 @@ export default {
       tmpTimeout: { t1: 10, t2: 20 },
       tmpMerge: { mergeSameOrder: true, mergeCrossOrder: false, mergeCombo: false },
       tmpBatch: 'none',
-      tmpPrint: { auto: { prep: true, cook: false, serve: false }, printerId: 0, copies: 1, stallRoute: true },
+      tmpPrint: { auto: { order: false, prep: true, cook: false, serve: false, return: true }, printerId: 0, copies: 1, stallRoute: true },
       tmpPrinter: { id: 0, copies: 1 },
-      tmpPrinterForm: { id: 0, name: '', type: '小票机', connection: '网口', address: '', localName: '', paperSpec: '80mm', enabled: true, isDefault: false },
-      tmpStallForm: { id: 0, name: '', code: '', printerId: 0, autoPrint: true },
+      tmpPrinterForm: { id: 0, name: '', type: '小票机', connection: '网口', address: '', localName: '', paperSpec: '80mm', enabled: true, isDefault: false, stallIds: [] },
+      tmpStallForm: { id: 0, name: '', code: '', printerIds: [], autoPrint: true },
+      tmpRoute: { stage: 'prep', stallId: 0, printerId: 0, templateId: 0 },
+      tmpTemplate: { id: 0, name: '', stage: '', title: '', subtitle: '', footer: '', enabled: true },
       printerList: [],
       stallList: [],
       printers: [],
       printerConns: ['USB', '网口', '蓝牙'],
       stageList: [
+        { key: 'order', icon: '📝', nameKey: 'stageOrderName', descKey: 'stageOrderPrintDescription' },
         { key: 'prep', icon: '🍳', nameKey: 'modePrepName', descKey: 'stagePrepPrintDescription' },
         { key: 'cook', icon: '🔥', nameKey: 'modeCookName', descKey: 'stageCookPrintDescription' },
-        { key: 'serve', icon: '🍱', nameKey: 'modeServeName', descKey: 'stageServePrintDescription' }
+        { key: 'serve', icon: '🍱', nameKey: 'modeServeName', descKey: 'stageServePrintDescription' },
+        { key: 'return', icon: '↩️', nameKey: 'stageReturnName', descKey: 'stageReturnPrintDescription' }
       ]
     }
   },
@@ -682,8 +816,16 @@ export default {
     /** KDS 打印配置（后端缺省已补全） */
     printConf() {
       const p = (this.device && this.device.printConf) || {}
+      const sp = (this.device && this.device.stagePrint) || {}
       return {
-        auto: Object.assign({ prep: true, cook: false, serve: false }, p.auto || {}),
+        // 五阶段开关以门店级 stagePrint 为准；旧设备回退到 printConf.auto。
+        auto: {
+          order: !!sp.order,
+          prep: sp.prep !== undefined ? !!sp.prep : p.auto && p.auto.prep !== false,
+          cook: sp.cook !== undefined ? !!sp.cook : !!(p.auto && p.auto.cook),
+          serve: sp.serve !== undefined ? !!sp.serve : !!(p.auto && p.auto.serve),
+          return: sp.return !== undefined ? !!sp.return : true
+        },
         printerId: p.printerId || 0,
         copies: p.copies || 1,
         stallRoute: p.stallRoute !== false
@@ -691,12 +833,30 @@ export default {
     },
     autoPrintOn() {
       const a = this.printConf.auto
-      return !!(a.prep || a.cook || a.serve)
+      return !!(a.order || a.prep || a.cook || a.serve || a.return)
     },
     autoPrintDesc() {
       const a = this.printConf.auto
       const names = this.stageList.filter((s) => a[s.key]).map((s) => this.$t('kds.settings.' + s.nameKey))
       return names.length ? names.join(' / ') : this.$t('kds.settings.none')
+    },
+    stageRoutes() {
+      return (this.device && this.device.stageRoutes) || []
+    },
+    printTemplates() {
+      return (this.device && this.device.templates) || []
+    },
+    stallOptions() {
+      return [{ id: 0, name: this.$t('kds.settings.allStalls') }]
+        .concat(this.stallList.map((s) => ({ id: s.id, name: s.name })))
+    },
+    printerOptions() {
+      return [{ id: 0, name: this.$t('kds.settings.noPrinter') }]
+        .concat(this.printerList.map((p) => ({ id: p.id, name: p.name })))
+    },
+    templateOptions() {
+      return [{ id: 0, name: this.$t('kds.settings.defaultTemplate') }]
+        .concat(this.printTemplates.map((t) => ({ id: t.id, name: t.name })))
     },
     printerLabel() {
       const id = this.printConf.printerId
@@ -879,12 +1039,93 @@ export default {
       this.tmpPrint = Object.assign({}, this.tmpPrint, { auto })
     },
     async saveAutoPrint() {
-      await this.patchSave({ printConf: this.tmpPrint })
+      await this.patchSave({
+        printConf: this.tmpPrint,
+        stagePrint: {
+          order: !!this.tmpPrint.auto.order,
+          prep: !!this.tmpPrint.auto.prep,
+          cook: !!this.tmpPrint.auto.cook,
+          serve: !!this.tmpPrint.auto.serve,
+          return: !!this.tmpPrint.auto.return
+        }
+      })
     },
     async savePrinter() {
       await this.patchSave({
         printConf: Object.assign({}, this.printConf, { printerId: this.tmpPrinter.id, copies: this.tmpPrinter.copies })
       })
+    },
+
+    /* ---------- KDS 阶段路由 / 打印模板（B5-12） ---------- */
+    stageName(stage) {
+      const hit = this.stageList.find((s) => s.key === stage)
+      return hit ? this.$t('kds.settings.' + hit.nameKey) : this.$t('kds.settings.allStages')
+    },
+    stageIcon(stage) {
+      const hit = this.stageList.find((s) => s.key === stage)
+      return hit ? hit.icon : '🧭'
+    },
+    openStageRoutes() {
+      this.modal = 'stageRoutes'
+    },
+    openRouteEdit(row) {
+      this.tmpRoute = row
+        ? { stage: row.stage, stallId: row.stallId || 0, printerId: row.printerId || 0, templateId: row.templateId || 0 }
+        : { stage: 'prep', stallId: 0, printerId: 0, templateId: 0 }
+      this.modal = 'routeEdit'
+    },
+    routePayload() {
+      return this.stageRoutes.map((r) => ({
+        stage: r.stage, stallId: r.stallId || 0, printerId: r.printerId || 0,
+        templateId: r.templateId || 0, enabled: r.enabled !== false
+      }))
+    },
+    async saveRoute() {
+      const list = this.routePayload()
+      const hit = list.findIndex((r) => r.stage === this.tmpRoute.stage && r.stallId === this.tmpRoute.stallId)
+      const row = Object.assign({}, this.tmpRoute, { enabled: true })
+      if (hit >= 0) list[hit] = row
+      else list.push(row)
+      await this.patchSave({ stageRoutes: list })
+    },
+    async deleteRoute(row) {
+      const list = this.routePayload().filter((r) => !(r.stage === row.stage && r.stallId === row.stallId))
+      await this.patchSave({ stageRoutes: list })
+    },
+    openTemplates() {
+      this.modal = 'templates'
+    },
+    editTemplate(t) {
+      this.tmpTemplate = t
+        ? { id: t.id, name: t.name, stage: t.stage || '', title: t.title || '',
+            subtitle: t.subtitle || '', footer: t.footer || '', enabled: t.enabled !== false }
+        : { id: 0, name: '', stage: '', title: '', subtitle: '', footer: '', enabled: true }
+      this.modal = 'templateEdit'
+    },
+    async saveTemplate() {
+      const f = this.tmpTemplate
+      if (!String(f.name).trim()) {
+        uni.showToast({ title: this.$t('kds.settings.templateNameRequired'), icon: 'none' })
+        return
+      }
+      try {
+        const res = await api.templateSave({
+          id: f.id || 0, name: f.name.trim(), stage: f.stage || '',
+          title: f.title || '', subtitle: f.subtitle || '', footer: f.footer || '',
+          enabled: !!f.enabled
+        })
+        this.device = Object.assign({}, this.device, { templates: res.templates || [] })
+        storage.device.set(this.device)
+        this.modal = 'templates'
+        uni.showToast({ title: this.$t('kds.settings.saved'), icon: 'none' })
+      } catch (e) { /* toast 已弹 */ }
+    },
+    async deleteTemplate(t) {
+      try {
+        const res = await api.templateDelete(t.id)
+        this.device = Object.assign({}, this.device, { templates: res.templates || [] })
+        storage.device.set(this.device)
+      } catch (e) { /* toast 已弹 */ }
     },
     async toggleStallRoute() {
       await this.patchSave({ printConf: Object.assign({}, this.printConf, { stallRoute: !this.printConf.stallRoute }) })
@@ -947,10 +1188,18 @@ export default {
         ? {
             id: p.id, name: p.name, type: p.type, connection: p.connection,
             address: p.address || '', localName: p.localName || '',
-            paperSpec: p.paperSpec || '80mm', enabled: p.enabled !== false, isDefault: !!p.isDefault
+            paperSpec: p.paperSpec || '80mm', enabled: p.enabled !== false, isDefault: !!p.isDefault,
+            stallIds: (p.stallIds || []).slice()
           }
-        : { id: 0, name: '', type: '小票机', connection: '网口', address: '', localName: '', paperSpec: '80mm', enabled: true, isDefault: false }
+        : { id: 0, name: '', type: '小票机', connection: '网口', address: '', localName: '', paperSpec: '80mm', enabled: true, isDefault: false, stallIds: [] }
       this.modal = 'printerEdit'
+    },
+    togglePrinterStall(id) {
+      const ids = (this.tmpPrinterForm.stallIds || []).slice()
+      const i = ids.indexOf(id)
+      if (i >= 0) ids.splice(i, 1)
+      else ids.push(id)
+      this.tmpPrinterForm = Object.assign({}, this.tmpPrinterForm, { stallIds: ids })
     },
     onConnChange(t) {
       this.tmpPrinterForm.connection = t
@@ -970,7 +1219,8 @@ export default {
         const res = await api.printerSave({
           id: f.id || 0, name: f.name.trim(), type: f.type, connection: f.connection,
           address: f.address.trim(), localName: f.localName.trim(),
-          paperSpec: f.paperSpec, enabled: !!f.enabled, isDefault: !!f.isDefault
+          paperSpec: f.paperSpec, enabled: !!f.enabled, isDefault: !!f.isDefault,
+          stallIds: f.stallIds || []
         })
         const list = this.takeList(res)
         if (list) this.printerList = list
@@ -1043,10 +1293,20 @@ export default {
       } catch (e) { /* ignore */ }
     },
     editStall(s) {
+      const printerIds = s
+        ? ((s.printerIds && s.printerIds.length) ? s.printerIds.slice() : (s.printerId ? [s.printerId] : []))
+        : []
       this.tmpStallForm = s
-        ? { id: s.id, name: s.name, code: s.code, printerId: s.printerId || 0, autoPrint: s.autoPrint !== false }
-        : { id: 0, name: '', code: '', printerId: 0, autoPrint: true }
+        ? { id: s.id, name: s.name, code: s.code || '', printerIds, autoPrint: s.autoPrint !== false }
+        : { id: 0, name: '', code: '', printerIds: [], autoPrint: true }
       this.modal = 'stallEdit'
+    },
+    toggleStallPrinter(id) {
+      const ids = (this.tmpStallForm.printerIds || []).slice()
+      const i = ids.indexOf(id)
+      if (i >= 0) ids.splice(i, 1)
+      else ids.push(id)
+      this.tmpStallForm = Object.assign({}, this.tmpStallForm, { printerIds: ids })
     },
     async saveStallForm() {
       const f = this.tmpStallForm
@@ -1054,7 +1314,7 @@ export default {
       try {
         const res = await api.stallSave({
           id: f.id || 0, name: f.name.trim(), code: String(f.code).trim(),
-          printerId: f.printerId || 0, autoPrint: !!f.autoPrint,
+          printerIds: f.printerIds || [], autoPrint: !!f.autoPrint,
           operatorNo: (storage.user.get() && storage.user.get().phone) || ''
         })
         const list = this.takeList(res)

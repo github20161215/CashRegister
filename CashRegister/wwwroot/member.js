@@ -1,6 +1,6 @@
 // 会员管理（设计稿 10/20/21）
 // 链路：loadMembers → renderMembers；memberLevelList → memberLevelListResult；
-//       储值 memberRecharge（成功后打印凭证，联动升级/短信）；开卡 memberCreate（自动发新人券）；
+//       储值 memberRecharge（成功后打印凭证，联动升级；B5-09 起不发短信）；开卡 memberCreate（不再自动发新人券）；
 //       券：memberCouponRules（开卡可领预览）/ memberCouponList（持券）/ memberCouponIssue（手动发券）
 let members = [];
 let currentFilter = 'all';
@@ -11,6 +11,11 @@ let rcPlans = [];            // 储值档位 [{promoId,name,recharge,giftAmount}
 let rcMemberId = null;
 let rcPickPromoId = 0;
 let rcPayMethod = '扫码支付';
+let rcManualGift = null;      // 手工赠送金额；null=未填写，走活动档位
+let rcActionId = '';          // 充值幂等键：同一次打开弹窗内稳定
+function newRechargeActionId() {
+    return 'rc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+}
 let refundMemberId = null;
 
 let couponRules = [];        // 开卡可领规则 [{scene,title,amount,minConsume,validDays}]
@@ -47,6 +52,14 @@ App.onMessage((event) => {
         members = msg.data || [];
         renderList();
         renderTodayCount();
+    } else if (msg.action === 'memberListError') {
+        // 会员列表接口异常时，WinForms 宿主回传明确错误；页面不清空成白屏，
+        // 显示“暂无会员”并 toast 真实原因。
+        const d = msg.data || {};
+        members = [];
+        renderList();
+        renderTodayCount();
+        App.toast(d.message || T('cashier.member.loadFailed', null, '加载会员列表失败'), 'error', 4000);
     } else if (msg.action === 'memberLevelListResult') {
         const d = msg.data || {};
         if (d.success) {
@@ -228,12 +241,15 @@ function openRecharge(id) {
     rcMemberId = id;
     rcPickPromoId = 0;
     rcPayMethod = '扫码支付';
+    rcActionId = newRechargeActionId();
     $('rpMember').textContent = T('cashier.member.rechargeSummary', {
         name: m.name,
         level: m.level,
         balance: money(m.balance)
     }, `${m.name} · ${m.level}会员 · 当前余额 ${money(m.balance)}`);
     $('rpAmount').value = '';
+    $('rpManualGift').value = '';
+    rcManualGift = null;
     $('rpSubmit').disabled = false;
     fillRechargeStats(m);
     document.querySelectorAll('#rpPays .rp-pay').forEach(b =>
@@ -299,6 +315,8 @@ function renderPlans() {
             const p = rcPlans.find(x => x.promoId === parseInt(b.dataset.id));
             if (!p) return;
             rcPickPromoId = p.promoId;
+            rcManualGift = null;
+            $('rpManualGift').value = '';
             $('rpAmount').value = p.recharge;
             renderPlans();
             previewGift();
@@ -315,16 +333,38 @@ function previewGift() {
     const m = members.find(x => x.id === rcMemberId);
     if (!m) return;
     const amt = parseFloat($('rpAmount').value) || 0;
-    const gift = giftOf(amt);
+    // 手工赠送优先；填写后不再叠加活动档位
+    const gift = rcManualGift !== null ? rcManualGift : giftOf(amt);
     $('rpTotal').textContent = money(amt);
     $('rsAfter').textContent = money(m.balance + amt + gift);
     $('rsThisPay').textContent = money(amt);
     $('rsThisGift').textContent = '+¥' + gift.toFixed(2);
 }
 
+function onManualGiftInput() {
+    const raw = ($('rpManualGift').value || '').trim();
+    if (raw === '') {
+        rcManualGift = null;
+    } else {
+        rcManualGift = Math.max(0, parseFloat(raw) || 0);
+        // 手工赠送与活动档位互斥：清掉档位选择
+        rcPickPromoId = 0;
+        renderPlans();
+    }
+    previewGift();
+}
+
+function clearManualGift() {
+    rcManualGift = null;
+    $('rpManualGift').value = '';
+    previewGift();
+}
+
 function clearAmount() {
     $('rpAmount').value = '';
     rcPickPromoId = 0;
+    rcManualGift = null;
+    $('rpManualGift').value = '';
     renderPlans();
     previewGift();
 }
@@ -333,10 +373,15 @@ function confirmRecharge() {
     const amt = parseFloat($('rpAmount').value) || 0;
     if (amt <= 0) { App.toast(T('cashier.member.rechargeAmountRequired', null, '请输入充值金额'), 'warn'); return; }
     $('rpSubmit').disabled = true;
-    App.post({
-        action: 'memberRecharge',
-        data: { memberId: rcMemberId, amount: amt, promoId: rcPickPromoId, payMethod: rcPayMethod, notifySms: $('rpSms').checked, operatorNo: App.operatorNo() }
-    });
+    const payload = {
+        memberId: rcMemberId, amount: amt, promoId: rcPickPromoId, payMethod: rcPayMethod,
+        clientActionId: rcActionId, operatorNo: App.operatorNo()
+    };
+    if (rcManualGift !== null) {
+        payload.promoId = 0;
+        payload.manualGift = rcManualGift;
+    }
+    App.post({ action: 'memberRecharge', data: payload });
 }
 
 function onRechargeResult(d) {
@@ -346,10 +391,13 @@ function onRechargeResult(d) {
     const m = members.find(x => x.id === rcMemberId);
     if (m) {
         m.balance = dd.balance;
-        m.giftBalance = (m.giftBalance || 0) + dd.gift;
-        m.rechargeTotal = (m.rechargeTotal || 0) + dd.amount;
-        m.giftTotal = (m.giftTotal || 0) + dd.gift;
-        if (dd.upgraded) m.level = dd.upgradeTo;
+        if (!dd.duplicate) {
+            // 幂等重复请求返回首次快照：余额绝对赋值，累计值不能再次累加。
+            m.giftBalance = (m.giftBalance || 0) + dd.gift;
+            m.rechargeTotal = (m.rechargeTotal || 0) + dd.amount;
+            m.giftTotal = (m.giftTotal || 0) + dd.gift;
+            if (dd.upgraded) m.level = dd.upgradeTo;
+        }
     }
     // 打印储值凭证（复用小票通道）
     printDepositReceipt(dd);
@@ -364,7 +412,7 @@ function onRechargeResult(d) {
         }, `储值成功！到账 ${(dd.amount + dd.gift).toFixed(2)}（赠 ${dd.gift.toFixed(2)}）`)
         : T('cashier.member.rechargeSuccess', { amount: dd.amount.toFixed(2) }, `储值成功，到账 ${dd.amount.toFixed(2)}`);
     if (dd.upgraded) msg += T('cashier.member.upgraded', { level: dd.upgradeTo }, `；🎉 累计充值达门槛，已升级为${dd.upgradeTo}会员`);
-    if (dd.smsSent) msg += T('cashier.member.smsSent', null, '，短信已通知');
+    if (dd.duplicate) App.post({ action: 'loadMembers' });
     App.toast(msg, 'success', 3600);
 }
 
@@ -374,12 +422,27 @@ function printDepositReceipt(dd) {
     App.post({
         action: 'printReceipt',
         data: {
+            // V2 充值单模板：本金/赠送/到账/支付按充值结果快照出纸
+            docType: 'recharge',
             shopName: shop.shopName || shop.name || '',
             title: T('cashier.member.receiptTitle', null, '储值凭证'),
+            address: shop.address || '',
+            phone: shop.phone || '',
+            contact: shop.phone || '',
             orderNo: 'CZ' + Date.now(),
             operator: App.operatorName(),
+            memberCardNo: m.cardNo || '',
             memberName: dd.name || m.name || '',
             memberPhone: m.phone || '',
+            memberLevel: m.level || '',
+            points: m.points != null ? String(m.points) : '',
+            balance: Number(dd.balance) || 0,
+            rechargeAmount: Number(dd.principal != null ? dd.principal : dd.amount) || 0,
+            giftAmount: Number(dd.gift) || 0,
+            giftPoints: dd.giftPoints != null ? String(dd.giftPoints) : '',
+            creditedAmount: Number(dd.creditAmount) || 0,
+            payment: dd.payMethod || T('cashier.member.defaultCash', null, '现金'),
+            remark: dd.promoName || '',
             items: [
                 {
                     name: T('cashier.member.receiptRecharge', null, '储值充值'),
@@ -415,7 +478,6 @@ function openCreate() {
     $('cBirthday').value = '';
     $('cRecommender').value = '';
     $('cSync').checked = true;
-    $('cSms').checked = true;
     $('cSubmit').disabled = false;
     document.querySelectorAll('#cGender .cp-seg button, #cGender button').forEach(b =>
         b.classList.toggle('on', b.dataset.g === '女'));
@@ -467,7 +529,8 @@ function confirmCreate() {
             level: $('cLevel').value || '普通',
             recommender: ($('cRecommender').value || '').trim(),
             syncDining: $('cSync').checked,
-            notifySms: $('cSms').checked,
+            // B5-09：开卡不再发送短信；后端默认不发送，显式关闭以兼容旧接口
+            notifySms: false,
             operatorNo: App.operatorNo()
         }
     });
@@ -586,11 +649,8 @@ function renderGetList() {
     if (!box) return;
     const items = [];
     (couponRules || []).forEach(r => {
-        if (r.scene === '新人') {
-            items.push(`<div class="cp-get-item"><span class="cpi-icon">🎟️</span><div><b>${esc(r.title)} ¥${Number(r.amount).toFixed(0)}</b><em>${T('cashier.member.newcomerBenefit', {
-                days: r.validDays
-            }, '无门槛，有效期 ' + r.validDays + ' 天')}</em></div><span class="cpi-tag">${T('cashier.member.newcomerTag', null, '开卡即到账')}</span></div>`);
-        } else if (r.scene === '生日') {
+        // 只展示真实配置过的开卡权益；后端未配置时 couponRules 为空，不显示任何活动
+        if (r.scene === '生日') {
             items.push(`<div class="cp-get-item"><span class="cpi-icon">🎂</span><div><b>${esc(r.title)} ¥${Number(r.amount).toFixed(0)}</b><em>${T('cashier.member.birthdayBenefit', null, '按填写的生日自动发放')}</em></div><span class="cpi-tag">${T('cashier.member.birthdayTag', null, '生日当天')}</span></div>`);
         }
     });
@@ -600,10 +660,11 @@ function renderGetList() {
             gift: couponTopPlan.giftAmount.toFixed(0)
         }, '储值 ' + couponTopPlan.recharge.toFixed(0) + ' 送 ' + couponTopPlan.giftAmount.toFixed(0))}</b><em>${T('cashier.member.topupBenefitHint', null, '当场储值即可到账')}</em></div><span class="cpi-tag">${T('cashier.member.topupTag', null, '储值可选')}</span></div>`);
     }
-    box.innerHTML = items.join('') ||
-        '<div class="cp-get-item"><span class="cpi-icon">🎟️</span><div><b>' +
-        T('cashier.member.noCreateBenefits', null, '本店暂未配置开卡权益') + '</b><em>' +
-        T('cashier.member.configureBenefitsHint', null, '可在「优惠活动」里配置储值赠送') + '</em></div></div>';
+    // 没有任何可领权益时整块隐藏，不再显示「本店暂未配置开卡权益」占位
+    const title = document.querySelector('.cp-get-title');
+    if (title) title.hidden = items.length === 0;
+    box.hidden = items.length === 0;
+    box.innerHTML = items.join('');
 }
 
 // ---------- 手动发券弹窗 ----------
@@ -722,6 +783,7 @@ document.querySelectorAll('#cGender button').forEach(b => {
 });
 $('cpSearch').addEventListener('input', renderPickList);
 $('rpAmount').addEventListener('input', previewGift);
+$('rpManualGift').addEventListener('input', onManualGiftInput);
 document.querySelectorAll('#rpPays .rp-pay').forEach(b => {
     b.onclick = () => {
         rcPayMethod = b.dataset.pm;

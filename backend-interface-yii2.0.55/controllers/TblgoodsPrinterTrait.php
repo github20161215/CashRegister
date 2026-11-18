@@ -110,6 +110,66 @@ trait TblgoodsPrinterTrait
 	//       stall-map / stall-map-save / stall-recommend / stall-reconnect
 	// ============================================================
 
+	/** 档口↔打印机映射：[stall_id=>[printerId..]] */
+	private function stallPrinterMapLoad($db, $shopCode)
+	{
+		$out = [];
+		foreach ($db->createCommand(
+			'SELECT stall_id, printer_id FROM stall_printer_map WHERE shop_code = :c ORDER BY printer_id ASC',
+			[':c' => $shopCode])->queryAll() as $r) {
+			$out[(int)$r['stall_id']][] = (int)$r['printer_id'];
+		}
+		return $out;
+	}
+
+
+	/** 打印机↔档口映射：[printer_id=>[stallId..]] */
+	private function printerStallMapLoad($db, $shopCode)
+	{
+		$out = [];
+		foreach ($db->createCommand(
+			'SELECT printer_id, stall_id FROM stall_printer_map WHERE shop_code = :c ORDER BY stall_id ASC',
+			[':c' => $shopCode])->queryAll() as $r) {
+			$out[(int)$r['printer_id']][] = (int)$r['stall_id'];
+		}
+		return $out;
+	}
+
+
+	/**
+	 * 按多对多映射回写档口的「主打印机」兼容列（tbl_stalls.printer_id/printer_no）。
+	 * 主打印机 = 映射中 id 最小的打印机；无映射则回到未绑定。
+	 */
+	private function syncStallPrimaryPrinter($db, $shopCode, $stallId)
+	{
+		$stallId = (int)$stallId;
+		if ($stallId <= 0) return;
+		$pid = (int)$db->createCommand(
+			'SELECT MIN(printer_id) FROM stall_printer_map WHERE shop_code = :c AND stall_id = :s',
+			[':c' => $shopCode, ':s' => $stallId])->queryScalar();
+		if ($pid > 0) {
+			$p = $db->createCommand(
+				'SELECT name, enabled, status FROM tbl_printers WHERE id = :i AND shop_code = :c',
+				[':i' => $pid, ':c' => $shopCode])->queryOne();
+			if ($p) {
+				$db->createCommand()->update('tbl_stalls', [
+					'printer_id'     => $pid,
+					'printer_no'     => (string)$p['name'],
+					'printer_status' => (int)$p['enabled'] === 1 ? '在线' : '未绑定',
+					'updated_at'     => date('Y-m-d H:i:s'),
+				], ['id' => $stallId, 'shop_code' => $shopCode])->execute();
+				return;
+			}
+		}
+		$db->createCommand()->update('tbl_stalls', [
+			'printer_id'     => 0,
+			'printer_no'     => null,
+			'printer_status' => '未绑定',
+			'updated_at'     => date('Y-m-d H:i:s'),
+		], ['id' => $stallId, 'shop_code' => $shopCode])->execute();
+	}
+
+
 	/** 档口↔分类映射：[stall_id=>[catId..]], [catId=>[stallId..]] */
 	private function stallMapLoad($db, $shopCode)
 	{
@@ -197,6 +257,7 @@ trait TblgoodsPrinterTrait
 	private function stallListPayload($db, $shopCode)
 	{
 		list($byStall, $byCat) = $this->stallMapLoad($db, $shopCode);
+		$stallPrinters = $this->stallPrinterMapLoad($db, $shopCode);
 		$cats = $this->stallCategories($db, $shopCode);
 		$catName = [];
 		$catProd = [];
@@ -267,6 +328,10 @@ trait TblgoodsPrinterTrait
 				'status' => (string)$s['status'],
 				'autoPrint' => (int)$s['auto_print'] === 1,
 				'printerId' => (int)$s['printer_id'],
+				'printerIds' => $stallPrinters[$sid] ?? ((int)$s['printer_id'] > 0 ? [(int)$s['printer_id']] : []),
+				'printers' => array_values(array_map(function ($pid) use ($printers) {
+					return ['id' => (int)$pid, 'name' => isset($printers[(int)$pid]) ? (string)$printers[(int)$pid]['name'] : ''];
+				}, $stallPrinters[$sid] ?? ((int)$s['printer_id'] > 0 ? [(int)$s['printer_id']] : []))),
 				'printerName' => $p ? (string)$p['name'] : '',
 				'printerConnection' => $p ? (string)$p['connection'] : '',
 				'printerAddress' => $p ? (string)$p['address'] : '',
@@ -329,7 +394,7 @@ trait TblgoodsPrinterTrait
 		$id = (int)($data['id'] ?? 0);
 		$name = trim((string)($data['name'] ?? ''));
 		$code = trim((string)($data['code'] ?? ''));
-		$printerId = (int)($data['printerId'] ?? 0);
+		$codeVal = $code === '' ? null : $code;   // 空编号存 NULL，允许同店连续新增多个无编号档口
 		$autoPrint = !empty($data['autoPrint']) ? 1 : 0;
 		if ($name === '') return $this->bossFail('请填写档口名称');
 
@@ -349,37 +414,135 @@ trait TblgoodsPrinterTrait
 			'tpl_footer'   => $tplFooter,
 		];
 
-		$printerNo = null;
-		if ($printerId > 0) {
-			$printerNo = $db->createCommand(
-				'SELECT name FROM tbl_printers WHERE id = :i AND shop_code = :c',
-				[':i' => $printerId, ':c' => $shopCode])->queryScalar();
-			if ($printerNo === false) return $this->bossFail('绑定的打印机不存在');
+		// 多对多打印机：printerIds 优先；旧客户端只传 printerId 时按单台兼容。
+		$replacePrinters = array_key_exists('printerIds', $data) || array_key_exists('printerId', $data);
+		$rawPrinterIds = [];
+		if (array_key_exists('printerIds', $data)) {
+			$rawPrinterIds = is_array($data['printerIds'])
+				? $data['printerIds']
+				: explode(',', (string)$data['printerIds']);
+		} elseif (array_key_exists('printerId', $data)) {
+			$rawPrinterIds = [(int)$data['printerId']];
+		}
+		$validPrinters = [];
+		foreach ($rawPrinterIds as $pid) {
+			$pid = (int)$pid;
+			if ($pid <= 0) continue;
+			$p = $db->createCommand(
+				'SELECT id, name, enabled FROM tbl_printers WHERE id = :i AND shop_code = :c',
+				[':i' => $pid, ':c' => $shopCode])->queryOne();
+			if (!$p) return $this->bossFail('绑定的打印机不存在或不属于本店');
+			$validPrinters[$pid] = $p;
+		}
+		$legacyPrimary = (int)($data['printerId'] ?? 0);
+		$primaryId = ($legacyPrimary > 0 && isset($validPrinters[$legacyPrimary]))
+			? $legacyPrimary
+			: (int)(array_key_first($validPrinters) ?: 0);
+		$printerNo = $primaryId > 0 ? (string)$validPrinters[$primaryId]['name'] : null;
+		$printerStatus = $primaryId > 0
+			? ((int)$validPrinters[$primaryId]['enabled'] === 1 ? '在线' : '未绑定')
+			: '未绑定';
+
+		$tx = $db->beginTransaction();
+		try {
+			if ($id > 0) {
+				$exist = $db->createCommand(
+					'SELECT id FROM tbl_stalls WHERE id = :i AND shop_code = :c', [':i' => $id, ':c' => $shopCode])->queryScalar();
+				if (!$exist) throw new \Exception('档口不存在');
+				$upd = array_merge([
+					'name' => $name, 'code' => $codeVal, 'auto_print' => $autoPrint,
+					'updated_at' => date('Y-m-d H:i:s'),
+				], $ruleFields);
+				if ($replacePrinters) {
+					$upd['printer_id'] = $primaryId;
+					$upd['printer_no'] = $printerNo;
+					$upd['printer_status'] = $printerStatus;
+				}
+				$db->createCommand()->update('tbl_stalls', $upd, ['id' => $id])->execute();
+			} else {
+				$db->createCommand()->insert('tbl_stalls', array_merge([
+					'shop_code' => $shopCode, 'name' => $name, 'code' => $codeVal,
+					'printer_id' => $primaryId, 'printer_no' => $printerNo,
+					'auto_print' => $autoPrint, 'status' => '营业中',
+					'printer_status' => $printerStatus,
+					'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
+				], $ruleFields))->execute();
+				$id = (int)$db->getLastInsertID();
+			}
+
+			if ($replacePrinters) {
+				$db->createCommand()->delete('stall_printer_map',
+					['shop_code' => $shopCode, 'stall_id' => $id])->execute();
+				foreach (array_keys($validPrinters) as $pid) {
+					$db->createCommand()->insert('stall_printer_map', [
+						'shop_code' => $shopCode, 'stall_id' => $id, 'printer_id' => (int)$pid,
+						'created_at' => date('Y-m-d H:i:s'),
+					])->execute();
+				}
+				$this->syncStallPrimaryPrinter($db, $shopCode, $id);
+			}
+			$tx->commit();
+		} catch (\Exception $e) {
+			if ($tx->isActive) $tx->rollBack();
+			return $this->bossFail('保存档口失败：' . $e->getMessage());
 		}
 
-		if ($id > 0) {
-			$exist = $db->createCommand(
-				'SELECT id FROM tbl_stalls WHERE id = :i AND shop_code = :c', [':i' => $id, ':c' => $shopCode])->queryScalar();
-			if (!$exist) return $this->bossFail('档口不存在');
-			$db->createCommand()->update('tbl_stalls', array_merge([
-				'name' => $name, 'code' => $code, 'printer_id' => $printerId,
-				'printer_no' => $printerNo, 'auto_print' => $autoPrint,
-				'printer_status' => $printerNo !== null ? '在线' : '未绑定',
-				'updated_at' => date('Y-m-d H:i:s'),
-			], $ruleFields), ['id' => $id])->execute();
-			$this->writeOpLog($data['operatorNo'] ?? '', '编辑档口', $name, '编号 ' . ($code ?: '-') . ' · 绑定 ' . ($printerNo ?: '无')
-				. ' · 票据 ' . $ticketTypes . ' × ' . $copies . ' 份' . ($areas !== '' ? ' · 区域 ' . $areas : ' · 全区域'), '', $data['device'] ?? '', $data['operatorName'] ?? '');
-		} else {
-			$db->createCommand()->insert('tbl_stalls', array_merge([
-				'shop_code' => $shopCode, 'name' => $name, 'code' => $code,
-				'printer_id' => $printerId, 'printer_no' => $printerNo,
-				'auto_print' => $autoPrint, 'status' => '营业中',
-				'printer_status' => $printerNo !== null ? '在线' : '未绑定',
-				'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
-			], $ruleFields))->execute();
-			$this->writeOpLog($data['operatorNo'] ?? '', '新增档口', $name, '编号 ' . ($code ?: '-') . ' · 绑定 ' . ($printerNo ?: '无')
-				. ' · 票据 ' . $ticketTypes . ' × ' . $copies . ' 份' . ($areas !== '' ? ' · 区域 ' . $areas : ' · 全区域'), '', $data['device'] ?? '', $data['operatorName'] ?? '');
+		$boundNames = array_map(static fn($p) => (string)$p['name'], array_values($validPrinters));
+		$bindText = $replacePrinters ? (' · 绑定 ' . ($boundNames ? implode('、', $boundNames) : '无')) : '';
+		$this->writeOpLog($data['operatorNo'] ?? '', $id > 0 ? '编辑档口' : '新增档口', $name,
+			'编号 ' . ($code ?: '-') . $bindText . ' · 票据 ' . $ticketTypes . ' × ' . $copies . ' 份'
+			. ($areas !== '' ? ' · 区域 ' . $areas : ' · 全区域'),
+			'', $data['device'] ?? '', $data['operatorName'] ?? '');
+		return $this->bossOk($this->stallListPayload($db, $shopCode));
+	}
+
+
+	/** 删除档口：仍被分类矩阵/单品规则/KDS 设备/阶段路由引用时拒绝 路由：tblgoods/stall-delete */
+	public function actionStallDelete()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$db = \Yii::$app->db;
+		$shopCode = $this->currentShopCode();
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$id = (int)($data['id'] ?? 0);
+		$row = $db->createCommand(
+			'SELECT id, name FROM tbl_stalls WHERE id = :i AND shop_code = :c',
+			[':i' => $id, ':c' => $shopCode])->queryOne();
+		if (!$row) return $this->bossFail('档口不存在或不属于本店');
+
+		$refs = [];
+		$catN = (int)$db->createCommand(
+			'SELECT COUNT(*) FROM stall_category_map WHERE shop_code = :c AND stall_id = :s',
+			[':c' => $shopCode, ':s' => $id])->queryScalar();
+		if ($catN > 0) $refs[] = '分类打印项 ' . $catN . ' 条';
+		$itemN = (int)$db->createCommand(
+			'SELECT COUNT(*) FROM stall_item_map WHERE shop_code = :c AND stall_id = :s',
+			[':c' => $shopCode, ':s' => $id])->queryScalar();
+		if ($itemN > 0) $refs[] = '单品例外 ' . $itemN . ' 条';
+		$kdsN = (int)$db->createCommand(
+			'SELECT COUNT(*) FROM tbl_kds_devices WHERE shop_code = :c AND FIND_IN_SET(:s, stalls)',
+			[':c' => $shopCode, ':s' => (string)$id])->queryScalar();
+		if ($kdsN > 0) $refs[] = 'KDS 设备 ' . $kdsN . ' 台';
+		$routeN = (int)$db->createCommand(
+			'SELECT COUNT(*) FROM kds_stage_route WHERE shop_code = :c AND stall_id = :s',
+			[':c' => $shopCode, ':s' => $id])->queryScalar();
+		if ($routeN > 0) $refs[] = 'KDS 阶段路由 ' . $routeN . ' 条';
+		if ($refs) {
+			return $this->bossFail('档口仍被引用（' . implode('、', $refs) . '），请先解绑/移除规则后再删除');
 		}
+
+		$tx = $db->beginTransaction();
+		try {
+			$db->createCommand()->delete('stall_printer_map',
+				['shop_code' => $shopCode, 'stall_id' => $id])->execute();
+			$db->createCommand()->delete('tbl_stalls', ['id' => $id, 'shop_code' => $shopCode])->execute();
+			$tx->commit();
+		} catch (\Exception $e) {
+			if ($tx->isActive) $tx->rollBack();
+			return $this->bossFail('删除档口失败：' . $e->getMessage());
+		}
+		$this->writeOpLog($data['operatorNo'] ?? '', '删除档口', (string)$row['name'], '已解绑并删除',
+			'重要', $data['device'] ?? '', $data['operatorName'] ?? '');
 		return $this->bossOk($this->stallListPayload($db, $shopCode));
 	}
 
@@ -1257,6 +1420,8 @@ trait TblgoodsPrinterTrait
 	 */
 	private function appendPrintEvent($db, $shopCode, array $event, $payloadHash)
 	{
+		// 事件落库时固化界面语言：服务端 ESC/POS 票面标签按该语言输出
+		if (empty($event['locale'])) $event['locale'] = $this->requestLocale();
 		$eventId = 'ev_' . date('Ymd') . '_' . substr(bin2hex(random_bytes(12)), 0, 16);
 		$db->createCommand()->insert('tbl_print_events', [
 			'shop_code'    => (string)$shopCode,
@@ -1274,6 +1439,93 @@ trait TblgoodsPrinterTrait
 			'created_at'   => date('Y-m-d H:i:s'),
 		])->execute();
 		return $eventId;
+	}
+
+
+	/** 阶段打印事件幂等 requestId（≤64）：stage + 订单 + 行/批次指纹 + 配置版本 */
+	protected function stagePrintRequestId($stage, $orderId, $suffix, $version)
+	{
+		$suffix = preg_replace('/[^A-Za-z0-9_-]/', '', (string)$suffix);
+		return substr('kds-' . $stage . ':' . (int)$orderId . ':' . mb_substr($suffix, 0, 24) . ':v' . (int)$version, 0, 64);
+	}
+
+
+	/**
+	 * 追加 KDS 阶段打印事件（B5-11/B5-12）。
+	 * 同一 requestId 已存在时静默忽略（幂等）；其他数据库异常继续抛出，由调用方决定是否阻断业务。
+	 *
+	 * @param string $stage order/prep/cook/serve/return
+	 * @param array  $order 订单行（OrderNo/TableNo/Id）
+	 * @param array  $lines 打印行（lineId/productId/name/spec/qty/categoryId/stallId...）
+	 * @param array  $ctx   操作上下文
+	 * @return bool true=新事件已写入；false=幂等命中
+	 */
+	protected function appendStagePrintEvent($db, $shopCode, $stage, $order, array $lines,
+		array $ctx = [], $configVersion = 1, $requestId = '')
+	{
+		if (!$lines) return false;
+		if ($requestId === '') {
+			$requestId = $this->stagePrintRequestId($stage, (int)($order['Id'] ?? 0), md5(json_encode($lines)), $configVersion);
+		}
+		$eventType = $stage === 'return' ? 'refund' : 'make';
+		$event = [
+			'requestId' => $requestId,
+			'shopCode' => (string)$shopCode,
+			'eventType' => $eventType,
+			'sourceCode' => $this->sourceFromDevice((string)($ctx['device'] ?? 'KDS')),
+			'device' => mb_substr((string)($ctx['device'] ?? 'KDS'), 0, 60),
+			'bizRef' => [
+				'bizType' => 'order',
+				'bizNo' => (string)($order['OrderNo'] ?? ''),
+				'orderId' => (int)($order['Id'] ?? 0),
+				'tableNo' => (string)($order['TableNo'] ?? ''),
+			],
+			'lines' => array_values($lines),
+			'operatorName' => (string)($ctx['opName'] ?? 'KDS'),
+			'occurredAt' => date('Y-m-d H:i:s'),
+			'stage' => (string)$stage,
+			'stagePrint' => true,
+			'configVersion' => (int)$configVersion,
+		];
+		$payloadJson = json_encode($event, JSON_UNESCAPED_UNICODE);
+		try {
+			$this->appendPrintEvent($db, $shopCode, $event, hash('sha256', $payloadJson));
+			return true;
+		} catch (\Exception $e) {
+			// 同一 requestId 已存在 → 幂等命中，不重复出票。
+			// 只吞 1062 唯一键冲突；其他完整性错误必须上抛，不能被静默当成幂等。
+			$dup = false;
+			if ($e instanceof \yii\db\IntegrityException || $e instanceof \PDOException) {
+				$dup = (int)($e->errorInfo[1] ?? 0) === 1062;
+			} else {
+				$dup = strpos($e->getMessage(), '1062') !== false
+					&& stripos($e->getMessage(), 'Duplicate entry') !== false;
+			}
+			if ($dup) return false;
+			throw $e;
+		}
+	}
+
+
+	/** 订单明细 → 阶段打印行（categoryId/stallId 用于 Planner 路由） */
+	protected function stagePrintLine($item, $qty, $categoryId = 0, $stallId = 0)
+	{
+		return [
+			'lineId' => (int)($item['id'] ?? $item['item_id'] ?? 0),
+			'productId' => (int)($item['product_id'] ?? 0),
+			'name' => (string)($item['product_name'] ?? $item['name'] ?? ''),
+			'spec' => (string)($item['spec'] ?? ''),
+			'addon' => (string)($item['addon'] ?? ''),
+			'taste' => (string)($item['taste'] ?? ''),
+			'skuName' => (string)($item['sku_name'] ?? ''),
+			'itemNote' => (string)($item['item_note'] ?? ''),
+			'qty' => max(1, (int)$qty),
+			'stallId' => (int)$stallId,
+			'categoryId' => (int)$categoryId,
+			'setParentLineId' => 0,
+			'unitPrice' => round((float)($item['price'] ?? 0), 2),
+			'price' => round((float)($item['price'] ?? 0), 2),
+		];
 	}
 
 
@@ -1463,6 +1715,13 @@ trait TblgoodsPrinterTrait
 			  ORDER BY enabled DESC, is_default DESC, id ASC",
 			[':c' => (string)$shopCode])->queryAll();
 
+		$printerStalls = $this->printerStallMapLoad($db, $shopCode);
+		$stallNameOf = [];
+		foreach ($db->createCommand(
+			'SELECT id, name FROM tbl_stalls WHERE shop_code = :c', [':c' => (string)$shopCode])->queryAll() as $s) {
+			$stallNameOf[(int)$s['id']] = (string)$s['name'];
+		}
+
 		$today = date('Y-m-d');
 		$out   = [];
 		foreach ($rows as $r) {
@@ -1482,6 +1741,10 @@ trait TblgoodsPrinterTrait
 				'connection'     => (string)$r['connection'],
 				'address'        => (string)$r['address'],
 				'localName'      => (string)$r['local_name'],
+				'stallIds'       => $printerStalls[(int)$r['id']] ?? [],
+				'stallNames'     => array_values(array_map(
+					fn($sid) => $stallNameOf[$sid] ?? ('#' . $sid),
+					$printerStalls[(int)$r['id']] ?? [])),
 				'boundMachineCode' => (string)($r['bound_machine_code'] ?? ''),
 				'paperSpec'      => (string)$r['paper_spec'],
 				'extra'          => (string)$r['extra'],
@@ -1665,50 +1928,66 @@ trait TblgoodsPrinterTrait
 			if (!$exist) {
 				return ['code' => 404, 'message' => '设备不存在或不属于本店'];
 			}
-			$db->createCommand()->update('tbl_printers', $fields, ['id' => $id])->execute();
-			$act = '修改打印机';
-		} else {
-			$fields['status']      = '未知';
-			$fields['prints_date'] = date('Y-m-d');
-			$db->createCommand()->insert('tbl_printers', $fields)->execute();
-			$id  = (int)$db->getLastInsertID();
-			$act = '新增打印机';
 		}
 
-		// 默认设备唯一
-		if ((int)$fields['is_default'] === 1) {
-			$db->createCommand('UPDATE tbl_printers SET is_default = 0 WHERE shop_code = :c AND id <> :i',
-				[':c' => $shop, ':i' => $id])->execute();
-		}
-		$this->ensureShopDefaultPrinter($shop);
-
-		// 关联档口（成对绑定：tbl_stalls.printer_id ↔ tbl_printers.id）
-		// 传了 stallIds 才处理：先解绑「原本绑本机但本次未勾选」的档口，再绑定本次勾选的，
-		// 这样页面上一次保存即可完成「这台设备负责哪些档口」的整体配置。
-		$stallNote = '';
-		if (isset($data['stallIds']) && is_array($data['stallIds'])) {
+		// 关联档口参数先校验（只读），再与打印机本体同事务写入。
+		$stallIdsProvided = isset($data['stallIds']) && is_array($data['stallIds']);
+		$validStallIds = [];
+		$boundStallNames = [];
+		if ($stallIdsProvided) {
 			$stallIds = array_values(array_unique(array_filter(array_map('intval', $data['stallIds']))));
-			$now = date('Y-m-d H:i:s');
-			$keep = $stallIds ? implode(',', $stallIds) : '0';
-			$db->createCommand(
-				"UPDATE tbl_stalls SET printer_id = 0, printer_no = NULL, printer_status = '未绑定', updated_at = :n
-				  WHERE shop_code = :c AND printer_id = :p AND id NOT IN ($keep)",
-				[':n' => $now, ':c' => $shop, ':p' => $id])->execute();
-
-			$bound = [];
 			foreach ($stallIds as $sid) {
 				$nm = $db->createCommand('SELECT name FROM tbl_stalls WHERE id = :i AND shop_code = :c',
 					[':i' => $sid, ':c' => $shop])->queryScalar();
 				if ($nm === false) continue;   // 不属于本店的档口忽略
-				$db->createCommand()->update('tbl_stalls', [
-					'printer_id'     => $id,
-					'printer_no'     => $fields['name'],
-					'printer_status' => $fields['enabled'] === 1 ? '在线' : '未绑定',
-					'updated_at'     => $now,
-				], ['id' => $sid, 'shop_code' => $shop])->execute();
-				$bound[] = (string)$nm;
+				$validStallIds[] = $sid;
+				$boundStallNames[] = (string)$nm;
 			}
-			$stallNote = ' · 关联档口 ' . ($bound ? implode('、', $bound) : '无');
+		}
+
+		$act = $id > 0 ? '修改打印机' : '新增打印机';
+		$stallNote = '';
+		$tx = $db->beginTransaction();
+		try {
+			if ($id > 0) {
+				$db->createCommand()->update('tbl_printers', $fields, ['id' => $id])->execute();
+			} else {
+				$fields['status']      = '未知';
+				$fields['prints_date'] = date('Y-m-d');
+				$db->createCommand()->insert('tbl_printers', $fields)->execute();
+				$id  = (int)$db->getLastInsertID();
+			}
+
+			// 默认设备唯一
+			if ((int)$fields['is_default'] === 1) {
+				$db->createCommand('UPDATE tbl_printers SET is_default = 0 WHERE shop_code = :c AND id <> :i',
+					[':c' => $shop, ':i' => $id])->execute();
+			}
+			$this->ensureShopDefaultPrinter($shop);
+
+			// 关联档口（持久化多对多：stall_printer_map；tbl_stalls.printer_id 仅保留主打印机兼容列）
+			// 传了 stallIds 才处理：一次保存完成「这台设备负责哪些档口」的整体配置。
+			if ($stallIdsProvided) {
+				$oldIds = array_map('intval',
+					$db->createCommand('SELECT stall_id FROM stall_printer_map WHERE shop_code = :c AND printer_id = :p',
+						[':c' => $shop, ':p' => $id])->queryColumn());
+				$db->createCommand()->delete('stall_printer_map',
+					['shop_code' => $shop, 'printer_id' => $id])->execute();
+				foreach ($validStallIds as $sid) {
+					$db->createCommand()->insert('stall_printer_map', [
+						'shop_code' => $shop, 'stall_id' => $sid, 'printer_id' => $id,
+						'created_at' => date('Y-m-d H:i:s'),
+					])->execute();
+				}
+				foreach (array_unique(array_merge($oldIds, $validStallIds)) as $sid) {
+					$this->syncStallPrimaryPrinter($db, $shop, $sid);
+				}
+				$stallNote = ' · 关联档口 ' . ($boundStallNames ? implode('、', $boundStallNames) : '无');
+			}
+			$tx->commit();
+		} catch (\Throwable $e) {
+			if ($tx->isActive) $tx->rollBack();
+			return ['code' => 500, 'message' => '保存打印机失败，已回滚：' . $e->getMessage()];
 		}
 
 		$logTarget = $fields['type'] . ' · ' . $fields['connection']
@@ -1758,6 +2037,24 @@ trait TblgoodsPrinterTrait
 			[':i' => $id, ':c' => $shop])->queryOne();
 		if (!$row) {
 			return ['code' => 404, 'message' => '设备不存在或不属于本店'];
+		}
+
+		// 删除保护：仍被档口 / KDS 阶段路由引用时拒绝，避免悬空路由。
+		$refs = [];
+		$mapN = (int)$db->createCommand(
+			'SELECT COUNT(*) FROM stall_printer_map WHERE shop_code = :c AND printer_id = :p',
+			[':c' => $shop, ':p' => $id])->queryScalar();
+		if ($mapN > 0) $refs[] = '档口绑定 ' . $mapN . ' 条';
+		$stallN = (int)$db->createCommand(
+			'SELECT COUNT(*) FROM tbl_stalls WHERE shop_code = :c AND printer_id = :p',
+			[':c' => $shop, ':p' => $id])->queryScalar();
+		if ($stallN > 0) $refs[] = '主打印机 ' . $stallN . ' 个档口';
+		$routeN = (int)$db->createCommand(
+			'SELECT COUNT(*) FROM kds_stage_route WHERE shop_code = :c AND printer_id = :p',
+			[':c' => $shop, ':p' => $id])->queryScalar();
+		if ($routeN > 0) $refs[] = 'KDS 阶段路由 ' . $routeN . ' 条';
+		if ($refs) {
+			return ['code' => 400, 'message' => '打印机仍被引用（' . implode('、', $refs) . '），请先解绑后再删除'];
 		}
 
 		$db->createCommand()->delete('tbl_printers', ['id' => $id])->execute();

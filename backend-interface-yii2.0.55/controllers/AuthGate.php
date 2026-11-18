@@ -73,6 +73,79 @@ trait AuthGate
 		return [];
 	}
 
+	/**
+	 * 路由 → 角色权限 key 映射（B5-05）。
+	 * 子类按需覆盖；未映射的路由不做角色权限判定（保持原有设备级/令牌级行为）。
+	 * 只有请求携带「有效登录令牌」时才按令牌所属角色判定——绑定设备、
+	 * KDS 设备令牌、顾客 H5 匿名请求不带员工身份，无法归属角色，继续走原授权路径。
+	 */
+	protected function routePermissionMap()
+	{
+		return [];
+	}
+
+	/**
+	 * 当前令牌对应的员工（无效/无令牌返回 null）。
+	 * 与 hasValidToken 的查询口径一致，但不做滑动续期。
+	 */
+	protected function requestTokenCashier()
+	{
+		$token = $this->requestBearerToken();
+		if ($token === '') return null;
+		$row = \Yii::$app->db->createCommand(
+			'SELECT id, employee_no, name, role, shop_code FROM tbl_cashiers
+			  WHERE token = :t AND status = :s
+			    AND (token_expires_at IS NULL OR token_expires_at >= :now)
+			  LIMIT 1',
+			[':t' => $token, ':s' => '正常', ':now' => date('Y-m-d H:i:s')]
+		)->queryOne();
+		return $row ?: null;
+	}
+
+	/**
+	 * 按权限 key 校验当前登录员工角色（B5-05）。
+	 *
+	 * 兼容口径：角色权限 JSON 里「没有这个 key」视为旧版本未配置，放行；
+	 * 只有显式保存为 0 才拒绝。这样 2026-09 之前创建的角色不会因为后来新增
+	 * 的权限键（checkout/export_recon 等）被整体锁死；新版老板端保存权限时
+	 * 会按完整目录写入 0/1，之后就能精确控制。
+	 *
+	 * data_scope=all（老板）始终放行，避免误把老板本人锁在门外。
+	 *
+	 * @return bool true=放行；false=已输出 403
+	 */
+	protected function enforceRoutePermission($routeId)
+	{
+		$map = $this->routePermissionMap();
+		$key = isset($map[$routeId]) ? (string)$map[$routeId] : '';
+		if ($key === '') return true;
+
+		$cashier = $this->requestTokenCashier();
+		if (!$cashier) return true; // 设备级 / 匿名顾客：不是员工角色操作
+
+		// B5 M1-R1：先找本门店角色，再回落全局模板
+		$row = \Yii::$app->db->createCommand(
+			"SELECT data_scope, permissions FROM tbl_roles
+			  WHERE `name` = :n AND (shop_code = :s OR shop_code = '')
+			  ORDER BY CASE WHEN shop_code = :s2 THEN 0 ELSE 1 END LIMIT 1",
+			[':n' => (string)$cashier['role'], ':s' => (string)($cashier['shop_code'] ?? ''),
+			 ':s2' => (string)($cashier['shop_code'] ?? '')]
+		)->queryOne();
+		if (!$row) return true;
+		if ((string)$row['data_scope'] === 'all') return true;
+
+		$perms = json_decode((string)($row['permissions'] ?? ''), true);
+		if (!is_array($perms) || !array_key_exists($key, $perms)) {
+			return true; // 旧角色未配置该权限键 → 兼容放行
+		}
+		if (!empty($perms[$key])) return true;
+
+		$label = method_exists($this, 'permissionLabel') ? $this->permissionLabel($key) : $key;
+		$this->denyWithStatus(403, 'E_PERMISSION_DENIED',
+			'当前角色没有「' . $label . '」权限');
+		return false;
+	}
+
 	public function beforeAction($action)
 	{
 		$res = \Yii::$app->response;
@@ -102,6 +175,15 @@ trait AuthGate
 	protected function authGate($routeId)
 	{
 		if (in_array($routeId, $this->publicRoutes(), true)) {
+			// 公开路由携带登录令牌时也做一次滑动续期：点餐宝日常只轮询 table-list
+			// （公开路由），若从不碰受保护接口，7 天后令牌静默过期，用户点「开台」
+			// 才突然被踢回登录页（2026-11-17 现场反馈）。
+			// 只看 Authorization 头（各端请求层统一携带），不读 body——公开路由含
+			// upload-image 等文件上传，不能为取 token 去消费原始请求体。
+			$header = (string)\Yii::$app->request->headers->get('Authorization', '');
+			if (trim(preg_replace('/^Bearer\s+/i', '', $header)) !== '') {
+				$this->hasValidToken();
+			}
 			return true;
 		}
 
@@ -167,6 +249,13 @@ trait AuthGate
 		if ($tokenOk || $this->hasBoundDevice()) {
 			return true;
 		}
+		// 开台/点餐是资金与桌台状态写操作，匿名或无设备请求必须真实 HTTP 401，
+		// 不能沿用旧版 200 + code=401 信封（否则调用方/网关会误判为业务失败）。
+		if (in_array($routeId, ['table-open', 'table-order-submit'], true)) {
+			$this->denyWithStatus(401, 'E_AUTH_REQUIRED',
+				'未授权的设备或会话已失效，请在本机完成登录绑定');
+			return false;
+		}
 		$this->deny('未授权的设备或会话已失效，请在本机完成登录绑定');
 		return false;
 	}
@@ -204,6 +293,9 @@ trait AuthGate
 			[':t' => $token])->queryOne();
 		if (!$row) return false;
 		if (!empty($row['token_expires_at']) && date('Y-m-d H:i:s') > $row['token_expires_at']) return false;
+		// 停用账号的令牌不得滑动续期：先判状态再续期，避免账号停用后令牌仍被
+		// 公开路由（如点餐宝 table-list 轮询）不断延长寿命。
+		if ((string)$row['status'] !== '正常') return false;
 
 		// 滑动续期：剩余不足 3 天时自动顺延 7 天。
 		// 门店日常使用（收银端打印轮询 3 秒/次）即视为活跃，只有连续 4 天无任何请求才会真正过期。
@@ -216,7 +308,7 @@ trait AuthGate
 			)->execute();
 		}
 
-		return ($row['status'] === '正常');
+		return true;
 	}
 
 	/** 是否携带有效 KDS 设备令牌（X-Kds-Token + X-Machine-Code=tbl_kds_devices.device_code） */

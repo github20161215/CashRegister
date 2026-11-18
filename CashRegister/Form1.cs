@@ -832,6 +832,32 @@ namespace CashRegister
                         new { action = "productSaveResult", data = res }, JsonOpts));
                     break;
                 }
+                case "loadProductGroups":
+                {
+                    ProductGroupOptionsResponseDto res;
+                    try { res = await api.GetProductGroupOptionsAsync(); }
+                    catch (Exception ex)
+                    {
+                        res = new ProductGroupOptionsResponseDto { Success = false, Message = SvcFail(ex) };
+                    }
+                    webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
+                        new { action = "productGroupOptionsResult", data = res }, JsonOpts));
+                    break;
+                }
+                case "saveProductGroup":
+                {
+                    var req = JsonSerializer.Deserialize<Dictionary<string, object>>(
+                        root.GetProperty("data").GetRawText()) ?? new Dictionary<string, object>();
+                    ProductGroupSaveResponseDto res;
+                    try { res = await api.SaveProductGroupAsync(req); }
+                    catch (Exception ex)
+                    {
+                        res = new ProductGroupSaveResponseDto { Success = false, Message = SvcFail(ex) };
+                    }
+                    webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
+                        new { action = "productGroupSaveResult", data = res }, JsonOpts));
+                    break;
+                }
                 case "loadPromos":
                 {
                     var req = JsonSerializer.Deserialize<Dictionary<string, object>>(
@@ -1241,16 +1267,32 @@ namespace CashRegister
 
                 //点餐：按明细行退菜
                 case "orderItemReturn":
-                    var itemReturnResult = await api.OrderItemReturnAsync(JsonSerializer.Deserialize<Dictionary<string, object>>(
-                        root.GetProperty("data").GetRawText())!);
-                    await PostTableResult(itemReturnResult);
+                {
+                    SaveResultDto itemReturnResult;
+                    bool itemReturnNetworkError = false;
+                    try
+                    {
+                        itemReturnResult = await api.OrderItemReturnAsync(JsonSerializer.Deserialize<Dictionary<string, object>>(
+                            root.GetProperty("data").GetRawText())!);
+                    }
+                    catch (Exception ex)
+                    {
+                        // JSON 类型不兼容、网络中断等异常不能冒泡到 WinForms 全局异常框；
+                        // 回传失败结果让订单页显示明确提示，页面原有幂等键处理保持不变。
+                        Log("退菜提交失败: " + ex.Message);
+                        itemReturnResult = new SaveResultDto { Message = SvcFail(ex) };
+                        itemReturnNetworkError = true;
+                    }
+                    // actionKind=return：订单查询页据此只刷新退菜相关视图，不影响桌台图
+                    await PostTableResult(itemReturnResult, networkError: itemReturnNetworkError, actionKind: "return");
                     break;
+                }
 
                 //点餐：加载菜单（tbl_products + 菜品规格组 + 在售套餐）
                 case "loadPosMenu":
                     var posMenu = await api.GetPosMenuAsync();
                     webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
-                        new { action = "renderPosMenu", data = posMenu.Data, combos = posMenu.Combos }, JsonOpts));
+                        new { action = "renderPosMenu", data = posMenu.Data, combos = posMenu.Combos, categories = posMenu.Categories }, JsonOpts));
                     break;
 
                 //点餐：加载桌台订单明细（已下单只读区 + 桌台/订单信息）
@@ -1530,6 +1572,9 @@ namespace CashRegister
 
                         try
                         {
+                            // 2026-11-18：出票前按任务上下文重新查询生效模板（落库后立即生效）。
+                            // 无模板 → Layout=null 走旧版式；模板损坏 → 明确失败、零出纸。
+                            await ApplyTicketLayoutAsync(receipt);
                             string used = await Task.Run(() => ReceiptPrinter.Print(receipt));
                             Log("打印小票：" + used);
                             ReplyPrintReceipt(true, "小票已发送到打印机", used);
@@ -1765,11 +1810,24 @@ namespace CashRegister
                 // 库存 end
                 //  会员
                 case "loadMembers":
-                    var members = await api.GetMembersAsync();
-                    string membersJson = JsonSerializer.Serialize(members, JsonOpts);
-                    webView.CoreWebView2.PostWebMessageAsJson(
-                        $"{{\"action\":\"renderMembers\",\"data\":{membersJson}}}");
+                {
+                    try
+                    {
+                        var members = await api.GetMembersAsync();
+                        string membersJson = JsonSerializer.Serialize(members, JsonOpts);
+                        webView.CoreWebView2.PostWebMessageAsJson(
+                            $"{{\"action\":\"renderMembers\",\"data\":{membersJson}}}");
+                    }
+                    catch (Exception ex)
+                    {
+                        // 会员列表加载失败（如后端 500）不能冒泡到 WinForms 全局异常框；
+                        // 页面收到 memberListError 后显示明确提示，会员管理页仍可继续操作。
+                        Log("加载会员列表失败: " + ex.Message);
+                        webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
+                            new { action = "memberListError", data = new { message = SvcFail(ex) } }, JsonOpts));
+                    }
                     break;
+                }
 
                 case "memberLevelList":
                 {
@@ -2063,6 +2121,14 @@ namespace CashRegister
 
                 case "tplPreview":
                     await RelayPosApi("tpl-preview", CaseData(root), "tplPreviewResult");
+                    break;
+
+                case "tplImageUpload":
+                    await RelayPosApi("tpl-image-upload", CaseData(root), "tplImageUploadResult");
+                    break;
+
+                case "tplImageDelete":
+                    await RelayPosApi("tpl-image-delete", CaseData(root), "tplImageDeleteResult");
                     break;
                 // 打印机管理（数据库设备 + 本机系统打印机，全部真实数据）
                 case "loadPrinters":
@@ -2950,6 +3016,61 @@ namespace CashRegister
                     new { action = "cashDrawerResult", data = new { success, message, printer } }, JsonOpts));
             }
             catch { /* 页面已关闭等情况忽略 */ }
+        }
+
+        /// <summary>
+        /// 出票前查询生效模板（tpl-layout）。模板损坏/图片不可读 → 抛异常停止出票；
+        /// 网络/旧服务端不可用 → 保持旧固定版式（离线仍可结账打印）。
+        /// </summary>
+        private async Task ApplyTicketLayoutAsync(ReceiptDto receipt)
+        {
+            // 版式只接受服务端权威结果：先清空页面可能夹带的 Layout/Context，
+            // 避免预览页或旧客户端把过期/伪造版式带进真实出票。
+            receipt.Layout = null;
+            receipt.Context = null;
+            receipt.OfflinePrivacy = false;
+            string type = TicketLayoutRenderer.TicketTypeForDoc(receipt.DocType);
+            if (type == "kitchen") return;   // 后厨继续走旧 sections 链路
+            string cacheKey = type + "|" + (receipt.ShopName ?? string.Empty).Trim();
+            try
+            {
+                var res = await api.GetTicketLayoutAsync(type, receipt.DocType ?? "", 0);
+                bool ok = res.Success || res.Code == 200;
+                if (!ok)
+                {
+                    if (!string.IsNullOrWhiteSpace(res.ErrorCode))
+                        throw new PrintPayloadInvalidException(res.ErrorCode + "：" + res.Message);
+                    TicketLayoutFallback.Apply(receipt, cacheKey);
+                    return;
+                }
+                if (res.Data == null)
+                {
+                    TicketLayoutFallback.Apply(receipt, cacheKey);
+                    return;
+                }
+                if (!res.Data.HasTemplate)
+                {
+                    // 明确「本店未配置模板」：缓存该状态，旧固定版式可正常显示会员信息
+                    TicketLayoutCache.Set(cacheKey, false, null, string.Empty);
+                    return;
+                }
+                if (res.Data.Layout == null)
+                    throw new PrintPayloadInvalidException("E_TPL_LAYOUT_INVALID：生效模板为空");
+                res.Data.Layout.Image ??= new TicketImageLayoutDto();
+                if (!string.IsNullOrWhiteSpace(res.Data.ImageDataUrl))
+                    res.Data.Layout.Image.DataUrl = res.Data.ImageDataUrl;
+                TicketLayoutCache.Set(cacheKey, true, res.Data.Layout, res.Data.ImageDataUrl);
+                receipt.Layout = res.Data.Layout;
+            }
+            catch (PrintPayloadInvalidException)
+            {
+                throw;   // 模板损坏：必须零出纸
+            }
+            catch (Exception)
+            {
+                // 离线/旧服务端：使用最近一次成功版式；没有缓存则旧版式+隐私兜底
+                TicketLayoutFallback.Apply(receipt, cacheKey);
+            }
         }
 
         private void ReplyPrintReceipt(bool success, string message, string printer)

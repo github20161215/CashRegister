@@ -1,0 +1,92 @@
+立收富离线版 2026.11.18.1 — 安装与使用说明
+================================================
+
+一、适用环境
+
+64 位 Windows 10 22H2 或 Windows 11，建议至少 8 GB 内存和 10 GB 可用磁盘。
+
+本安装包用于业务测试，不是正式生产签名包。
+
+二、本版新增与修复
+
+- 小票模板支持九类页签：
+  结账单、充值单、兑换单、客单、撤单/退单、后厨单、
+  外卖商家联、外卖顾客联、外卖后厨联。
+- 结账单、充值单、撤单/退单、客单支持字段开关、顺序、字号、对齐、
+  隐私保护和自定义票头票脚。
+- 撤单与退单共用一套模板，仅切换单据标题。
+- 模板支持顶部图片上传、预览、替换和删除。
+- GDI 与 ESC/POS 使用同一模板字段语义。
+- 客单不打印订单号、金额、支付、余额和优惠信息。
+- 模板损坏时停止预览、保存和真实打印，并提示恢复内置版式。
+- 离线打印时会员姓名、手机号和付款人姓名强制脱敏。
+- 补齐 23 种语言的票据字段标签。
+- 继续包含此前修复：后厨重复制作单、58mm/80mm 票据排版、
+  点餐宝登录过期、许可证和备份恢复加固等。
+
+三、安装
+
+1. 将本目录完整解压，不要直接在压缩包内运行。
+2. 右键 Lishoufu-Offline-Setup-2026.11.18.1-win10-x64.exe，
+   选择“以管理员身份运行”。
+3. 输入管理员本人的 11 位手机号。
+4. 安装完成后立即记录只显示一次的初始密码。
+
+四、登录
+
+- 老板端：http://127.0.0.1:8081/boss/
+- 老板端账号：安装时输入的管理员手机号，不是 ADMIN。
+- 点餐宝：http://127.0.0.1:8081/waiter/
+- 收银端：C:\Lishoufu\cashier\win10\CashRegister.exe
+- 收银端员工号：ADMIN
+- 两端初始密码相同，首次登录后按提示修改。
+
+五、小票模板测试
+
+1. 打开收银端“小票模板”。
+2. 切换结账单、充值单、撤单/退单、客单、后厨单页签。
+3. 修改字段开关、顺序、字号、对齐和隐私保护。
+4. 保存后完成对应业务并实际出纸，确认票面按模板变化。
+5. 测试顶部图片上传、替换和删除。
+6. 关闭隐私保护后再开启，分别检查预览和真实出纸。
+
+六、安装失败诊断
+
+初始化失败时，安装器会显示简短错误并终止安装。请保留以下文件：
+
+  C:\ProgramData\Lishoufu\diagnostics\initialize-failure.json
+  C:\ProgramData\Lishoufu\diagnostics\initialize-instance.stdout.log
+  C:\ProgramData\Lishoufu\diagnostics\initialize-instance.stderr.log
+
+失败报告不会记录密钥、密码、令牌或密文内容。
+
+七、卸载和全新安装
+
+正常卸载会停止并删除 Lishoufu 服务、删除每日备份计划任务，并删除：
+
+  C:\Lishoufu\server
+  C:\Lishoufu\cashier
+  C:\Lishoufu\web
+
+卸载器不会自动删除 C:\ProgramData\Lishoufu，因为其中包含门店数据库、
+许可证、上传文件、密钥、诊断和备份。
+
+如果只是升级并需要保留数据，不要删除 C:\ProgramData\Lishoufu。
+
+如果确认旧数据已经备份、并且需要做一次完全干净的重装，卸载后还需要手动
+处理以下目录：
+
+  C:\ProgramData\Lishoufu\mysql\data
+  C:\ProgramData\Lishoufu\config
+  C:\ProgramData\Lishoufu\license
+  C:\ProgramData\Lishoufu\backups
+  C:\ProgramData\Lishoufu\data
+  C:\ProgramData\Lishoufu\diagnostics
+
+最简单且安全的方式是先确认备份完整，然后把整个
+C:\ProgramData\Lishoufu 改名保留，例如：
+
+  C:\ProgramData\Lishoufu.previous-20261118
+
+确认没有 Lishoufu 服务、计划任务和端口监听后，再进行全新安装。
+不要只删除 mysql\data 而保留其他旧状态；不要删除正在营业门店的唯一数据副本。

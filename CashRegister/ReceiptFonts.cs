@@ -365,13 +365,20 @@ namespace CashRegister
     /// 票据文字测量/绘制。走 TextRenderer（GDI/Uniscribe）而不是 Graphics.DrawString：
     /// GDI+ 对缅甸文等复杂文字整形不完整，会叠字/错位；GDI 能正确整形。
     /// 每段按文字体系选择随包字体，再按目标 Graphics 的 DPI 换算像素字号。
+    ///
+    /// 单位口径（2026-11-17 修复）：TextRenderer 的 MeasureText 返回**设备像素**，
+    /// DrawText 也按**设备像素**定位，而票面版面坐标是 Graphics 的页面单位
+    /// （打印机的 Display 单位 = 1/100 英寸）。因此调用方必须传入
+    /// <c>unitsPerPixel</c>（每设备像素对应的页面单位数，打印时 = 100 / DpiX），
+    /// 测量结果会换算回页面单位、绘制坐标会换算成设备像素。
+    /// 位图/预览等坐标本身就是像素的 Graphics 保持默认值 1，行为不变。
     /// </summary>
     internal static class ReceiptText
     {
         private const TextFormatFlags LineFlags =
             TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
 
-        internal static SizeF MeasureLine(Graphics g, string text, Font baseFont)
+        internal static SizeF MeasureLine(Graphics g, string text, Font baseFont, float unitsPerPixel = 1f)
         {
             if (string.IsNullOrEmpty(text)) return SizeF.Empty;
             int width = 0;
@@ -384,16 +391,18 @@ namespace CashRegister
                 width += size.Width;
                 height = Math.Max(height, size.Height);
             }
-            return new SizeF(width, height);
+            float k = unitsPerPixel > 0f ? unitsPerPixel : 1f;
+            return new SizeF(width * k, height * k);
         }
 
-        internal static float LineHeight(Graphics g, string text, Font baseFont)
+        internal static float LineHeight(Graphics g, string text, Font baseFont, float unitsPerPixel = 1f)
         {
             float height = DefaultLineHeight(g, baseFont);
             foreach (ReceiptTextRun run in ReceiptFonts.Split(text))
                 height = Math.Max(height,
                     GdiLineHeight(g, ReceiptFonts.ResolveForGraphics(baseFont, run.Script, g)));
-            return height;
+            float k = unitsPerPixel > 0f ? unitsPerPixel : 1f;
+            return height * k;
         }
 
         private static float DefaultLineHeight(Graphics g, Font baseFont)
@@ -402,11 +411,14 @@ namespace CashRegister
         private static float GdiLineHeight(Graphics g, Font font)
             => TextRenderer.MeasureText(g, "Ay", font, new Size(100000, 100000), LineFlags).Height;
 
-        /// <summary>绘制一行，返回行高。</summary>
-        internal static float DrawLine(Graphics g, string text, Font baseFont, float x, float y)
+        /// <summary>绘制一行，返回行高（页面单位）。x/y 为页面单位，内部换算成设备像素。</summary>
+        internal static float DrawLine(Graphics g, string text, Font baseFont, float x, float y,
+                                       float unitsPerPixel = 1f)
         {
             if (string.IsNullOrEmpty(text)) return 0;
-            float cursor = x;
+            float k = unitsPerPixel > 0f ? 1f / unitsPerPixel : 1f;
+            float cursor = x * k;
+            float py = y * k;
             float height = 0;
             foreach (ReceiptTextRun run in ReceiptFonts.Split(text))
             {
@@ -415,54 +427,59 @@ namespace CashRegister
                     g, run.Text, font, new Size(100000, 100000), LineFlags);
                 TextRenderer.DrawText(
                     g, run.Text, font,
-                    new Point((int)Math.Round(cursor), (int)Math.Round(y)),
+                    new Point((int)Math.Round(cursor), (int)Math.Round(py)),
                     Color.Black, LineFlags);
                 cursor += size.Width;
                 height = Math.Max(height, size.Height);
             }
-            return height;
+            float up = unitsPerPixel > 0f ? unitsPerPixel : 1f;
+            return height * up;
         }
 
-        internal static float DrawLineRight(Graphics g, string text, Font baseFont, float right, float y)
+        internal static float DrawLineRight(Graphics g, string text, Font baseFont, float right, float y,
+                                            float unitsPerPixel = 1f)
         {
-            SizeF size = MeasureLine(g, text, baseFont);
-            return DrawLine(g, text, baseFont, right - size.Width, y);
+            SizeF size = MeasureLine(g, text, baseFont, unitsPerPixel);
+            return DrawLine(g, text, baseFont, right - size.Width, y, unitsPerPixel);
         }
 
-        internal static SizeF MeasureWrapped(Graphics g, string text, Font baseFont, float maxWidth)
+        internal static SizeF MeasureWrapped(Graphics g, string text, Font baseFont, float maxWidth,
+                                             float unitsPerPixel = 1f)
         {
-            List<string> lines = Wrap(g, text, baseFont, maxWidth);
+            List<string> lines = Wrap(g, text, baseFont, maxWidth, unitsPerPixel);
             float width = 0;
             float height = 0;
             foreach (string line in lines)
             {
-                width = Math.Max(width, MeasureLine(g, line, baseFont).Width);
-                height += LineHeight(g, line, baseFont);
+                width = Math.Max(width, MeasureLine(g, line, baseFont, unitsPerPixel).Width);
+                height += LineHeight(g, line, baseFont, unitsPerPixel);
             }
             return new SizeF(width, height);
         }
 
         internal static float DrawWrapped(
-            Graphics g, string text, Font baseFont, RectangleF rect, StringAlignment alignment)
+            Graphics g, string text, Font baseFont, RectangleF rect, StringAlignment alignment,
+            float unitsPerPixel = 1f)
         {
-            List<string> lines = Wrap(g, text, baseFont, rect.Width);
+            List<string> lines = Wrap(g, text, baseFont, rect.Width, unitsPerPixel);
             float y = rect.Top;
             foreach (string line in lines)
             {
-                float lineWidth = MeasureLine(g, line, baseFont).Width;
+                float lineWidth = MeasureLine(g, line, baseFont, unitsPerPixel).Width;
                 float x = alignment switch
                 {
                     StringAlignment.Center => rect.Left + (rect.Width - lineWidth) / 2f,
                     StringAlignment.Far => rect.Right - lineWidth,
                     _ => rect.Left
                 };
-                DrawLine(g, line, baseFont, x, y);
-                y += LineHeight(g, line, baseFont);
+                DrawLine(g, line, baseFont, x, y, unitsPerPixel);
+                y += LineHeight(g, line, baseFont, unitsPerPixel);
             }
             return y - rect.Top;
         }
 
-        private static List<string> Wrap(Graphics g, string text, Font baseFont, float maxWidth)
+        private static List<string> Wrap(Graphics g, string text, Font baseFont, float maxWidth,
+                                         float unitsPerPixel)
         {
             var result = new List<string>();
             if (string.IsNullOrEmpty(text)) return result;
@@ -481,7 +498,7 @@ namespace CashRegister
                 foreach (string word in Words(paragraph))
                 {
                     string candidate = line + word;
-                    if (line.Length == 0 || MeasureLine(g, candidate, baseFont).Width <= maxWidth)
+                    if (line.Length == 0 || MeasureLine(g, candidate, baseFont, unitsPerPixel).Width <= maxWidth)
                     {
                         line = candidate;
                     }
@@ -491,30 +508,45 @@ namespace CashRegister
                         line = word.TrimStart();
                     }
 
-                    while (line.Length > 1 && MeasureLine(g, line, baseFont).Width > maxWidth)
+                    while (line.Length > 1 && MeasureLine(g, line, baseFont, unitsPerPixel).Width > maxWidth)
                     {
-                        int cut = FitPrefix(g, line, baseFont, maxWidth);
+                        int cut = FitPrefix(g, line, baseFont, maxWidth, unitsPerPixel);
                         if (cut <= 0) cut = 1;
                         while (cut < line.Length && IsCombining(line[cut])) cut++;
+                        // 收尾标点不单独换行（悬挂标点）：允许当前行超出 1 个字符，
+                        // 否则「（微辣·免葱）」会把「）」挤到下一行。
+                        while (cut < line.Length && IsClosingPunctuation(line[cut])) cut++;
                         result.Add(line.Substring(0, cut).TrimEnd());
                         line = line.Substring(cut).TrimStart();
                     }
                 }
-                result.Add(line.TrimEnd());
+                // 硬切后行可能已被切空，不能补一条空行（否则票面每行菜品多出一行空白）。
+                if (line.Trim().Length > 0) result.Add(line.TrimEnd());
             }
             return result;
         }
 
+        /// <summary>
+        /// 断行候选：空格、中文标点之后、左括号之前。
+        /// 中文没有空格，若只按空格断行，长菜名会在词中间硬切（如「香辛肉丝（」/
+        /// 「微辣·免葱）」）；在左括号前留断点后可排成「香辛肉丝」/「（微辣·免葱）」。
+        /// </summary>
         private static List<string> Words(string paragraph)
         {
             var words = new List<string>();
             int start = 0;
             for (int i = 0; i < paragraph.Length; i++)
             {
-                if (char.IsWhiteSpace(paragraph[i]))
+                char c = paragraph[i];
+                if (char.IsWhiteSpace(c) || IsBreakAfter(c))
                 {
                     words.Add(paragraph.Substring(start, i - start + 1));
                     start = i + 1;
+                }
+                else if (i > start && IsBreakBefore(c))
+                {
+                    words.Add(paragraph.Substring(start, i - start));
+                    start = i;
                 }
             }
             if (start < paragraph.Length) words.Add(paragraph.Substring(start));
@@ -522,7 +554,20 @@ namespace CashRegister
             return words;
         }
 
-        private static int FitPrefix(Graphics g, string text, Font baseFont, float maxWidth)
+        private static bool IsBreakAfter(char c)
+            => c == '，' || c == '。' || c == '、' || c == '；' || c == '：'
+               || c == '！' || c == '？' || c == '）' || c == ')';
+
+        private static bool IsBreakBefore(char c)
+            => c == '（' || c == '(' || c == '【' || c == '[' || c == '《' || c == '“';
+
+        private static bool IsClosingPunctuation(char c)
+            => c == '）' || c == ')' || c == '，' || c == '。' || c == '、'
+               || c == '；' || c == '：' || c == '！' || c == '？'
+               || c == '”' || c == '】' || c == '》';
+
+        private static int FitPrefix(Graphics g, string text, Font baseFont, float maxWidth,
+                                     float unitsPerPixel)
         {
             int low = 1;
             int high = text.Length;
@@ -530,7 +575,7 @@ namespace CashRegister
             while (low <= high)
             {
                 int mid = (low + high) / 2;
-                if (MeasureLine(g, text.Substring(0, mid), baseFont).Width <= maxWidth)
+                if (MeasureLine(g, text.Substring(0, mid), baseFont, unitsPerPixel).Width <= maxWidth)
                 {
                     best = mid;
                     low = mid + 1;

@@ -183,7 +183,8 @@ CREATE TABLE IF NOT EXISTS `tbl_cashiers` (
   `must_change_password` tinyint(1) NOT NULL DEFAULT '0' COMMENT '首次登录必须修改密码',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_employee_no` (`employee_no`),
-  KEY `idx_shop_code` (`shop_code`)
+  KEY `idx_shop_code` (`shop_code`),
+  KEY `idx_role` (`role`)
 ) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='收银员表';
 
 -- ---------------------------- schema_migrations ----------------------------
@@ -553,12 +554,22 @@ CREATE TABLE IF NOT EXISTS `tbl_member_logs` (
   `type` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '类型：消费/储值/积分兑换',
   `title` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '标题，如：堂食·8号桌',
   `amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '金额（储值为正，消费为负）',
+  `principal_amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '充值本金',
+  `gift_amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '充值赠送金额',
+  `promotion_id` int NOT NULL DEFAULT '0' COMMENT '储值赠送活动 id',
+  `promotion_name` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '活动名称快照',
+  `client_action_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '充值幂等键（NULL=非充值流水）',
+  `balance_before` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '充值前余额',
+  `balance_after` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '充值后余额',
+  `operator_no` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '操作人工号',
+  `operator_name` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '操作人姓名',
   `pay_method` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '支付方式',
   `points_change` int DEFAULT '0' COMMENT '积分变动',
   `status` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT '已完成' COMMENT '状态',
   `remark` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '备注',
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_member_client_action` (`member_id`,`client_action_id`),
   KEY `idx_member_id` (`member_id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=31 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='会员消费记录表';
 
@@ -699,6 +710,7 @@ CREATE TABLE IF NOT EXISTS `tbl_order_payment` (
   `member_name` varchar(50) NOT NULL DEFAULT '' COMMENT '会员姓名',
   `balance_used` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '本笔会员余额抵扣',
   `change_amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '本笔找零',
+  `tendered_amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '本笔顾客实付/交付金额（净收款+找零）',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_order_payseq` (`order_id`,`pay_seq`),
   KEY `idx_order_id` (`order_id`),
@@ -759,6 +771,8 @@ CREATE TABLE IF NOT EXISTS `tbl_orders` (
   `shop_code` varchar(30) NOT NULL DEFAULT '' COMMENT '所属店铺',
   `OrderNo` varchar(100) DEFAULT NULL,
   `TableNo` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '桌号',
+  `ReservationId` int NOT NULL DEFAULT '0' COMMENT '关联预订单 id（0=非预约开台）',
+  `ReservationDeposit` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '预约订金（开台时继承，仅计一次）',
   `People` tinyint DEFAULT '0' COMMENT '就餐人数',
   `Status` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '订单状态',
   `merged_into_id` int unsigned NOT NULL DEFAULT '0' COMMENT '并入的主订单 Id（0=独立单）',
@@ -778,6 +792,7 @@ CREATE TABLE IF NOT EXISTS `tbl_orders` (
   `BalanceUsed` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '会员余额抵扣',
   `ReceivedAmount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '实收现金/扫码金额',
   `ChangeAmount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '找零',
+  `TenderedAmount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '顾客实付/交付金额（净收款+找零）',
   `ServiceFee` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '服务费金额',
   `ServiceRate` decimal(6,2) NOT NULL DEFAULT '0.00' COMMENT '服务费率%或人头单价',
   `ServiceMode` varchar(10) NOT NULL DEFAULT '' COMMENT '服务费模式：比例/人头/固定',
@@ -798,6 +813,7 @@ CREATE TABLE IF NOT EXISTS `tbl_orders` (
   `RefundAmount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '退款金额',
   `RefundAt` datetime DEFAULT NULL,
   KEY `idx_merge_group` (`shop_code`,`merged_into_id`),
+  KEY `idx_shop_reservation` (`shop_code`,`ReservationId`),
   PRIMARY KEY (`Id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=52 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='订单';
 
@@ -873,6 +889,67 @@ CREATE TABLE IF NOT EXISTS `tbl_pickups` (
   KEY `idx_shop_day` (`shop_code`,`created_at`)
 ) ENGINE=InnoDB AUTO_INCREMENT=66 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='叫号取餐队列';
 
+-- ---------------------------- stall_printer_map ----------------------------
+CREATE TABLE IF NOT EXISTS `stall_printer_map` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(30) NOT NULL DEFAULT '',
+  `stall_id` int unsigned NOT NULL,
+  `printer_id` int unsigned NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_shop_stall_printer` (`shop_code`,`stall_id`,`printer_id`),
+  KEY `idx_shop_printer` (`shop_code`,`printer_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='档口↔打印机多对多关系';
+
+-- ---------------------------- kds_print_config ----------------------------
+CREATE TABLE IF NOT EXISTS `kds_print_config` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(30) NOT NULL,
+  `stage_order` tinyint NOT NULL DEFAULT '0' COMMENT '下单打印开关（默认关闭）',
+  `stage_prep` tinyint NOT NULL DEFAULT '1' COMMENT '配菜打印开关（默认开）',
+  `stage_cook` tinyint NOT NULL DEFAULT '0' COMMENT '制作打印开关',
+  `stage_serve` tinyint NOT NULL DEFAULT '0' COMMENT '传菜打印开关',
+  `stage_return` tinyint NOT NULL DEFAULT '1' COMMENT '退菜打印开关（默认开）',
+  `config_version` int unsigned NOT NULL DEFAULT '1' COMMENT '配置版本（任务幂等键组成部分）',
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_shop` (`shop_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='KDS 五阶段打印开关';
+
+-- ---------------------------- kds_stage_route ----------------------------
+CREATE TABLE IF NOT EXISTS `kds_stage_route` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(30) NOT NULL,
+  `stage` varchar(10) NOT NULL COMMENT 'order/prep/cook/serve/return',
+  `stall_id` int unsigned NOT NULL DEFAULT '0' COMMENT '档口 id（0=阶段通配）',
+  `printer_id` int unsigned NOT NULL DEFAULT '0' COMMENT '目标打印机 id（0=无可用打印机）',
+  `template_id` int unsigned NOT NULL DEFAULT '0' COMMENT '打印模板 id（0=默认票面）',
+  `enabled` tinyint NOT NULL DEFAULT '1',
+  `sort` int NOT NULL DEFAULT '0',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_shop_stage_stall` (`shop_code`,`stage`,`stall_id`),
+  KEY `idx_shop_stage_sort` (`shop_code`,`stage`,`sort`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='KDS 阶段档口打印路由';
+
+-- ---------------------------- print_templates ----------------------------
+CREATE TABLE IF NOT EXISTS `print_templates` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(30) NOT NULL,
+  `name` varchar(50) NOT NULL,
+  `stage` varchar(10) NOT NULL DEFAULT '' COMMENT '适用阶段；空=通用',
+  `title` varchar(50) NOT NULL DEFAULT '' COMMENT '票面标题覆盖（空=默认）',
+  `subtitle` varchar(100) NOT NULL DEFAULT '' COMMENT '副标题覆盖（空=档口名）',
+  `footer` varchar(200) NOT NULL DEFAULT '' COMMENT '页脚覆盖',
+  `enabled` tinyint NOT NULL DEFAULT '1',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_shop_name` (`shop_code`,`name`),
+  KEY `idx_shop_stage` (`shop_code`,`stage`,`enabled`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='后厨/KDS 打印模板';
+
 -- ---------------------------- tbl_print_tasks ----------------------------
 CREATE TABLE IF NOT EXISTS `tbl_print_tasks` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
@@ -882,6 +959,12 @@ CREATE TABLE IF NOT EXISTS `tbl_print_tasks` (
   `event_id` varchar(40) NOT NULL DEFAULT '' COMMENT '事件ID（由 requestId 派生）',
   `target_key` varchar(40) NOT NULL DEFAULT '' COMMENT 'stall:<id> / printer:<id>',
   `ticket_type` varchar(20) NOT NULL DEFAULT '' COMMENT '单据类型 code',
+  `stage` varchar(10) NOT NULL DEFAULT '' COMMENT 'KDS 阶段：order/prep/cook/serve/return',
+  `stall_id` int unsigned NOT NULL DEFAULT '0' COMMENT '路由命中的档口 id',
+  `template_id` int unsigned NOT NULL DEFAULT '0' COMMENT '打印模板 id',
+  `template_name` varchar(50) NOT NULL DEFAULT '' COMMENT '模板名称快照',
+  `config_source` varchar(30) NOT NULL DEFAULT '' COMMENT 'kds_stage/kds_fallback/stall_fallback',
+  `task_key` varchar(160) DEFAULT NULL COMMENT '阶段任务幂等键（历史任务为 NULL）',
   `split_bucket` varchar(60) NOT NULL DEFAULT 'all' COMMENT '拆桶键',
   `route` varchar(10) NOT NULL DEFAULT 'net' COMMENT 'net=网口RAW直发; local=本机驱动',
   `printer_id` int unsigned NOT NULL DEFAULT '0' COMMENT '目标打印机ID',
@@ -898,7 +981,7 @@ CREATE TABLE IF NOT EXISTS `tbl_print_tasks` (
   `resolved_by` varchar(64) NOT NULL DEFAULT '' COMMENT '处置人（操作员/机器码）',
   `resolved_at` datetime DEFAULT NULL COMMENT '处置时间',
   `copies` tinyint unsigned NOT NULL DEFAULT '1',
-  `status` varchar(10) NOT NULL DEFAULT 'pending' COMMENT 'pending/claimed/done/failed/uncertain/expired；uncertain=结果不确定，待人工处置（C29-04）',
+  `status` varchar(24) NOT NULL DEFAULT 'pending' COMMENT 'pending/claimed/done/failed/uncertain/expired/skipped_no_printer',
   `attempts` tinyint unsigned NOT NULL DEFAULT '0',
   `last_error` varchar(255) NOT NULL DEFAULT '' COMMENT '最近一次失败原因；失败分类写结构化前缀 error_code:<码>|<详情>（C38-05）',
   `claimed_by` varchar(64) NOT NULL DEFAULT '' COMMENT '领取任务的机器码',
@@ -908,7 +991,9 @@ CREATE TABLE IF NOT EXISTS `tbl_print_tasks` (
   `done_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_event_target` (`shop_code`,`event_id`,`target_key`,`ticket_type`,`split_bucket`),
+  UNIQUE KEY `uk_shop_task_key` (`shop_code`,`task_key`),
   KEY `idx_shop_status` (`shop_code`,`status`,`id`),
+  KEY `idx_shop_stage` (`shop_code`,`stage`,`id`),
   KEY `idx_lease` (`status`,`lease_until`)
 ) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='打印任务队列';
 
@@ -1035,7 +1120,8 @@ CREATE TABLE IF NOT EXISTS `tbl_product_categories` (
   `status` tinyint(1) NOT NULL DEFAULT '1' COMMENT '1上架 0隐藏',
   `deleted_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_shop_name` (`shop_code`,`name`)
+  UNIQUE KEY `uk_shop_name` (`shop_code`,`name`),
+  KEY `idx_shop_status_deleted` (`shop_code`,`status`,`deleted_at`)
 ) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='商品分类（收银端商品管理）';
 
 -- ---------------------------- tbl_product_addon_group ----------------------------
@@ -1194,6 +1280,8 @@ CREATE TABLE IF NOT EXISTS `tbl_reservations` (
   `guest_count` int NOT NULL DEFAULT '0' COMMENT '就餐人数',
   `book_date` date NOT NULL COMMENT '预订日期',
   `book_time` varchar(10) NOT NULL DEFAULT '' COMMENT '到店时间 HH:MM',
+  `start_at` datetime DEFAULT NULL COMMENT '预约开始（Asia/Shanghai）',
+  `end_at` datetime DEFAULT NULL COMMENT '预约结束（Asia/Shanghai）',
   `meal` varchar(10) NOT NULL DEFAULT '晚餐' COMMENT '餐段 午餐/晚餐',
   `keep_mode` varchar(20) NOT NULL DEFAULT '' COMMENT '超时保留 15分钟/30分钟/到店为止',
   `deposit_amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '定金金额（0=仅登记）',
@@ -1203,6 +1291,9 @@ CREATE TABLE IF NOT EXISTS `tbl_reservations` (
   `cancel_reason` varchar(20) NOT NULL DEFAULT '' COMMENT '取消原因',
   `deposit_dest` varchar(20) NOT NULL DEFAULT '' COMMENT '定金去向 原路退回/转门店储值/违约金没收',
   `cancel_remark` varchar(255) NOT NULL DEFAULT '' COMMENT '取消备注',
+  `release_reason` varchar(100) NOT NULL DEFAULT '' COMMENT '释放原因（取消/过期/散客占用）',
+  `released_at` datetime DEFAULT NULL COMMENT '释放时间',
+  `order_id` int NOT NULL DEFAULT '0' COMMENT '到店开台后关联的订单 id（0=未开台，订金未应用）',
   `verified_at` datetime DEFAULT NULL COMMENT '核销时间',
   `verified_by` varchar(30) NOT NULL DEFAULT '',
   `canceled_at` datetime DEFAULT NULL COMMENT '取消时间',
@@ -1211,7 +1302,9 @@ CREATE TABLE IF NOT EXISTS `tbl_reservations` (
   `created_by` varchar(30) NOT NULL DEFAULT '',
   PRIMARY KEY (`id`),
   KEY `idx_shop_status` (`shop_code`,`status`),
-  KEY `idx_shop_date` (`shop_code`,`book_date`)
+  KEY `idx_shop_date` (`shop_code`,`book_date`),
+  KEY `idx_shop_status_end` (`shop_code`,`status`,`end_at`),
+  KEY `idx_shop_table_start` (`shop_code`,`table_id`,`start_at`,`end_at`)
 ) ENGINE=InnoDB AUTO_INCREMENT=20 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='桌台预订与订金';
 
 -- ---------------------------- tbl_role ----------------------------
@@ -1243,16 +1336,22 @@ CREATE TABLE IF NOT EXISTS `tbl_role_permission` (
 CREATE TABLE IF NOT EXISTS `tbl_roles` (
   `id` int NOT NULL AUTO_INCREMENT,
   `name` varchar(40) NOT NULL COMMENT '角色名称',
+  `shop_code` varchar(30) NOT NULL DEFAULT '' COMMENT '门店编号：空=全局模板，非空=门店自定义角色',
   `is_system` tinyint(1) NOT NULL DEFAULT '0' COMMENT '系统内置角色不可删除',
   `permissions` text COMMENT '默认权限JSON',
   `data_scope` varchar(20) NOT NULL DEFAULT 'shop' COMMENT '数据范围：shop=仅本店 / all=全部门店',
   `pos_visible` tinyint(1) NOT NULL DEFAULT '1' COMMENT '收银端可见：1=显示 0=隐藏（隐藏后员工管理/角色管理/员工选择均不出现）',
   `remark` varchar(120) DEFAULT '' COMMENT '备注',
   `sort_order` int NOT NULL DEFAULT '0',
+  `created_by` varchar(30) NOT NULL DEFAULT '' COMMENT '创建人工号',
+  `updated_by` varchar(30) NOT NULL DEFAULT '' COMMENT '最后修改人工号',
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `name` (`name`)
+  KEY `idx_pos_sort` (`pos_visible`,`sort_order`),
+  UNIQUE KEY `uk_shop_name` (`shop_code`,`name`),
+  KEY `idx_shop_pos_sort` (`shop_code`,`pos_visible`,`sort_order`),
+  CONSTRAINT `chk_role_all_scope_global` CHECK (((`data_scope` <> _utf8mb4'all') or (`shop_code` = _utf8mb4'')))
 ) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='角色表';
 
 -- ---------------------------- tbl_service_fee_config ----------------------------
@@ -1419,7 +1518,7 @@ CREATE TABLE IF NOT EXISTS `tbl_stalls` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `shop_code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '所属店铺',
   `name` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '档口名称',
-  `code` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '档口编号，如 A1、B2',
+  `code` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '档口编号，如 A1、B2（可空，同店唯一）',
   `printer_no` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '厨打机编号',
   `printer_id` int unsigned NOT NULL DEFAULT '0' COMMENT '绑定打印机 tbl_printers.id',
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '营业中' COMMENT '营业中/已停业',
@@ -1436,7 +1535,7 @@ CREATE TABLE IF NOT EXISTS `tbl_stalls` (
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_code` (`code`),
+  UNIQUE KEY `uk_shop_code` (`shop_code`,`code`),
   KEY `idx_status` (`status`)
 ) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='档口表';
 
@@ -1684,13 +1783,26 @@ CREATE TABLE IF NOT EXISTS `tbl_system_settings` (
   UNIQUE KEY `uk_setting_key` (`setting_key`)
 ) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='系统配置表';
 
+-- ---------------------------- tbl_table_areas ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_table_areas` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(30) NOT NULL DEFAULT '' COMMENT '所属店铺',
+  `name` varchar(100) NOT NULL COMMENT '区域名称',
+  `sort` int NOT NULL DEFAULT '0' COMMENT '展示顺序（越小越前）',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_shop_area_name` (`shop_code`,`name`),
+  KEY `idx_shop_sort` (`shop_code`,`sort`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='桌台区域（持久化）';
+
 -- ---------------------------- tbl_tables ----------------------------
 CREATE TABLE IF NOT EXISTS `tbl_tables` (
   `Id` smallint NOT NULL AUTO_INCREMENT,
   `shop_code` varchar(30) NOT NULL DEFAULT '' COMMENT '所属店铺',
-  `TableNo` varchar(100) DEFAULT NULL COMMENT '桌号如 A01、B05',
-  `Area` varchar(100) DEFAULT NULL COMMENT '区域大厅 / 包间 / 靠窗区',
-  `People` tinyint DEFAULT '0' COMMENT '就餐人数这桌坐几个人',
+  `TableNo` varchar(100) NOT NULL DEFAULT '' COMMENT '桌号如 A01、B05',
+  `Area` varchar(100) NOT NULL DEFAULT '' COMMENT '区域大厅 / 包间 / 靠窗区',
+  `People` tinyint NOT NULL DEFAULT '4' COMMENT '就餐人数 1~99',
   `TableType` varchar(10) NOT NULL DEFAULT '方桌' COMMENT '桌型:方桌/圆桌/卡座/包间',
   `Bookable` tinyint(1) NOT NULL DEFAULT '1' COMMENT '可被预订',
   `Enabled` tinyint(1) NOT NULL DEFAULT '1' COMMENT '启用状态',
@@ -1706,7 +1818,12 @@ CREATE TABLE IF NOT EXISTS `tbl_tables` (
   `ReservedTime` varchar(100) DEFAULT NULL COMMENT '预订时间预定到店时间',
   `RemainingTime` varchar(100) DEFAULT NULL COMMENT '剩余等待时间预订倒计时',
   `Deposit` double DEFAULT '0' COMMENT '押金订台押金金额',
-  PRIMARY KEY (`Id`)
+  `ReservationId` int NOT NULL DEFAULT '0' COMMENT '当前占用该桌的预约 id（0=无）',
+  PRIMARY KEY (`Id`),
+  UNIQUE KEY `uk_shop_area_table_no` (`shop_code`,`Area`,`TableNo`),
+  KEY `idx_shop_reservation` (`shop_code`,`ReservationId`),
+  CONSTRAINT `chk_tables_people_range` CHECK ((`People` between 0 and 99)),
+  CONSTRAINT `chk_tables_identity` CHECK ((`TableNo` <> _utf8mb4'' and `Area` <> _utf8mb4''))
 ) ENGINE=InnoDB AUTO_INCREMENT=57 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='桌台';
 
 -- ---------------------------- tbl_takeout_orders ----------------------------

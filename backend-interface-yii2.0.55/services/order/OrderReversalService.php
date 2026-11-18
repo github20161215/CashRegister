@@ -38,6 +38,8 @@ final class OrderReversalService
     private $device;
     /** @var string */
     private $sourceCode;
+    /** @var string 打印事件界面语言（23 语言标签） */
+    private $locale;
     /** @var array<int,string>|null */
     private $specNameMap;
     /** @var array<int,string>|null */
@@ -49,7 +51,8 @@ final class OrderReversalService
         string $opNo = '',
         string $opName = '',
         string $device = '收银端',
-        string $sourceCode = 'pos'
+        string $sourceCode = 'pos',
+        string $locale = 'zh-CN'
     ) {
         $this->db = $db;
         $this->shopCode = $shopCode;
@@ -57,6 +60,7 @@ final class OrderReversalService
         $this->opName = $opName !== '' ? $opName : $opNo;
         $this->device = $device;
         $this->sourceCode = $sourceCode;
+        $this->locale = $locale;
     }
 
     /**
@@ -161,8 +165,9 @@ final class OrderReversalService
             // KDS：累计 return_qty，部分退菜保留剩余卡片
             $this->syncKdsItems($itemMap, $qtyByItem, $reason);
 
+            // B5-11：退菜事件幂等键绑定门店+订单+阶段(return)+配置版本。
             $this->appendPrintEventForOrder($order, $printLines, 'refund', $reason,
-                $clientActionId, 'rev', 0);
+                $clientActionId, 'return-rev', (int)$order['Id']);
 
             $names = [];
             foreach ($qtyByItem as $itemId => $qty) {
@@ -272,7 +277,7 @@ final class OrderReversalService
 
                 if ($printLines) {
                     $this->appendPrintEventForOrder($o, $printLines, 'cancel', $reason,
-                        $clientActionId, 'can', $oid);
+                        $clientActionId, 'return-can', $oid);
                     $eventCount++;
                 }
                 $this->logOp('撤单', (string)$o['OrderNo'],
@@ -560,7 +565,7 @@ final class OrderReversalService
 
             $this->appendPrintEventForOrder($order, $printLines, 'refund',
                 $reasonText !== '' ? $reason . '：' . $reasonText : $reason,
-                $clientActionId, 'rfd', 0);
+                $clientActionId, 'return-rfd', (int)$order['Id'], ['fundMode' => $fundMode]);
 
             $response = [
                 'code' => 200,
@@ -894,6 +899,16 @@ final class OrderReversalService
     {
         $trace = $this->productTrace((int)$item['product_id']);
         $parts = $this->specParts($item);
+        // B5-12：退菜单优先定位菜品原始档口（KDS 票在建票时落下的 stall_id）；
+        // 无票时再按分类矩阵回退，避免退菜跑到错误档口。
+        $stallId = 0;
+        try {
+            $stallId = (int)$this->db->createCommand(
+                'SELECT stall_id FROM tbl_kds_tickets WHERE shop_code = :c AND item_id = :i ORDER BY id ASC LIMIT 1',
+                [':c' => $this->shopCode, ':i' => (int)$item['id']])->queryScalar();
+        } catch (\Throwable $e) {
+            $stallId = 0;
+        }
         return [
             'lineId' => (int)$item['id'],
             'productId' => (int)$item['product_id'],
@@ -904,7 +919,7 @@ final class OrderReversalService
             'skuName' => (string)($item['sku_name'] ?? ''),
             'itemNote' => (string)($item['item_note'] ?? ''),
             'qty' => $qty,
-            'stallId' => 0,
+            'stallId' => $stallId,
             'categoryId' => (int)$trace,
             'setParentLineId' => 0,
             'unitPrice' => round((float)$item['price'], 2),
@@ -982,16 +997,21 @@ final class OrderReversalService
         string $reason,
         string $clientActionId,
         string $suffix,
-        int $orderSuffix
+        int $orderSuffix,
+        array $extra = []
     ): void {
         if (!$lines) return;
+        // B5-11：退菜/撤单打印受「退菜」开关控制；关闭后业务继续但不建打印事件。
+        list($returnOn, $configVersion) = $this->stagePrintConfig('return');
+        if (!$returnOn) return;
         $bizNo = (string)$order['OrderNo'];
-        $requestId = $this->eventRequestId($clientActionId, $suffix, $orderSuffix);
+        $requestId = $this->eventRequestId($clientActionId, $suffix . '#v' . $configVersion, $orderSuffix);
         $event = [
             'requestId' => $requestId,
             'shopCode' => $this->shopCode,
             'eventType' => $eventType,
             'sourceCode' => $this->sourceCode,
+            'locale' => $this->locale,
             'device' => mb_substr($this->device, 0, 60),
             'bizRef' => [
                 'bizType' => 'order',
@@ -1003,7 +1023,10 @@ final class OrderReversalService
             'reason' => mb_substr($reason, 0, 200),
             'operatorName' => $this->opName !== '' ? $this->opName : '收银台',
             'occurredAt' => date('Y-m-d H:i:s'),
-        ];
+            'stage' => 'return',
+            'stagePrint' => true,
+            'configVersion' => $configVersion,
+        ] + $extra;
         $payloadJson = json_encode($event, JSON_UNESCAPED_UNICODE);
         $this->db->createCommand()->insert('tbl_print_events', [
             'shop_code' => $this->shopCode,
@@ -1021,6 +1044,25 @@ final class OrderReversalService
             'created_at' => date('Y-m-d H:i:s'),
         ])->execute();
     }
+
+    /** KDS 阶段开关（退菜/撤单打印）：无配置时按默认开启，保持既有出票行为。 */
+    private function stagePrintConfig(string $stage): array
+    {
+        $map = ['order' => 'stage_order', 'prep' => 'stage_prep', 'cook' => 'stage_cook',
+            'serve' => 'stage_serve', 'return' => 'stage_return'];
+        $col = $map[$stage] ?? '';
+        if ($col === '') return [false, 1];
+        try {
+            $row = $this->db->createCommand(
+                'SELECT ' . $col . ' AS onoff, config_version FROM kds_print_config WHERE shop_code = :c LIMIT 1',
+                [':c' => $this->shopCode])->queryOne();
+        } catch (\Throwable $e) {
+            return [true, 1];   // 旧库未迁移时保持既有出票行为
+        }
+        if (!$row) return [$stage === 'return', 1];
+        return [(int)$row['onoff'] === 1, max(1, (int)$row['config_version'])];
+    }
+
 
     private function eventRequestId(string $clientActionId, string $suffix, int $orderSuffix): string
     {

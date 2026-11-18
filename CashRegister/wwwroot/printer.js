@@ -61,19 +61,29 @@
         else if (msg.action === 'customerDisplaySaveResult') onCdSaveResult(msg.data || {});
     });
 
-    /** 档口列表（供「关联打印档口」多选） */
+    /** 档口列表（供「关联打印档口」多选）
+     *  收银端所有接口都经 Form1.RelayPosApi 包装成 {success,message,data}，
+     *  data 里才是 stall-list 的 {list,...}；这里必须读 d.data.list。 */
     function onStalls(d) {
-        state.stalls = (d && d.list) || [];
+        var payload = (d && d.data) || {};
+        state.stalls = payload.list || [];
         var overlay = $('formOverlay');
         if (overlay && !overlay.hidden) renderStallPicker(state.formPrinterId);
     }
 
-    /** 某设备当前已关联的档口 id（档口侧 printer_id ↔ 设备 id） */
+    /** 档口当前关联的全部打印机 id（printerIds 权威，printerId 为旧数据兼容） */
+    function stallPrinterIds(s) {
+        if (!s) return [];
+        if (s.printerIds && s.printerIds.length) return s.printerIds.map(Number);
+        return s.printerId ? [Number(s.printerId)] : [];
+    }
+
+    /** 某设备当前已关联的档口 id（多对多） */
     function boundStallIds(printerId) {
         var pid = Number(printerId) || 0;
         if (!pid) return [];
         return state.stalls
-            .filter(function (s) { return Number(s.printerId) === pid; })
+            .filter(function (s) { return stallPrinterIds(s).indexOf(pid) >= 0; })
             .map(function (s) { return Number(s.id); });
     }
 
@@ -82,15 +92,18 @@
         if (!box) return;
         if (!state.stalls.length) {
             box.innerHTML = '<span class="stall-none">' +
-                T('cashier.printer.noStalls', null, '暂无档口，可先到「档口管理」新增') + '</span>';
+                T('cashier.printer.noStalls', null, '暂无档口，可先到「档口管理」新增') +
+                ' <button type="button" class="link-btn" onclick="App.navTo(\'stall\')">' +
+                T('cashier.printer.goAddStall', null, '去新增档口') + '</button></span>';
             return;
         }
         var on = boundStallIds(printerId);
         box.innerHTML = state.stalls.map(function (s) {
             var checked = on.indexOf(Number(s.id)) >= 0 ? ' checked' : '';
-            var busy = (s.printerId && Number(s.printerId) !== Number(printerId))
+            var others = stallPrinterIds(s).filter(function (x) { return x !== Number(printerId); });
+            var busy = others.length
                 ? '<i>' + T('cashier.printer.boundOther', { name: esc(s.printerName || T('cashier.printer.deviceList', null, '设备')) },
-                    '（现绑 ' + esc(s.printerName || '其它设备') + '）') + '</i>' : '';
+                    '（另绑 ' + esc(s.printerName || '其它设备') + '）') + '</i>' : '';
             return '<label class="stall-chk"><input type="checkbox" value="' + s.id + '"' + checked + '>'
                 + esc(s.name) + busy + '</label>';
         }).join('');

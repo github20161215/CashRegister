@@ -65,6 +65,8 @@
         <view class="kv"><text class="k">{{ $t('boss.memberDetail.baseBalance') }}</text><text class="v">¥{{ fmt(m.balanceBase) }}</text></view>
         <view class="kv"><text class="k">{{ $t('boss.memberDetail.giftBalance') }}</text><text class="v">¥{{ fmt(m.balanceGift) }}</text></view>
         <view class="kv"><text class="k">{{ $t('boss.memberDetail.availableBalance') }}</text><text class="v strong">¥{{ fmt(m.balance) }}</text></view>
+        <view class="kv"><text class="k">{{ $t('boss.memberDetail.totalRecharge') }}</text><text class="v">¥{{ fmt(m.rechargeTotal) }}</text></view>
+        <view class="kv"><text class="k">{{ $t('boss.memberDetail.totalGift') }}</text><text class="v">¥{{ fmt(m.giftTotal) }}</text></view>
         <view class="kv"><text class="k">{{ $t('boss.memberDetail.status') }}</text><text class="v">{{ m.status }}</text></view>
       </view>
 
@@ -90,7 +92,8 @@
     <!-- 底部操作 -->
     <view class="footer">
       <view class="f-btn ghost" @click="openEdit"><text>{{ $t('boss.memberDetail.editProfile') }}</text></view>
-      <view class="f-btn primary" @click="openLevel"><text>{{ $t('boss.memberDetail.adjustLevel') }}</text></view>
+      <view class="f-btn primary" @click="openRecharge"><text>{{ $t('boss.memberDetail.recharge') }}</text></view>
+      <view class="f-btn ghost" @click="openLevel"><text>{{ $t('boss.memberDetail.adjustLevel') }}</text></view>
     </view>
 
     <!-- 编辑资料弹窗 -->
@@ -138,6 +141,55 @@
         </view>
       </view>
     </view>
+
+    <!-- 储值充值弹窗 -->
+    <view class="mask" v-if="showRecharge" @click="closeRecharge">
+      <view class="modal recharge-modal" @click.stop>
+        <text class="modal-title">{{ $t('boss.memberDetail.rechargeTitle') }}</text>
+        <view class="rc-member">
+          <text>{{ m.name }} · {{ m.cardNo }}</text>
+          <text>{{ $t('boss.memberDetail.availableBalance') }} ¥{{ fmt(m.balance) }}</text>
+        </view>
+        <view class="form-row">
+          <text class="f-label">{{ $t('boss.memberDetail.principal') }}</text>
+          <input class="f-ipt" v-model="rc.amount" type="digit" :placeholder="$t('boss.memberDetail.amountPlaceholder')" @input="onRcAmountInput" />
+        </view>
+        <view class="rc-rules" v-if="rc.quote && rc.quote.plans && rc.quote.plans.length">
+          <text class="f-label">{{ $t('boss.memberDetail.availablePlans') }}</text>
+          <view
+            v-for="p in rc.quote.plans" :key="p.promoId"
+            class="rc-plan" :class="{ on: rc.promoId === p.promoId, dim: !p.qualified }"
+            @click="pickPlan(p)"
+          >
+            <text class="rcp-name">{{ p.name }}</text>
+            <text class="rcp-rule">{{ $t('boss.memberDetail.planRule', { threshold: fmt(p.threshold), gift: fmt(p.giftAmount), credit: fmt(p.creditAmount) }) }}</text>
+          </view>
+        </view>
+        <view class="rc-calc" v-if="rc.quote">
+          <view class="kv"><text class="k">{{ $t('boss.memberDetail.principal') }}</text><text class="v">¥{{ fmt(rc.quote.principal) }}</text></view>
+          <view class="kv"><text class="k">{{ $t('boss.memberDetail.gift') }}</text><text class="v">+¥{{ fmt(rc.quote.gift) }}</text></view>
+          <view class="kv"><text class="k">{{ $t('boss.memberDetail.credit') }}</text><text class="v strong">¥{{ fmt(rc.quote.creditAmount) }}</text></view>
+        </view>
+        <view class="form-row">
+          <text class="f-label">{{ $t('boss.memberDetail.payMethod') }}</text>
+          <view class="seg-group">
+            <view class="seg" :class="{ on: rc.payMethod === '扫码支付' }" @click="rc.payMethod = '扫码支付'"><text>{{ $t('cashier.member.scanPay') }}</text></view>
+            <view class="seg" :class="{ on: rc.payMethod === '现金' }" @click="rc.payMethod = '现金'"><text>{{ $t('cashier.member.cash') }}</text></view>
+            <view class="seg" :class="{ on: rc.payMethod === '银行卡' }" @click="rc.payMethod = '银行卡'"><text>{{ $t('cashier.member.bankCard') }}</text></view>
+          </view>
+        </view>
+        <view class="rc-result" v-if="rc.result">
+          <view class="kv"><text class="k">{{ $t('boss.memberDetail.thisPrincipal') }}</text><text class="v">¥{{ fmt(rc.result.amount) }}</text></view>
+          <view class="kv"><text class="k">{{ $t('boss.memberDetail.thisGift') }}</text><text class="v">+¥{{ fmt(rc.result.gift) }}</text></view>
+          <view class="kv"><text class="k">{{ $t('boss.memberDetail.credit') }}</text><text class="v">¥{{ fmt(rc.result.creditAmount) }}</text></view>
+          <view class="kv"><text class="k">{{ $t('boss.memberDetail.balanceAfter') }}</text><text class="v strong">¥{{ fmt(rc.result.balance) }}</text></view>
+        </view>
+        <view class="modal-btns">
+          <view class="f-btn ghost" @click="closeRecharge"><text>{{ $t('boss.memberDetail.close') }}</text></view>
+          <view class="f-btn primary" :class="{ disabled: rc.submitting }" @click="submitRecharge"><text>{{ $t('boss.memberDetail.confirmRecharge') }}</text></view>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -154,7 +206,12 @@ export default {
       showEdit: false,
       showLevel: false,
       editForm: { name: '', phone: '', gender: '保密', birthday: '' },
-      levelPick: ''
+      levelPick: '',
+      showRecharge: false,
+      rc: {
+        amount: '', promoId: 0, payMethod: '扫码支付',
+        quote: null, result: null, submitting: false, clientActionId: ''
+      }
     }
   },
   onLoad(q) {
@@ -198,6 +255,71 @@ export default {
     openLevel() {
       this.levelPick = this.m.level
       this.showLevel = true
+    },
+    newRechargeActionId() {
+      return 'rc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12)
+    },
+    openRecharge() {
+      if (this.m.status && this.m.status !== '正常') {
+        return uni.showToast({ title: this.$t('boss.memberDetail.cannotRecharge'), icon: 'none' })
+      }
+      this.rc = {
+        amount: '', promoId: 0, payMethod: '扫码支付',
+        quote: null, result: null, submitting: false,
+        clientActionId: this.newRechargeActionId()
+      }
+      this.showRecharge = true
+    },
+    closeRecharge() {
+      if (this.rc.submitting) return
+      this.showRecharge = false
+    },
+    onRcAmountInput() {
+      this.rc.promoId = 0
+      this.rc.result = null
+      this.loadQuote()
+    },
+    async loadQuote() {
+      const amount = Number(this.rc.amount)
+      if (!(amount > 0)) {
+        this.rc.quote = null
+        return
+      }
+      try {
+        this.rc.quote = await boss.memberRechargeQuote({
+          memberId: this.id, amount, promoId: this.rc.promoId
+        })
+      } catch (e) {
+        this.rc.quote = null
+      }
+    },
+    pickPlan(p) {
+      if (!p || !p.qualified) return
+      this.rc.promoId = p.promoId
+      this.rc.amount = String(p.threshold)
+      this.rc.result = null
+      this.loadQuote()
+    },
+    async submitRecharge() {
+      if (this.rc.submitting) return
+      const amount = Number(this.rc.amount)
+      if (!(amount > 0)) {
+        return uni.showToast({ title: this.$t('boss.memberDetail.enterAmount'), icon: 'none' })
+      }
+      this.rc.submitting = true
+      try {
+        const res = await boss.memberRecharge({
+          memberId: this.id,
+          amount,
+          promoId: this.rc.promoId,
+          payMethod: this.rc.payMethod,
+          clientActionId: this.rc.clientActionId
+        })
+        this.rc.result = res || null
+        uni.showToast({ title: this.$t('boss.memberDetail.rechargeSuccess'), icon: 'success' })
+        this.loadData()
+      } catch (e) { /* request 层已 toast */ }
+      finally { this.rc.submitting = false }
     },
     async saveProfile() {
       if (!this.editForm.name || !this.editForm.name.trim()) {
@@ -486,6 +608,43 @@ export default {
     }
   }
   .modal-btns { display: flex; gap: 10px; margin-top: 14px; }
+  .rc-member {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: #64748B;
+    margin-bottom: 4px;
+  }
+  .rc-rules {
+    margin: 6px 0 8px;
+    .f-label { display: block; font-size: 13px; color: #64748B; margin-bottom: 6px; }
+    .rc-plan {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: #F8FAFC;
+      margin-bottom: 6px;
+      &.on { background: #EFF6FF; border: 1px solid #BFDBFE; }
+      &.dim { opacity: .55; }
+      .rcp-name { font-size: 13px; color: #0F172A; font-weight: 600; }
+      .rcp-rule { font-size: 12px; color: #64748B; }
+    }
+  }
+  .rc-calc {
+    background: #F8FAFC;
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin: 8px 0;
+  }
+  .rc-result {
+    background: #ECFDF5;
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin: 8px 0;
+  }
+  .f-btn.disabled { opacity: .5; }
 }
 
 .bottom-pad { height: 20px; }

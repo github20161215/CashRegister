@@ -22,6 +22,7 @@ foreach ([
 
 use app\services\license\ClockKey;
 use app\services\license\LicenseAuditService;
+use app\services\license\LicenseCanonicalizer;
 use app\services\license\LicenseClock;
 use app\services\license\LicenseClockSyncService;
 use app\services\license\LicenseFailure;
@@ -247,16 +248,174 @@ $pdo->prepare('UPDATE tbl_license_clock SET last_trusted_utc=:a,max_seen_utc=:m 
 $s = $dbClock->observe();
 check('时钟：数据库锚点高于 state 时取最大值', $s['effectiveNow'] === '2026-10-31T18:00:00Z', $s['effectiveNow']);
 
-// Cleanup test rows/files (state/key files are test-only).
-$pdo->prepare('DELETE FROM tbl_license_clock WHERE installation_id IN (:a,:b,:c)')
-    ->execute([':a' => $installationId, ':b' => $brokenId, ':c' => $dbId]);
+// Signed-state fixture used by the install/bootstrap and migration tests.
+$writeSignedState = static function (
+    string $path,
+    string $id,
+    int $version,
+    int $count,
+    DateTimeImmutable $at,
+    array $key
+): void {
+    $doc = [
+        'version' => $version,
+        'keyId' => $key['keyId'],
+        'installationId' => $id,
+        'lastTrustedUtc' => $at->format('Y-m-d\TH:i:s\Z'),
+        'maxSeenUtc' => $at->format('Y-m-d\TH:i:s\Z'),
+        'anomalyCount' => $count,
+        'updatedAt' => $at->format('Y-m-d\TH:i:s\Z'),
+    ];
+    $doc['hmac'] = base64_encode(hash_hmac(
+        'sha256',
+        LicenseCanonicalizer::encode($doc),
+        $key['key'],
+        true
+    ));
+    file_put_contents($path, json_encode($doc, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . "\n");
+};
+$stateVersionOf = static function (string $path): int {
+    $doc = json_decode((string)file_get_contents($path), true);
+    return is_array($doc) ? (int)($doc['version'] ?? 0) : 0;
+};
+$insertClockRow = static function (
+    PDO $pdo,
+    string $id,
+    DateTimeImmutable $at,
+    string $source,
+    int $count
+): void {
+    $pdo->prepare(
+        'INSERT INTO tbl_license_clock
+         (installation_id,last_trusted_utc,max_seen_utc,anomaly_count,last_anomaly_at,
+          last_source,state_hash,updated_at)
+         VALUES (:id,:anchor,:max_seen,:count,:anomaly_at,:source,\'\',:updated)'
+    )->execute([
+        ':id' => $id,
+        ':anchor' => $at->format('Y-m-d H:i:s'),
+        ':max_seen' => $at->format('Y-m-d H:i:s'),
+        ':count' => $count,
+        ':anomaly_at' => $count > 0 ? $at->format('Y-m-d H:i:s') : null,
+        ':source' => $source,
+        ':updated' => $at->format('Y-m-d H:i:s'),
+    ]);
+};
+
+// 12. Installer bootstrap: v1 state with no anomaly history, no DB row.
+$stateOnlyId = $installationId . '-STATE';
+$stateOnlyPath = $workDir . '/clock-stateonly.state';
+$pdo->prepare('DELETE FROM tbl_license_clock WHERE installation_id=:id')->execute([':id' => $stateOnlyId]);
+$now = $t0->modify('+4 hours');
+$writeSignedState($stateOnlyPath, $stateOnlyId, 1, 0, $now, $loadedKey);
+$stateOnlyClock = new LicenseClock($pdo, $stateOnlyId, $stateOnlyPath, $loadedKey, null, $systemNow);
+$s = $stateOnlyClock->observe();
+check('时钟：仅安装器 state 时不自误报 db-missing', !$s['anomaly'] && $s['stateValid'], json_encode($s));
+$rowStmt = $pdo->prepare('SELECT last_source FROM tbl_license_clock WHERE installation_id=:id');
+$rowStmt->execute([':id' => $stateOnlyId]);
+check('时钟：仅安装器 state 时重建数据库行', (string)$rowStmt->fetchColumn() === 'system');
+check('时钟：重建后 state 升级为策略版本 2', $stateVersionOf($stateOnlyPath) === 2);
+
+// 13. Real pre-fix latch shape: v1 state + DB row both carry anomalyCount=1
+// and last_source=db-missing. Exactly this shape migrates once.
+$legacyId = $installationId . '-LEGACY';
+$legacyPath = $workDir . '/clock-legacy.state';
+$pdo->prepare('DELETE FROM tbl_license_clock WHERE installation_id=:id')->execute([':id' => $legacyId]);
+$now = $t0->modify('+5 hours');
+$writeSignedState($legacyPath, $legacyId, 1, 1, $now, $loadedKey);
+$insertClockRow($pdo, $legacyId, $now, 'db-missing', 1);
+$legacyClock = new LicenseClock($pdo, $legacyId, $legacyPath, $loadedKey, null, $systemNow);
+$s = $legacyClock->observe();
+check('时钟：旧版 db-missing 误报一次性迁移', !$s['anomaly'] && $s['source'] === 'system', json_encode($s));
+check('时钟：迁移后 state 升级为策略版本 2', $stateVersionOf($legacyPath) === 2);
+check('时钟：迁移后异常计数保留', $s['anomalyCount'] === 1, (string)$s['anomalyCount']);
+
+// 14. After migration, deleting the row again must not repeat the migration.
+$pdo->prepare('DELETE FROM tbl_license_clock WHERE installation_id=:id')->execute([':id' => $legacyId]);
+$anomalyRuns = [];
+for ($i = 0; $i < 3; $i++) {
+    $s = $legacyClock->observe();
+    $anomalyRuns[] = $s['anomaly'] && $s['anomalyType'] === 'db-missing';
+}
+check(
+    '时钟：迁移后再次删行连续三次仍 fail-closed',
+    $anomalyRuns === [true, true, true],
+    json_encode($anomalyRuns)
+);
+$s = $legacyClock->observe();
+check('时钟：第三次之后仍不能恢复业务', $s['anomaly'] === true, json_encode($s));
+
+// 15. Valid state with anomaly history but no DB row stays fail-closed.
+$historyId = $installationId . '-HISTORY';
+$historyPath = $workDir . '/clock-history.state';
+$pdo->prepare('DELETE FROM tbl_license_clock WHERE installation_id=:id')->execute([':id' => $historyId]);
+$now = $t0->modify('+6 hours');
+$writeSignedState($historyPath, $historyId, 1, 1, $now, $loadedKey);
+$historyClock = new LicenseClock($pdo, $historyId, $historyPath, $loadedKey, null, $systemNow);
+$anomalyRuns = [];
+for ($i = 0; $i < 3; $i++) {
+    $s = $historyClock->observe();
+    $anomalyRuns[] = $s['anomaly'] && $s['anomalyType'] === 'db-missing';
+}
+check(
+    '时钟：有签名异常历史且无行连续三次 fail-closed',
+    $anomalyRuns === [true, true, true],
+    json_encode($anomalyRuns)
+);
+check('时钟：有异常历史时 state 升级为策略版本 2', $stateVersionOf($historyPath) === 2);
+
+// 16. Vendor clock-sync still clears the latched history.
+$historyScope = new LicenseScope('offline', '', $historyId);
 $pdo->prepare('DELETE FROM tbl_license_clock_syncs WHERE scope_key=:scope')
-    ->execute([':scope' => $scope->key()]);
+    ->execute([':scope' => $historyScope->key()]);
 $pdo->prepare('DELETE FROM tbl_license_clock_sync_state WHERE scope_key=:scope')
-    ->execute([':scope' => $scope->key()]);
+    ->execute([':scope' => $historyScope->key()]);
+$now = $t0->modify('+6 hours 30 minutes');
+$historySync = new LicenseClockSyncService(
+    $pdo,
+    $verifier,
+    $historyClock,
+    new LicenseAuditService($pdo)
+);
+$historySyncPayload = [
+    'documentType' => 'clock-sync',
+    'deploymentMode' => 'offline',
+    'installationId' => $historyId,
+    'sequence' => 1,
+    'nonce' => bin2hex(random_bytes(12)),
+    'trustedUtc' => $now->format('Y-m-d\TH:i:s\Z'),
+    'issuedAt' => $now->format('Y-m-d\TH:i:s\Z'),
+];
+$historySync->import(LicenseIssuer::sign($historySyncPayload, 'clock-sync-test', $private), $historyScope);
+$s = $historyClock->observe();
+check('时钟：clock-sync 清除历史异常', !$s['anomaly'] && $s['source'] === 'clock-sync', json_encode($s));
+
+// 17. Missing state with a DB row stays fail-closed.
+$missingId = $installationId . '-MISSING';
+$missingPath = $workDir . '/clock-missing.state';
+@unlink($missingPath);
+$pdo->prepare('DELETE FROM tbl_license_clock WHERE installation_id=:id')->execute([':id' => $missingId]);
+$insertClockRow($pdo, $missingId, $now, 'system', 0);
+$missingClock = new LicenseClock($pdo, $missingId, $missingPath, $loadedKey, null, $systemNow);
+$s = $missingClock->observe();
+check('时钟：state 缺失 fail-closed', $s['anomaly'] && $s['anomalyType'] === 'state-missing', json_encode($s));
+
+// Cleanup test rows/files (state/key files are test-only).
+$pdo->prepare('DELETE FROM tbl_license_clock WHERE installation_id IN (:a,:b,:c,:d,:e,:f,:g)')
+    ->execute([
+        ':a' => $installationId, ':b' => $brokenId, ':c' => $dbId, ':d' => $stateOnlyId,
+        ':e' => $legacyId, ':f' => $historyId, ':g' => $missingId,
+    ]);
+$pdo->prepare('DELETE FROM tbl_license_clock_syncs WHERE scope_key IN (:scope,:history)')
+    ->execute([':scope' => $scope->key(), ':history' => $historyScope->key()]);
+$pdo->prepare('DELETE FROM tbl_license_clock_sync_state WHERE scope_key IN (:scope,:history)')
+    ->execute([':scope' => $scope->key(), ':history' => $historyScope->key()]);
 @unlink($statePath);
 @unlink($keyPath);
 @unlink($dbState);
+@unlink($stateOnlyPath);
+@unlink($legacyPath);
+@unlink($historyPath);
+@unlink($missingPath);
 
 echo "\n===== LICENSE CLOCK PASS={$passCount} FAIL={$failCount} =====\n";
 exit($failCount === 0 ? 0 : 1);

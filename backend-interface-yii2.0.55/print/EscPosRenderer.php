@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace app\print;
 
+require_once __DIR__ . '/TicketTemplateRegistry.php';
+require_once __DIR__ . '/ReceiptContext.php';
+require_once __DIR__ . '/TicketV2Renderer.php';
+require_once __DIR__ . '/ReceiptJsonBuilder.php';
+
 /**
  * ESC/POS 渲染器（WP-07，契约 §6.3/§9，T-10/T-21）。
  *
@@ -44,6 +49,13 @@ final class EscPosRenderer
         $feed   = max(0, min(10, $feed));
         $docType = (string)($receipt['docType'] ?? '');
         $kitchen = ReceiptJsonBuilder::isKitchenType($docType);
+
+        // ---- V2 生效版式：与预览同源（TicketV2Renderer），结构非法整票失败 ----
+        if (array_key_exists('layout', $receipt) && $receipt['layout'] !== null) {
+            $locale = TicketFieldLabels::normalizeLocale(
+                (string)($opts['locale'] ?? ($receipt['locale'] ?? '')));
+            return self::renderV2($receipt, $paper, $cols, $feed, $opts, $locale);
+        }
 
         $lines = [];   // ['t'=>text, 'a'=>'l|c|r', 'big'=>bool]
 
@@ -147,6 +159,118 @@ final class EscPosRenderer
         $bytes .= str_repeat("\n", $feed);                             // 走纸（feed_lines，默认 3）
         $bytes .= "\x1d\x56\x42\x00";                                  // GS V 部分切
         return $bytes;
+    }
+
+    /**
+     * v2 版式渲染（2026-11-18）：字段开关/顺序/字号/对齐/隐私与预览同源。
+     * 版式结构非法或图片启用但不可读时抛异常（fail-closed，禁止默认票）。
+     */
+    private static function renderV2(array $receipt, int $paper, int $cols, int $feed,
+                                    array $opts, string $locale = 'zh-CN'): string
+    {
+        $layout = $receipt['layout'];
+        if (!is_array($layout)) {
+            throw new \RuntimeException('E_TPL_LAYOUT_INVALID: layout 非对象');
+        }
+        try {
+            $expected = (string)($receipt['ticketType'] ?? TicketTemplateRegistry::templateTypeForDocType(
+                (string)($receipt['docType'] ?? '')));
+            TicketTemplateRegistry::assertNormalizedLayout($expected, $layout);
+        } catch (\InvalidArgumentException $e) {
+            throw new \RuntimeException('E_TPL_LAYOUT_INVALID: ' . $e->getMessage());
+        }
+        $context = $receipt['context'] ?? [];
+        if (!is_array($context)) {
+            throw new \RuntimeException('E_TPL_LAYOUT_INVALID: context 非对象');
+        }
+        $rows = TicketV2Renderer::escposRows($layout, $context, $cols, $locale);
+
+        $bytes = "\x1b\x40";      // ESC @ 初始化
+        $bytes .= "\x1c\x26";     // FS & 进入中文模式
+        foreach ($rows as $ln) {
+            if (!empty($ln['image'])) {
+                $bytes .= self::imageBytes((string)($layout['image']['path'] ?? ''), $paper, $opts);
+                continue;
+            }
+            $size = (string)($ln['size'] ?? 'normal');
+            if ($size === 'large') $bytes .= "\x1d\x21\x11";           // GS ! 倍宽倍高
+            elseif ($size === 'small') $bytes .= "\x1b\x4d\x01";       // ESC M 1 小字体
+            $align = (string)($ln['a'] ?? 'left');
+            $bytes .= ($align === 'center' || $align === 'c') ? "\x1b\x61\x01"
+                : (($align === 'right' || $align === 'r') ? "\x1b\x61\x02" : "\x1b\x61\x00");
+            $bytes .= self::gb((string)$ln['t']) . "\n";
+            if ($size === 'large') $bytes .= "\x1d\x21\x00";
+            elseif ($size === 'small') $bytes .= "\x1b\x4d\x00";
+        }
+        $bytes .= str_repeat("\n", $feed);
+        $bytes .= "\x1d\x56\x42\x00";
+        return $bytes;
+    }
+
+    /**
+     * 顶部图片 → ESC/POS GS v 0 光栅指令。
+     * 只接受受管相对路径（receipt-assets/<shop>/<hex>.<ext>）；地址逃逸/解码失败抛异常。
+     */
+    private static function imageBytes(string $path, int $paper, array $opts): string
+    {
+        $webRoot = (string)($opts['webRoot'] ?? (dirname(__DIR__) . '/web'));
+        $full = TicketTemplateRegistry::resolveManagedAsset($webRoot, $path);
+        if ($full === null) {
+            throw new \RuntimeException('E_TPL_IMAGE_INVALID: 图片不存在或路径非法');
+        }
+        if (!function_exists('imagecreatefromstring')) {
+            throw new \RuntimeException('E_TPL_IMAGE_UNAVAILABLE: 服务端缺少 GD 扩展，无法打印图片');
+        }
+        $raw = @file_get_contents($full);
+        if ($raw === false || $raw === '') {
+            throw new \RuntimeException('E_TPL_IMAGE_INVALID: 图片读取失败');
+        }
+        $src = @imagecreatefromstring($raw);
+        if ($src === false) {
+            throw new \RuntimeException('E_TPL_IMAGE_INVALID: 图片内容无法解码');
+        }
+        try {
+            $maxW = $paper === 58 ? 384 : 576;
+            $w = imagesx($src);
+            $h = imagesy($src);
+            if ($w <= 0 || $h <= 0) throw new \RuntimeException('E_TPL_IMAGE_INVALID: 图片尺寸非法');
+            $scale = min(1.0, $maxW / $w);
+            $outW = max(1, (int)round($w * $scale));
+            $outH = max(1, (int)round($h * $scale));
+            if ($outH > 480) {   // 限高，避免一张 logo 占满整卷
+                $scale2 = 480 / $outH;
+                $outW = max(1, (int)round($outW * $scale2));
+                $outH = 480;
+            }
+            $canvas = imagecreatetruecolor($outW, $outH);
+            imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
+            imagecopyresampled($canvas, $src, 0, 0, 0, 0, $outW, $outH, $w, $h);
+            $widthBytes = intdiv($outW + 7, 8);
+            $raster = '';
+            for ($y = 0; $y < $outH; $y++) {
+                $row = str_repeat("\x00", $widthBytes);
+                for ($x = 0; $x < $outW; $x++) {
+                    $rgb = imagecolorat($canvas, $x, $y);
+                    $r = ($rgb >> 16) & 0xFF;
+                    $g = ($rgb >> 8) & 0xFF;
+                    $b = $rgb & 0xFF;
+                    $lum = (int)round(0.299 * $r + 0.587 * $g + 0.114 * $b);
+                    if ($lum < 160) {
+                        $byteIdx = intdiv($x, 8);
+                        $bit = 7 - ($x % 8);
+                        $row[$byteIdx] = chr(ord($row[$byteIdx]) | (1 << $bit));
+                    }
+                }
+                $raster .= $row;
+            }
+            imagedestroy($canvas);
+            return "\x1b\x61\x01" . "\x1d\x76\x30\x00"
+                . chr($widthBytes & 0xFF) . chr(($widthBytes >> 8) & 0xFF)
+                . chr($outH & 0xFF) . chr(($outH >> 8) & 0xFF)
+                . $raster . "\n";
+        } finally {
+            imagedestroy($src);
+        }
     }
 
     /** 菜名居左 + 金额居右：菜名放不下时折行续行，菜名与金额均不截断（T-10） */

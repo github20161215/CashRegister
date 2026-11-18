@@ -46,18 +46,25 @@ class ProductController extends TblgoodsController
         return '在售';
     }
 
-    /** 本店分类列表（tbl_product_categories；空则回源自 tbl_products 去重） */
+    /**
+     * 本店分类列表（tbl_product_categories；只返回启用且未删除的分类）。
+     * 分类表完全为空的历史库才回源 tbl_products 去重，避免隐藏分类被兜底逻辑重新显示。
+     */
     private function productCategoryList($shopCode)
     {
-        $rows = Yii::$app->db->createCommand(
-            'SELECT name FROM tbl_product_categories WHERE shop_code = :c ORDER BY sort ASC, id ASC',
-            [':c' => $shopCode])->queryColumn();
-        if (!$rows) {
-            $rows = Yii::$app->db->createCommand(
+        $total = (int)Yii::$app->db->createCommand(
+            'SELECT COUNT(*) FROM tbl_product_categories WHERE shop_code = :c',
+            [':c' => $shopCode])->queryScalar();
+        if ($total === 0) {
+            return Yii::$app->db->createCommand(
                 "SELECT DISTINCT category FROM tbl_products WHERE shop_code = :c AND category <> '' ORDER BY category",
                 [':c' => $shopCode])->queryColumn();
         }
-        return $rows;
+        return Yii::$app->db->createCommand(
+            'SELECT name FROM tbl_product_categories
+              WHERE shop_code = :c AND deleted_at IS NULL AND status = 1
+              ORDER BY sort ASC, id ASC',
+            [':c' => $shopCode])->queryColumn();
     }
 
     /** 生成下一个菜品编号（本店 D-0001 递增，撞号自动跳过） */
@@ -150,6 +157,20 @@ class ProductController extends TblgoodsController
                FROM tbl_products WHERE $where ORDER BY category ASC, id ASC
               LIMIT $pageSize OFFSET " . (($page - 1) * $pageSize), $params)->queryAll();
 
+        // 规格/加料组关系按店铺一次取全量，供菜品编辑抽屉勾选（B5-02：按 ID 关联）
+        $specRel = [];
+        foreach ($db->createCommand(
+            'SELECT product_id, group_id FROM tbl_product_spec_group WHERE shop_code = :c',
+            [':c' => $shop])->queryAll() as $r) {
+            $specRel[(int)$r['product_id']][] = (int)$r['group_id'];
+        }
+        $addonRel = [];
+        foreach ($db->createCommand(
+            'SELECT product_id, group_id FROM tbl_product_addon_group WHERE shop_code = :c',
+            [':c' => $shop])->queryAll() as $r) {
+            $addonRel[(int)$r['product_id']][] = (int)$r['group_id'];
+        }
+
         $list = [];
         foreach ($rows as $r) {
             $stock = (float)$r['stock_qty'];
@@ -177,6 +198,8 @@ class ProductController extends TblgoodsController
                 'memberDiscount' => (int)$r['member_discount'] === 1,
                 'promoDiscount'  => (int)$r['promo_discount'] === 1,
                 'sales'          => (int)$r['sales'],
+                'specGroupIds'   => $specRel[(int)$r['id']] ?? [],
+                'addonGroupIds'  => $addonRel[(int)$r['id']] ?? [],
                 'status'         => $this->productRowStatus($r['soldout'], $stock, $r['price'], $r['orig_price']),
             ];
         }
@@ -189,6 +212,161 @@ class ProductController extends TblgoodsController
             'stats' => ['onSale' => $onSale, 'offSale' => $offSale, 'tempPrice' => $tempPrice],
             'categories' => $categories,
         ]];
+    }
+
+    // ==================== 规格 / 加料组（收银端） ====================
+
+    /**
+     * 规格组 / 加料组选项（菜品编辑抽屉勾选用）
+     * 路由：index.php?r=product/group-options
+     * 数据按当前设备门店过滤；与老板端规格/加料管理共用同一批表。
+     */
+    public function actionGroupOptions()
+    {
+        Yii::$app->response->format = Response::FORMAT_JSON;
+        $db = Yii::$app->db;
+        $shop = $this->currentShopCode();
+
+        $spec = [];
+        foreach ($db->createCommand(
+            'SELECT id, name, type, required FROM tbl_goods_spec_group
+              WHERE shop_code = :c AND status = 1 ORDER BY sort, id',
+            [':c' => $shop])->queryAll() as $g) {
+            $spec[] = [
+                'id'       => (int)$g['id'],
+                'name'     => (string)$g['name'],
+                'multi'    => (int)$g['type'] === 2,
+                'required' => (int)$g['required'] === 1,
+            ];
+        }
+
+        $addon = [];
+        foreach ($db->createCommand(
+            'SELECT id, name, multi, required FROM tbl_addon_group
+              WHERE shop_code = :c AND status = 1 ORDER BY sort, id',
+            [':c' => $shop])->queryAll() as $g) {
+            $addon[] = [
+                'id'       => (int)$g['id'],
+                'name'     => (string)$g['name'],
+                'multi'    => (int)$g['multi'] === 1,
+                'required' => (int)$g['required'] === 1,
+            ];
+        }
+
+        return ['success' => true, 'message' => '', 'data' => [
+            'specGroups' => $spec, 'addonGroups' => $addon,
+        ]];
+    }
+
+    /**
+     * 新建规格组 / 加料组（收银端）
+     * 入参：{ kind:'spec'|'addon', name, items:[{name, price}] }
+     * 路由：index.php?r=product/group-save
+     *
+     * 只创建组和选项；组与菜品的关联在菜品编辑抽屉保存时写关系表。
+     * 老板端会立刻看到同一个组（同一张表、同一 shop_code）。
+     */
+    public function actionGroupSave()
+    {
+        Yii::$app->response->format = Response::FORMAT_JSON;
+        $db = Yii::$app->db;
+        $shop = $this->currentShopCode();
+        $data = $this->body();
+
+        $kind = (string)($data['kind'] ?? '');
+        $name = mb_substr(trim((string)($data['name'] ?? '')), 0, 100);
+        if ($name === '') return ['success' => false, 'message' => '请填写组名称'];
+        if (!in_array($kind, ['spec', 'addon'], true)) {
+            return ['success' => false, 'message' => '未知的组类型'];
+        }
+
+        $itemsIn = (array)($data['items'] ?? []);
+        $items = [];
+        foreach ($itemsIn as $it) {
+            $iname = mb_substr(trim((string)($it['name'] ?? '')), 0, 100);
+            if ($iname === '') continue;
+            $items[] = [
+                'name'  => $iname,
+                'price' => round((float)($it['price'] ?? 0), 2),
+            ];
+        }
+        if (!$items) return ['success' => false, 'message' => '请至少添加一个规格项/加料项'];
+
+        $now = date('Y-m-d H:i:s');
+        $tx = $db->beginTransaction();
+        try {
+            if ($kind === 'spec') {
+                $sort = (int)$db->createCommand(
+                    'SELECT COALESCE(MAX(sort), 0) FROM tbl_goods_spec_group WHERE shop_code = :c',
+                    [':c' => $shop])->queryScalar();
+                $db->createCommand()->insert('tbl_goods_spec_group', [
+                    'shop_code' => $shop, 'name' => $name, 'type' => 1, 'required' => 0,
+                    'sort' => $sort + 1, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
+                ])->execute();
+                $gid = (int)$db->getLastInsertID();
+                foreach ($items as $i => $it) {
+                    $db->createCommand()->insert('tbl_goods_spec_item', [
+                        'group_id' => $gid, 'name' => $it['name'], 'price_diff' => $it['price'],
+                        'sort' => $i, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
+                    ])->execute();
+                }
+            } else {
+                $sort = (int)$db->createCommand(
+                    'SELECT COALESCE(MAX(sort), 0) FROM tbl_addon_group WHERE shop_code = :c',
+                    [':c' => $shop])->queryScalar();
+                $db->createCommand()->insert('tbl_addon_group', [
+                    'shop_code' => $shop, 'name' => $name, 'multi' => 1, 'required' => 0,
+                    'min_sel' => 0, 'max_sel' => 0, 'sort' => $sort + 1, 'status' => 1,
+                    'created_at' => $now, 'updated_at' => $now,
+                ])->execute();
+                $gid = (int)$db->getLastInsertID();
+                foreach ($items as $i => $it) {
+                    $db->createCommand()->insert('tbl_addon_item', [
+                        'group_id' => $gid, 'name' => $it['name'], 'price' => $it['price'],
+                        'sort' => $i, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
+                    ])->execute();
+                }
+            }
+            $tx->commit();
+        } catch (\Throwable $e) {
+            if ($tx->isActive) $tx->rollBack();
+            return ['success' => false, 'message' => '保存失败：' . $e->getMessage()];
+        }
+
+        $this->writeOpLog((string)($data['operatorNo'] ?? ''), $kind === 'spec' ? '新增规格组' : '新增加料组',
+            $name, '选项 ' . count($items) . ' 个', '', '收银台');
+
+        return ['success' => true, 'message' => '已新增「' . $name . '」', 'data' => [
+            'id' => $gid, 'name' => $name, 'kind' => $kind,
+        ]];
+    }
+
+    /**
+     * 菜品-规格组/加料组关系整体重写（调用前已完成组归属校验）。
+     * 关系表是各端菜单/点餐页的唯一数据源；同时回写 spec/addons 文本兼容老接口。
+     */
+    private function writeProductGroups($db, $shop, $productId, $specIds, $addonIds): void
+    {
+        if ($specIds !== null) {
+            $db->createCommand()->delete('tbl_product_spec_group',
+                ['shop_code' => $shop, 'product_id' => $productId])->execute();
+            foreach (array_values($specIds) as $i => $gid) {
+                $db->createCommand()->insert('tbl_product_spec_group', [
+                    'shop_code' => $shop, 'product_id' => $productId, 'group_id' => $gid,
+                    'in_sku' => 0, 'sort' => $i, 'created_at' => date('Y-m-d H:i:s'),
+                ])->execute();
+            }
+        }
+        if ($addonIds !== null) {
+            $db->createCommand()->delete('tbl_product_addon_group',
+                ['shop_code' => $shop, 'product_id' => $productId])->execute();
+            foreach (array_values($addonIds) as $i => $gid) {
+                $db->createCommand()->insert('tbl_product_addon_group', [
+                    'shop_code' => $shop, 'product_id' => $productId, 'group_id' => $gid,
+                    'sort' => $i, 'created_at' => date('Y-m-d H:i:s'),
+                ])->execute();
+            }
+        }
     }
 
     // ==================== 新增 / 修改 ====================
@@ -228,6 +406,47 @@ class ProductController extends TblgoodsController
         $useStock = !empty($data['useStock']) ? 1 : 0;
         $alertQty = round(max(0, (float)($data['alertQty'] ?? 10)), 2);
 
+        // 规格组 / 加料组关系：不传=不动（兼容老客户端）；传数组=整体重写。
+        // 先校验组归属，再写菜品，避免菜品已保存但关系失败留下半套数据。
+        $specIdsIn = array_key_exists('specGroupIds', $data)
+            ? array_values(array_unique(array_filter(array_map('intval', (array)$data['specGroupIds']))))
+            : null;
+        $addonIdsIn = array_key_exists('addonGroupIds', $data)
+            ? array_values(array_unique(array_filter(array_map('intval', (array)$data['addonGroupIds']))))
+            : null;
+        $specGroupNames = [];
+        $addonGroupNames = [];
+        if ($specIdsIn !== null && $specIdsIn) {
+            $ph = []; $bind = [':c' => $shop];
+            foreach ($specIdsIn as $i => $gid) { $ph[] = ':g' . $i; $bind[':g' . $i] = $gid; }
+            $rows = $db->createCommand(
+                'SELECT id, name FROM tbl_goods_spec_group
+                  WHERE shop_code = :c AND status = 1 AND id IN (' . implode(',', $ph) . ')',
+                $bind)->queryAll();
+            if (count($rows) !== count($specIdsIn)) {
+                return ['success' => false, 'message' => '规格组不存在或已停用，请刷新后重试'];
+            }
+            $nameById = array_column($rows, 'name', 'id');
+            foreach ($specIdsIn as $gid) $specGroupNames[] = (string)$nameById[$gid];
+        }
+        if ($addonIdsIn !== null && $addonIdsIn) {
+            $ph = []; $bind = [':c' => $shop];
+            foreach ($addonIdsIn as $i => $gid) { $ph[] = ':g' . $i; $bind[':g' . $i] = $gid; }
+            $rows = $db->createCommand(
+                'SELECT id, name FROM tbl_addon_group
+                  WHERE shop_code = :c AND status = 1 AND id IN (' . implode(',', $ph) . ')',
+                $bind)->queryAll();
+            if (count($rows) !== count($addonIdsIn)) {
+                return ['success' => false, 'message' => '加料组不存在或已停用，请刷新后重试'];
+            }
+            $nameById = array_column($rows, 'name', 'id');
+            foreach ($addonIdsIn as $gid) $addonGroupNames[] = (string)$nameById[$gid];
+        }
+        // 兼容文本层跟随 ID 关系更新，老接口/搜索仍能读到组名。
+        // 未勾选任何规格组时保留用户手填的「规格说明」，不能被空数组覆盖。
+        if ($specIdsIn !== null && $specIdsIn) $spec = implode(', ', $specGroupNames);
+        $addonsText = $addonIdsIn !== null ? implode(', ', $addonGroupNames) : null;
+
         if ($name === '') return ['success' => false, 'message' => '请填写菜品名称'];
         if (mb_strlen($name) > 60) return ['success' => false, 'message' => '菜品名称不超过 60 个字'];
         if ($category === '') return ['success' => false, 'message' => '请选择所属分类'];
@@ -266,11 +485,13 @@ class ProductController extends TblgoodsController
                 'use_stock' => $useStock, 'alert_qty' => $alertQty,
                 'updated_at' => date('Y-m-d H:i:s'),
             ];
+            if ($addonIdsIn !== null) $upd['addons'] = $addonsText;
             // image：显式传 ''=清除；传 URL=换图；不传=不动
             if (array_key_exists('image', $data)) {
                 $upd['image'] = $image !== '' ? $image : null;
             }
             $db->createCommand()->update('tbl_products', $upd, ['id' => $id])->execute();
+            $this->writeProductGroups($db, $shop, $id, $specIdsIn, $addonIdsIn);
             $this->writeOpLog((string)($data['operatorNo'] ?? ''), '修改商品', $name,
                 '编号 ' . $old['code'] . '，售价 ¥' . number_format($price, 2));
             return ['success' => true, 'message' => '已保存「' . $name . '」', 'code' => $old['code']];
@@ -285,10 +506,12 @@ class ProductController extends TblgoodsController
             'tax_rate' => $taxRate, 'tax_name' => $taxName, 'tax_type' => $taxType,
             'member_discount' => $memberDiscount, 'promo_discount' => $promoDiscount,
             'use_stock' => $useStock, 'alert_qty' => $alertQty,
+            'addons' => $addonsText,
             'image' => $image !== '' ? $image : null,
             'sales' => 0, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
         ])->execute();
         $newId = (int)$db->getLastInsertID();
+        $this->writeProductGroups($db, $shop, $newId, $specIdsIn, $addonIdsIn);
         $this->writeOpLog((string)($data['operatorNo'] ?? ''), '新增商品', $name,
             '编号 ' . $code . '，售价 ¥' . number_format($price, 2));
         return ['success' => true, 'message' => '已新增「' . $name . '」，编号 ' . $code, 'id' => $newId, 'code' => $code];
@@ -562,7 +785,10 @@ class ProductController extends TblgoodsController
         $conflict = $db->createCommand(
             'SELECT COUNT(*) FROM tbl_products WHERE shop_code = :c AND category = :n',
             [':c' => $shop, ':n' => $to])->queryScalar();
-        if ($conflict > 0) return ['success' => false, 'message' => '分类「' . $to . '」已存在，不能重名'];
+        $conflictCat = $db->createCommand(
+            'SELECT COUNT(*) FROM tbl_product_categories WHERE shop_code = :c AND name = :n',
+            [':c' => $shop, ':n' => $to])->queryScalar();
+        if ($conflict > 0 || $conflictCat > 0) return ['success' => false, 'message' => '分类「' . $to . '」已存在，不能重名'];
 
         $tx = $db->beginTransaction();
         try {

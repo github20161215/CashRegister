@@ -109,7 +109,7 @@ export default {
   methods: {
     goBack() { goBackOr('/pages/boss/goods/goods') },
     addCombo() {
-      uni.showToast({ title: this.$t('boss.combo.templateOnly'), icon: 'none' })
+      uni.navigateTo({ url: '/pages/boss/combo-edit/combo-edit' })
     },
     fmt(v) {
       const n = Number(v || 0)

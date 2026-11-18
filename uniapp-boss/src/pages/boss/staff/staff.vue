@@ -9,6 +9,7 @@
         <text class="nb-title">{{ $t('boss.staff.title') }}</text>
       </view>
       <view class="nb-right">
+        <view class="nb-link" @click="openRoleManage">{{ $t('boss.staff.roleManage') }}</view>
         <view class="nb-btn" @click="openForm()">
           <lsf-icon name="plus" :size="21" />
         </view>
@@ -254,6 +255,7 @@ export default {
   },
   methods: {
     goBack() { goBackOr('/pages/boss/settings/settings') },
+    openRoleManage() { uni.navigateTo({ url: '/pages/boss/role-manage/role-manage' }) },
 
     async loadList() {
       if (this.loading) return
@@ -516,7 +518,15 @@ export default {
   font-weight: 600;
   color: #0F172A;
 }
-.nb-right { min-width: 34px; display: flex; justify-content: flex-end; }
+.nb-right { min-width: 34px; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.nb-link {
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: #eaf0fe;
+  color: #2563eb;
+  font-size: 12px;
+  line-height: 1;
+}
 
 /* ===================== 内容 ===================== */
 .body {

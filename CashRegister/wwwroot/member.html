@@ -72,7 +72,7 @@
                         </div>
                     </div>
                     <div class="cp-row">
-                        <label><span data-i18n="cashier.member.birthdayLabel">生日</span> <em data-i18n="cashier.member.birthdayHint">用于生日自动发券</em></label>
+                        <label><span data-i18n="cashier.member.birthdayLabel">生日</span> <em>用于会员档案与生日提醒</em></label>
                         <input type="date" id="cBirthday">
                     </div>
                     <div class="cp-row">
@@ -86,10 +86,6 @@
                     <div class="cp-row switch-row">
                         <label><span data-i18n="cashier.member.syncDining">同步到扫码点餐</span> <em data-i18n="cashier.member.syncDiningHint">顾客扫桌码即可识别为会员</em></label>
                         <div class="switch"><input type="checkbox" id="cSync" checked><i></i></div>
-                    </div>
-                    <div class="cp-row switch-row">
-                        <label><span data-i18n="cashier.member.smsCreate">短信通知开卡成功</span> <em data-i18n="cashier.member.smsCreateHint">发送卡号、等级与新人券到账提醒</em></label>
-                        <div class="switch"><input type="checkbox" id="cSms" checked><i></i></div>
                     </div>
                 </div>
                 <div class="cp-preview">
@@ -138,6 +134,12 @@
                         <input type="number" id="rpAmount" min="1" max="100000" step="0.01" placeholder="输入充值金额" data-i18n-placeholder="cashier.member.customAmountPlaceholder">
                         <button class="rp-clear" onclick="clearAmount()" data-i18n="cashier.member.clear">清零</button>
                     </div>
+                    <div class="rp-row">
+                        <label>赠送金额</label>
+                        <input type="number" id="rpManualGift" min="0" max="100000" step="0.01" placeholder="0.00 · 店长手工赠送">
+                        <button class="rp-clear" onclick="clearManualGift()">清零</button>
+                    </div>
+                    <div class="rp-note2" style="margin:-6px 0 10px;">手工赠送仅店长及以上可操作；填写后不再叠加储值活动档位。</div>
                     <div class="rp-label" style="margin-top:14px" data-i18n="cashier.member.paymentMethod">收款方式</div>
                     <div class="rp-pays2" id="rpPays">
                         <button class="rp-pay on" data-pm="扫码支付"><b>📱</b><span data-i18n="cashier.member.scanPay">扫码支付</span><em data-i18n="cashier.member.scanPayHint">微信 / 支付宝</em></button>
@@ -163,10 +165,6 @@
                     <table class="rp-rules" id="rpRules">
                         <tr><th data-i18n="cashier.member.ruleRecharge">充值金额</th><th data-i18n="cashier.member.ruleGift">赠送</th><th data-i18n="cashier.member.ruleCredit">到账</th></tr>
                     </table>
-                    <div class="rp-sms">
-                        <span><span data-i18n="cashier.member.smsRecharge">储值短信通知顾客</span> <em data-i18n="cashier.member.smsRechargeHint">发送充值金额、赠送金额与最新余额</em></span>
-                        <div class="switch"><input type="checkbox" id="rpSms" checked><i></i></div>
-                    </div>
                     <div class="rp-note2" data-i18n="cashier.member.rechargeNotice">赠送金额不可提现、不可退卡折现；储值当笔消费不再参与与赠送部分的三倍优惠。</div>
                 </div>
             </div>

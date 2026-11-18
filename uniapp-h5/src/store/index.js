@@ -48,6 +48,8 @@ export const useOrderStore = defineStore('order', {
     useBalance: true,     // 结算页「余额抵扣」开关
     // 菜单
     menu: [],
+    // 后端下发的分类顺序（含暂无菜品的空分类）
+    menuCategories: [],
     menuLoaded: false,
     // 购物车 [{productId,name,category,price,qty,spec,remark}]
     cart: [],
@@ -66,15 +68,23 @@ export const useOrderStore = defineStore('order', {
       const p = parseHours(state.businessHours)
       return p.text
     },
-    /** 菜单按分类分组（保持接口顺序） */
+    /** 菜单按分类分组（后端分类顺序优先，空分类也展示） */
     categories(state) {
       const map = new Map()
+      const order = []
+      const push = (name) => {
+        if (!map.has(name)) {
+          map.set(name, [])
+          order.push(name)
+        }
+      }
+      for (const name of state.menuCategories) push(String(name))
       for (const g of state.menu) {
         const key = g.category || '其他'
-        if (!map.has(key)) map.set(key, [])
+        push(key)
         map.get(key).push(g)
       }
-      return Array.from(map.entries()).map(([name, list]) => ({ name, list }))
+      return order.map((name) => ({ name, list: map.get(name) }))
     },
     cartCount(state) {
       return state.cart.reduce((s, i) => s + i.qty, 0)
@@ -231,6 +241,7 @@ export const useOrderStore = defineStore('order', {
       if (this.menuLoaded && !force) return
       const res = await goodsApi.posMenu()
       if (res && res.success) {
+        this.menuCategories = (res.categories || []).map(name => String(name))
         this.menu = (res.data || []).map(g => ({
           id: Number(g.id),
           name: String(g.name || ''),

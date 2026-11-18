@@ -67,7 +67,7 @@ if ($serviceRoot === null) {
 foreach (['license/LicenseFailure.php', 'license/LicenseCanonicalizer.php', 'license/Dpapi.php', 'license/AtomicFile.php',
              'license/LicenseVerifier.php', 'license/ClockKey.php', 'license/LicenseScope.php',
              'license/LicenseAuditService.php', 'license/LicenseClock.php',
-             'backup/BackupContainer.php'] as $file) {
+             'crypto/Aes256Gcm.php', 'backup/BackupContainer.php'] as $file) {
     if (!is_file($serviceRoot . '/' . $file)) {
         fwrite(STDERR, 'RESTORE_FAIL missing service: ' . $file . "\n");
         exit(2);

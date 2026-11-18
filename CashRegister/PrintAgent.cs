@@ -794,6 +794,15 @@ namespace CashRegister
                     zeroBytes = true;
                     return false;
                 }
+                catch (PrintPayloadInvalidException ex)
+                {
+                    // V2 版式损坏/图片不可读：spool 前校验已失败，确定零出纸且不可重试
+                    errorCode = ex.Message.StartsWith("E_TPL_IMAGE", StringComparison.Ordinal)
+                        ? "E_TPL_IMAGE_INVALID" : "E_TPL_LAYOUT_INVALID";
+                    error = Truncate(ex.Message, 200);
+                    zeroBytes = true;
+                    return false;
+                }
                 catch (Exception ex)
                 {
                     // 驱动已接收 spool / 中途报错：无法判定是否出纸

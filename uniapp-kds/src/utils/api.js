@@ -116,5 +116,16 @@ export default {
   printerDetect(ids) { return api.request('tblgoods/printer-detect', { ids: ids || [] }) },
 
   /** 删除打印机：{id} */
-  printerDelete(id) { return api.request('tblgoods/printer-delete', { id }) }
+  printerDelete(id) { return api.request('tblgoods/printer-delete', { id }) },
+
+  // ============ KDS 阶段路由 / 打印模板 ============
+
+  /** 打印模板列表 */
+  templateList() { return api.request('tblgoods/kds-template-list', {}) },
+
+  /** 保存打印模板：{id?, name, stage, title, subtitle, footer, enabled} */
+  templateSave(patch) { return api.request('tblgoods/kds-template-save', patch) },
+
+  /** 删除打印模板：{id} */
+  templateDelete(id) { return api.request('tblgoods/kds-template-delete', { id }) }
 }

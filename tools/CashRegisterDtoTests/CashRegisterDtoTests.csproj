@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>CashRegisterDtoTests</AssemblyName>
+    <RootNamespace>CashRegisterDtoTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 直接链接收银端 DTO 源码，确保测试的是实际发布的 SaveResultDto 转换逻辑 -->
+    <Compile Include="../../CashRegister/Dtos.cs" Link="Dtos.cs" />
+  </ItemGroup>
+
+</Project>

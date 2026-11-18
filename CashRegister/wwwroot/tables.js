@@ -14,6 +14,7 @@
         activeArea: '全部',
         mode: '',            // '' | merge-src | merge-dst | move-src | move-dst | reserve
         picked: null,        // 并台/换台的源桌
+        resvChoice: null,    // 预约桌三选一当前桌
         addArea: '',
         addType: '方桌',
         ping: ''             // 桌台变更指纹（table-ping 返回，变化才拉全量）
@@ -102,7 +103,7 @@
             renderAddSegs();
         });
         // 点击遮罩关闭
-        ['openMask', 'reserveMask', 'addMask'].forEach(function (id) {
+        ['openMask', 'reserveMask', 'addMask', 'resvChoiceMask'].forEach(function (id) {
             document.getElementById(id).addEventListener('click', function (e) {
                 if (e.target === this) closeModal(id);
             });
@@ -361,11 +362,7 @@
                 App.post({ action: 'ordersResume', data: writeData({ orderId: t.orderId }) });
             }
         } else if (t.state === 'reserved') {
-            if (App.confirm(T('cashier.tables.cancelReserveConfirm', {
-                name: t.customerName || '', table: t.tableNo
-            }, '取消「' + (t.customerName || '') + '」对 ' + t.tableNo + ' 的预订？'))) {
-                App.post({ action: 'cleanTable', data: writeData({ tableId: t.id }) });
-            }
+            openReservationChoice(t);
         }
     }
 
@@ -426,21 +423,109 @@
         App.navTo('diancan');
     }
 
-    function openOpenModal(t) {
+    function openReservationChoice(t) {
+        state.resvChoice = t;
+        document.getElementById('resvChoiceSub').textContent =
+            t.area + ' · ' + t.tableNo + ' · ' + (t.customerName || T('cashier.tables.reservedCustomer', null, '预订客户')) +
+            ' · ' + (t.reservedTime || '');
+        document.getElementById('resvChoiceMask').hidden = false;
+    }
+
+    function chooseReservationGuest() {
+        var t = state.resvChoice;
+        closeModal('resvChoiceMask');
+        if (!t) return;
+        var guests = t.reservation && t.reservation.guestCount ? t.reservation.guestCount : t.people;
+        openOpenModal(t, 'reservation', guests);
+    }
+
+    function chooseWalkIn() {
+        var t = state.resvChoice;
+        closeModal('resvChoiceMask');
+        if (!t) return;
+        openOpenModal(t, 'walkin', t.people);
+    }
+
+    function chooseCancelReservation() {
+        var t = state.resvChoice;
+        closeModal('resvChoiceMask');
+        if (!t) return;
+        var dest = '';
+        if (reservationDepositOf(t) > 0) {
+            dest = window.prompt(
+                T('cashier.tables.depositDestPrompt', null, '请输入定金去向：原路退回 / 转门店储值 / 违约金没收'),
+                '原路退回'
+            ) || '';
+            if (!dest) return;
+            if (['原路退回', '转门店储值', '违约金没收'].indexOf(dest) < 0) {
+                App.toast(T('cashier.tables.depositDestInvalid', null, '定金去向不正确'), 'warn');
+                return;
+            }
+        }
+        if (!App.confirm(T('cashier.tables.cancelReserveConfirm', {
+            name: t.customerName || '', table: t.tableNo
+        }, '取消「' + (t.customerName || '') + '」对 ' + t.tableNo + ' 的预订？'))) return;
+        App.post({
+            action: 'cleanTable',
+            data: writeData({ tableId: t.id, cancelReason: '到店取消', depositDest: dest })
+        });
+    }
+
+    /** 散客占用时预约的订金金额（预约明细优先，桌台订金兜底）。 */
+    function reservationDepositOf(t) {
+        var dep = t && t.reservation ? Number(t.reservation.depositAmount || 0) : 0;
+        if (!(dep > 0)) dep = Number((t && t.deposit) || 0);
+        return dep > 0 ? dep : 0;
+    }
+
+    function openOpenModal(t, mode, people) {
+        mode = mode || '';
         document.getElementById('openSub').textContent =
             t.area + ' · ' + t.tableNo + ' · ' + T('cashier.tables.peopleTable', { count: t.people }, t.people + ' 人桌') +
             ' · ' + typeName(t.tableType || '方桌');
-        document.getElementById('openPeople').value = t.people || 4;
+        document.getElementById('openPeople').value = people || t.people || 4;
+        var deposit = mode === 'walkin' ? reservationDepositOf(t) : 0;
+        var depRow = document.getElementById('openDepositRow');
+        var depSel = document.getElementById('openDepositDest');
+        if (depRow) depRow.hidden = !(deposit > 0);
+        if (depSel) depSel.value = '';
+        var hint = document.getElementById('openModeHint');
+        hint.hidden = !mode;
+        hint.textContent = mode === 'reservation'
+            ? T('cashier.tables.reservationGuestHint', null, '将继承预约人姓名、电话、订金和人数，并关联原预约')
+            : (mode === 'walkin'
+                ? (deposit > 0
+                    ? T('cashier.tables.walkInDepositHint', { amount: '¥' + deposit },
+                        '该预约已收订金 ¥' + deposit + '，散客占用前必须选择订金去向')
+                    : T('cashier.tables.walkInHint', null, '散客占用会先取消原预约，取消后才能开台'))
+                : '');
         document.getElementById('openMask').hidden = false;
         document.getElementById('openMask').dataset.id = t.id;
+        document.getElementById('openMask').dataset.mode = mode;
+        document.getElementById('openMask').dataset.deposit = String(deposit);
     }
 
     function submitOpen() {
-        var id = Number(document.getElementById('openMask').dataset.id);
+        var mask = document.getElementById('openMask');
+        var id = Number(mask.dataset.id);
+        var mode = mask.dataset.mode || '';
+        var deposit = Number(mask.dataset.deposit || 0);
         var people = parseInt(document.getElementById('openPeople').value, 10);
         if (!(people >= 1 && people <= 99)) { App.toast(T('cashier.tables.peopleRange', null, '就餐人数需为 1-99'), 'warn'); return; }
+        var depositDest = '';
+        if (mode === 'walkin' && deposit > 0) {
+            var sel = document.getElementById('openDepositDest');
+            depositDest = sel ? String(sel.value || '').trim() : '';
+            if (['原路退回', '转门店储值', '违约金没收'].indexOf(depositDest) < 0) {
+                App.toast(T('cashier.tables.depositDestInvalid', null, '定金去向不正确'), 'warn');
+                return;
+            }
+        }
         pendingOpen = { tableId: id, people: people, at: Date.now() };
-        App.post({ action: 'openTable', data: writeData({ tableId: id, people: people }) });
+        var data = writeData({ tableId: id, people: people });
+        if (mode) data.mode = mode;
+        if (depositDest) data.depositDest = depositDest;
+        App.post({ action: 'openTable', data: data });
         closeModal('openMask');
     }
 
@@ -449,7 +534,12 @@
         document.getElementById('reserveSub').textContent =
             t.area + ' · ' + t.tableNo + ' · ' + T('cashier.tables.peopleTable', { count: t.people }, t.people + ' 人桌');
         document.getElementById('resCustomer').value = '';
+        document.getElementById('resPhone').value = '';
+        var now = new Date();
+        var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+        document.getElementById('resDate').value = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
         document.getElementById('resTime').value = '18:30';
+        document.getElementById('resEnd').value = '20:30';
         document.getElementById('resDeposit').value = 0;
         document.getElementById('resPaid').checked = false;
         document.getElementById('reserveMask').hidden = false;
@@ -459,15 +549,21 @@
     function submitReserve() {
         var id = Number(document.getElementById('reserveMask').dataset.id);
         var name = document.getElementById('resCustomer').value.trim();
+        var phone = document.getElementById('resPhone').value.trim();
+        var bookDate = document.getElementById('resDate').value;
         var time = document.getElementById('resTime').value;
+        var endTime = document.getElementById('resEnd').value;
         var deposit = parseFloat(document.getElementById('resDeposit').value) || 0;
         var paid = document.getElementById('resPaid').checked;
         if (!name) { App.toast(T('cashier.tables.customerRequired', null, '请填写预订人'), 'warn'); return; }
+        if (!bookDate) { App.toast(T('cashier.tables.dateRequired', null, '请选择预约日期'), 'warn'); return; }
         if (!time) { App.toast(T('cashier.tables.timeRequired', null, '请选择到店时间'), 'warn'); return; }
+        if (!endTime || endTime <= time) { App.toast(T('cashier.tables.endTimeInvalid', null, '结束时间必须晚于开始时间'), 'warn'); return; }
         App.post({
             action: 'reserveTable',
             data: writeData({
-                tableId: id, customerName: name, reservedTime: time,
+                tableId: id, customerName: name, phone: phone,
+                bookDate: bookDate, reservedTime: time, endTime: endTime,
                 deposit: deposit, depositPaid: paid
             })
         });
@@ -553,6 +649,9 @@
     window.submitOpen = submitOpen;
     window.submitReserve = submitReserve;
     window.submitAdd = submitAdd;
+    window.chooseReservationGuest = chooseReservationGuest;
+    window.chooseWalkIn = chooseWalkIn;
+    window.chooseCancelReservation = chooseCancelReservation;
     window.closeModal = closeModal;
 
     window.addEventListener('DOMContentLoaded', boot);

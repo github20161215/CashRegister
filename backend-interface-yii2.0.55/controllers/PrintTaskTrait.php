@@ -36,6 +36,8 @@ trait PrintTaskTrait
 		'no_driver',           // 本机无该打印机驱动
 		'printer_missing',     // 打印机不存在/未就绪
 		'payload_too_large',   // 载荷超限
+		'E_TPL_LAYOUT_INVALID',// 小票模板结构损坏（重试同一份坏版式无意义，必须修模板）
+		'E_TPL_IMAGE_INVALID', // 模板图片缺失/不可解码
 	];
 
 	/** ack 允许的 execState（C44-03：非法值整体 400，不改任何任务状态） */
