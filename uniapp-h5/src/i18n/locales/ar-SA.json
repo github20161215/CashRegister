@@ -415,7 +415,7 @@
       "linkStallsTitle": "محطات المطبخ المرتبطة",
       "orderSourcesTitle": "مصادر الطلبات",
       "excludeDishesTitle": "استبعاد أطباق من الدمج",
-      "stallsHelp": "عدم اختيار أي محطة = استلام كل الأطباق. الأطباق بلا محطة تظهر على كل الشاشات.",
+      "stallsHelp": "عدم اختيار أي محطة = استلام كل الأطباق. عند اختيار المحطات، تُعرض فقط الأطباق المرتبطة بهذه المحطات في «الصنف ← المحطة»؛ والأطباق غير المرتبطة بأي محطة لا تُعرض.",
       "voiceTitle": "تنبيهات صوتية",
       "newOrderAnnounce": "الإعلان عن الطلبات الجديدة",
       "addOrderAnnounce": "الإعلان عن الأطباق المضافة",
@@ -1074,7 +1074,29 @@
       "thanks": "شكرًا لزيارتكم. نراكم مجددًا.",
       "reprint": "إعادة طباعة الإيصال",
       "backTables": "العودة إلى الطاولات",
-      "reprintSent": "أُرسل طلب إعادة الطباعة"
+      "reprintSent": "أُرسل طلب إعادة الطباعة",
+      "frontTicket": "إيصال الكاشير",
+      "printChecking": "جارٍ التحقق من حالة الطباعة…",
+      "printNetworkRetry": "الشبكة غير مستقرة. جارٍ إعادة المحاولة…",
+      "printQueued": "في انتظار طابعة الكاشير",
+      "printPrinting": "جارٍ الطباعة",
+      "printDone": "تمت طباعة إيصال الكاشير",
+      "printFailed": "فشلت طباعة إيصال الكاشير",
+      "printSkippedNoPrinter": "لم تتم طباعة إيصال الكاشير",
+      "printUncertain": "نتيجة الطباعة غير مؤكدة. يرجى التحقق عند الكاشير.",
+      "printTimeout": "لم يتم تأكيد نتيجة الطباعة. يرجى التحقق عند الكاشير.",
+      "printNotAvailable": "معلومات الطلب غير متاحة. لا يمكن التحقق من حالة الطباعة.",
+      "checkingTag": "جارٍ التحقق",
+      "printingTag": "طباعة",
+      "doneTag": "تمت الطباعة",
+      "failedTag": "خطأ",
+      "uncertainTag": "غير مؤكد",
+      "printRouteLocal": "USB محلي",
+      "printRouteNet": "شبكة",
+      "reprintSubmitting": "جارٍ إرسال إعادة الطباعة…",
+      "reprintSubmitted": "تم إرسال إعادة الطباعة. جارٍ التحقق من الحالة…",
+      "reprintFailed": "فشل طلب إعادة الطباعة",
+      "printSkippedFrontDocDisabled": "طباعة الكاشير غير مفعّلة لهذا النوع من المستندات"
     },
     "printSettings": {
       "title": "إعدادات الطباعة",
@@ -2025,7 +2047,7 @@
       "empty": "لا توجد حسابات موظفين",
       "emptyHelp": "اضغط + أعلى اليمين للإضافة",
       "workNo": "رقم الموظف {no}",
-      "returnPasswordSet": "تم تعيين كلمة مرور الإرجاع",
+      "returnPasswordSet": "تم تعيين كلمة مرور الإرجاع/الإلغاء",
       "onlineLabel": "متصل",
       "loginMethods": "طرق الدخول",
       "passwordLogin": "رقم الموظف وكلمة المرور",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "إعادة تعيين كلمة المرور (اتركه فارغًا لعدم التغيير)",
       "initialPassword": "كلمة المرور الأولية",
       "passwordPlaceholder": "6 أحرف على الأقل",
-      "returnPassword": "كلمة مرور إرجاع الأطباق في الصندوق",
-      "returnPasswordHelp": "4–8 أرقام، يدخلها الكاشير عند إرجاع طبق",
+      "returnPassword": "كلمة مرور إرجاع/إلغاء الأطباق في الصندوق",
+      "returnPasswordHelp": "4–8 أرقام، يدخلها الكاشير عند إرجاع طبق أو إلغاء طلب",
       "clear": "مسح",
       "hasReturnPassword": "معيّنة؛ اتركه فارغًا لعدم التغيير",
       "returnPasswordUnchanged": "معيّنة؛ اتركه فارغًا للإبقاء",
       "returnPasswordOptional": "اختياري، 4–8 أرقام",
       "returnPasswordEdit": "اتركه فارغًا لعدم التغيير",
-      "clearReturnPassword": "ستُمسح بعد الحفظ ولن يتمكن الكاشير من إرجاع الأطباق.",
+      "clearReturnPassword": "ستُمسح بعد الحفظ ولن يتمكن الكاشير من إرجاع الأطباق أو إلغاء الطلبات.",
       "cancel": "إلغاء",
       "saving": "جارٍ الحفظ…",
       "save": "حفظ",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "أدخل رقم هاتف صحيحًا",
       "initialPasswordLength": "حدّد كلمة مرور أولية من 6 أحرف على الأقل",
       "newPasswordLength": "يجب ألا تقل كلمة المرور الجديدة عن 6 أحرف",
-      "returnPasswordInvalid": "يجب أن تتكون كلمة مرور الإرجاع من 4–8 أرقام",
+      "returnPasswordInvalid": "يجب أن تتكون كلمة مرور الإرجاع/الإلغاء من 4–8 أرقام",
       "created": "تم إنشاء رقم الموظف {no}",
       "saved": "تم حفظ الحساب",
       "saveFailed": "تعذّر الحفظ",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "سبب الإلغاء",
+      "cancelReasonPlaceholder": "أدخل سبب الإلغاء (2-100 حرف)",
+      "cancelReasonRequired": "يرجى إدخال سبب إلغاء من 2-100 حرف",
+      "cancelPassword": "كلمة مرور الإلغاء",
+      "cancelPasswordPlaceholder": "4-8 أرقام",
+      "cancelPasswordHint": "يتطلب هذا المتجر كلمة مرور الإلغاء. أدخل كلمة مرور الإرجاع/الإلغاء الخاصة بك.",
+      "cancelPasswordInvalid": "أدخل كلمة مرور إلغاء من 4-8 أرقام",
+      "cancelSubmit": "تأكيد الإلغاء",
+      "cancelReasonWrongTable": "طاولة/طلب خاطئ",
+      "cancelReasonMoveTable": "غيّر العميل الطاولة",
+      "cancelReasonDuplicate": "طلب مكرر",
+      "cancelNoItems": "لا توجد أطباق سارية",
+      "cancelWarning": "سيتم إلغاء الطلب بالكامل ولا يمكن استعادته.",
+      "cancelAudit": "سجلات الإلغاء",
+      "cancelAuditDate": "تاريخ الإلغاء",
+      "auditOperator": "الموظف المنفذ",
+      "auditKeywordPlaceholder": "رقم الطلب / الطاولة / السبب",
+      "auditSearch": "بحث",
+      "auditModeQuick": "طلب مباشر",
+      "auditModeTable": "طاولة",
+      "auditPasswordYes": "تم التحقق من كلمة المرور",
+      "auditPasswordNo": "معفى من كلمة المرور",
+      "auditNoPermission": "يمكن للمالك/المدير فقط عرض سجلات الإلغاء",
+      "cancelAuditSummary": "{count} سجل إلغاء · الإجمالي {amount}",
+      "cancelAuditEmpty": "لا توجد سجلات إلغاء ضمن التصفية الحالية",
+      "cancelAuditLoadFailed": "تعذر تحميل سجلات الإلغاء",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "نداء استلام الطلب",
@@ -3339,7 +3388,9 @@
       "includedExtra": "يشمل {amount} إضافة",
       "mustSelectCount": "اختر {count} من «{name}»",
       "pleaseSelectDish": "اختر الأطباق أولًا",
-      "comboIncluded": "يشمل: {items}"
+      "comboIncluded": "يشمل: {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "الدفع",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "أول {count} ضيوف دفعوا ولا يمكن إزالتهم",
       "aaGeneratedCustom": "أُنشئت {count} حصة للمتبقي {amount}",
       "aaGeneratedAverage": "أُنشئت {count} حصة · {amount} لكل ضيف",
-      "aaClose": "إغلاق"
+      "aaClose": "إغلاق",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "طلب على الطاولة",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "إيصال العربون",
       "receiptRemark": "حجز {table} · {when} · {meal} · {count} ضيوف · يُطبق على الزيارة",
       "receiptItem": "عربون الحجز ({table} · {when})",
-      "receiptSent": "أُرسل إيصال العربون إلى الطابعة"
+      "receiptSent": "أُرسل إيصال العربون إلى الطابعة",
+      "receiptFailed": "فشلت طباعة إيصال العربون"
     },
     "deposit": {
       "title": "إدارة العربون",
@@ -4083,7 +4136,8 @@
       "noPlans": "لا خطط تعبئة مضبوطة. أدخل أي مبلغ دون هدية.",
       "cardFaceCreated": "أُنشئت البطاقة · {date}",
       "rechargeSummary": "{name} · عضو {level} · الرصيد {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "فشلت الطباعة"
     },
     "memberLevel": {
       "title": "مستويات الأعضاء والمزايا",
@@ -5319,7 +5373,9 @@
       "renewWarning": "أرقام الاتصال يديرها المورّد. احذر من أي شخص يطلب تغيير الرقم.",
       "renewAuto": "يُفعّل خلال دقيقة بعد الدفع دون إعادة تشغيل",
       "cancel": "إلغاء",
-      "confirm": "تأكيد"
+      "confirm": "تأكيد",
+      "cancelRequirePassword": "طلب كلمة مرور لإلغاء الطلبات",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "أمانات المنتجات",
@@ -5440,7 +5496,8 @@
       "box": "صناديق",
       "piece": "قطع",
       "item": "عناصر",
-      "case": "كراتين"
+      "case": "كراتين",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "إدارة الطابعات",
@@ -5577,7 +5634,18 @@
       "loadFailed": "تعذر التحميل",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "رمز جهاز الصندوق المرتبط",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "مستندات الطباعة عند الكاشير",
+      "frontDocsHint": "ينطبق على طابعات الإيصالات فقط. أنواع المستندات غير المحددة لن تُطبع عند الكاشير؛ تذاكر المطبخ غير متأثرة.",
+      "frontDocsMapHint": "الفواتير المبدئية تتبع مفتاح الفاتورة، وإيصالات العربون تتبع مفتاح الحفظ.",
+      "frontDocSettle": "فاتورة الحساب",
+      "frontDocGuest": "إيصال الضيف",
+      "frontDocRecharge": "إيصال الشحن",
+      "frontDocRefundCancel": "تذكرة الإرجاع / الإلغاء",
+      "frontDocStorage": "إيصال الحفظ",
+      "frontDocShift": "تقرير الوردية",
+      "frontDocsNone": "لم يتم تحديد مستندات الكاشير",
+      "frontDocsSinglePrinterHint": "تُستخدم فقط طابعة الإيصالات النشطة الافتراضية لمستندات الكاشير. إذا كانت لديك عدة طابعات، فاحتفظ بواحدة فقط كطابعة كاشير افتراضية."
     },
     "staff": {
       "title": "حسابات الموظفين والصلاحيات",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "تذييل مخصص",
       "footerPlaceholder": "اتركه فارغًا للتذييل الافتراضي",
       "customerTicketHint": "تطبع تذاكر العميل على الطابعات الشبكية. تجنب الطباعة المزدوجة مع طابعة الإيصالات.",
-      "networkOnlyHint": "تُطبق هذه القواعد فقط عند ربط طابعة مطبخ شبكية.",
+      "networkOnlyHint": "تنطبق هذه القواعد فقط عندما يكون للقسم طابعة مطبخ شبكية؛ عند عدم الربط تُستخدم طابعة المطبخ الافتراضية بعدد النسخ المكوّن.",
       "editTip": "عند التفعيل تُطبع تذاكر المطبخ للمنتجات المعينة تلقائيًا.",
       "cancel": "إلغاء",
       "save": "حفظ",
       "statusOpen": "مفتوح",
       "statusClosed": "مغلق",
       "ticketMake": "تذكرة التحضير",
-      "ticketCustomer": "تذكرة العميل"
+      "ticketCustomer": "تذكرة العميل",
+      "ticketRefundCancel": "إرجاع / إلغاء",
+      "ticketTransferMerge": "نقل / دمج الطاولات",
+      "ticketRush": "تذكرة استعجال",
+      "ticketRulesHint": "المستندات غير المحددة لن تُطبع؛ كل نوع يستخدم عدد نسخه الخاص.",
+      "noTicketRules": "لم يتم تكوين مستندات المطبخ"
     },
     "groupCoupon": {
       "title": "استرداد القسائم الجماعية",

@@ -54,7 +54,8 @@
       </view>
       <view class="row" style="gap: 14px;">
         <view class="btn-ghost f-btn" @click="printAddMenu"><text>{{ $t('waiter.orderDetail.printAddMenu') }}</text></view>
-        <view class="btn-primary f-btn" @click="goCheckout"><text>{{ $t('waiter.orderDetail.checkout') }}</text></view>
+        <!-- 服务员端结账预留隐藏：当前统一到收银台 / 吧台结账，恢复见 common/features.js -->
+        <view v-if="checkoutEnabled" class="btn-primary f-btn" @click="goCheckout"><text>{{ $t('waiter.orderDetail.checkout') }}</text></view>
       </view>
     </view>
   </view>
@@ -62,6 +63,7 @@
 
 <script>
 import { table } from '@/api/index.js'
+import { WAITER_CHECKOUT_ENABLED } from '@/common/features.js'
 import { formatMoney } from '@/utils/money.js'
 import storage from '@/utils/storage.js'
 
@@ -72,7 +74,8 @@ export default {
       order: {},
       items: [],
       returnReason: '',
-      timeText: ''
+      timeText: '',
+      checkoutEnabled: WAITER_CHECKOUT_ENABLED
     }
   },
   computed: {

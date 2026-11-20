@@ -206,7 +206,7 @@ trait PrintTaskTrait
 		try {
 			$rows = $db->createCommand(
 				"SELECT id, doc_type, ref, route, printer_id, target_ip, target_port,
-				        local_name, payload, copies, payload_format, payload_version
+				        local_name, payload, copies, attempts, payload_format, payload_version
 				   FROM tbl_print_tasks
 				  WHERE shop_code = :c
 				    AND status <> 'uncertain'
@@ -247,6 +247,10 @@ trait PrintTaskTrait
 					'docType'        => (string)$r['doc_type'],
 					'payload'        => (string)$r['payload'],
 					'copies'         => (int)$r['copies'],
+					// 本次认领是第几次尝试（上面 UPDATE 已 +1；行被 FOR UPDATE 锁住，
+					// 用旧值 +1 与落库后的 attempts 一致）。agent 台账 attempt 用它，
+					// 不能再用 copies 冒充（2026-11-20 审计字段修复）。
+					'attempts'       => (int)$r['attempts'] + 1,
 					// C38-04：载荷格式/版本随 poll 下发，agent 先校验版本再分支（R-8.6）
 					'payloadFormat'  => (string)($r['payload_format'] ?? 'escpos_raw'),
 					'payloadVersion' => (int)($r['payload_version'] ?? 1),

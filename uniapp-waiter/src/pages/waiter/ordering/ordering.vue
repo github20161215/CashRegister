@@ -321,22 +321,29 @@ export default {
 
 /* 右已点 */
 .ordered {
-  width: 280px; flex: none; background: #F7F9FC;
+  width: 280px; flex: none; height: 100%; min-height: 0;
+  background: #F7F9FC;
   display: flex; flex-direction: column; padding: 16px;
-  box-sizing: border-box;
+  box-sizing: border-box; overflow: hidden;
 }
-.od-head { justify-content: space-between; }
-.od-title { font-size: 16px; font-weight: 700; color: #111827; }
-.od-clear { font-size: 13px; color: #8A94A6; }
-.od-sub { font-size: 12px; color: #B0BAC9; margin-top: 4px; }
-.od-list { flex: 1; margin-top: 10px; }
+/* 固定头部：标题 / 清空 / 已点数量 */
+.od-head { flex: none; justify-content: space-between; gap: 8px; }
+.od-title { font-size: 16px; font-weight: 700; color: #111827; white-space: nowrap; }
+.od-clear { flex: none; font-size: 13px; color: #8A94A6; }
+.od-sub { flex: none; font-size: 12px; color: #B0BAC9; margin-top: 4px; }
+/* 可滚动中部：只在剩余高度内滚动，内容再多也不撑高面板 */
+.od-list { flex: 1 1 auto; min-height: 0; margin-top: 10px; overflow: hidden; }
+/* #ifdef H5 */
+/* uni-app H5 的 scroll-view 外层需要 height:0 + flex:1 才能限制在剩余高度内 */
+.od-list { height: 0; }
+/* #endif */
 .od-item {
   background: #fff; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px;
-  display: flex; flex-direction: column;
+  display: flex; flex-direction: column; min-width: 0;
 }
-.od-name { font-size: 14px; font-weight: 600; color: #1F2937; }
-.od-spec { font-size: 12px; color: #8A94A6; margin-top: 2px; }
-.od-ctrl { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.od-name { display: block; max-width: 100%; font-size: 14px; font-weight: 600; color: #1F2937; }
+.od-spec { display: block; max-width: 100%; font-size: 12px; color: #8A94A6; margin-top: 2px; }
+.od-ctrl { flex: none; display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .od-btn {
   width: 24px; height: 24px; border-radius: 50%;
   border: 1.5px solid #CBD5E1; color: #64748B; font-size: 14px;
@@ -345,13 +352,17 @@ export default {
 .od-btn.plus { background: #2563EB; border-color: #2563EB; color: #fff; }
 .od-qty { font-size: 14px; font-weight: 600; min-width: 20px; text-align: center; }
 .od-empty { padding: 50px 0; text-align: center; color: #B0BAC9; font-size: 13px; white-space: pre-line; line-height: 1.8; }
+/* 固定底部：合计 + 下单按钮始终可见 */
 .od-foot {
+  flex: none; flex-shrink: 0;
   border-top: 1px solid #E9EEF5; padding-top: 12px;
-  display: flex; align-items: center; justify-content: space-between;
+  padding-bottom: env(safe-area-inset-bottom);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
 }
 .od-total-label { font-size: 12px; color: #8A94A6; }
-.od-total { font-size: 20px; font-weight: 700; color: #111827; }
+.od-total { font-size: 20px; font-weight: 700; color: #111827; white-space: nowrap; }
 .od-submit {
+  flex: none; white-space: nowrap;
   background: linear-gradient(135deg, #2563EB, #1D4ED8); color: #fff;
   border-radius: 12px; padding: 12px 34px; font-size: 16px; font-weight: 600;
 }

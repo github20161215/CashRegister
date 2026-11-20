@@ -75,6 +75,13 @@
         busy: false,                // 防重复提交
         // 订单页撤单 / 退菜
         cancelBusy: false,
+        cancelRequirePassword: true,   // 门店设置：撤台/撤单是否要求密码（缺省开启）
+        cancelActionId: '',            // 本次撤单幂等键（网络重试复用）
+        // 撤单记录
+        auditModalOpen: false,
+        auditPage: 1,
+        auditPages: 1,
+        auditBusy: false,
         returnOrderId: 0,
         returnOpts: null,
         returnQueue: [],
@@ -525,25 +532,220 @@
     };
 
     // ===================== 撤单 / 退菜（进行中订单） =====================
-    /** 撤单：整单作废，释放桌台/取餐号，撤销后厨票 */
+    /** 撤单原因快捷项 */
+    var CANCEL_REASONS = [
+        { key: 'cashier.orders.customerCancelled', text: '顾客取消' },
+        { key: 'cashier.orders.cancelReasonWrongTable', text: '开错台/点错单' },
+        { key: 'cashier.orders.cancelReasonMoveTable', text: '客人换桌' },
+        { key: 'cashier.orders.cancelReasonDuplicate', text: '重复开单' },
+        { key: 'cashier.orders.other', text: '其他' }
+    ];
+
+    /** 与后端 tableOrderCancelCore 一致：门店开启后所有角色撤单/撤台都必须验密 */
+    function needsCancelPassword() {
+        return state.cancelRequirePassword !== false;
+    }
+
+    function showCancelErr(msg) {
+        var el = $('cancelErr');
+        if (!el) return;
+        el.textContent = msg || '';
+        el.hidden = !msg;
+    }
+
+    /** 撤单：整单作废，释放桌台/取餐号，撤销后厨票；原因必填，密码按门店设置 */
     window.cancelOrder = function () {
         var d = state.detail;
         if (!d || !d.id) return;
         if (state.cancelBusy) return;
         var quick = d.orderMode === 'quick';
-        var msg = '订单 #' + (d.orderNo || d.id) + ' 将整单作废，菜品、后厨票和取餐队列一并撤销。'
-            + (quick ? '' : '\n桌台将释放为空闲。') + '\n操作不可撤销，确认撤单？';
-        if (!window.confirm(msg)) return;
+        var items = (d.dishes || []).filter(function (it) { return Number(it.effectiveQty || it.qty) > 0; });
+        var summary = items.slice(0, 8).map(function (it) {
+            return (it.name || '') + ' ×' + Number(it.effectiveQty || it.qty || 1);
+        }).join('、') || T('cashier.orders.cancelNoItems', null, '无有效菜品');
+        if (items.length > 8) summary += '…';
+        $('cancelInfo').innerHTML =
+            '<div><small>' + esc(T('cashier.orders.orderNo', null, '订单号')) + '</small><b>#' + esc(d.orderNo || d.id) + '</b></div>' +
+            '<div><small>' + esc(T('cashier.orders.orderMode', null, '订单模式')) + '</small><b>' +
+                esc(quick ? T('cashier.orders.auditModeQuick', null, '直接点餐') : T('cashier.orders.auditModeTable', null, '桌台')) +
+                (quick ? '' : ' · ' + esc(d.tableNo || '—')) + '</b></div>' +
+            '<div><small>' + esc(T('cashier.orders.amount', null, '金额')) + '</small><b class="danger">' +
+                money(d.settledAmount != null ? d.settledAmount : d.amount) + '</b></div>' +
+            '<div style="flex:2;"><small>' + esc(T('cashier.orders.dishes', null, '菜品')) + '</small><b style="font-weight:500;">' +
+                esc(summary) + '</b></div>';
+
+        // 原因快捷项：点击填入输入框；「其他」清空供自定义
+        var chips = $('cancelReasonChips');
+        chips.querySelectorAll('.chip').forEach(function (btn) {
+            btn.classList.toggle('on', false);
+            btn.onclick = function () {
+                chips.querySelectorAll('.chip').forEach(function (x) { x.classList.remove('on'); });
+                btn.classList.add('on');
+                var val = btn.getAttribute('data-reason') || '';
+                var label = (btn.textContent || '').trim() || val;
+                var inp = $('cancelReasonText');
+                if (val === '其他') { inp.value = ''; inp.focus(); }
+                else inp.value = label;
+            };
+        });
+        var first = chips.querySelector('.chip');
+        if (first) { first.classList.add('on'); }
+        $('cancelReasonText').value = T('cashier.orders.customerCancelled', null, '顾客取消');
+        showCancelErr('');
+        var needPwd = needsCancelPassword();
+        $('cancelPwdWrap').hidden = !needPwd;
+        $('cancelPassword').value = '';
+        var u = App.getUser() || {};
+        $('cancelPwdTip').textContent = needPwd
+            ? (u.hasReturnPwd === false
+                ? T('cashier.orders.cancelPasswordNotSet', null, '该账号尚未设置退菜/撤单密码，请联系店长设置')
+                : T('cashier.orders.cancelPasswordHint', null, '门店已开启撤单密码，请输入本人退菜/撤单密码'))
+            : '';
+        $('cancelSubmitBtn').disabled = false;
+        state.cancelActionId = newPosActionId('cancel');
+        $('cancelModal').hidden = false;
+        setTimeout(function () { try { (needPwd ? $('cancelPassword') : $('cancelReasonText')).focus(); } catch (e) { /* 触摸屏 */ } }, 80);
+    };
+
+    window.closeCancel = function () {
+        if (state.cancelBusy) return;
+        $('cancelModal').hidden = true;
+        $('cancelPassword').value = '';
+        $('cancelReasonText').value = '';
+        showCancelErr('');
+    };
+
+    window.submitCancelOrder = function () {
+        var d = state.detail;
+        if (!d || !d.id || state.cancelBusy) return;
+        var reason = ($('cancelReasonText').value || '').trim();
+        if (reason.length < 2 || reason.length > 100) {
+            showCancelErr(T('cashier.orders.cancelReasonRequired', null, '请填写 2-100 字的撤单原因'));
+            return;
+        }
+        var needPwd = needsCancelPassword();
+        var pwd = needPwd ? ($('cancelPassword').value || '').trim() : '';
+        if (needPwd && !/^\d{4,8}$/.test(pwd)) {
+            showCancelErr(T('cashier.orders.cancelPasswordInvalid', null, '请输入 4-8 位数字撤单密码'));
+            return;
+        }
         state.cancelBusy = true;
+        $('cancelSubmitBtn').disabled = true;
+        showCancelErr('');
+        var data = {
+            orderId: Number(d.id),
+            tableId: 0,
+            reason: reason,
+            operatorNo: App.operatorNo(),
+            device: App.deviceName ? App.deviceName() : '收银机',
+            clientActionId: state.cancelActionId || (state.cancelActionId = newPosActionId('cancel'))
+        };
+        if (needPwd) data.cancelPassword = pwd;   // 仅本次请求内存携带，不落存储
+        App.post({ action: 'cancelTableOrder', data: data });
+    };
+
+    // ===================== 撤单记录（老板/店长/管理员） =====================
+    window.caPage = 1;
+
+    function renderCancelAuditRows(d) {
+        state.auditBusy = false;
+        state.auditPage = Number(d.page) || 1;
+        state.auditPages = Number(d.pages) || 1;
+        window.caPage = state.auditPage;
+
+        // 操作员工下拉：保留当前选择
+        var sel = $('caOperator');
+        var cur = sel.value;
+        var opts = ['<option value="">' + esc(T('cashier.orders.unlimited', null, '不限')) + '</option>'];
+        (d.operators || []).forEach(function (op) {
+            opts.push('<option value="' + esc(op.operatorNo) + '">' +
+                esc(op.operatorName ? (op.operatorName + '（' + op.operatorNo + '）') : op.operatorNo) + '</option>');
+        });
+        sel.innerHTML = opts.join('');
+        sel.value = cur;
+
+        var summary = d.summary || {};
+        $('cancelAuditSummary').textContent = T('cashier.orders.cancelAuditSummary', {
+            count: Number(d.total) || 0,
+            amount: money(summary.amount || 0)
+        }, '共 ' + (Number(d.total) || 0) + ' 条撤单记录 · 合计 ' + money(summary.amount || 0));
+
+        var list = d.list || [];
+        if (!list.length) {
+            $('cancelAuditList').innerHTML = '<div class="audit-empty">' +
+                esc(T('cashier.orders.cancelAuditEmpty', null, '当前条件下暂无撤单记录')) + '</div>';
+        } else {
+            $('cancelAuditList').innerHTML = list.map(function (r) {
+                var mode = r.orderMode === 'table'
+                    ? T('cashier.orders.auditModeTable', null, '桌台')
+                    : T('cashier.orders.auditModeQuick', null, '直接点餐');
+                var pwd = r.passwordVerified
+                    ? '<span class="audit-badge pwd">' + esc(T('cashier.orders.auditPasswordYes', null, '已验证密码')) + '</span>'
+                    : '<span class="audit-badge free">' + esc(T('cashier.orders.auditPasswordNo', null, '免密')) + '</span>';
+                var table = r.tableNo ? ' · ' + esc(T('cashier.orders.table', null, '桌台')) + ' ' + esc(r.tableNo) : '';
+                return '<div class="audit-row">' +
+                    '<div class="audit-main">' +
+                        '<div class="audit-title">#' + esc(r.orderNo || r.orderId) +
+                            '<span class="audit-mode">' + esc(mode) + '</span>' + table + '</div>' +
+                        '<div class="audit-sub">' + esc(r.canceledAt || '') + ' · ' +
+                            esc(r.operatorName || r.operatorNo || '—') +
+                            (r.operatorRole ? '（' + esc(r.operatorRole) + '）' : '') +
+                            ' · ' + esc(r.device || '—') + '</div>' +
+                        '<div class="audit-reason">' + esc(T('cashier.orders.cancelReason', null, '撤单原因')) +
+                            '：' + esc(r.reason || '—') + '</div>' +
+                    '</div>' +
+                    '<div class="audit-side">' +
+                        '<div class="audit-amount">' + money(r.totalAmount || 0) + '</div>' +
+                        '<div class="audit-sub">' +
+                            esc(T('cashier.orders.itemCount', { count: r.itemCount || 0 }, (r.itemCount || 0) + ' 项')) +
+                        '</div>' + pwd +
+                    '</div>' +
+                '</div>';
+            }).join('');
+        }
+
+        $('caPager').hidden = state.auditPages <= 1;
+        $('caPageInfo').textContent = T('cashier.orders.pageInfo', {
+            page: state.auditPage, pages: state.auditPages, total: Number(d.total) || 0
+        }, state.auditPage + ' / ' + state.auditPages + ' 页 · 共 ' + (Number(d.total) || 0) + ' 单');
+        $('caPrev').disabled = state.auditPage <= 1;
+        $('caNext').disabled = state.auditPage >= state.auditPages;
+    }
+
+    window.openCancelAudits = function () {
+        if (!canApprove()) {
+            App.toast(T('cashier.orders.auditNoPermission', null, '仅老板/店长可查看撤单记录'), 'warn');
+            return;
+        }
+        $('cancelAuditModal').hidden = false;
+        var d = new Date();
+        var fmt = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        if (!$('caDateFrom').value) $('caDateFrom').value = fmt;
+        if (!$('caDateTo').value) $('caDateTo').value = fmt;
+        window.loadCancelAudits(1);
+    };
+
+    window.closeCancelAudits = function () {
+        $('cancelAuditModal').hidden = true;
+    };
+
+    window.loadCancelAudits = function (page) {
+        if (state.auditBusy) return;
+        page = Math.max(1, Number(page) || 1);
+        window.caPage = page;
+        state.auditBusy = true;
+        $('cancelAuditList').innerHTML = '<div class="audit-empty">' +
+            esc(T('cashier.orders.loading', null, '加载中…')) + '</div>';
         App.post({
-            action: 'cancelTableOrder',
+            action: 'cancelAudits',
             data: {
-                orderId: Number(d.id),
-                tableId: 0,
-                reason: '订单查询页手动撤单',
-                clientActionId: newPosActionId('cancel'),
-                operatorNo: App.operatorNo(),
-                device: App.deviceName ? App.deviceName() : '收银机'
+                page: page,
+                pageSize: 20,
+                dateFrom: $('caDateFrom').value || '',
+                dateTo: $('caDateTo').value || '',
+                operatorNo: $('caOperator').value || '',
+                orderMode: $('caMode').value || '',
+                keyword: ($('caKeyword').value || '').trim()
             }
         });
     };
@@ -1124,12 +1326,20 @@
                 var kind = (msg.data && msg.data.actionKind) || '';
                 if (kind === 'cancel') {
                     state.cancelBusy = false;
+                    $('cancelSubmitBtn').disabled = false;
                     if (ok) {
+                        $('cancelModal').hidden = true;
+                        $('cancelPassword').value = '';
+                        state.cancelActionId = '';
                         App.toast(message || T('cashier.orders.cancelSuccess', null, '已撤单'), 'success', 3000);
                         state.detailId = null;
                         renderDetailEmpty();
                         loadList(1);
                     } else {
+                        // 密码错/原因非法/审计回滚等：保留弹窗，原样展示后端业务错误
+                        if (!$('cancelModal').hidden) {
+                            showCancelErr(message || T('cashier.orders.cancelFailed', null, '撤单失败'));
+                        }
                         App.toast(message || T('cashier.orders.cancelFailed', null, '撤单失败'), 'error', 4000);
                     }
                 } else if (kind === 'return') {
@@ -1152,6 +1362,24 @@
                 if (ok) renderListResult(data);
                 else { $('orderList').innerHTML = '<div class="empty-tip">⚠ ' +
                     esc(message || T('cashier.orders.loadFailed', null, '加载失败')) + '</div>'; }
+                break;
+
+            case 'settingsGetResult':
+                if (ok && data && data.pos && data.pos.cashier
+                    && typeof data.pos.cashier.cancelRequirePassword === 'boolean') {
+                    state.cancelRequirePassword = data.pos.cashier.cancelRequirePassword;
+                }
+                break;
+
+            case 'cancelAuditsResult':
+                state.auditBusy = false;
+                if (ok) {
+                    renderCancelAuditRows(data || {});
+                } else {
+                    $('cancelAuditList').innerHTML = '<div class="audit-empty">⚠ ' +
+                        esc(message || T('cashier.orders.cancelAuditLoadFailed', null, '加载撤单记录失败')) + '</div>';
+                    App.toast(message || T('cashier.orders.cancelAuditLoadFailed', null, '加载撤单记录失败'), 'error', 4000);
+                }
                 break;
 
             case 'ordersDetailResult':
@@ -1233,6 +1461,11 @@
     // ===================== 启动 =====================
     window.addEventListener('DOMContentLoaded', function () {
         $('appliedText').textContent = appliedText();
+        // 撤单记录仅老板/店长/管理员可见；后端 cancel-audits 还会二次校验
+        var auditBtn = $('cancelAuditBtn');
+        if (auditBtn) auditBtn.hidden = !canApprove();
+        // 读取门店撤单密码开关（缺省开启）
+        App.post({ action: 'loadAllSettings', data: {} });
         loadList(1);
     });
 })();

@@ -206,17 +206,17 @@ trait TblgoodsPrinterTrait
 	}
 
 
-	/** 票据类型归一化：只认「制作单 / 客单」，逗号拼接；空则回「制作单」 */
+	/**
+	 * 旧票型兼容字段归一化：客单已从后厨移除；空值不再强制回「制作单」。
+	 * 新规则以 StallTicketRules 为准，本方法仅供旧客户端 ticketTypes 兼容。
+	 */
 	private function stallNormalizeTicketTypes($raw)
 	{
 		$in = is_array($raw) ? $raw : explode(',', (string)$raw);
-		$out = [];
 		foreach ($in as $t) {
-			$t = trim((string)$t);
-			if (($t === '制作单' || $t === '客单') && !in_array($t, $out, true)) $out[] = $t;
+			if (trim((string)$t) === '制作单') return '制作单';
 		}
-		if (!$out) $out[] = '制作单';
-		return implode(',', $out);
+		return '';
 	}
 
 
@@ -258,6 +258,7 @@ trait TblgoodsPrinterTrait
 	{
 		list($byStall, $byCat) = $this->stallMapLoad($db, $shopCode);
 		$stallPrinters = $this->stallPrinterMapLoad($db, $shopCode);
+		$rulesRaw = \app\print\StallTicketRules::loadForShop($db->getMasterPdo(), (string)$shopCode);
 		$cats = $this->stallCategories($db, $shopCode);
 		$catName = [];
 		$catProd = [];
@@ -321,6 +322,7 @@ trait TblgoodsPrinterTrait
 			}
 			if ((string)$s['status'] === '营业中') $openCnt++;
 			if ($p) $boundCnt++;
+			$rules = \app\print\StallTicketRules::forStall($rulesRaw[$sid] ?? [], $s);
 			$list[] = [
 				'id' => $sid,
 				'name' => (string)$s['name'],
@@ -342,9 +344,11 @@ trait TblgoodsPrinterTrait
 				'todayOrders' => $st ? count($st['oids']) : 0,
 				'todayTickets' => $st ? count($st['oids']) : 0,
 				'productCount' => $pcnt,
-				// 打印规则（反馈「档口管理」第 2 条）
-				'ticketTypes'  => (string)($s['ticket_types'] ?? '') !== '' ? (string)$s['ticket_types'] : '制作单',
-				'copies'       => max(1, (int)($s['copies'] ?? 1)),
+				// 打印规则：四类独立开关/份数；ticketTypes/copies 仅旧客户端兼容字段。
+				'ticketRules'  => $rules,
+				'rulesSummary' => \app\print\StallTicketRules::summary($rules),
+				'ticketTypes'  => !empty($rules['make']['enabled']) ? '制作单' : '',
+				'copies'       => max(1, min(5, (int)($rules['make']['copies'] ?? 1))),
 				'areas'        => array_values(array_filter(array_map('trim', explode(',', (string)($s['areas'] ?? ''))))),
 				'tplHeader'    => (string)($s['tpl_header'] ?? ''),
 				'tplFooter'    => (string)($s['tpl_footer'] ?? ''),
@@ -398,21 +402,50 @@ trait TblgoodsPrinterTrait
 		$autoPrint = !empty($data['autoPrint']) ? 1 : 0;
 		if ($name === '') return $this->bossFail('请填写档口名称');
 
-		// 打印规则：票据类型 / 份数 / 生效桌台区域 / 自定义模板
-		$ticketTypes = $this->stallNormalizeTicketTypes($data['ticketTypes'] ?? '制作单');
-		$copies = (int)($data['copies'] ?? 1);
-		if ($copies < 1) $copies = 1;
-		if ($copies > 5) $copies = 5;
+		// 打印规则：四类独立开关/份数（ticketRules）；旧客户端 ticketTypes/copies 做明确映射。
+		$rulesProvided = array_key_exists('ticketRules', $data)
+			&& (is_array($data['ticketRules']) || is_string($data['ticketRules']));
+		$legacyProvided = array_key_exists('ticketTypes', $data) || array_key_exists('copies', $data);
+		$existingStall = $id > 0
+			? $db->createCommand('SELECT * FROM tbl_stalls WHERE id = :i AND shop_code = :c',
+				[':i' => $id, ':c' => $shopCode])->queryOne()
+			: null;
+		$existingRules = $id > 0
+			? (\app\print\StallTicketRules::loadForShop($db->getMasterPdo(), (string)$shopCode)[$id] ?? [])
+			: [];
+		$rulesToSave = null;
+		if ($rulesProvided) {
+			$rulesToSave = \app\print\StallTicketRules::normalize($data['ticketRules']);
+		} elseif ($legacyProvided) {
+			$legacy = \app\print\StallTicketRules::legacyDefaults(
+				$data['ticketTypes'] ?? '', $data['copies'] ?? 1);
+			if ($existingStall && $existingRules) {
+				// 旧客户端只认识 ticketTypes/copies：只更新制作单，保留新客户端已配置的
+				// refund_cancel / transfer_merge / rush，避免一次旧页面编辑把独立规则清掉。
+				$rulesToSave = \app\print\StallTicketRules::forStall($existingRules, $existingStall);
+				$rulesToSave['make'] = $legacy['make'];
+			} else {
+				$rulesToSave = $legacy;
+			}
+		} elseif ($id <= 0) {
+			// 旧客户端新建档口且完全没传规则：保持旧行为（制作/退菜/催菜开，转台并台关）。
+			// 新页面新建档口会显式提交 ticketRules（默认全不勾选），不会被此兼容覆盖。
+			$rulesToSave = \app\print\StallTicketRules::legacyDefaults('制作单', 1);
+		}
+
 		$areas = $this->stallNormalizeAreas($db, $shopCode, $data['areas'] ?? '');
 		$tplHeader = mb_substr(trim((string)($data['tplHeader'] ?? '')), 0, 200);
 		$tplFooter = mb_substr(trim((string)($data['tplFooter'] ?? '')), 0, 200);
 		$ruleFields = [
-			'ticket_types' => $ticketTypes,
-			'copies'       => $copies,
 			'areas'        => $areas,
 			'tpl_header'   => $tplHeader,
 			'tpl_footer'   => $tplFooter,
 		];
+		if ($rulesToSave !== null) {
+			// 旧字段只做兼容摘要：只有制作单会映射回 ticket_types；客单不再存在。
+			$ruleFields['ticket_types'] = !empty($rulesToSave['make']['enabled']) ? '制作单' : '';
+			$ruleFields['copies'] = max(1, min(5, (int)($rulesToSave['make']['copies'] ?? 1)));
+		}
 
 		// 多对多打印机：printerIds 优先；旧客户端只传 printerId 时按单台兼容。
 		$replacePrinters = array_key_exists('printerIds', $data) || array_key_exists('printerId', $data);
@@ -481,6 +514,24 @@ trait TblgoodsPrinterTrait
 				}
 				$this->syncStallPrimaryPrinter($db, $shopCode, $id);
 			}
+
+			// 四类规则与档口/打印机映射同事务保存；任一失败整体回滚。
+			if ($rulesToSave !== null) {
+				foreach ($rulesToSave as $docType => $r) {
+					$db->createCommand(
+						'INSERT INTO stall_ticket_rules
+						   (shop_code, stall_id, doc_type, copies, enabled, created_at, updated_at)
+						 VALUES (:s, :st, :d, :c, :e, :t, :t)
+						 ON DUPLICATE KEY UPDATE copies=VALUES(copies), enabled=VALUES(enabled),
+						   updated_at=VALUES(updated_at)',
+						[
+							':s' => (string)$shopCode, ':st' => (int)$id, ':d' => (string)$docType,
+							':c' => max(1, min(5, (int)($r['copies'] ?? 1))),
+							':e' => !empty($r['enabled']) ? 1 : 0,
+							':t' => date('Y-m-d H:i:s'),
+						])->execute();
+				}
+			}
 			$tx->commit();
 		} catch (\Exception $e) {
 			if ($tx->isActive) $tx->rollBack();
@@ -489,8 +540,11 @@ trait TblgoodsPrinterTrait
 
 		$boundNames = array_map(static fn($p) => (string)$p['name'], array_values($validPrinters));
 		$bindText = $replacePrinters ? (' · 绑定 ' . ($boundNames ? implode('、', $boundNames) : '无')) : '';
+		$ruleSummary = $rulesToSave !== null
+			? (\app\print\StallTicketRules::summary($rulesToSave) ?: '无（全部关闭）')
+			: '保留原规则';
 		$this->writeOpLog($data['operatorNo'] ?? '', $id > 0 ? '编辑档口' : '新增档口', $name,
-			'编号 ' . ($code ?: '-') . $bindText . ' · 票据 ' . $ticketTypes . ' × ' . $copies . ' 份'
+			'编号 ' . ($code ?: '-') . $bindText . ' · 规则 ' . $ruleSummary
 			. ($areas !== '' ? ' · 区域 ' . $areas : ' · 全区域'),
 			'', $data['device'] ?? '', $data['operatorName'] ?? '');
 		return $this->bossOk($this->stallListPayload($db, $shopCode));
@@ -534,6 +588,8 @@ trait TblgoodsPrinterTrait
 		$tx = $db->beginTransaction();
 		try {
 			$db->createCommand()->delete('stall_printer_map',
+				['shop_code' => $shopCode, 'stall_id' => $id])->execute();
+			$db->createCommand()->delete('stall_ticket_rules',
 				['shop_code' => $shopCode, 'stall_id' => $id])->execute();
 			$db->createCommand()->delete('tbl_stalls', ['id' => $id, 'shop_code' => $shopCode])->execute();
 			$tx->commit();
@@ -762,173 +818,11 @@ trait TblgoodsPrinterTrait
 	 */
 	private function stallKitchenPrint($db, $shopCode, $order, $newItems, $device = '', $guestOnly = false)
 	{
-		try {
-			// 扫码/点餐宝客单没有本地小票机：走 guest 打印事件，由 Planner 明确路由到
-			// 「本店启用且默认的小票机」。绝不能再用 kitchenFallbackTarget 的任意网口机兜底，
-			// 否则客单会落到后厨 192.168.1.5:9100（本次问题 4 的根因）。
-			if ($guestOnly) {
-				$this->enqueueGuestPrintEvent($db, $shopCode, $order, $device);
-				return;
-			}
-			list(, $byCat) = $this->stallMapLoad($db, $shopCode);
-			$catName = [];
-			foreach ($db->createCommand(
-				'SELECT id, name FROM tbl_product_categories WHERE shop_code = :c', [':c' => $shopCode])->queryAll() as $c) {
-				$catName[(int)$c['id']] = (string)$c['name'];
-			}
-			if (!$catName) return;
-
-			$catOfProd = [];
-			$ids = array_values(array_unique(array_map('intval', array_column($newItems, 'product_id'))));
-			if ($ids) {
-				$ph = [];
-				$pp = [':c' => $shopCode];
-				foreach ($ids as $i => $pid) {
-					$ph[] = ':p' . $i;
-					$pp[':p' . $i] = $pid;
-				}
-				foreach ($db->createCommand(
-					'SELECT id, category FROM tbl_products WHERE shop_code = :c AND id IN (' . implode(',', $ph) . ')', $pp)->queryAll() as $r) {
-					$catOfProd[(int)$r['id']] = (string)$r['category'];
-				}
-			}
-
-			$stalls = [];
-			foreach ($db->createCommand(
-				"SELECT s.*, p.name pname, p.connection conn, p.address addr
-				   FROM tbl_stalls s LEFT JOIN tbl_printers p ON p.id = s.printer_id
-				  WHERE s.shop_code = :c AND s.status = '营业中' AND s.auto_print = 1", [':c' => $shopCode])->queryAll() as $s) {
-				$stalls[(int)$s['id']] = $s;
-			}
-
-			$cidOfName = [];
-			foreach ($catName as $cid2 => $nm) $cidOfName[$nm] = $cid2;
-
-			// 本单桌台区域：档口「生效桌台区域」规则的判定依据
-			$tableArea = (string)$db->createCommand(
-				'SELECT Area FROM tbl_tables WHERE shop_code = :c AND TableNo = :t ORDER BY Id ASC LIMIT 1',
-				[':c' => $shopCode, ':t' => (string)$order['TableNo']])->queryScalar();
-
-			// 兜底目标：本店启用中的网口打印机（优先默认机）
-			$fb = $this->kitchenFallbackTarget($db, $shopCode);
-
-			// 归组：key = 's{档口id}' 或 '__default'；同一菜品只会进一个目标
-			$jobs  = [];
-			$fails = [];
-			$itemRules = $this->itemStallMap($db, $shopCode);   // 单品例外：分类默认之外的差异
-			foreach ($newItems as $ni) {
-				// 套餐主行（product_id=0）只承载套餐价，不是菜品 → 不出制作单；
-				// 套餐的菜由子菜行（真实 product_id）按各自档口正常出单
-				if ((int)$ni['product_id'] <= 0) continue;
-				$cat = isset($catOfProd[(int)$ni['product_id']]) ? $catOfProd[(int)$ni['product_id']] : '';
-				$cid = isset($cidOfName[$cat]) ? $cidOfName[$cat] : 0;
-				$sidList = ($cid && isset($byCat[$cid])) ? $byCat[$cid] : [];
-				// 单品例外：先剔除 exclude，再追加 add（分类规则不动）
-				$pid = (int)$ni['product_id'];
-				if (isset($itemRules[$pid])) {
-					$sidList = $this->applyItemStallRules($sidList, $itemRules[$pid]);
-				}
-
-				$placed = false;
-				$blockedArea = false;    // 桌台区域不在该档口范围（有意排除）
-				$blockedState = false;   // 档口停业 / 关了自动出单
-				foreach ($sidList as $sid) {
-					if (!isset($stalls[$sid])) { $blockedState = true; continue; }
-					$s = $stalls[$sid];
-					if (!$this->stallAreaHit($s, $tableArea)) { $blockedArea = true; continue; }
-					$addr = ((string)$s['conn'] === '网口') ? $this->parseNetAddress((string)$s['addr']) : null;
-					if (!$addr) continue;                                              // 未绑网口机 → 交给兜底
-					$k = 's' . $sid;
-					if (!isset($jobs[$k])) {
-						$jobs[$k] = ['label' => (string)$s['name'], 'printer_id' => (int)$s['printer_id'],
-							'stall_id' => $sid,
-							'ip' => $addr[0], 'port' => $addr[1], 'items' => [],
-							'copies' => max(1, min(5, (int)$s['copies'])),
-							'header' => (string)$s['tpl_header'], 'footer' => (string)$s['tpl_footer'],
-							'layout' => $this->ticketLayout($db, $shopCode, $sid, 'kitchen'),
-							'guest' => $this->stallWantsTicket($s, '客单')];
-					}
-					$jobs[$k]['items'][] = $ni;
-					$placed = true;
-				}
-
-				// 兜底只补「未配置」，不补「被排除」——否则档口停业 / 区域限制就形同虚设
-				if (!$placed && !$blockedArea && !$blockedState && $fb) {
-					$k = '__default';
-					if (!isset($jobs[$k])) {
-						$jobs[$k] = ['label' => $fb['name'], 'printer_id' => (int)$fb['printer_id'],
-							'ip' => $fb['ip'], 'port' => $fb['port'], 'items' => [],
-							'copies' => 1, 'header' => '', 'footer' => '', 'layout' => null, 'guest' => false];
-					}
-					$jobs[$k]['items'][] = $ni;
-					$placed = true;
-				}
-				if (!$placed) {
-					if ($blockedArea && $blockedState) $why = '档口未营业且桌台区域不在该档口范围';
-					elseif ($blockedArea) $why = '桌台区域不在该档口范围';
-					elseif ($blockedState) $why = '档口未营业 / 已关闭自动出单';
-					elseif ($sidList) $why = '所辖档口未绑定网口厨打机';
-					else $why = '菜品分类未分配档口';
-					$fails[] = (string)$ni['product_name'] . '（' . $why . '）';
-				}
-			}
-
-			// 全单明细：档口勾了「客单」时按整单出票（不是只出本次新加）
-			$needFull = false;
-			foreach ($jobs as $j) {
-				if (!empty($j['guest'])) { $needFull = true; break; }
-			}
-			// 手机/平板端（点餐宝、扫码点餐）下单：本机没有小票机，客单只能由服务端出。
-			// 收银端自己会用本机驱动打客单，这里不重复出，避免一张单两张纸。
-			// 口径统一走 isMobileSource()，禁止各处重复正则（C33-03）
-			$mobileSrc = $this->isMobileSource($device);
-			$autoGuest = (!$needFull && $mobileSrc);
-			$fullItems = ($needFull || $autoGuest) ? $db->createCommand(
-				'SELECT product_name, price, qty, spec FROM tbl_order_items
-				  WHERE order_id = :o AND shop_code = :c ORDER BY id ASC',
-				[':o' => (int)$order['Id'], ':c' => $shopCode])->queryAll() : [];
-
-			$okStalls = [];
-			foreach ($jobs as $j) {
-				$err = '';
-				// M2/C33-03：厨打直发拆除（走打印事件链由 Planner 出任务）；
-				// guestOnly 时档口勾了「客单」仍照旧随单出 guest 票（本段行为零改动）
-				if (!$guestOnly) {
-					$body = $this->kitchenTicketBody((string)$j['label'], $order, $j['items'],
-						(string)$j['header'], (string)$j['footer'], $j['layout'] ?? null);
-					if (!$this->dispatchNetPrint($shopCode, 'kitchen', (string)$order['OrderNo'],
-						(int)$j['printer_id'], $j['ip'], $j['port'], $this->buildEscPosReceipt($body), $err, (int)$j['copies'])) {
-						$fails[] = $j['label'] . '（' . $err . '）';
-						continue;
-					}
-				}
-				// 客单：另出一张「整单」小票给顾客核对（同一台网口机）
-				if (!empty($j['guest']) && $fullItems) {
-					$gerr = '';
-					$glayout = $this->ticketLayout($db, $shopCode, (int)($j['stall_id'] ?? 0), 'guest');
-					if (!$this->dispatchNetPrint($shopCode, 'guest', (string)$order['OrderNo'],
-						(int)$j['printer_id'], $j['ip'], $j['port'],
-						$this->buildEscPosReceipt($this->guestTicketBody((string)$j['label'], $order, $fullItems, $glayout)), $gerr, 1)) {
-						$fails[] = $j['label'] . ' 客单（' . $gerr . '）';
-					} else {
-						$okStalls[] = $j['label'] . '（含客单）';
-					}
-				} else {
-					$okStalls[] = (string)$j['label'];
-				}
-			}
-			// 手机/平板端下单的整单客单：同样走前台事件，不再用后厨网口机兜底。
-			if ($autoGuest && $fullItems) {
-				$this->enqueueGuestPrintEvent($db, $shopCode, $order, $device);
-			}
-			if ($okStalls || $fails) {
-				$this->writeOpLog('', '档口出单', (string)$order['TableNo'],
-					'单号 ' . $order['OrderNo'] . ($okStalls ? ' → ' . implode('、', $okStalls) : '')
-					. ($fails ? '；失败：' . implode('；', array_values(array_unique($fails))) : ''), '', '', '');
-			}
-		} catch (\Exception $e) {
-			// 厨打失败不影响下单
-		}
+		// 后厨制作/催菜/退菜/转台/并台统一走 tbl_print_events + PrintPlanner；
+		// 本入口只保留移动端整单客单事件，客单由前台 front_doc_types.guest 控制。
+		// 档口 ticket_types/客单直打旁路已移除（2026-11-19）。
+		if (!$guestOnly) return;
+		$this->enqueueGuestPrintEvent($db, $shopCode, $order, $device);
 	}
 
 
@@ -1008,18 +902,6 @@ trait TblgoodsPrinterTrait
 		if ($area === '') return true;
 		foreach (explode(',', $cfg) as $a) {
 			if (trim($a) === $area) return true;
-		}
-		return false;
-	}
-
-
-	/** 档口「票据类型」判定：ticket_types 含该类型则为真（空值按「制作单」处理） */
-	private function stallWantsTicket($stallRow, $type)
-	{
-		$cfg = trim((string)($stallRow['ticket_types'] ?? ''));
-		if ($cfg === '') return $type === '制作单';
-		foreach (explode(',', $cfg) as $t) {
-			if (trim($t) === $type) return true;
 		}
 		return false;
 	}
@@ -1708,6 +1590,7 @@ trait TblgoodsPrinterTrait
 		$printMode = $this->printModeIsCloud((string)$shopCode) ? 'cloud' : 'direct';
 		$rows = $db->createCommand(
 			"SELECT id, name, type, connection, address, local_name, bound_machine_code, paper_spec, `extra`,
+			        front_doc_types,
 			        status, status_detail, offline_minutes, is_default, today_prints, prints_date,
 			        enabled, last_online_at, last_check_at
 			   FROM tbl_printers
@@ -1748,6 +1631,10 @@ trait TblgoodsPrinterTrait
 				'boundMachineCode' => (string)($r['bound_machine_code'] ?? ''),
 				'paperSpec'      => (string)$r['paper_spec'],
 				'extra'          => (string)$r['extra'],
+				// 仅小票机承载前台单据白名单；厨打机/标签机始终返回空数组。
+				'frontDocTypes'  => (string)$r['type'] === '小票机'
+					? \app\print\FrontDocTypes::parse((string)($r['front_doc_types'] ?? ''))
+					: [],
 				'status'         => $enabled ? (string)$r['status'] : '停用',
 				'statusDetail'   => (string)$r['status_detail'],
 				'offlineMinutes' => (int)$r['offline_minutes'],
@@ -1922,6 +1809,18 @@ trait TblgoodsPrinterTrait
 		];
 		if ($fields['enabled'] !== 1) $fields['is_default'] = 0;   // 停用的设备不能是默认
 
+		// 前台单据白名单：仅小票机可保存；未知值忽略；编辑时未传字段则保留原值。
+		// 新建小票机未显式勾选时为空（默认不出任何前台单据）。
+		$frontProvided = array_key_exists('frontDocTypes', $data)
+			&& (is_array($data['frontDocTypes']) || is_string($data['frontDocTypes']));
+		if ($type !== '小票机') {
+			$fields['front_doc_types'] = '';
+		} elseif ($frontProvided) {
+			$fields['front_doc_types'] = \app\print\FrontDocTypes::normalize($data['frontDocTypes']);
+		} elseif ($id <= 0) {
+			$fields['front_doc_types'] = '';
+		}
+
 		if ($id > 0) {
 			$exist = $db->createCommand('SELECT id FROM tbl_printers WHERE id = :i AND shop_code = :c',
 				[':i' => $id, ':c' => $shop])->queryScalar();
@@ -1994,6 +1893,13 @@ trait TblgoodsPrinterTrait
 			. ($fields['address'] !== '' ? ' ' . $fields['address'] : '')
 			. ($fields['local_name'] !== '' ? ' ' . $fields['local_name'] : '')
 			. $stallNote;
+		if ($type === '小票机') {
+			$savedFront = array_key_exists('front_doc_types', $fields)
+				? (string)$fields['front_doc_types']
+				: (string)$db->createCommand('SELECT front_doc_types FROM tbl_printers WHERE id = :i',
+					[':i' => $id])->queryScalar();
+			$logTarget .= ' · 前台单据 ' . ($savedFront !== '' ? $savedFront : '无');
+		}
 		$this->writeOpLog((string)($data['operatorNo'] ?? ''), $act, $name, $logTarget);
 
 		return [

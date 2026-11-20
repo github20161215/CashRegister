@@ -41,7 +41,8 @@ function check(string $name, bool $ok, string $detail = ''): void
 }
 
 /** 造一个门店 + 一条 net 首轨任务（route=net/pending/attempts=0），返回 task id */
-function mkTask(PDO $pdo, string $shop, string $eventId, string $ip, int $port, string $bytes, string $mode = ''): int
+function mkTask(PDO $pdo, string $shop, string $eventId, string $ip, int $port, string $bytes,
+                string $mode = '', int $copies = 1): int
 {
     if ($mode !== '') {
         $pdo->prepare('INSERT INTO tbl_shop_settings (shop_code, skey, svalue, updated_at)
@@ -52,9 +53,9 @@ function mkTask(PDO $pdo, string $shop, string $eventId, string $ip, int $port, 
         (shop_code, doc_type, ref, event_id, target_key, ticket_type, split_bucket, route,
          printer_id, target_ip, target_port, local_name, target_agent_id, payload,
          payload_format, payload_version, exec_state, copies, status, attempts, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, \'\', \'\', ?, \'escpos_raw\', 1, \'none\', 1, \'pending\', 0, NOW())')
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, \'\', \'\', ?, \'escpos_raw\', 1, \'none\', ?, \'pending\', 0, NOW())')
         ->execute([$shop, 'make', $eventId, $eventId, 'stall:1', 'make', 'all', 'net',
-            $ip, $port, base64_encode($bytes)]);
+            $ip, $port, base64_encode($bytes), max(1, min(5, $copies))]);
     return (int)$pdo->lastInsertId();
 }
 
@@ -228,6 +229,22 @@ try {
     }
     check('C4 打印机真实收到全部字节', $received === (string)strlen($bytesC),
         "received={$received} expect=" . strlen($bytesC));
+
+    // C5 份数：net 任务 copies=2 必须真实重复投递（与 PrintAgent RepeatBytes 同口径）
+    $srvC2 = startServer('drain');
+    $bytesC2 = "\x1b@COPIES-2-BYTE-STREAM\x1bd\x03";
+    $idC2 = mkTask($pdo, $shopC, $uidBase . '_c2', '127.0.0.1', $srvC2['port'], $bytesC2, '', 2);
+    $rC2 = $dispatcher->runBatch($pdo, 10, $workerTag, $shopC);
+    check('C5a copies=2 任务判定 done', $rC2['claimed'] === 1 && $rC2['done'] === 1, json_encode($rC2));
+    $received2 = '';
+    for ($i = 0; $i < 60; $i++) {
+        if (file_exists($srvC2['log'])) { $received2 = trim((string)file_get_contents($srvC2['log'])); break; }
+        usleep(50000);
+    }
+    check('C5b copies=2 真实投递两份（字节数×2）',
+        $received2 === (string)(strlen($bytesC2) * 2),
+        "received={$received2} expect=" . (strlen($bytesC2) * 2));
+    check('C5c copies=2 任务状态 done', taskRow($pdo, $idC2)['status'] === 'done');
     stopServers();
 
     // ---------------- D 云端门店不被 worker 认领 ----------------

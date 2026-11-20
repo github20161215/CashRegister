@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>返品伝票</value></data>
   <data name="TplField_doc_prebill"><value>仮会計レシート</value></data>
   <data name="TplField_taste"><value>調理方法</value></data>
+  <data name="FrontDocDisabled"><value>この伝票のフロント印刷は有効になっていません</value></data>
 </root>

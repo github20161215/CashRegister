@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 namespace app\print;
 
+use app\services\print\StallRoutingResolver;
+
+require_once __DIR__ . '/FrontDocTypes.php';
+require_once __DIR__ . '/StallTicketRules.php';
 require_once __DIR__ . '/TicketTemplateRegistry.php';
+require_once __DIR__ . '/../services/print/StallRoutingResolver.php';
 require_once __DIR__ . '/TicketFieldLabels.php';
 require_once __DIR__ . '/ReceiptContext.php';
 require_once __DIR__ . '/ReceiptJsonBuilder.php';
@@ -24,8 +29,9 @@ require_once __DIR__ . '/EscPosRenderer.php';
  *      但未勾选任何档口时**不兜底**（skipped=unmapped_item），避免后厨多收一张
  *      「默认制作单」；全店无档口配置或分类缺失时仍兜底，兼容单机门店。
  *
- * 份数矩阵（R-3.2）：后厨类读 tbl_stalls.copies 现有列（夹取 0~3，0=不打印）；
- * 前台类/系统类固定 1 份。**不引入 P1 的 type_copies/front_docs 等 4+7 规则列**。
+ * 份数矩阵（2026-11-19）：后厨类读 stall_ticket_rules 按 make/refund_cancel/
+ * transfer_merge/rush 的独立开关与份数（1..5）；旧 tbl_stalls.copies 只作为迁移来源。
+ * 前台类/系统类固定 1 份。
  * P0 固定 split_mode=stall（按档口合并一票）/ set_menu_split=legacy（子菜按各自
  * 档口出票），故 split_bucket='all'。
  *
@@ -46,7 +52,8 @@ final class PrintPlanner
      * 与 guest 一样按模板类型 settle/recharge 出票。
      */
     public const SUPPORTED_TYPES = [
-        'make', 'rush', 'refund', 'cancel', 'guest', 'settle', 'prebill', 'recharge',
+        'make', 'rush', 'refund', 'cancel', 'transfer', 'merge', 'table_change',
+        'guest', 'settle', 'prebill', 'recharge',
     ];
 
     /** 前台单据（单张，不走档口矩阵） */
@@ -105,9 +112,11 @@ final class PrintPlanner
 
         // ---- 解析上下文（批量查询，禁止 N+1）----
         $stalls   = $this->loadStalls($pdo, $shopCode);          // stall_id => 行（含打印机联表）
+        $stallRulesRaw = StallTicketRules::loadForShop($pdo, $shopCode); // stall_id => [docType => row]
+        $ruleKey = StallTicketRules::keyForEventType($eventType);
         $stallPrinters = $this->loadStallPrinters($pdo, $shopCode); // stall_id => [绑定打印机..]
-        $byCat    = $this->loadCategoryMatrix($pdo, $shopCode);  // category_id => [stall_id..]
-        $itemRule = $this->loadItemRules($pdo, $shopCode);       // product_id => [stall_id => add|exclude]
+        $byCat    = StallRoutingResolver::loadCategoryMatrix($pdo, $shopCode);  // category_id => [stall_id..]
+        $itemRule = StallRoutingResolver::loadItemRules($pdo, $shopCode);       // product_id => [stall_id => add|exclude]
         $fallback = $this->loadFallback($pdo, $shopCode);        // 默认档口（网口兜底打印机）
         $tableArea = $this->loadTableArea($pdo, $shopCode, $tableNo);
         $stage    = (string)($payload['stage'] ?? '');
@@ -116,12 +125,17 @@ final class PrintPlanner
         // 门店是否配置过档口路由（分类矩阵 / 单品例外任一非空）。有配置时，未勾选
         // 档口的菜品视为「有意不出后厨票」；全店都没配置才按单机模式兜底。
         $hasStallRouting = $byCat !== [] || $itemRule !== [];
+        // frontOnly：stage_return 关闭但前台退款/撤台副本开启时，OrderReversalService
+        // 仍会创建事件；此时只允许前台路由，不能再次生成后厨档口任务。
+        $frontOnly = !empty($payload['frontOnly']);
+
         // ---- 逐行解析 ----
         // $targets[target_key] => ticket 骨架；$skipRows[uk] => skip 行；$skipCount
         $targets = [];
         $skipRows = [];
         $this->lastDetail = [];
 
+        if (!$frontOnly) {
         foreach ($lines as $ln) {
             $lineId = (int)($ln['lineId'] ?? 0);
             $pid    = (int)($ln['productId'] ?? 0);
@@ -136,7 +150,7 @@ final class PrintPlanner
                 $via = 'category_matrix';
                 // ② 单品例外：先按 exclude 剔除、再按 add 追加（分类规则不动）
                 if (isset($itemRule[$pid])) {
-                    $sidList = $this->applyItemRules($sidList, $itemRule[$pid]);
+                    $sidList = StallRoutingResolver::applyItemRules($sidList, $itemRule[$pid]);
                     $via = 'item_map';
                 }
             }
@@ -147,6 +161,23 @@ final class PrintPlanner
                 $route = $this->matchStageRoute($kdsRoutes, $sidList);
                 if ($route !== null) {
                     $tk = 'kds:' . $stage . ':' . (int)$route['stall_id'] . ':' . (int)$route['printer_id'];
+                    // 档口单据规则：阶段路由同样受 make/rush/refund_cancel/transfer_merge 控制；
+                    // 未勾选时记录 doc_disabled，不回退默认机/前台机。
+                    // stall_id=0 的通配阶段路由聚合本行全部候选档口，份数取已启用规则
+                    // 的最大值（多档口不同份数不能退化成 1 份，否则聚合任务少打）。
+                    $ruleSids = (int)$route['stall_id'] > 0 ? [(int)$route['stall_id']] : array_map('intval', $sidList);
+                    [$ruleCopies, $anyRuleEnabled] = $this->stageRouteRule(
+                        $stallRulesRaw, $stalls, $ruleSids, $eventType);
+                    if ($ruleKey !== '' && $ruleSids && !$anyRuleEnabled) {
+                        $skipRows[$tk] = [
+                            'target_key' => $tk, 'skip_reason' => 'doc_disabled',
+                            'stall_id' => (int)$route['stall_id'],
+                            'template_id' => (int)$route['template_id'],
+                            'config_source' => 'kds_stage',
+                        ];
+                        $lineSkipped = true;
+                        continue;
+                    }
                     $dest = (int)$route['printer_id'] > 0
                         ? $this->printerDestinationById($pdo, $shopCode, (int)$route['printer_id'])
                         : null;
@@ -163,19 +194,25 @@ final class PrintPlanner
                         // 避免历史任务显示「用了模板」但内容仍是默认票面的审计歧义。
                         $tplId = (int)$route['template_id'];
                         $tplOn = $tplId > 0 && isset($templates[$tplId]);
-                        $targets[$tk] = $targets[$tk] ?? [
-                            'target_key' => $tk, 'printer_id' => (int)$dest['printer_id'],
-                            'route' => $dest['route'], 'copies' => 1,
-                            'ip' => (string)$dest['ip'], 'port' => (int)$dest['port'],
-                            'local_name' => (string)$dest['local_name'],
-                            'target_agent_id' => (string)$dest['target_agent_id'],
-                            'stall_name' => (string)($route['stall_name'] ?? ('KDS-' . $stage)),
-                            'stall_id' => (int)$route['stall_id'],
-                            'template_id' => $tplOn ? $tplId : 0,
-                            'template_name' => $tplOn ? (string)($route['template_name'] ?? '') : '',
-                            'config_source' => 'kds_stage',
-                            'lines' => [],
-                        ];
+                        if (isset($targets[$tk])) {
+                            // 同一通配阶段路由会聚合多行/多档口：份数取各行的最大需求，
+                            // 不能只沿用首行，否则后续档口的高份数会被丢掉。
+                            $targets[$tk]['copies'] = max((int)$targets[$tk]['copies'], $ruleCopies);
+                        } else {
+                            $targets[$tk] = [
+                                'target_key' => $tk, 'printer_id' => (int)$dest['printer_id'],
+                                'route' => $dest['route'], 'copies' => $ruleCopies,
+                                'ip' => (string)$dest['ip'], 'port' => (int)$dest['port'],
+                                'local_name' => (string)$dest['local_name'],
+                                'target_agent_id' => (string)$dest['target_agent_id'],
+                                'stall_name' => (string)($route['stall_name'] ?? ('KDS-' . $stage)),
+                                'stall_id' => (int)$route['stall_id'],
+                                'template_id' => $tplOn ? $tplId : 0,
+                                'template_name' => $tplOn ? (string)($route['template_name'] ?? '') : '',
+                                'config_source' => 'kds_stage',
+                                'lines' => [],
+                            ];
+                        }
                         $targets[$tk]['lines'][] = $ln;
                     }
                     continue;
@@ -215,14 +252,16 @@ final class PrintPlanner
                     $blockedRule = true;
                     continue;
                 }
-                // 份数矩阵（R-3.2）：tbl_stalls.copies 夹取 0~3，0=不打印
-                $copies = max(0, min(3, (int)($s['copies'] ?? 1)));
-                if ($copies === 0) {
-                    $skipRows[$tk] = ['target_key' => $tk, 'skip_reason' => 'zero_copies'];
+                // 单据规则（2026-11-19）：四类独立开关 + 独立份数 1..5。
+                // 未勾选时明确 doc_disabled，不生成任务、不回退前台/其它档口机。
+                $rule = $this->stallRuleForEvent($stallRulesRaw, $s, $eventType);
+                if ($ruleKey !== '' && empty($rule['enabled'])) {
+                    $skipRows[$tk] = ['target_key' => $tk, 'skip_reason' => 'doc_disabled'];
                     $lineSkipped = true;
                     $blockedRule = true;
                     continue;
                 }
+                $copies = max(1, min(5, (int)($rule['copies'] ?? 1)));
                 // 多对多：档口可绑定多台打印机；该行同时进入全部可用打印机。
                 $printerRows = $stallPrinters[$sid] ?? null;
                 if ($printerRows === null) {
@@ -282,7 +321,7 @@ final class PrintPlanner
             // 全店从未配置过档口（单机模式）时才保留默认机兜底。只要本店配置过
             // 档口路由，制作单/催菜单就只允许命中档口；分类未知或未勾选档口的
             // 菜品必须跳过，不能再次投到默认机生成第二张“前台制作单”。
-            $kitchenEvent = in_array($eventType, ['make', 'rush'], true);
+            $kitchenEvent = in_array($eventType, ['make', 'rush', 'transfer', 'merge', 'table_change'], true);
             $suppressFallback = $kitchenEvent && $hasStallRouting;
             if (!$placed && !$blockedRule && $fallback !== null && !$suppressFallback) {
                 $tk = 'printer:' . $fallback['printer_id'];
@@ -310,34 +349,46 @@ final class PrintPlanner
                 ];
             }
         }
+        }
 
         // 退菜单/撤菜单是「前后台双路由」：后厨档口按分类出票，同时给前台小票机一份。
-        // 前台解析失败只记录 skipped，不阻断后厨出票。
+        // 前台副本受 front_doc_types.refund_cancel 控制；前台解析/开关失败只记录
+        // skipped，不阻断后厨出票，也不影响退菜/撤台业务本身。
+        $frontDisabled = false;
         if (in_array($eventType, ['refund', 'cancel'], true)) {
-            $front = $this->frontPrinterDestination($pdo, $shopCode);
-            if (isset($front['error'])) {
-                $skipRows['front:' . $front['error']] = [
-                    'target_key' => 'front:' . $front['error'],
-                    'skip_reason' => $front['error'],
+            $gate = $this->frontDocGate($pdo, $shopCode, $eventType);
+            $frontDisabled = $gate['has_printer'] === true && !$gate['enabled'];
+            if ($frontDisabled) {
+                $skipRows['front:front_doc_disabled'] = [
+                    'target_key' => 'front:front_doc_disabled',
+                    'skip_reason' => 'front_doc_disabled',
                 ];
             } else {
-                $targets['front:' . $front['printer_id']] = [
-                    'target_key' => 'front:' . $front['printer_id'],
-                    'printer_id' => (int)$front['printer_id'],
-                    'route' => $front['route'],
-                    'copies' => 1,
-                    'ip' => (string)$front['ip'],
-                    'port' => (int)$front['port'],
-                    'local_name' => (string)$front['local_name'],
-                    'target_agent_id' => (string)$front['target_agent_id'],
-                    'stall_name' => '前台',
-                    'lines' => $lines,
-                    'stage' => $stage,
-                    'stall_id' => 0,
-                    'template_id' => 0,
-                    'template_name' => '',
-                    'config_source' => 'front',
-                ];
+                $front = $this->frontPrinterDestination($pdo, $shopCode);
+                if (isset($front['error'])) {
+                    $skipRows['front:' . $front['error']] = [
+                        'target_key' => 'front:' . $front['error'],
+                        'skip_reason' => $front['error'],
+                    ];
+                } else {
+                    $targets['front:' . $front['printer_id']] = [
+                        'target_key' => 'front:' . $front['printer_id'],
+                        'printer_id' => (int)$front['printer_id'],
+                        'route' => $front['route'],
+                        'copies' => 1,
+                        'ip' => (string)$front['ip'],
+                        'port' => (int)$front['port'],
+                        'local_name' => (string)$front['local_name'],
+                        'target_agent_id' => (string)$front['target_agent_id'],
+                        'stall_name' => '前台',
+                        'lines' => $lines,
+                        'stage' => $stage,
+                        'stall_id' => 0,
+                        'template_id' => 0,
+                        'template_name' => '',
+                        'config_source' => 'front',
+                    ];
+                }
             }
         }
 
@@ -428,7 +479,20 @@ final class PrintPlanner
             }
         }
 
-        return $this->finish($pdo, $eventRow, $now, $plannedRows, $skipRows, '');
+        $planError = '';
+        if ($plannedRows === []) {
+            if ($frontDisabled) {
+                $planError = 'front_doc_disabled';
+            } else {
+                foreach ($skipRows as $sk) {
+                    if ((string)($sk['skip_reason'] ?? '') === 'doc_disabled') {
+                        $planError = 'doc_disabled';
+                        break;
+                    }
+                }
+            }
+        }
+        return $this->finish($pdo, $eventRow, $now, $plannedRows, $skipRows, $planError);
     }
 
     /**
@@ -442,6 +506,17 @@ final class PrintPlanner
                                        array $payload, array $lines): array
     {
         $eventType = (string)($payload['eventType'] ?? ($eventRow['event_type'] ?? 'guest'));
+
+        // 前台单据开关必须先于打印机解析：关闭时明确 skipped/front_doc_disabled，
+        // 不能误报成 no_front_printer / no_front_agent，也不能回退到后厨网口机。
+        $gate = $this->frontDocGate($pdo, $shopCode, $eventType);
+        if ($gate['has_printer'] === true && !$gate['enabled']) {
+            return $this->finish($pdo, $eventRow, $now, [], [[
+                'target_key' => 'front:front_doc_disabled',
+                'skip_reason' => 'front_doc_disabled',
+            ]], 'front_doc_disabled');
+        }
+
         $front = $this->frontPrinterDestination($pdo, $shopCode);
         if (isset($front['error'])) {
             error_log('PRINT_FRONT_AGENT_MISSING shop=' . $shopCode . ' reason=' . $front['error']);
@@ -466,7 +541,14 @@ final class PrintPlanner
             'operatorName' => (string)($payload['operatorName'] ?? ''),
             'reason' => (string)($payload['reason'] ?? ''),
         ];
-        $options = ['ticketType' => $ticketType, 'shopInfo' => $shopInfo, 'locale' => $locale];
+        // legacyContext 只供无自定义模板时的旧固定版式补充结账金额摘要；
+        // 有 V2 模板时仍走统一 ReceiptContext（不改变模板字段设计）。
+        $options = [
+            'ticketType' => $ticketType,
+            'shopInfo' => $shopInfo,
+            'locale' => $locale,
+            'legacyContext' => (array)($payload['context'] ?? []),
+        ];
         if ($layout !== null) {
             $options['layout'] = $layout;
             $options['context'] = ReceiptContext::fromEvent($eventType, $payload, $order, $lines, $shopInfo);
@@ -609,6 +691,40 @@ final class PrintPlanner
             'shopName' => (string)($r['shop_name'] ?? ''),
             'address' => (string)($r['address'] ?? ''),
             'contact' => (string)($r['phone'] ?? ''),
+        ];
+    }
+
+    /**
+     * 前台单据开关门禁：读取「默认前台小票机」的 front_doc_types。
+     *
+     * 返回值：
+     *   has_printer=true/false/null（null=旧库无该列，按旧行为放行）
+     *   enabled=true/false
+     *   key=开关 key（settle/guest/recharge/refund_cancel/storage/shift）
+     *
+     * 没有前台小票机时返回 has_printer=false；调用方仍走原有 no_front_printer，
+     * 不能把「没配置打印机」误报成「单据开关关闭」。
+     */
+    private function frontDocGate(\PDO $pdo, string $shopCode, string $eventType): array
+    {
+        $key = FrontDocTypes::keyForEventType($eventType);
+        if (!self::columnExists($pdo, 'tbl_printers', 'front_doc_types')) {
+            return ['has_printer' => null, 'enabled' => true, 'key' => $key, 'printer_id' => 0];
+        }
+        $st = $pdo->prepare(
+            "SELECT id, front_doc_types FROM tbl_printers
+              WHERE shop_code = ? AND enabled = 1 AND type = '小票机'
+              ORDER BY is_default DESC, id ASC LIMIT 1");
+        $st->execute([$shopCode]);
+        $p = $st->fetch(\PDO::FETCH_ASSOC);
+        if (!$p) {
+            return ['has_printer' => false, 'enabled' => false, 'key' => $key, 'printer_id' => 0];
+        }
+        return [
+            'has_printer' => true,
+            'enabled' => $key !== '' && FrontDocTypes::enabled((string)($p['front_doc_types'] ?? ''), $eventType),
+            'key' => $key,
+            'printer_id' => (int)$p['id'],
         ];
     }
 
@@ -758,12 +874,53 @@ final class PrintPlanner
     // 上下文加载与规则判定
     // ============================================================
 
+    /** 某档口/某事件类型的最终规则；非后厨规则事件放行 1 份 */
+    private function stallRuleForEvent(array $rulesRaw, array $stall, string $eventType): array
+    {
+        $key = StallTicketRules::keyForEventType($eventType);
+        if ($key === '') return ['enabled' => true, 'copies' => 1];
+        $sid = (int)($stall['id'] ?? 0);
+        $rules = StallTicketRules::forStall($rulesRaw[$sid] ?? [], $stall);
+        return $rules[$key] ?? ['enabled' => false, 'copies' => 1];
+    }
+
+    /**
+     * KDS 阶段路由的份数与开关判定。
+     *
+     * 精确档口路由（route.stall_id>0）只取该档口规则；
+     * 通配路由（stall_id=0）聚合本行全部候选档口，份数取“已启用规则”的最大值
+     * （1..5）——多档口不同份数时不能退化成 1 份，否则聚合票少打。
+     * 档口不存在或规则未启用的候选不参与份数计算。
+     *
+     * @return array{0:int,1:bool} [copies, anyEnabled]
+     */
+    private function stageRouteRule(array $rulesRaw, array $stalls, array $sidList, string $eventType): array
+    {
+        $copies = 1;
+        $anyEnabled = false;
+        foreach (array_unique(array_map('intval', $sidList)) as $sid) {
+            if (!isset($stalls[$sid])) continue;
+            $rule = $this->stallRuleForEvent($rulesRaw, $stalls[$sid], $eventType);
+            if (empty($rule['enabled'])) continue;
+            $anyEnabled = true;
+            $copies = max($copies, max(1, min(5, (int)($rule['copies'] ?? 1))));
+        }
+        return [$copies, $anyEnabled];
+    }
+
     /** 本店档口（全量，含停业/关自动出单——跳过判定要用），联出绑定打印机 */
     private function loadStalls(\PDO $pdo, string $shopCode): array
     {
+        // 旧库兼容：旧版档口用 ticket_types 描述可出的单据。stall_ticket_rules
+        // 表不存在（迁移未执行）或规则行不完整时，StallTicketRules::forStall()
+        // 依赖该字段补齐缺失规则；不读取它会把「未配置制作单」的老档口误判成
+        // 制作单开启（空值=旧默认制作单）。0008 迁移之前的库没有该列，
+        // 此时按旧默认「制作单」兼容，避免 Planner 直接报未知列。
+        $hasTicketTypes = self::columnExists($pdo, 'tbl_stalls', 'ticket_types');
         $rows = $pdo->prepare(
-            'SELECT s.id, s.name, s.printer_id, s.status, s.auto_print, s.copies, s.areas,
-                    p.connection AS conn, p.address AS addr, p.enabled AS pen,
+            'SELECT s.id, s.name, s.printer_id, s.status, s.auto_print, s.copies, s.areas,'
+            . ($hasTicketTypes ? ' s.ticket_types,' : " '制作单' AS ticket_types,")
+            . ' p.connection AS conn, p.address AS addr, p.enabled AS pen,
                     p.local_name AS plocal, p.status AS pstatus
                FROM tbl_stalls s
                LEFT JOIN tbl_printers p ON p.id = s.printer_id
@@ -868,34 +1025,6 @@ final class PrintPlanner
     }
 
 
-    /** 分类→档口矩阵：category_id => [stall_id..] */
-    private function loadCategoryMatrix(\PDO $pdo, string $shopCode): array
-    {
-        $st = $pdo->prepare(
-            'SELECT stall_id, category_id FROM stall_category_map
-              WHERE shop_code = ? AND category_id > 0');
-        $st->execute([$shopCode]);
-        $out = [];
-        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
-            $out[(int)$r['category_id']][] = (int)$r['stall_id'];
-        }
-        return $out;
-    }
-
-    /** 单品例外：product_id => [stall_id => add|exclude] */
-    private function loadItemRules(\PDO $pdo, string $shopCode): array
-    {
-        $st = $pdo->prepare(
-            'SELECT product_id, stall_id, action FROM stall_item_map WHERE shop_code = ?');
-        $st->execute([$shopCode]);
-        $out = [];
-        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
-            $out[(int)$r['product_id']][(int)$r['stall_id']]
-                = (string)$r['action'] === 'exclude' ? 'exclude' : 'add';
-        }
-        return $out;
-    }
-
     /**
      * 默认档口（P0）：本店启用中的网口打印机兜底，优先默认机（legacy kitchenFallbackTarget 同源）。
      *
@@ -962,22 +1091,6 @@ final class PrintPlanner
             if (trim($a) === trim($area)) return true;
         }
         return false;
-    }
-
-    /** 单品例外：先 exclude 剔除、再 add 追加（legacy applyItemStallRules 同源） */
-    private function applyItemRules(array $sidList, array $rules): array
-    {
-        $out = [];
-        foreach ($sidList as $sid) {
-            $sid = (int)$sid;
-            if (($rules[$sid] ?? '') === 'exclude') continue;
-            if (!in_array($sid, $out, true)) $out[] = $sid;
-        }
-        foreach ($rules as $sid => $act) {
-            $sid = (int)$sid;
-            if ($act === 'add' && !in_array($sid, $out, true)) $out[] = $sid;
-        }
-        return $out;
     }
 
     /** 网口地址解析 ip[:port]（legacy parseNetAddress 同源，默认 9100） */

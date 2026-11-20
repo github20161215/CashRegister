@@ -276,11 +276,38 @@ try {
   $ports = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
     Where-Object { @(8081,8082,9000,3306,9100) -contains $_.LocalPort } |
     Select-Object LocalAddress,LocalPort,OwningProcess)
+  $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+    Sort-Object -Property RouteMetric, ifIndex | Select-Object -First 1
+  $lanIp = $null
+  if ($null -ne $route) {
+    $lanIp = Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+      Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.|0\.)' } |
+      Sort-Object -Property SkipAsSource, PrefixLength -Descending |
+      Select-Object -First 1 -ExpandProperty IPAddress
+  }
+  $fw = Get-NetFirewallRule -DisplayName 'Lishoufu HTTP 8081' -ErrorAction SilentlyContinue
+  $fwOk = $false
+  if ($fw) {
+    $pf = $fw | Get-NetFirewallPortFilter
+    $af = $fw | Get-NetFirewallAddressFilter
+    $profiles = @($fw.Profile.ToString().Split(',') | ForEach-Object { $_.Trim() })
+    $fwOk = ([string]$fw.Enabled -eq 'True') -and ($fw.Direction -eq 'Inbound') -and
+      ($fw.Action -eq 'Allow') -and (([string]$pf.Protocol).ToUpperInvariant() -eq 'TCP') -and
+      (($profiles -contains 'Domain') -and ($profiles -contains 'Private') -and ($profiles -contains 'Public')) -and
+      (@($af.RemoteAddress | ForEach-Object { [string]$_ }) -contains 'LocalSubnet')
+  }
   [pscustomobject]@{
     services=@($services)
     ports=@($ports)
     os=[Environment]::OSVersion.VersionString
     computer=$env:COMPUTERNAME
+    lan=[pscustomobject]@{
+      currentIp=$lanIp
+      firewallRule=$(if ($fw) { 'Lishoufu HTTP 8081' } else { $null })
+      firewallOk=$fwOk
+      firewallProfiles=$(if ($fw) { @($fw.Profile.ToString().Split(',') | ForEach-Object { $_.Trim() }) } else { @() })
+      listen8081=@($ports | Where-Object { $_.LocalPort -eq 8081 } | Select-Object -ExpandProperty LocalAddress -Unique)
+    }
   } | ConvertTo-Json -Depth 6 -Compress
 } catch {
   [pscustomobject]@{ error=$_.Exception.Message } | ConvertTo-Json -Compress
@@ -700,6 +727,50 @@ try {
         if ($fp !== false) @fclose($fp);
     }
     $system = systemSummary();
+    $lanConfiguredIp = '';
+    $lanUrl = '';
+    if (is_array($installation)) {
+        $lanConfiguredIp = (string)($installation['lanIp'] ?? '');
+        $lanUrl = (string)($installation['lanUrl'] ?? '');
+    }
+    if (is_array($serverConfig)) {
+        if ($lanUrl === '') $lanUrl = (string)($serverConfig['lanUrl'] ?? '');
+        if ($lanConfiguredIp === '' && $lanUrl !== '') {
+            $lanHost = parse_url($lanUrl, PHP_URL_HOST);
+            if (is_string($lanHost)) $lanConfiguredIp = $lanHost;
+        }
+    }
+    $lanCurrentIp = (string)($system['lan']['currentIp'] ?? '');
+    $lanHttpStatus = 0;
+    if ($lanUrl !== '') {
+        $ctx = stream_context_create(['http' => ['timeout' => 2, 'ignore_errors' => true]]);
+        @file_get_contents(rtrim($lanUrl, '/') . '/', false, $ctx);
+        if (isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', (string)$http_response_header[0], $m)) {
+            $lanHttpStatus = (int)$m[1];
+        }
+    }
+    $lanSummary = [
+        'configuredIp' => $lanConfiguredIp !== '' ? $lanConfiguredIp : null,
+        'currentIp' => $lanCurrentIp !== '' ? $lanCurrentIp : null,
+        'ipChanged' => ($lanConfiguredIp !== '' && $lanCurrentIp !== '' && $lanConfiguredIp !== $lanCurrentIp),
+        'lanUrl' => $lanUrl !== '' ? $lanUrl : null,
+        'urls' => $lanUrl !== '' ? [
+            'h5' => $lanUrl,
+            'boss' => $lanUrl . 'boss/',
+            'kds' => $lanUrl . 'kds/',
+            'waiter' => $lanUrl . 'waiter/',
+            'ping' => $lanUrl . 'index.php?r=tblgoods/ping',
+        ] : null,
+        'httpStatusH5' => $lanHttpStatus,
+        'firewallRule' => $system['lan']['firewallRule'] ?? null,
+        'firewallOk' => (bool)($system['lan']['firewallOk'] ?? false),
+        'firewallProfiles' => $system['lan']['firewallProfiles'] ?? [],
+        'listen8081' => $system['lan']['listen8081'] ?? [],
+        'message' => ($lanConfiguredIp !== '' && $lanCurrentIp !== '' && $lanConfiguredIp !== $lanCurrentIp)
+            ? "stored LAN IP {$lanConfiguredIp} is stale (current {$lanCurrentIp}); run update-lan-url.ps1 before reprinting table QR labels"
+            : null,
+    ];
+    $summary['lan'] = $lanSummary;
     $servicesJson = ['available' => $system['available'] ?? false, 'services' => $system['services'] ?? []];
     if (isset($system['error'])) $servicesJson['error'] = $system['error'];
     $portsJson = ['available' => $system['available'] ?? false, 'ports' => $system['ports'] ?? []];
@@ -722,6 +793,7 @@ try {
     $backups = backupInventory($backupsDir);
 
     writeJson($stage . '/summary.json', $summary);
+    writeJson($stage . '/lan.json', $lanSummary);
     writeJson($stage . '/system.json', $systemJson);
     writeJson($stage . '/services.json', $servicesJson);
     writeJson($stage . '/ports.json', ['tcp' => $summary['tcp']] + $portsJson);

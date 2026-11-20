@@ -415,7 +415,7 @@
       "linkStallsTitle": "Связанные кухонные посты",
       "orderSourcesTitle": "Источники заказов",
       "excludeDishesTitle": "Исключить блюда из объединения",
-      "stallsHelp": "Не выбирать пост = принимать все блюда. Блюда без поста видны на всех экранах.",
+      "stallsHelp": "Не выбирать пост = принимать все блюда. После выбора постов показываются только блюда, привязанные к этим постам в «Блюдо → Пост»; блюда без привязки к посту не отображаются.",
       "voiceTitle": "Голосовые оповещения",
       "newOrderAnnounce": "Озвучивать новые заказы",
       "addOrderAnnounce": "Озвучивать добавленные блюда",
@@ -1074,7 +1074,29 @@
       "thanks": "Спасибо за визит. Ждем вас снова.",
       "reprint": "Перепечатать чек",
       "backTables": "Вернуться к столам",
-      "reprintSent": "Запрос на перепечатку отправлен"
+      "reprintSent": "Запрос на перепечатку отправлен",
+      "frontTicket": "Чек кассы",
+      "printChecking": "Проверка статуса печати…",
+      "printNetworkRetry": "Нестабильная сеть. Повторная попытка…",
+      "printQueued": "В очереди на принтер кассы",
+      "printPrinting": "Печать",
+      "printDone": "Чек кассы напечатан",
+      "printFailed": "Не удалось напечатать чек кассы",
+      "printSkippedNoPrinter": "Чек кассы не напечатан",
+      "printUncertain": "Результат печати неясен. Проверьте на кассе.",
+      "printTimeout": "Результат печати не подтверждён. Проверьте на кассе.",
+      "printNotAvailable": "Данные заказа недоступны. Невозможно проверить печать.",
+      "checkingTag": "Проверка",
+      "printingTag": "Печать",
+      "doneTag": "Напечатано",
+      "failedTag": "Ошибка",
+      "uncertainTag": "Не подтверждено",
+      "printRouteLocal": "USB локально",
+      "printRouteNet": "Сеть",
+      "reprintSubmitting": "Отправка повторной печати…",
+      "reprintSubmitted": "Повторная печать отправлена. Проверка статуса…",
+      "reprintFailed": "Не удалось отправить повторную печать",
+      "printSkippedFrontDocDisabled": "Печать на кассе для этого типа документа отключена"
     },
     "printSettings": {
       "title": "Настройки печати",
@@ -2025,7 +2047,7 @@
       "empty": "Записей сотрудников нет",
       "emptyHelp": "Нажмите + вверху справа, чтобы добавить",
       "workNo": "Табельный номер {no}",
-      "returnPasswordSet": "Пароль возврата задан",
+      "returnPasswordSet": "Пароль возврата/отмены задан",
       "onlineLabel": "Онлайн",
       "loginMethods": "Способы входа",
       "passwordLogin": "Табельный номер и пароль",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "Сбросить пароль (пусто — не менять)",
       "initialPassword": "Начальный пароль",
       "passwordPlaceholder": "Не менее 6 символов",
-      "returnPassword": "Пароль возврата на кассе",
-      "returnPasswordHelp": "4–8 цифр, вводит кассир при возврате блюда",
+      "returnPassword": "Пароль возврата/отмены на кассе",
+      "returnPasswordHelp": "4–8 цифр, вводит кассир при возврате блюда или отмене заказа",
       "clear": "Очистить",
       "hasReturnPassword": "Задан; пусто — не менять",
       "returnPasswordUnchanged": "Задан; пусто — оставить",
       "returnPasswordOptional": "Необязательно, 4–8 цифр",
       "returnPasswordEdit": "Пусто — не менять",
-      "clearReturnPassword": "Будет очищен после сохранения; кассир не сможет возвращать блюда.",
+      "clearReturnPassword": "Будет очищен после сохранения; кассир не сможет возвращать блюда или отменять заказы.",
       "cancel": "Отмена",
       "saving": "Сохранение…",
       "save": "Сохранить",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "Введите корректный номер",
       "initialPasswordLength": "Задайте начальный пароль не менее 6 символов",
       "newPasswordLength": "Новый пароль должен быть не менее 6 символов",
-      "returnPasswordInvalid": "Пароль возврата должен состоять из 4–8 цифр",
+      "returnPasswordInvalid": "Пароль возврата/отмены должен состоять из 4–8 цифр",
       "created": "Табельный номер {no} создан",
       "saved": "Запись сохранена",
       "saveFailed": "Не удалось сохранить",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "Причина отмены",
+      "cancelReasonPlaceholder": "Введите причину отмены (2-100 символов)",
+      "cancelReasonRequired": "Введите причину отмены длиной 2-100 символов",
+      "cancelPassword": "Пароль отмены",
+      "cancelPasswordPlaceholder": "4-8 цифр",
+      "cancelPasswordHint": "В этом магазине требуется пароль отмены. Введите свой пароль возврата/отмены.",
+      "cancelPasswordInvalid": "Введите пароль отмены из 4-8 цифр",
+      "cancelSubmit": "Подтвердить отмену",
+      "cancelReasonWrongTable": "Не тот стол / не тот заказ",
+      "cancelReasonMoveTable": "Гость сменил стол",
+      "cancelReasonDuplicate": "Дублированный заказ",
+      "cancelNoItems": "Нет актуальных блюд",
+      "cancelWarning": "Заказ будет полностью отменён без возможности восстановления.",
+      "cancelAudit": "Журнал отмен",
+      "cancelAuditDate": "Дата отмены",
+      "auditOperator": "Оператор",
+      "auditKeywordPlaceholder": "№ заказа / стол / причина",
+      "auditSearch": "Поиск",
+      "auditModeQuick": "Прямой заказ",
+      "auditModeTable": "Стол",
+      "auditPasswordYes": "Пароль подтверждён",
+      "auditPasswordNo": "Без пароля",
+      "auditNoPermission": "Журнал отмен доступен только владельцу/руководителю",
+      "cancelAuditSummary": "{count} записей отмены · итого {amount}",
+      "cancelAuditEmpty": "По текущим фильтрам записей отмены нет",
+      "cancelAuditLoadFailed": "Не удалось загрузить журнал отмен",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "Вызов на выдачу",
@@ -3339,7 +3388,9 @@
       "includedExtra": "Включает доплату {amount}",
       "mustSelectCount": "Выберите {count} вариант(ов) из «{name}»",
       "pleaseSelectDish": "Сначала выберите блюда",
-      "comboIncluded": "Включает: {items}"
+      "comboIncluded": "Включает: {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "Оплата",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "Первые {count} гостей уже оплатили, удалить их нельзя",
       "aaGeneratedCustom": "Сформировано {count} частей на остаток {amount}",
       "aaGeneratedAverage": "Сформировано {count} частей · по {amount}",
-      "aaClose": "Закрыть"
+      "aaClose": "Закрыть",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "Заказ за столом",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "Квитанция депозита",
       "receiptRemark": "Бронь {table} · {when} · {meal} · {count} гостей · Зачитывается при визите",
       "receiptItem": "Депозит за бронь ({table} · {when})",
-      "receiptSent": "Квитанция депозита отправлена на принтер"
+      "receiptSent": "Квитанция депозита отправлена на принтер",
+      "receiptFailed": "Не удалось напечатать квитанцию депозита"
     },
     "deposit": {
       "title": "Управление депозитами",
@@ -4083,7 +4136,8 @@
       "noPlans": "Планы пополнения не настроены. Введите любую сумму без подарка.",
       "cardFaceCreated": "Карта оформлена · {date}",
       "rechargeSummary": "{name} · участник {level} · Текущий баланс {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "Ошибка печати"
     },
     "memberLevel": {
       "title": "Уровни и преимущества участников",
@@ -5319,7 +5373,9 @@
       "renewWarning": "Телефоны поддерживает производитель. Любой запрос на смену номера — мошенничество.",
       "renewAuto": "Активируется примерно через 1 минуту после оплаты; перезапуск не нужен",
       "cancel": "Отмена",
-      "confirm": "Подтвердить"
+      "confirm": "Подтвердить",
+      "cancelRequirePassword": "Требовать пароль для отмены заказов",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "Хранение товаров",
@@ -5440,7 +5496,8 @@
       "box": "коробок",
       "piece": "шт.",
       "item": "шт.",
-      "case": "ящиков"
+      "case": "ящиков",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "Управление принтерами",
@@ -5577,7 +5634,18 @@
       "loadFailed": "Не удалось загрузить",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "Код привязанной кассы",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "Документы для печати на кассе",
+      "frontDocsHint": "Только для чековых принтеров. Неотмеченные типы не печатаются на кассе; кухонные тикеты не затрагиваются.",
+      "frontDocsMapHint": "Предчеки подчиняются переключателю счёта, квитанции депозита — переключателю хранения.",
+      "frontDocSettle": "Счёт",
+      "frontDocGuest": "Чек гостя",
+      "frontDocRecharge": "Чек пополнения",
+      "frontDocRefundCancel": "Тикет возврата / отмены",
+      "frontDocStorage": "Квитанция хранения",
+      "frontDocShift": "Отчёт смены",
+      "frontDocsNone": "Документы кассы не выбраны",
+      "frontDocsSinglePrinterHint": "Для документов кассы используется только активный чековый принтер по умолчанию. Если принтеров несколько, оставьте один принтер кассы по умолчанию."
     },
     "staff": {
       "title": "Учётные записи и права сотрудников",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "Свой подвал",
       "footerPlaceholder": "Пусто — подвал по умолчанию",
       "customerTicketHint": "Тикеты для клиента печатаются на сетевых принтерах. Не дублируйте их с принтером чеков кассы.",
-      "networkOnlyHint": "Эти правила действуют только при привязанном сетевом кухонном принтере.",
+      "networkOnlyHint": "Эти правила действуют только при наличии сетевого кухонного принтера; без привязки используется кухонный принтер по умолчанию с настроенным количеством копий.",
       "editTip": "Если включено, назначенные товары печатают кухонный тикет при заказе.",
       "cancel": "Отмена",
       "save": "Сохранить",
       "statusOpen": "Открыта",
       "statusClosed": "Закрыта",
       "ticketMake": "Тикет приготовления",
-      "ticketCustomer": "Тикет для клиента"
+      "ticketCustomer": "Тикет для клиента",
+      "ticketRefundCancel": "Возврат / отмена",
+      "ticketTransferMerge": "Перенос / объединение столов",
+      "ticketRush": "Тикет напоминания",
+      "ticketRulesHint": "Неотмеченные документы не печатаются; для каждого типа используется своё количество копий.",
+      "noTicketRules": "Документы кухни не настроены"
     },
     "groupCoupon": {
       "title": "Погашение групповых купонов",

@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>ใบคืนสินค้า</value></data>
   <data name="TplField_doc_prebill"><value>ใบเสร็จชั่วคราว</value></data>
   <data name="TplField_taste"><value>วิธีทำ</value></data>
+  <data name="FrontDocDisabled"><value>การพิมพ์ที่เคาน์เตอร์ไม่ได้เปิดใช้งานสำหรับเอกสารประเภทนี้</value></data>
 </root>

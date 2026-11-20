@@ -415,7 +415,7 @@
       "linkStallsTitle": "Verknüpfte Küchenstationen",
       "orderSourcesTitle": "Bestellquellen",
       "excludeDishesTitle": "Gerichte vom Zusammenfassen ausnehmen",
-      "stallsHelp": "Keine Station auswählen = alle Gerichte empfangen. Gerichte ohne Station sind auf allen Bildschirmen sichtbar.",
+      "stallsHelp": "Keine Station auswählen = alle Gerichte empfangen. Nach Auswahl von Stationen werden nur Gerichte angezeigt, die unter „Gericht → Station“ diesen Stationen zugeordnet sind; Gerichte ohne Stationszuordnung werden ausgeblendet.",
       "voiceTitle": "Sprachansagen",
       "newOrderAnnounce": "Neue Bestellungen ansagen",
       "addOrderAnnounce": "Hinzugefügte Gerichte ansagen",
@@ -1074,7 +1074,29 @@
       "thanks": "Vielen Dank für Ihren Besuch. Auf Wiedersehen.",
       "reprint": "Beleg nachdrucken",
       "backTables": "Zurück zu den Tischen",
-      "reprintSent": "Nachdruck angefordert"
+      "reprintSent": "Nachdruck angefordert",
+      "frontTicket": "Frontbon",
+      "printChecking": "Druckstatus wird geprüft…",
+      "printNetworkRetry": "Netzwerk instabil. Neuer Versuch…",
+      "printQueued": "Wartet auf Frontdrucker",
+      "printPrinting": "Wird gedruckt",
+      "printDone": "Frontbon gedruckt",
+      "printFailed": "Frontbon konnte nicht gedruckt werden",
+      "printSkippedNoPrinter": "Frontbon wurde nicht gedruckt",
+      "printUncertain": "Druckergebnis unklar. Bitte an der Kasse prüfen.",
+      "printTimeout": "Druckergebnis nicht bestätigt. Bitte an der Kasse prüfen.",
+      "printNotAvailable": "Bestelldaten nicht verfügbar. Druckstatus nicht abrufbar.",
+      "checkingTag": "Prüfung",
+      "printingTag": "Druck",
+      "doneTag": "Gedruckt",
+      "failedTag": "Fehler",
+      "uncertainTag": "Unklar",
+      "printRouteLocal": "USB lokal",
+      "printRouteNet": "Netzwerk",
+      "reprintSubmitting": "Nachdruck wird gesendet…",
+      "reprintSubmitted": "Nachdruck gesendet. Status wird geprüft…",
+      "reprintFailed": "Nachdruck fehlgeschlagen",
+      "printSkippedFrontDocDisabled": "Der Frontdruck ist für diesen Belegtyp nicht aktiviert"
     },
     "printSettings": {
       "title": "Druckeinstellungen",
@@ -2025,7 +2047,7 @@
       "empty": "Keine Mitarbeiterkonten",
       "emptyHelp": "Oben rechts auf + tippen, um eines hinzuzufügen",
       "workNo": "Personalnr. {no}",
-      "returnPasswordSet": "Rückgabe-Passwort gesetzt",
+      "returnPasswordSet": "Rückgabe-/Storno-Passwort gesetzt",
       "onlineLabel": "Online",
       "loginMethods": "Anmeldemethoden",
       "passwordLogin": "Personalnr. und Passwort",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "Passwort zurücksetzen (leer = unverändert)",
       "initialPassword": "Startpasswort",
       "passwordPlaceholder": "Mindestens 6 Zeichen",
-      "returnPassword": "Kassen-Rückgabepasswort",
-      "returnPasswordHelp": "4–8 Ziffern, vom Kassierer bei Rückgabe eines Gerichts einzugeben",
+      "returnPassword": "Kassen-Rückgabe-/Storno-Passwort",
+      "returnPasswordHelp": "4–8 Ziffern, vom Kassierer bei Rückgabe oder Storno einzugeben",
       "clear": "Leeren",
       "hasReturnPassword": "Gesetzt; leer = unverändert",
       "returnPasswordUnchanged": "Gesetzt; leer = beibehalten",
       "returnPasswordOptional": "Optional, 4–8 Ziffern",
       "returnPasswordEdit": "Leer = unverändert",
-      "clearReturnPassword": "Wird nach dem Speichern gelöscht; der Kassierer kann dann keine Gerichte zurückgeben.",
+      "clearReturnPassword": "Wird nach dem Speichern gelöscht; der Kassierer kann dann keine Gerichte zurückgeben oder Bestellungen stornieren.",
       "cancel": "Abbrechen",
       "saving": "Wird gespeichert…",
       "save": "Speichern",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "Gültige Mobilnummer eingeben",
       "initialPasswordLength": "Startpasswort mit mindestens 6 Zeichen festlegen",
       "newPasswordLength": "Das neue Passwort muss mindestens 6 Zeichen haben",
-      "returnPasswordInvalid": "Das Rückgabepasswort muss aus 4–8 Ziffern bestehen",
+      "returnPasswordInvalid": "Das Rückgabe-/Storno-Passwort muss aus 4–8 Ziffern bestehen",
       "created": "Personalnr. {no} erstellt",
       "saved": "Konto gespeichert",
       "saveFailed": "Speichern fehlgeschlagen",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "Stornogrund",
+      "cancelReasonPlaceholder": "Stornogrund eingeben (2–100 Zeichen)",
+      "cancelReasonRequired": "Bitte einen Stornogrund mit 2–100 Zeichen eingeben",
+      "cancelPassword": "Storno-Passwort",
+      "cancelPasswordPlaceholder": "4–8 Ziffern",
+      "cancelPasswordHint": "Dieses Geschäft verlangt ein Storno-Passwort. Geben Sie Ihr Rückgabe-/Storno-Passwort ein.",
+      "cancelPasswordInvalid": "Bitte ein Storno-Passwort mit 4–8 Ziffern eingeben",
+      "cancelSubmit": "Storno bestätigen",
+      "cancelReasonWrongTable": "Falscher Tisch / falsche Bestellung",
+      "cancelReasonMoveTable": "Gast hat den Tisch gewechselt",
+      "cancelReasonDuplicate": "Doppelte Bestellung",
+      "cancelNoItems": "Keine aktiven Gerichte",
+      "cancelWarning": "Die gesamte Bestellung wird storniert und kann nicht wiederhergestellt werden.",
+      "cancelAudit": "Storno-Protokolle",
+      "cancelAuditDate": "Stornodatum",
+      "auditOperator": "Bedienkraft",
+      "auditKeywordPlaceholder": "Bestellnr. / Tisch / Grund",
+      "auditSearch": "Suchen",
+      "auditModeQuick": "Direktbestellung",
+      "auditModeTable": "Tisch",
+      "auditPasswordYes": "Passwort bestätigt",
+      "auditPasswordNo": "Passwortfrei",
+      "auditNoPermission": "Nur Inhaber/Manager können Storno-Protokolle einsehen",
+      "cancelAuditSummary": "{count} Storno-Protokolle · Summe {amount}",
+      "cancelAuditEmpty": "Keine Storno-Protokolle für die aktuellen Filter",
+      "cancelAuditLoadFailed": "Storno-Protokolle konnten nicht geladen werden",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "Abholaufrufe",
@@ -3339,7 +3388,9 @@
       "includedExtra": "Inkl. {amount} Aufpreis",
       "mustSelectCount": "{count} aus „{name}“ wählen",
       "pleaseSelectDish": "Zuerst Gerichte wählen",
-      "comboIncluded": "Enthält: {items}"
+      "comboIncluded": "Enthält: {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "Kassieren",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "Die ersten {count} Gäste haben bezahlt und können nicht entfernt werden",
       "aaGeneratedCustom": "{count} Anteile für offene {amount} erzeugt",
       "aaGeneratedAverage": "{count} Anteile erzeugt · je {amount}",
-      "aaClose": "Schließen"
+      "aaClose": "Schließen",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "Tischbestellung",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "Anzahlungsbeleg",
       "receiptRemark": "Reservierung {table} · {when} · {meal} · {count} Gäste · Wird beim Besuch verrechnet",
       "receiptItem": "Reservierungsanzahlung ({table} · {when})",
-      "receiptSent": "Anzahlungsbeleg an den Drucker gesendet"
+      "receiptSent": "Anzahlungsbeleg an den Drucker gesendet",
+      "receiptFailed": "Anzahlungsquittung konnte nicht gedruckt werden"
     },
     "deposit": {
       "title": "Anzahlungsverwaltung",
@@ -4083,7 +4136,8 @@
       "noPlans": "Keine Aufladepläne konfiguriert. Beliebigen Betrag ohne Bonus eingeben.",
       "cardFaceCreated": "Karte angelegt · {date}",
       "rechargeSummary": "{name} · {level}-Mitglied · Guthaben {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "Drucken fehlgeschlagen"
     },
     "memberLevel": {
       "title": "Mitgliedsstufen und Vorteile",
@@ -5319,7 +5373,9 @@
       "renewWarning": "Kontaktnummern werden vom Hersteller gepflegt. Vorsicht bei Anrufen mit Nummernänderung.",
       "renewAuto": "Wird ca. 1 Minute nach Zahlung aktiviert, kein Neustart nötig",
       "cancel": "Abbrechen",
-      "confirm": "Bestätigen"
+      "confirm": "Bestätigen",
+      "cancelRequirePassword": "Passwort zum Stornieren von Bestellungen erforderlich",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "Warenaufbewahrung",
@@ -5440,7 +5496,8 @@
       "box": "Schachteln",
       "piece": "Stück",
       "item": "Artikel",
-      "case": "Kisten"
+      "case": "Kisten",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "Druckerverwaltung",
@@ -5577,7 +5634,18 @@
       "loadFailed": "Laden fehlgeschlagen",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "Gebundener Kassen-Maschinencode",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "Frontbelege",
+      "frontDocsHint": "Nur für Bondrucker. Nicht ausgewählte Belegarten werden nicht an der Front gedruckt; Küchentickets sind nicht betroffen.",
+      "frontDocsMapHint": "Vorabrechnungen folgen dem Kassierbeleg, Anzahlungsquittungen dem Verwahrbeleg.",
+      "frontDocSettle": "Kassierbeleg",
+      "frontDocGuest": "Gastbeleg",
+      "frontDocRecharge": "Aufladebeleg",
+      "frontDocRefundCancel": "Rückgabe-/Stornobeleg",
+      "frontDocStorage": "Verwahrbeleg",
+      "frontDocShift": "Schichtbericht",
+      "frontDocsNone": "Keine Frontbelege ausgewählt",
+      "frontDocsSinglePrinterHint": "Für Frontbelege wird nur der standardmäßig aktivierte Bondrucker verwendet. Bei mehreren Bondruckern bitte genau einen als Standard-Frontdrucker behalten."
     },
     "staff": {
       "title": "Mitarbeiterkonten und Berechtigungen",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "Eigene Fußzeile",
       "footerPlaceholder": "Leer lassen für Standard-Fußzeile",
       "customerTicketHint": "Kundentickets werden auf Netzwerkdruckern gedruckt. Doppeldruck mit dem Bon-Drucker vermeiden.",
-      "networkOnlyHint": "Diese Regeln gelten nur bei verbundenem Netzwerk-Küchendrucker.",
+      "networkOnlyHint": "Diese Regeln gelten nur, wenn die Station einen Netzwerk-Küchendrucker hat; ohne Bindung wird der Standard-Küchendrucker mit der konfigurierten Anzahl verwendet.",
       "editTip": "Bei Aktivierung drucken zugeordnete Produkte automatisch Küchentickets.",
       "cancel": "Abbrechen",
       "save": "Speichern",
       "statusOpen": "Geöffnet",
       "statusClosed": "Geschlossen",
       "ticketMake": "Zubereitungsticket",
-      "ticketCustomer": "Kundenticket"
+      "ticketCustomer": "Kundenticket",
+      "ticketRefundCancel": "Rückgabe / Storno",
+      "ticketTransferMerge": "Tischwechsel / Zusammenlegen",
+      "ticketRush": "Erinnerungsbeleg",
+      "ticketRulesHint": "Nicht ausgewählte Belege werden nicht gedruckt; jede Belegart verwendet ihre eigene Anzahl.",
+      "noTicketRules": "Keine Küchenbelege konfiguriert"
     },
     "groupCoupon": {
       "title": "Gruppengutschein-Einlösung",

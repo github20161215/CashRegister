@@ -415,7 +415,7 @@
       "linkStallsTitle": "Bağlı mutfak istasyonları",
       "orderSourcesTitle": "Sipariş kaynakları",
       "excludeDishesTitle": "Yemekleri birleştirmeden hariç tut",
-      "stallsHelp": "İstasyon seçmemek = tüm yemekleri al. İstasyonu olmayan yemekler tüm ekranlarda görünür.",
+      "stallsHelp": "İstasyon seçmemek = tüm yemekleri al. İstasyon seçildiğinde yalnızca «Yemek → İstasyon» bölümünde bu istasyonlara bağlı yemekler gösterilir; bir istasyona bağlı olmayan yemekler gösterilmez.",
       "voiceTitle": "Sesli uyarılar",
       "newOrderAnnounce": "Yeni siparişleri anons et",
       "addOrderAnnounce": "Eklenen yemekleri anons et",
@@ -1074,7 +1074,29 @@
       "thanks": "Ziyaretiniz için teşekkürler. Yine bekleriz.",
       "reprint": "Fişi yeniden yazdır",
       "backTables": "Masalara dön",
-      "reprintSent": "Yeniden yazdırma isteği gönderildi"
+      "reprintSent": "Yeniden yazdırma isteği gönderildi",
+      "frontTicket": "Kasa fişi",
+      "printChecking": "Yazdırma durumu kontrol ediliyor…",
+      "printNetworkRetry": "Ağ kararsız. Yeniden deneniyor…",
+      "printQueued": "Kasa yazıcısı sırasında",
+      "printPrinting": "Yazdırılıyor",
+      "printDone": "Kasa fişi yazdırıldı",
+      "printFailed": "Kasa fişi yazdırılamadı",
+      "printSkippedNoPrinter": "Kasa fişi yazdırılmadı",
+      "printUncertain": "Yazdırma sonucu belirsiz. Kasada kontrol edin.",
+      "printTimeout": "Yazdırma sonucu onaylanmadı. Kasada kontrol edin.",
+      "printNotAvailable": "Sipariş bilgisi alınamadı. Yazdırma durumu sorgulanamıyor.",
+      "checkingTag": "Kontrol",
+      "printingTag": "Yazdırma",
+      "doneTag": "Yazdırıldı",
+      "failedTag": "Hata",
+      "uncertainTag": "Belirsiz",
+      "printRouteLocal": "USB yerel",
+      "printRouteNet": "Ağ",
+      "reprintSubmitting": "Yeniden yazdırma gönderiliyor…",
+      "reprintSubmitted": "Yeniden yazdırma gönderildi. Durum kontrol ediliyor…",
+      "reprintFailed": "Yeniden yazdırma isteği başarısız",
+      "printSkippedFrontDocDisabled": "Bu belge türü için kasa yazdırması etkin değil"
     },
     "printSettings": {
       "title": "Yazdırma ayarları",
@@ -2025,7 +2047,7 @@
       "empty": "Personel hesabı yok",
       "emptyHelp": "Eklemek için sağ üstteki + simgesine dokunun",
       "workNo": "Personel no. {no}",
-      "returnPasswordSet": "İade şifresi belirlendi",
+      "returnPasswordSet": "İade/iptal şifresi belirlendi",
       "onlineLabel": "Çevrimiçi",
       "loginMethods": "Giriş yöntemleri",
       "passwordLogin": "Personel no. ve şifre",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "Şifreyi sıfırla (boş = değişmez)",
       "initialPassword": "Başlangıç şifresi",
       "passwordPlaceholder": "En az 6 karakter",
-      "returnPassword": "Yemek iade şifresi",
-      "returnPasswordHelp": "4–8 rakam, iade sırasında kasiyer tarafından girilir",
+      "returnPassword": "Yemek iade/iptal şifresi",
+      "returnPasswordHelp": "4–8 rakam, iade veya iptal sırasında kasiyer tarafından girilir",
       "clear": "Temizle",
       "hasReturnPassword": "Belirlendi; boş = değişmez",
       "returnPasswordUnchanged": "Belirlendi; boş = değişmez",
       "returnPasswordOptional": "İsteğe bağlı, 4–8 rakam",
       "returnPasswordEdit": "Boş = değişmez",
-      "clearReturnPassword": "Kaydettikten sonra silinecek; kasiyer artık yemek iadesi yapamaz.",
+      "clearReturnPassword": "Kaydettikten sonra silinecek; kasiyer artık yemek iadesi yapamaz veya sipariş iptal edemez.",
       "cancel": "İptal",
       "saving": "Kaydediliyor…",
       "save": "Kaydet",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "Geçerli bir telefon numarası girin",
       "initialPasswordLength": "En az 6 karakterlik bir başlangıç şifresi belirleyin",
       "newPasswordLength": "Yeni şifre en az 6 karakter olmalı",
-      "returnPasswordInvalid": "İade şifresi 4–8 rakam içermelidir",
+      "returnPasswordInvalid": "İade/iptal şifresi 4–8 rakam içermelidir",
       "created": "Personel no. {no} oluşturuldu",
       "saved": "Hesap kaydedildi",
       "saveFailed": "Kaydedilemedi",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "İptal nedeni",
+      "cancelReasonPlaceholder": "İptal nedeni girin (2-100 karakter)",
+      "cancelReasonRequired": "Lütfen 2-100 karakterlik bir iptal nedeni girin",
+      "cancelPassword": "İptal şifresi",
+      "cancelPasswordPlaceholder": "4-8 rakam",
+      "cancelPasswordHint": "Bu mağaza iptal şifresi ister. Kendi iade/iptal şifrenizi girin.",
+      "cancelPasswordInvalid": "4-8 rakamlı bir iptal şifresi girin",
+      "cancelSubmit": "İptali onayla",
+      "cancelReasonWrongTable": "Yanlış masa / yanlış sipariş",
+      "cancelReasonMoveTable": "Müşteri masa değiştirdi",
+      "cancelReasonDuplicate": "Mükerrer sipariş",
+      "cancelNoItems": "Aktif yemek yok",
+      "cancelWarning": "Siparişin tamamı iptal edilecek ve geri alınamayacak.",
+      "cancelAudit": "İptal kayıtları",
+      "cancelAuditDate": "İptal tarihi",
+      "auditOperator": "İşlemi yapan personel",
+      "auditKeywordPlaceholder": "Sipariş no / masa / neden",
+      "auditSearch": "Ara",
+      "auditModeQuick": "Doğrudan sipariş",
+      "auditModeTable": "Masa",
+      "auditPasswordYes": "Şifre doğrulandı",
+      "auditPasswordNo": "Şifresiz",
+      "auditNoPermission": "İptal kayıtlarını yalnızca sahip/yönetici görebilir",
+      "cancelAuditSummary": "{count} iptal kaydı · toplam {amount}",
+      "cancelAuditEmpty": "Mevcut filtrelerde iptal kaydı yok",
+      "cancelAuditLoadFailed": "İptal kayıtları yüklenemedi",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "Alım çağrıları",
@@ -3339,7 +3388,9 @@
       "includedExtra": "{amount} ek ücret dahil",
       "mustSelectCount": "«{name}» için {count} öğe seçin",
       "pleaseSelectDish": "Önce yemek seçin",
-      "comboIncluded": "Dahil: {items}"
+      "comboIncluded": "Dahil: {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "Ödeme",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "İlk {count} konuk ödedi; kişi sayısı azaltılamaz",
       "aaGeneratedCustom": "Kalan {amount} için {count} pay oluşturuldu",
       "aaGeneratedAverage": "{count} pay oluşturuldu · kişi başı {amount}",
-      "aaClose": "Kapat"
+      "aaClose": "Kapat",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "Masada sipariş",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "Depozito makbuzu",
       "receiptRemark": "Rezervasyon {table} · {when} · {meal} · {count} kişi · gelişte kullanılır, gelinmezse rezervasyon kuralları uygulanır",
       "receiptItem": "Rezervasyon depozitosu ({table} · {when})",
-      "receiptSent": "Depozito makbuzu yazıcıya gönderildi"
+      "receiptSent": "Depozito makbuzu yazıcıya gönderildi",
+      "receiptFailed": "Depozito makbuzu yazdırılamadı"
     },
     "deposit": {
       "title": "Depozito yönetimi",
@@ -4083,7 +4136,8 @@
       "noPlans": "Mağazada yükleme planı tanımlı değil. Tutarı girin, hediye verilmez.",
       "cardFaceCreated": "Kart açılışı · {date}",
       "rechargeSummary": "{name} · {level} üyesi · Geçerli bakiye {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "Yazdırma başarısız"
     },
     "memberLevel": {
       "title": "Üye seviyeleri ve avantajları",
@@ -5319,7 +5373,9 @@
       "renewWarning": "İletişim numaraları üretici tarafından yönetilir; mağaza değiştiremez. Numara değişikliği isteyen herkes dolandırıcıdır.",
       "renewAuto": "Ödemeden yaklaşık 1 dakika sonra otomatik etkinleşir; yeniden başlatma gerekmez",
       "cancel": "İptal",
-      "confirm": "Onayla"
+      "confirm": "Onayla",
+      "cancelRequirePassword": "Sipariş iptalinde şifre iste",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "Ürün saklama",
@@ -5440,7 +5496,8 @@
       "box": "kutu",
       "piece": "adet",
       "item": "parça",
-      "case": "koli"
+      "case": "koli",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "Yazıcı yönetimi",
@@ -5577,7 +5634,18 @@
       "loadFailed": "Yüklenemedi",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "Bağlı kasa makine kodu",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "Ön yazdırma belgeleri",
+      "frontDocsHint": "Yalnızca fiş yazıcıları için geçerlidir. İşaretlenmeyen belge türleri ön tarafta yazdırılmaz; mutfak fişleri etkilenmez.",
+      "frontDocsMapHint": "Ön hesaplar hesap anahtarını, depozito makbuzları saklama anahtarını izler.",
+      "frontDocSettle": "Hesap fişi",
+      "frontDocGuest": "Müşteri fişi",
+      "frontDocRecharge": "Yükleme fişi",
+      "frontDocRefundCancel": "İade / iptal fişi",
+      "frontDocStorage": "Saklama makbuzu",
+      "frontDocShift": "Vardiya raporu",
+      "frontDocsNone": "Ön belge seçilmedi",
+      "frontDocsSinglePrinterHint": "Ön belgeler için yalnızca varsayılan etkin fiş yazıcısı kullanılır. Birden fazla fiş yazıcısı varsa yalnızca birini varsayılan ön yazıcı olarak bırakın."
     },
     "staff": {
       "title": "Personel hesapları ve yetkileri",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "Özel alt bilgi",
       "footerPlaceholder": "Varsayılan «Lishoufu · Mutfak fişi» için boş bırakın",
       "customerTicketHint": "«Müşteri fişi» işaretlenirse bu istasyonun ağ yazıcısı müşteri kontrolü için ayrıca tam sipariş fişi yazdırır; müşteri fişi kasa fiş yazıcısından çıkacaksa işaretlemeyin, aksi halde iki kez yazdırılır.",
-      "networkOnlyHint": "Yukarıdaki kurallar yalnızca istasyona ağ mutfak yazıcısı bağlıysa geçerlidir; bağlı değilse varsayılan mutfak yazıcısı 1 kopya yazdırır.",
+      "networkOnlyHint": "Bu kurallar yalnızca istasyonda ağ mutfak yazıcısı varsa geçerlidir; bağlı değilse varsayılan mutfak yazıcısı yapılandırılan kopya sayısını kullanır.",
       "editTip": "Etkinleştirildiğinde bu istasyona atanan ürünler sipariş verilince mutfak fişi olarak otomatik yazdırılır.",
       "cancel": "İptal",
       "save": "Kaydet",
       "statusOpen": "Açık",
       "statusClosed": "Kapalı",
       "ticketMake": "Hazırlık fişi",
-      "ticketCustomer": "Müşteri fişi"
+      "ticketCustomer": "Müşteri fişi",
+      "ticketRefundCancel": "İade / iptal",
+      "ticketTransferMerge": "Masa taşıma / birleştirme",
+      "ticketRush": "Acele fişi",
+      "ticketRulesHint": "İşaretlenmeyen belgeler yazdırılmaz; her belge türü kendi kopya sayısını kullanır.",
+      "noTicketRules": "Mutfak belgesi yapılandırılmadı"
     },
     "groupCoupon": {
       "title": "Grup kuponu kullanımı",

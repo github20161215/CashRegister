@@ -358,6 +358,8 @@
         try { shop = JSON.parse(localStorage.getItem('shopInfo') || '{}'); } catch (e) { }
         var when = (r.bookDate || '').slice(5).replace('-', '/') + ' ' + (r.bookTime || '');
         var receipt = {
+            // 订金收据归入「寄存单」前台开关（需求未单列订金选项）。
+            docType: 'deposit',
             shopName: shop.shopName || shop.name || '',
             title: T('cashier.reserve.receiptTitle', null, '订金收据'),
             orderNo: r.depositNo || '',
@@ -374,7 +376,18 @@
             payMethod: r.payMethod || ''
         };
         App.post({ action: 'printReceipt', data: receipt });
-        App.toast(T('cashier.reserve.receiptSent', null, '定金收据已发送到小票机'), 'success');
+    }
+
+    function onPrintReceiptResult(d) {
+        d = d || {};
+        if (d.code === 'E_FRONT_DOC_DISABLED') {
+            // 预订成功后自动打印定金收据：门店关闭寄存单/定金收据属于配置跳过
+            console.info('[print] 前台单据未开启，已按门店配置跳过', 'code=' + d.code, 'docType=deposit');
+        } else if (d.success) {
+            App.toast(T('cashier.reserve.receiptSent', null, '定金收据已发送到小票机'), 'success');
+        } else {
+            App.toast(d.message || T('cashier.reserve.receiptFailed', null, '定金收据打印失败'), 'error');
+        }
     }
 
     window.goDeposit = function () { App.navTo ? App.navTo('deposit') : App.post({ action: 'navigate', page: 'deposit' }); };
@@ -387,5 +400,6 @@
         if (!msg || !msg.action) return;
         if (msg.action === 'reserveTablesResult') onTablesResult(msg.data || {});
         else if (msg.action === 'reservationSaveResult') onSaveResult(msg.data || {});
+        else if (msg.action === 'printReceiptResult') onPrintReceiptResult(msg.data || {});
     });
 })();

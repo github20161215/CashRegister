@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>Rückerstattungsbeleg</value></data>
   <data name="TplField_doc_prebill"><value>Vorabrechnung</value></data>
   <data name="TplField_taste"><value>Zubereitung</value></data>
+  <data name="FrontDocDisabled"><value>Der Frontdruck ist für diesen Belegtyp nicht aktiviert</value></data>
 </root>

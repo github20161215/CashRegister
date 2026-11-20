@@ -35,10 +35,48 @@
     function money(n) { return '¥' + (Math.round((Number(n) || 0) * 100) / 100).toFixed(2); }
     function esc(s) { return App.escapeHtml(String(s == null ? '' : s)); }
     function T(key, params, fallback) { return App.t(key, params, fallback); }
-    function ticketLabel(value) {
-        if (value === '制作单') return T('cashier.stall.ticketMake', null, '制作单');
-        if (value === '客单') return T('cashier.stall.ticketCustomer', null, '客单');
-        return value;
+    var RULE_TYPES = ['make', 'refund_cancel', 'transfer_merge', 'rush'];
+    function ruleLabel(type) {
+        var keys = {
+            make: 'ticketMake',
+            refund_cancel: 'ticketRefundCancel',
+            transfer_merge: 'ticketTransferMerge',
+            rush: 'ticketRush'
+        };
+        var fallbacks = {
+            make: '制作单',
+            refund_cancel: '退菜/撤台',
+            transfer_merge: '转台/并台',
+            rush: '催菜单'
+        };
+        return keys[type] ? T('cashier.stall.' + keys[type], null, fallbacks[type]) : type;
+    }
+    function ruleSummary(rules) {
+        if (!rules) return '';
+        var out = [];
+        RULE_TYPES.forEach(function (k) {
+            var r = rules[k];
+            if (r && r.enabled) out.push(ruleLabel(k) + '×' + (Number(r.copies) || 1));
+        });
+        return out.join('、');
+    }
+    function legacyRules(s) {
+        var types = String((s && s.ticketTypes) || '').split(',');
+        var make = !s || !s.ticketTypes || types.indexOf('制作单') >= 0;
+        var c = Number(s && s.copies) || 1;
+        if (c < 1) c = 1;
+        if (c > 5) c = 5;
+        return {
+            make: { enabled: make, copies: c },
+            refund_cancel: { enabled: true, copies: c },
+            transfer_merge: { enabled: false, copies: 1 },
+            rush: { enabled: true, copies: c }
+        };
+    }
+    function allRulesDisabled() {
+        var out = {};
+        RULE_TYPES.forEach(function (k) { out[k] = { enabled: false, copies: 1 }; });
+        return out;
     }
     function opData(extra) {
         var d = extra || {};
@@ -118,8 +156,8 @@
 
             // 出单打印开关行
             var ruleBits = [];
-            ruleBits.push(String(s.ticketTypes || '制作单').split(',').map(ticketLabel).join('/'));
-            ruleBits.push(T('cashier.stall.copies', { count: s.copies || 1 }, '× ' + (s.copies || 1) + ' 份'));
+            var summary = s.ticketRules ? ruleSummary(s.ticketRules) : (s.rulesSummary || '');
+            ruleBits.push(summary || T('cashier.stall.noTicketRules', null, '未配置后厨单据'));
             ruleBits.push((s.areas && s.areas.length) ? s.areas.join('/') : T('cashier.stall.allAreas', null, '全区域'));
             if (s.tplHeader) ruleBits.push(T('cashier.stall.customHeader', null, '票头自定义'));
             if (s.tplFooter) ruleBits.push(T('cashier.stall.customFooter', null, '票尾自定义'));
@@ -268,14 +306,43 @@
         return out;
     }
 
-    function pickTickets() {
-        var box = $('fTickets');
-        if (!box) return ['制作单'];
-        var out = [];
-        Array.prototype.forEach.call(box.querySelectorAll('input[type="checkbox"]'), function (c) {
-            if (c.checked) out.push(c.value);
+    /** 四类单据独立开关/份数 */
+    function renderTicketRules(rules) {
+        RULE_TYPES.forEach(function (k) {
+            var row = document.querySelector('#fTicketRules .ticket-rule-row[data-doc="' + k + '"]');
+            if (!row) return;
+            var cb = row.querySelector('input[type="checkbox"]');
+            var sel = row.querySelector('select');
+            var r = (rules && rules[k]) || { enabled: false, copies: 1 };
+            cb.checked = !!r.enabled;
+            var copies = Number(r.copies) || 1;
+            if (copies < 1) copies = 1;
+            if (copies > 5) copies = 5;
+            sel.innerHTML = [1, 2, 3, 4, 5].map(function (n) {
+                return '<option value="' + n + '"' + (n === copies ? ' selected' : '') + '>' +
+                    T('cashier.stall.copyCount', { count: n }, n + ' 份') + '</option>';
+            }).join('');
+            sel.disabled = !cb.checked;
         });
-        return out.length ? out : ['制作单'];
+    }
+    window.onTicketToggle = function (cb) {
+        var row = cb.closest ? cb.closest('.ticket-rule-row') : null;
+        if (!row) return;
+        var sel = row.querySelector('select');
+        if (sel) sel.disabled = !cb.checked;
+    };
+    function pickTicketRules() {
+        var out = {};
+        RULE_TYPES.forEach(function (k) {
+            var row = document.querySelector('#fTicketRules .ticket-rule-row[data-doc="' + k + '"]');
+            var cb = row ? row.querySelector('input[type="checkbox"]') : null;
+            var sel = row ? row.querySelector('select') : null;
+            out[k] = {
+                enabled: !!(cb && cb.checked),
+                copies: Math.max(1, Math.min(5, parseInt(sel && sel.value, 10) || 1))
+            };
+        });
+        return out;
     }
 
     // ===================== 新增 / 设置弹窗 =====================
@@ -300,12 +367,9 @@
         Array.prototype.forEach.call(sel.options, function (o) {
             o.selected = o.value !== '0' && chosen.map(Number).indexOf(Number(o.value)) >= 0;
         });
-        // 打印规则
-        var tickets = s ? String(s.ticketTypes || '制作单').split(',') : ['制作单'];
-        Array.prototype.forEach.call($('fTickets').querySelectorAll('input'), function (c) {
-            c.checked = tickets.indexOf(c.value) >= 0;
-        });
-        $('fCopies').value = String(s ? (s.copies || 1) : 1);
+        // 打印规则：四类独立开关/份数；新档口默认全不勾选。
+        var rules = s ? (s.ticketRules || legacyRules(s)) : allRulesDisabled();
+        renderTicketRules(rules);
         renderAreaPick(s ? (s.areas || []) : []);
         $('fTplHeader').value = s ? (s.tplHeader || '') : '';
         $('fTplFooter').value = s ? (s.tplFooter || '') : '';
@@ -328,8 +392,7 @@
                 code: $('fCode').value.trim(),
                 printerIds: printerIds,
                 autoPrint: $('fAuto').checked ? 1 : 0,
-                ticketTypes: pickTickets().join(','),
-                copies: parseInt($('fCopies').value, 10) || 1,
+                ticketRules: pickTicketRules(),
                 areas: pickAreas().join(','),
                 tplHeader: $('fTplHeader').value.trim(),
                 tplFooter: $('fTplFooter').value.trim()

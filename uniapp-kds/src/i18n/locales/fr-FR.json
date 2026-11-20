@@ -415,7 +415,7 @@
       "linkStallsTitle": "Postes de cuisine associés",
       "orderSourcesTitle": "Sources de commandes",
       "excludeDishesTitle": "Exclure des plats de la fusion",
-      "stallsHelp": "Ne sélectionner aucun poste = recevoir tous les plats. Les plats sans poste sont visibles sur tous les écrans.",
+      "stallsHelp": "Ne sélectionner aucun poste = recevoir tous les plats. Après sélection de postes, seuls les plats associés à ces postes dans « Plat → Poste » sont affichés ; les plats sans poste associé ne sont pas affichés.",
       "voiceTitle": "Alertes vocales",
       "newOrderAnnounce": "Annoncer les nouvelles commandes",
       "addOrderAnnounce": "Annoncer les plats ajoutés",
@@ -1074,7 +1074,29 @@
       "thanks": "Merci de votre visite. À bientôt.",
       "reprint": "Réimprimer le ticket",
       "backTables": "Retour aux tables",
-      "reprintSent": "Demande de réimpression envoyée"
+      "reprintSent": "Demande de réimpression envoyée",
+      "frontTicket": "Ticket de caisse",
+      "printChecking": "Vérification de l'impression…",
+      "printNetworkRetry": "Réseau instable. Nouvelle tentative…",
+      "printQueued": "En attente de l'imprimante caisse",
+      "printPrinting": "Impression en cours",
+      "printDone": "Ticket de caisse imprimé",
+      "printFailed": "Échec de l'impression du ticket de caisse",
+      "printSkippedNoPrinter": "Le ticket de caisse n'a pas été imprimé",
+      "printUncertain": "Résultat d'impression incertain. Vérifiez à la caisse.",
+      "printTimeout": "Résultat d'impression non confirmé. Vérifiez à la caisse.",
+      "printNotAvailable": "Informations de commande indisponibles. Impossible de vérifier l’impression.",
+      "checkingTag": "Vérification",
+      "printingTag": "Impression",
+      "doneTag": "Imprimé",
+      "failedTag": "Anomalie",
+      "uncertainTag": "À vérifier",
+      "printRouteLocal": "USB local",
+      "printRouteNet": "Réseau",
+      "reprintSubmitting": "Envoi de la réimpression…",
+      "reprintSubmitted": "Réimpression envoyée. Vérification du statut…",
+      "reprintFailed": "Échec de la réimpression",
+      "printSkippedFrontDocDisabled": "L'impression au comptoir n'est pas activée pour ce type de document"
     },
     "printSettings": {
       "title": "Paramètres d'impression",
@@ -2025,7 +2047,7 @@
       "empty": "Aucun compte employé",
       "emptyHelp": "Appuyez sur + en haut à droite pour en ajouter un",
       "workNo": "Matricule {no}",
-      "returnPasswordSet": "Mot de passe de retour défini",
+      "returnPasswordSet": "Mot de passe de retour/annulation défini",
       "onlineLabel": "En ligne",
       "loginMethods": "Méthodes de connexion",
       "passwordLogin": "Matricule et mot de passe",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "Réinitialiser le mot de passe (vide pour ne pas changer)",
       "initialPassword": "Mot de passe initial",
       "passwordPlaceholder": "Au moins 6 caractères",
-      "returnPassword": "Mot de passe de retour en caisse",
-      "returnPasswordHelp": "4 à 8 chiffres, saisi par le caissier lors d'un retour de plat",
+      "returnPassword": "Mot de passe de retour/annulation en caisse",
+      "returnPasswordHelp": "4 à 8 chiffres, saisi par le caissier lors d'un retour ou d'une annulation",
       "clear": "Effacer",
       "hasReturnPassword": "Défini ; vide pour ne pas changer",
       "returnPasswordUnchanged": "Défini ; vide pour conserver",
       "returnPasswordOptional": "Facultatif, 4 à 8 chiffres",
       "returnPasswordEdit": "Vide pour ne pas changer",
-      "clearReturnPassword": "Il sera effacé après enregistrement ; le caissier ne pourra plus retourner de plats.",
+      "clearReturnPassword": "Il sera effacé après enregistrement ; le caissier ne pourra plus retourner de plats ni annuler de commandes.",
       "cancel": "Annuler",
       "saving": "Enregistrement…",
       "save": "Enregistrer",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "Saisissez un numéro valide",
       "initialPasswordLength": "Définissez un mot de passe initial d'au moins 6 caractères",
       "newPasswordLength": "Le nouveau mot de passe doit contenir au moins 6 caractères",
-      "returnPasswordInvalid": "Le mot de passe de retour doit contenir 4 à 8 chiffres",
+      "returnPasswordInvalid": "Le mot de passe de retour/annulation doit contenir 4 à 8 chiffres",
       "created": "Matricule {no} créé",
       "saved": "Compte enregistré",
       "saveFailed": "Impossible d'enregistrer",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "Motif d'annulation",
+      "cancelReasonPlaceholder": "Saisir un motif d'annulation (2-100 caractères)",
+      "cancelReasonRequired": "Veuillez saisir un motif d'annulation de 2 à 100 caractères",
+      "cancelPassword": "Mot de passe d'annulation",
+      "cancelPasswordPlaceholder": "4 à 8 chiffres",
+      "cancelPasswordHint": "Ce magasin exige un mot de passe d'annulation. Saisissez votre mot de passe de retour/annulation.",
+      "cancelPasswordInvalid": "Saisissez un mot de passe d'annulation de 4 à 8 chiffres",
+      "cancelSubmit": "Confirmer l'annulation",
+      "cancelReasonWrongTable": "Mauvaise table / mauvaise commande",
+      "cancelReasonMoveTable": "Le client a changé de table",
+      "cancelReasonDuplicate": "Commande en double",
+      "cancelNoItems": "Aucun plat actif",
+      "cancelWarning": "La commande entière sera annulée et ne pourra pas être restaurée.",
+      "cancelAudit": "Registres d'annulation",
+      "cancelAuditDate": "Date d'annulation",
+      "auditOperator": "Opérateur",
+      "auditKeywordPlaceholder": "N° de commande / table / motif",
+      "auditSearch": "Rechercher",
+      "auditModeQuick": "Commande directe",
+      "auditModeTable": "Table",
+      "auditPasswordYes": "Mot de passe vérifié",
+      "auditPasswordNo": "Sans mot de passe",
+      "auditNoPermission": "Seuls le propriétaire/gérant peuvent consulter les registres d'annulation",
+      "cancelAuditSummary": "{count} annulations · total {amount}",
+      "cancelAuditEmpty": "Aucun registre d'annulation avec les filtres actuels",
+      "cancelAuditLoadFailed": "Impossible de charger les registres d'annulation",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "Appel de retrait",
@@ -3339,7 +3388,9 @@
       "includedExtra": "Inclut {amount} de supplément",
       "mustSelectCount": "Choisissez {count} élément(s) dans « {name} »",
       "pleaseSelectDish": "Sélectionnez d'abord des plats",
-      "comboIncluded": "Inclut : {items}"
+      "comboIncluded": "Inclut : {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "Encaissement",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "Les {count} premiers couverts ont déjà payé et ne peuvent pas être retirés",
       "aaGeneratedCustom": "{count} parts générées pour le reste de {amount}",
       "aaGeneratedAverage": "{count} parts générées · {amount} chacune",
-      "aaClose": "Fermer"
+      "aaClose": "Fermer",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "Commande à table",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "Reçu d'acompte",
       "receiptRemark": "Réservation {table} · {when} · {meal} · {count} couverts · Déduit lors de la visite",
       "receiptItem": "Acompte de réservation ({table} · {when})",
-      "receiptSent": "Reçu de l'acompte envoyé à l'imprimante"
+      "receiptSent": "Reçu de l'acompte envoyé à l'imprimante",
+      "receiptFailed": "Échec de l'impression du reçu d'acompte"
     },
     "deposit": {
       "title": "Gestion des acomptes",
@@ -4083,7 +4136,8 @@
       "noPlans": "Aucune formule de recharge configurée. Saisissez n'importe quel montant sans cadeau.",
       "cardFaceCreated": "Carte créée · {date}",
       "rechargeSummary": "{name} · membre {level} · Solde actuel {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "Échec de l'impression"
     },
     "memberLevel": {
       "title": "Niveaux et avantages des membres",
@@ -5319,7 +5373,9 @@
       "renewWarning": "Les numéros sont gérés par le fabricant. Toute personne demandant un changement de numéro est un fraudeur.",
       "renewAuto": "Activation environ 1 minute après le paiement ; aucun redémarrage nécessaire",
       "cancel": "Annuler",
-      "confirm": "Confirmer"
+      "confirm": "Confirmer",
+      "cancelRequirePassword": "Mot de passe requis pour annuler des commandes",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "Consigne des articles",
@@ -5440,7 +5496,8 @@
       "box": "boîtes",
       "piece": "pcs",
       "item": "articles",
-      "case": "caisses"
+      "case": "caisses",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "Gestion des imprimantes",
@@ -5577,7 +5634,18 @@
       "loadFailed": "Impossible de charger",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "Code machine de caisse lié",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "Documents imprimés au comptoir",
+      "frontDocsHint": "S'applique uniquement aux imprimantes de reçus. Les types non cochés ne s'impriment pas au comptoir ; les tickets cuisine ne sont pas affectés.",
+      "frontDocsMapHint": "Les pré-additions suivent l'addition ; les reçus d'acompte suivent le bon de dépôt.",
+      "frontDocSettle": "Addition",
+      "frontDocGuest": "Reçu client",
+      "frontDocRecharge": "Reçu de recharge",
+      "frontDocRefundCancel": "Ticket retour / annulation",
+      "frontDocStorage": "Bon de dépôt",
+      "frontDocShift": "Rapport de service",
+      "frontDocsNone": "Aucun document de comptoir sélectionné",
+      "frontDocsSinglePrinterHint": "Seule l'imprimante de reçus active par défaut est utilisée pour les documents de comptoir. En cas de plusieurs imprimantes, n'en gardez qu'une comme imprimante de comptoir par défaut."
     },
     "staff": {
       "title": "Comptes et permissions des employés",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "Pied personnalisé",
       "footerPlaceholder": "Vide pour le pied par défaut",
       "customerTicketHint": "Les tickets client s'impriment sur les imprimantes réseau. Évitez les doublons avec l'imprimante de tickets de la caisse.",
-      "networkOnlyHint": "Ces règles ne s'appliquent que si une imprimante cuisine réseau est liée.",
+      "networkOnlyHint": "Ces règles s'appliquent uniquement si le poste dispose d'une imprimante cuisine réseau ; sans liaison, l'imprimante cuisine par défaut utilise le nombre de copies configuré.",
       "editTip": "Si activé, les produits affectés impriment un ticket cuisine à la commande.",
       "cancel": "Annuler",
       "save": "Enregistrer",
       "statusOpen": "Ouvert",
       "statusClosed": "Fermé",
       "ticketMake": "Ticket de préparation",
-      "ticketCustomer": "Ticket client"
+      "ticketCustomer": "Ticket client",
+      "ticketRefundCancel": "Retour / annulation",
+      "ticketTransferMerge": "Changement / fusion de table",
+      "ticketRush": "Ticket de relance",
+      "ticketRulesHint": "Les documents non cochés ne sont pas imprimés ; chaque type utilise son propre nombre de copies.",
+      "noTicketRules": "Aucun document cuisine configuré"
     },
     "groupCoupon": {
       "title": "Utilisation des coupons de groupe",

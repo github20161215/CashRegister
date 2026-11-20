@@ -279,7 +279,7 @@
       "linkStallsTitle": "关联后厨档口",
       "orderSourcesTitle": "订单来源",
       "excludeDishesTitle": "指定菜品不合并",
-      "stallsHelp": "不选任何档口 = 接收全部菜品；未分配档口的菜品所有屏都可见。",
+      "stallsHelp": "不选任何档口 = 接收全部菜品。选择档口后，只显示「菜品单品→档口」中关联到这些档口的菜品；未关联档口的菜品不显示。",
       "voiceTitle": "语音提醒",
       "newOrderAnnounce": "来新订单播报",
       "addOrderAnnounce": "加菜播报",
@@ -1409,7 +1409,7 @@
       "empty": "暂无员工账号",
       "emptyHelp": "点右上角 + 新增一个",
       "workNo": "工号 {no}",
-      "returnPasswordSet": "退菜密码已设",
+      "returnPasswordSet": "退菜/撤单密码已设",
       "onlineLabel": "在线",
       "loginMethods": "登录方式",
       "passwordLogin": "账号密码登录",
@@ -1430,14 +1430,14 @@
       "resetPasswordHint": "重置密码（留空则不修改）",
       "initialPassword": "初始密码",
       "passwordPlaceholder": "至少 6 位",
-      "returnPassword": "收银退菜密码",
-      "returnPasswordHelp": "4-8 位数字，收银员退菜时输入",
+      "returnPassword": "收银退菜/撤单密码",
+      "returnPasswordHelp": "4-8 位数字，收银员退菜或撤单时输入",
       "clear": "清除",
       "hasReturnPassword": "已设置，留空则不修改",
       "returnPasswordUnchanged": "已设置，留空不修改",
       "returnPasswordOptional": "可不填，4-8 位数字",
       "returnPasswordEdit": "不填则不修改",
-      "clearReturnPassword": "保存后清除，收银员将退不了菜",
+      "clearReturnPassword": "保存后清除，收银员将无法退菜或撤单",
       "cancel": "取消",
       "saving": "保存中…",
       "save": "保存",
@@ -1456,7 +1456,7 @@
       "invalidPhone": "请输入正确的手机号",
       "initialPasswordLength": "请设置至少 6 位的初始密码",
       "newPasswordLength": "新密码至少 6 位",
-      "returnPasswordInvalid": "退菜密码只能是 4-8 位数字",
+      "returnPasswordInvalid": "退菜/撤单密码只能是 4-8 位数字",
       "created": "已创建 工号{no}",
       "saved": "账号已保存",
       "saveFailed": "保存失败",
@@ -2472,7 +2472,29 @@
       "thanks": "谢谢光临，欢迎下次再来",
       "reprint": "重打小票",
       "backTables": "返回桌台",
-      "reprintSent": "已重新发送打印"
+      "reprintSent": "已重新发送打印",
+      "frontTicket": "前台小票",
+      "printChecking": "正在查询打印状态…",
+      "printNetworkRetry": "网络波动，正在重试…",
+      "printQueued": "排队中，等待前台打印机",
+      "printPrinting": "正在打印",
+      "printDone": "前台小票已打印",
+      "printFailed": "前台小票打印失败",
+      "printSkippedNoPrinter": "前台小票未打印",
+      "printUncertain": "打印结果不确定，请到前台确认",
+      "printTimeout": "暂未确认打印结果，请到前台查看",
+      "printNotAvailable": "未获取到订单信息，无法查询打印状态",
+      "checkingTag": "查询中",
+      "printingTag": "打印中",
+      "doneTag": "已打印",
+      "failedTag": "异常",
+      "uncertainTag": "待确认",
+      "printRouteLocal": "USB 本机打印",
+      "printRouteNet": "网口打印",
+      "reprintSubmitting": "正在提交重打…",
+      "reprintSubmitted": "已提交重打，正在查询状态",
+      "reprintFailed": "重打提交失败",
+      "printSkippedFrontDocDisabled": "该单据未开启前台打印"
     },
     "printSettings": {
       "title": "打印设置",
@@ -3039,7 +3061,34 @@
       "returnPick": "请选择要退的菜品",
       "returnQtyTooLarge": "退菜数量超过可退数量",
       "returnSuccess": "退菜成功，金额与后厨票已同步",
-      "noReturnable": "没有可退的菜品（已上桌 / 已退 / 已退款）"
+      "noReturnable": "没有可退的菜品（已上桌 / 已退 / 已退款）",
+      "cancelReason": "撤单原因",
+      "cancelReasonPlaceholder": "请填写撤单原因（2-100 字）",
+      "cancelReasonRequired": "请填写 2-100 字的撤单原因",
+      "cancelPassword": "撤单密码",
+      "cancelPasswordPlaceholder": "4-8 位数字",
+      "cancelPasswordHint": "门店已开启撤单密码，请输入本人退菜/撤单密码",
+      "cancelPasswordInvalid": "请输入 4-8 位数字撤单密码",
+      "cancelSubmit": "确认撤单",
+      "cancelReasonWrongTable": "开错台/点错单",
+      "cancelReasonMoveTable": "客人换桌",
+      "cancelReasonDuplicate": "重复开单",
+      "cancelNoItems": "无有效菜品",
+      "cancelWarning": "整单作废后不可恢复",
+      "cancelAudit": "撤单记录",
+      "cancelAuditDate": "撤单日期",
+      "auditOperator": "操作员工",
+      "auditKeywordPlaceholder": "订单号 / 桌号 / 原因",
+      "auditSearch": "查询",
+      "auditModeQuick": "直接点餐",
+      "auditModeTable": "桌台",
+      "auditPasswordYes": "已验证密码",
+      "auditPasswordNo": "免密",
+      "auditNoPermission": "仅老板/店长可查看撤单记录",
+      "cancelAuditSummary": "共 {count} 条撤单记录 · 合计 {amount}",
+      "cancelAuditEmpty": "当前条件下暂无撤单记录",
+      "cancelAuditLoadFailed": "加载撤单记录失败",
+      "cancelPasswordNotSet": "该账号尚未设置退菜/撤单密码，请联系店长设置"
     },
     "call": {
       "title": "叫号取餐",
@@ -3339,7 +3388,9 @@
       "includedExtra": "含加价 {amount}",
       "mustSelectCount": "「{name}」要选 {count} 样",
       "pleaseSelectDish": "请先选菜",
-      "comboIncluded": "含：{items}"
+      "comboIncluded": "含：{items}",
+      "frontDocDisabled": "门店未开启客单，本次未打印",
+      "prebillDocDisabled": "门店未开启预结单，本次未打印"
     },
     "pay": {
       "title": "结账",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "前 {count} 位已有收款记录，不能再减少人数",
       "aaGeneratedCustom": "已按剩余 {amount} 补全 {count} 位待收",
       "aaGeneratedAverage": "已生成 {count} 位待收，人均 {amount}",
-      "aaClose": "关闭"
+      "aaClose": "关闭",
+      "frontDocDisabled": "门店未开启结账单，本次未打印"
     },
     "tables": {
       "title": "桌台点餐",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "订金收据",
       "receiptRemark": "预订 {table} · {when} · {meal} · {count} 人 · 到店消费抵扣，未到店按预订规则处理",
       "receiptItem": "预订定金（{table} · {when}）",
-      "receiptSent": "定金收据已发送到小票机"
+      "receiptSent": "定金收据已发送到小票机",
+      "receiptFailed": "订金收据打印失败"
     },
     "deposit": {
       "title": "订金管理",
@@ -4083,7 +4136,8 @@
       "noPlans": "本店暂无储值活动档位，可直接输入金额充值（无赠送）",
       "cardFaceCreated": "开卡日期 · {date}",
       "rechargeSummary": "{name} · {level}会员 · 当前余额 {balance}",
-      "loadFailed": "加载失败"
+      "loadFailed": "加载失败",
+      "printFailed": "打印失败"
     },
     "memberLevel": {
       "title": "会员等级与权益",
@@ -5319,7 +5373,9 @@
       "renewWarning": "联系电话由厂商维护，门店不可修改；任何要求改号码的客服都是诈骗。",
       "renewAuto": "付款完成后约 1 分钟自动激活，无需重启",
       "cancel": "取消",
-      "confirm": "确定"
+      "confirm": "确定",
+      "cancelRequirePassword": "撤台/撤单需要密码",
+      "cancelRequirePasswordHint": "开启后，所有操作员撤单/撤台都必须输入本人的退菜/撤单密码；未设置密码的账号不能撤单"
     },
     "storage": {
       "title": "商品存取",
@@ -5440,7 +5496,8 @@
       "box": "盒",
       "piece": "件",
       "item": "个",
-      "case": "箱"
+      "case": "箱",
+      "frontDocDisabled": "门店未开启寄存单，本次未打印"
     },
     "printer": {
       "title": "打印机管理",
@@ -5577,7 +5634,18 @@
       "loadFailed": "加载失败",
       "boundMachineHint": "仅前台 USB 小票机需要；填写后 local 任务固定投给该收银机，留空则使用最近心跳代理。",
       "boundMachineCode": "绑定收银机机器码",
-      "goAddStall": "去添加档口"
+      "goAddStall": "去添加档口",
+      "frontDocs": "前台打印单据",
+      "frontDocsHint": "仅小票机生效；未勾选的单据不出前台纸，后厨票不受影响。",
+      "frontDocsMapHint": "预结单归入结账单；订金收据归入寄存单。",
+      "frontDocSettle": "结账单",
+      "frontDocGuest": "客单",
+      "frontDocRecharge": "充值单",
+      "frontDocRefundCancel": "退菜 / 撤台单",
+      "frontDocStorage": "寄存单",
+      "frontDocShift": "交班单",
+      "frontDocsNone": "未勾选前台单据",
+      "frontDocsSinglePrinterHint": "当前仅默认启用的小票机参与前台单据路由；多台小票机时请只保留一台默认前台机。"
     },
     "staff": {
       "title": "员工账号与权限",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "自定义票尾",
       "footerPlaceholder": "留空用默认「立收富 · 厨房单」",
       "customerTicketHint": "勾「客单」后，该档口的网口机会另出一张整单客单给顾客核对；若客单由收银机本机小票机打印，请不要勾选，避免重复出单。",
-      "networkOnlyHint": "以上规则只在档口已绑定网口厨打机时生效；未绑定时会退回默认厨打机按 1 份出单。",
+      "networkOnlyHint": "以上规则只在档口已绑定网口厨打机时生效；未绑定时会退回默认厨打机按规则份数出单。",
       "editTip": "开启后，分配到该档口的菜品下单时自动打印厨房单",
       "cancel": "取消",
       "save": "保存",
       "statusOpen": "营业中",
       "statusClosed": "已停业",
       "ticketMake": "制作单",
-      "ticketCustomer": "客单"
+      "ticketCustomer": "客单",
+      "ticketRefundCancel": "退菜 / 撤台",
+      "ticketTransferMerge": "转台 / 并台",
+      "ticketRush": "催菜单",
+      "ticketRulesHint": "未勾选的单据不打印；每类单据使用各自的份数。",
+      "noTicketRules": "未配置后厨单据"
     },
     "groupCoupon": {
       "title": "团购券核销",

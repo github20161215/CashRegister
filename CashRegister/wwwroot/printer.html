@@ -101,7 +101,7 @@
             <div class="form-row">
                 <div class="form-group">
                     <label><span data-i18n="cashier.printer.type">设备类型</span> <i>*</i></label>
-                    <select id="formType">
+                    <select id="formType" onchange="onTypeChange()">
                         <option value="小票机" data-i18n="cashier.printer.receipt">小票机</option>
                         <option value="厨打机" data-i18n="cashier.printer.kitchen">厨打机</option>
                         <option value="标签机" data-i18n="cashier.printer.label">标签机</option>
@@ -150,6 +150,14 @@
                 <label data-i18n="cashier.printer.linkedStalls">关联打印档口</label>
                 <div class="stall-pick" id="formStalls"></div>
                 <div class="hint" data-i18n="cashier.printer.stallHint">勾选后，这台设备负责所选档口的厨房单；不勾选则只作为默认 / 备用设备。</div>
+            </div>
+
+            <div class="form-group" id="grpFrontDocs">
+                <label data-i18n="cashier.printer.frontDocs">前台打印单据</label>
+                <div class="stall-pick" id="formFrontDocs"></div>
+                <div class="hint" data-i18n="cashier.printer.frontDocsHint">仅小票机生效；未勾选的单据不出前台纸，后厨票不受影响。</div>
+                <div class="hint" data-i18n="cashier.printer.frontDocsMapHint">预结单归入结账单；订金收据归入寄存单。</div>
+                <div class="hint" data-i18n="cashier.printer.frontDocsSinglePrinterHint">当前仅默认启用的小票机参与前台单据路由；多台小票机时请只保留一台默认前台机。</div>
             </div>
 
             <label class="check-line"><input type="checkbox" id="formDefault"> <span data-i18n="cashier.printer.setDefault">设为默认打印机</span></label>

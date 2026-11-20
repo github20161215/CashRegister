@@ -415,7 +415,7 @@
       "linkStallsTitle": "ئۇلانغان ئاشخانا بېكەتلىرى",
       "orderSourcesTitle": "زاكاز مەنبەسى",
       "excludeDishesTitle": "بىرلەشتۈرۈشتىن چىقىرىۋېتىلگەن تائاملار",
-      "stallsHelp": "بېكەت تاللىمىسىڭىز بارلىق تائاملار قوبۇل قىلىنىدۇ. بېكەت تەڭشەلمىگەن تائاملار بارلىق ئېكرانلاردا كۆرسىتىلىدۇ",
+      "stallsHelp": "بېكەت تاللىمىسىڭىز بارلىق تائاملار قوبۇل قىلىنىدۇ. بېكەت تاللىغاندىن كېيىن، «تائام → بېكەت» تە پەقەت شۇ بېكەتلەرگە باغلانغان تائاملار كۆرسىتىلىدۇ؛ بېكەتكە باغلانمىغان تائاملار كۆرسىتىلمەيدۇ.",
       "voiceTitle": "ئاۋاز ئاگاھلاندۇرۇشى",
       "newOrderAnnounce": "يېڭى زاكازنى ئېلان قىلىش",
       "addOrderAnnounce": "قوشۇلغان تائامنى ئېلان قىلىش",
@@ -1074,7 +1074,29 @@
       "thanks": "كەلگىنىڭىزگە رەھمەت، يەنە كېلىشىڭىزنى قارشى ئالىمىز",
       "reprint": "تالوننى قايتا بېسىش",
       "backTables": "ئۈستەللەرگە قايتىش",
-      "reprintSent": "قايتا بېسىش تەلىپى ئەۋەتىلدى"
+      "reprintSent": "قايتا بېسىش تەلىپى ئەۋەتىلدى",
+      "frontTicket": "ئالدى تالون",
+      "printChecking": "بېسىش ھالىتى تەكشۈرۈلۈۋاتىدۇ…",
+      "printNetworkRetry": "تور مۇقىم ئەمەس. قايتا سىنىلىۋاتىدۇ…",
+      "printQueued": "ئالدى پرىنتېر نۆۋىتىدە",
+      "printPrinting": "بېسىلىۋاتىدۇ",
+      "printDone": "ئالدى تالون بېسىلدى",
+      "printFailed": "ئالدى تالوننى بېسىش مەغلۇپ بولدى",
+      "printSkippedNoPrinter": "ئالدى تالون بېسىلمىدى",
+      "printUncertain": "بېسىش نەتىجىسى ئېنىق ئەمەس. كاسسىدا تەكشۈرۈڭ.",
+      "printTimeout": "بېسىش نەتىجىسى تېخى جەزملەشمىدى. كاسسىدا تەكشۈرۈڭ.",
+      "printNotAvailable": "زاكاز ئۇچۇرى تېپىلمىدى. بېسىش ھالىتىنى تەكشۈرگىلى بولمايدۇ.",
+      "checkingTag": "تەكشۈرۈش",
+      "printingTag": "بېسىش",
+      "doneTag": "بېسىلدى",
+      "failedTag": "خاتالىق",
+      "uncertainTag": "جەزملەشمىدى",
+      "printRouteLocal": "USB يەرلىك",
+      "printRouteNet": "تور",
+      "reprintSubmitting": "قايتا بېسىش ئەۋەتىلىۋاتىدۇ…",
+      "reprintSubmitted": "قايتا بېسىش ئەۋەتىلدى. ھالەت تەكشۈرۈلۈۋاتىدۇ…",
+      "reprintFailed": "قايتا بېسىش تەلىپى مەغلۇپ بولدى",
+      "printSkippedFrontDocDisabled": "بۇ خىل ھۆججەت ئۈچۈن ئالدى تەرەپ بېسىش ئېچىلمىغان"
     },
     "printSettings": {
       "title": "بېسىش تەڭشىكى",
@@ -2025,7 +2047,7 @@
       "empty": "خىزمەتچى ھېساباتى يوق",
       "emptyHelp": "ئۈستى ئوڭ بۇلۇڭدىكى + نى چېكىپ قوشۇڭ",
       "workNo": "خىزمەتچى نومۇرى {no}",
-      "returnPasswordSet": "قايتۇرۇش پارولى بەلگىلەندى",
+      "returnPasswordSet": "Return/cancel password set",
       "onlineLabel": "توردا",
       "loginMethods": "كىرىش ئۇسۇللىرى",
       "passwordLogin": "خىزمەتچى نومۇرى ۋە پارول",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "پارولنى قايتا بەلگىلەش (بوش = ئۆزگەرمەيدۇ)",
       "initialPassword": "دەسلەپكى پارول",
       "passwordPlaceholder": "كەم دېگەندە 6 ھەرپ",
-      "returnPassword": "تائام قايتۇرۇش پارولى",
-      "returnPasswordHelp": "4–8 رەقەم، قايتۇرۇش ۋاقتىدا كاسسىر كىرگۈزىدۇ",
+      "returnPassword": "Cashier return/cancel password",
+      "returnPasswordHelp": "4–8 digits, entered by the cashier when returning a dish or cancelling an order",
       "clear": "تازىلاش",
       "hasReturnPassword": "بەلگىلەنگەن; بوش = ئۆزگەرمەيدۇ",
       "returnPasswordUnchanged": "بەلگىلەنگەن; بوش = ئۆزگەرمەيدۇ",
       "returnPasswordOptional": "ئىختىيارىي، 4–8 رەقەم",
       "returnPasswordEdit": "بوش = ئۆزگەرمەيدۇ",
-      "clearReturnPassword": "ساقلىغاندىن كېيىن ئۆچۈرۈلىدۇ; كاسسىر تائام قايتۇرالمايدۇ.",
+      "clearReturnPassword": "It will be cleared after saving; the cashier will be unable to return dishes or cancel orders.",
       "cancel": "بىكار قىلىش",
       "saving": "ساقلىنىۋاتىدۇ…",
       "save": "ساقلاش",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "توغرا تېلېفون نومۇرىنى كىرگۈزۈڭ",
       "initialPasswordLength": "كەم دېگەندە 6 ھەرپلىك دەسلەپكى پارول بەلگىلەڭ",
       "newPasswordLength": "يېڭى پارول كەم دېگەندە 6 ھەرپ بولۇشى كېرەك",
-      "returnPasswordInvalid": "قايتۇرۇش پارولى 4–8 رەقەم بولۇشى كېرەك",
+      "returnPasswordInvalid": "The return/cancel password must contain 4–8 digits",
       "created": "خىزمەتچى نومۇرى {no} ياسالدى",
       "saved": "ھېسابات ساقلاندى",
       "saveFailed": "ساقلانمىدى",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "Cancellation reason",
+      "cancelReasonPlaceholder": "Enter a cancellation reason (2-100 characters)",
+      "cancelReasonRequired": "Please enter a 2-100 character cancellation reason",
+      "cancelPassword": "Cancellation password",
+      "cancelPasswordPlaceholder": "4-8 digits",
+      "cancelPasswordHint": "This store requires a cancellation password. Enter your own return/cancel password.",
+      "cancelPasswordInvalid": "Enter a 4-8 digit cancellation password",
+      "cancelSubmit": "Confirm cancellation",
+      "cancelReasonWrongTable": "Wrong table / wrong order",
+      "cancelReasonMoveTable": "Customer changed table",
+      "cancelReasonDuplicate": "Duplicate order",
+      "cancelNoItems": "No active dishes",
+      "cancelWarning": "The whole order will be voided and cannot be restored.",
+      "cancelAudit": "Cancellation records",
+      "cancelAuditDate": "Cancellation date",
+      "auditOperator": "Operator",
+      "auditKeywordPlaceholder": "Order no. / table / reason",
+      "auditSearch": "Search",
+      "auditModeQuick": "Quick order",
+      "auditModeTable": "Table",
+      "auditPasswordYes": "Password verified",
+      "auditPasswordNo": "Password exempt",
+      "auditNoPermission": "Only the owner/manager can view cancellation records",
+      "cancelAuditSummary": "{count} cancellation records · {amount} total",
+      "cancelAuditEmpty": "No cancellation records under the current filters",
+      "cancelAuditLoadFailed": "Failed to load cancellation records",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "تاماق ئېلىش چاقىرىقى",
@@ -3339,7 +3388,9 @@
       "includedExtra": "قوشۇمچە {amount} نى ئۆز ئىچىگە ئالىدۇ",
       "mustSelectCount": "«{name}» دىن {count} خىل تاللىشىڭىز كېرەك",
       "pleaseSelectDish": "ئالدى بىلەن تاماق تاللاڭ",
-      "comboIncluded": "ئىچىدە: {items}"
+      "comboIncluded": "ئىچىدە: {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "ھېسابات",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "ئالدىنقى {count} كىشىنىڭ تۆلەم خاتىرىسى بار، ئادەم سانىنى ئازايتقىلى بولمايدۇ",
       "aaGeneratedCustom": "قالدۇق {amount} بويىچە {count} كىشىنىڭ ئېلىنىدىغانى تولۇقلاندى",
       "aaGeneratedAverage": "{count} كىشىنىڭ ئېلىنىدىغانى ھاسىل قىلىندى، كىشى بېشىغا {amount}",
-      "aaClose": "يېپىش"
+      "aaClose": "يېپىش",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "ئۈستەلدە زاكاز بېرىش",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "بەلگە پۇل تالونى",
       "receiptRemark": "{table} ئالدىن زاكاز · {when} · {meal} · {count} كىشى · دۇكانغا كەلگەندە خەجلەشتىن تۇتۇلىدۇ، كەلمىسە ئالدىن زاكاز قائىدىسى بويىچە بىر تەرەپ قىلىنىدۇ",
       "receiptItem": "ئالدىن زاكاز بەلگە پۇلى ({table} · {when})",
-      "receiptSent": "بەلگە پۇل تالونى چېك پرىنتېرىغا ئەۋەتىلدى"
+      "receiptSent": "بەلگە پۇل تالونى چېك پرىنتېرىغا ئەۋەتىلدى",
+      "receiptFailed": "زاكالەت تالونىنى بېسىش مەغلۇپ بولدى"
     },
     "deposit": {
       "title": "بەلگە پۇل باشقۇرۇش",
@@ -4083,7 +4136,8 @@
       "noPlans": "بۇ دۇكاندا قالدۇق تولۇقلاش تاللانمىسى يوق، سوممىنى بىۋاسىتە كىرگۈزۈپ تولۇقلاشقا بولىدۇ (سوۋغا يوق)",
       "cardFaceCreated": "كارتا ئېچىلغان ۋاقىت · {date}",
       "rechargeSummary": "{name} · {level} ئەزا · نۆۋەتتىكى قالدۇق {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "بېسىش مەغلۇپ بولدى"
     },
     "memberLevel": {
       "title": "ئەزا دەرىجىسى ۋە ئېرىشىملىكلىرى",
@@ -5319,7 +5373,9 @@
       "renewWarning": "ئالاقىلىشىش تېلېفونى ئىشلەپچىقارغۇچى تەرىپىدىن باشقۇرۇلىدۇ، دۇكان ئۆزگەرتەلمەيدۇ؛ نومۇر ئۆزگەرتىشنى تەلەپ قىلىدىغان ھەرقانداق مۇلازىمەت ساقچىسى ئالدامچىلىقتۇر.",
       "renewAuto": "تۆلەم تاماملانغاندىن كېيىن تەخمىنەن 1 مىنۇتتا ئاپتوماتىك ئاكتىپلىنىدۇ، قايتا قوزغىتىشنىڭ ھاجىتى يوق",
       "cancel": "بىكار قىلىش",
-      "confirm": "جەزملەش"
+      "confirm": "جەزملەش",
+      "cancelRequirePassword": "Require password to cancel orders",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "مەھسۇلات ئامانەت ساقلاش",
@@ -5440,7 +5496,8 @@
       "box": "قاپ",
       "piece": "دانە",
       "item": "دانە",
-      "case": "يەشىك"
+      "case": "يەشىك",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "پرىنتېر باشقۇرۇش",
@@ -5577,7 +5634,18 @@
       "loadFailed": "يۈكلەش مەغلۇپ بولدى",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "باغلانغان كاشىيە ماشىنا كودى",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "ئالدى تەرەپ بېسىش ھۆججەتلىرى",
+      "frontDocsHint": "پەقەت تالون پرىنتېرلىرىغا قوللىنىلىدۇ. تاللانمىغان تۈرلەر ئالدى تەرەپتە بېسىلمايدۇ؛ ئاشخانا بېلىتىگە تەسىر يوق.",
+      "frontDocsMapHint": "ئالدىن ھېسابات تالون بېسىش ئاچقۇچىغا، زاكالەت تالونى ساقلاش ئاچقۇچىغا ئەگىشىدۇ.",
+      "frontDocSettle": "ھېسابات تالونى",
+      "frontDocGuest": "مېھمان تالونى",
+      "frontDocRecharge": "پۇل قاچىلاش تالونى",
+      "frontDocRefundCancel": "قايتۇرۇش / بىكار قىلىش بېلىتى",
+      "frontDocStorage": "ساقلاش تالونى",
+      "frontDocShift": "ئالماشتۇرۇش دوكلاتى",
+      "frontDocsNone": "ئالدى تەرەپ ھۆججىتى تاللانمىدى",
+      "frontDocsSinglePrinterHint": "ئالدى تەرەپ ھۆججەتلىرى ئۈچۈن پەقەت سۈكۈتتىكى ئاكتىپ تالون پرىنتېرى ئىشلىتىلىدۇ. بىر قانچە پرىنتېر بولسا، پەقەت بىرنىلا سۈكۈتتىكى ئالدى تەرەپ پرىنتېرى قىلىپ ساقلاڭ."
     },
     "staff": {
       "title": "خىزمەتچى ھېساباتى ۋە ھوقۇقى",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "ئۆزى بەلگىلىگەن تالون ئاخىرى",
       "footerPlaceholder": "بوش قالدۇرۇلسا سۈكۈتتىكى «Lishoufu · ئاشخانا تالونى» ئىشلىتىلىدۇ",
       "customerTicketHint": "«خېرىدار تالونى» تاللانغاندىن كېيىن، بۇ بۆلەمنىڭ تور پورتى پرىنتېرى خېرىدار تەكشۈرۈشى ئۈچۈن پۈتۈن تالوننىڭ يەنە بىر نۇسخىسىنى باسىدۇ؛ ئەگەر خېرىدار تالونى كاسسا ماشىنىسىنىڭ چېك پرىنتېرىدا بېسىلسا، تەكرار بېسىلماسلىق ئۈچۈن تاللىماڭ.",
-      "networkOnlyHint": "يۇقىرىدىكى قائىدىلەر پەقەت بۆلەمگە تور پورتى ئاشخانا پرىنتېرى باغلانغاندا كۈچكە كىرىدۇ؛ باغلانمىسا سۈكۈتتىكى ئاشخانا پرىنتېرى 1 پارچە باسىدۇ.",
+      "networkOnlyHint": "بۇ قائىدىلەر پەقەت بېكىتىدە تور ئاشخانا پرىنتېرى بولغاندىلا قوللىنىلىدۇ؛ ئۇلانمىسا سۈكۈتتىكى ئاشخانا پرىنتېرى تەڭشەلگەن كۆپەيتىش سانىنى ئىشلىتىدۇ.",
       "editTip": "ئېچىلغاندىن كېيىن بۇ بۆلەمگە تەقسىملەنگەن تاماقلار زاكاز قىلىنغاندا ئاپتوماتىك ئاشخانا تالونى بېسىلىدۇ",
       "cancel": "بىكار قىلىش",
       "save": "ساقلاش",
       "statusOpen": "سودا ھالىتىدە",
       "statusClosed": "توختىتىلدى",
       "ticketMake": "تەييارلاش تالونى",
-      "ticketCustomer": "خېرىدار تالونى"
+      "ticketCustomer": "خېرىدار تالونى",
+      "ticketRefundCancel": "قايتۇرۇش / بىكار قىلىش",
+      "ticketTransferMerge": "ئۈستەل يۆتكەش / بىرلەشتۈرۈش",
+      "ticketRush": "ئالدىراش بېلىتى",
+      "ticketRulesHint": "تاللانمىغان ھۆججەتلەر بېسىلمايدۇ؛ ھەر بىر تۈر ئۆزىنىڭ كۆپەيتىش سانىنى ئىشلىتىدۇ.",
+      "noTicketRules": "ئاشخانا ھۆججىتى تەڭشەلمىگەن"
     },
     "groupCoupon": {
       "title": "گۇرۇپپا سېتىۋېلىش كۇپونىنى ئىشلىتىش",

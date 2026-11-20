@@ -1,16 +1,17 @@
 <#
 .SYNOPSIS
-OFF-05 four-end static routing + localhost/LAN listener switch test.
+OFF-05 four-end static routing + localhost/LAN listener test.
 
 Starts the staged PHP-CGI and nginx on test ports, then verifies:
   * customer H5 at /, boss at /boss/, KDS at /kds/, waiter at /waiter/;
   * index.html is no-cache, assets uploads and /index.php work;
   * direct .php execution is denied;
-  * listen-local.conf answers on 127.0.0.1 only; switch-nginx-listen.ps1 can
-    move to listen-lan.conf and back, with real LAN-address HTTP checks.
+  * configure-nginx.ps1 defaults to 0.0.0.0 so both 127.0.0.1 and the real LAN
+    address answer without any manual switch;
+  * switch-nginx-listen.ps1 can still return to 127.0.0.1-only and back, with
+    real LAN-address HTTP checks, and LAN mode no longer needs -AllowLan.
 
-It never binds 8081 and never opens the production LAN listener. OFF-09 remains
-the acceptance gate for exposing 8081 to the shop network.
+It never binds 8081 (test-only port) and does not touch the production firewall.
 #>
 param(
     [int]$Port = 8181,
@@ -156,14 +157,15 @@ $results.Add([pscustomobject]@{ name = "testConfig"; pass = $true; detail = "por
 $php = $null
 $nginxResult = $null
 try {
+    # No -Mode: installer default must be LAN listening without any manual gate.
     $configureResult = Invoke-PowerShellFile $Configure @{
-        InstallRoot = $Stage; DataRoot = $DataRoot; Port = $Port; FastcgiPort = $FastcgiPort; Mode = "local"
+        InstallRoot = $Stage; DataRoot = $DataRoot; Port = $Port; FastcgiPort = $FastcgiPort
     }
     $configureOut = $configureResult.Output
     $configureExit = $configureResult.ExitCode
     Write-Utf8 (Join-Path $OutDir "configure.out.txt") $configureOut
-    Assert-True "configure-local" ($configureExit -eq 0 -and $configureOut -match "NGINX_CONFIG_OK") "exit=$configureExit out=$configureOut"
-    Assert-True "configure-local-listen" ((Get-Content -LiteralPath (Join-Path $ConfDir "listen.active.conf") -Raw) -match "listen 127\.0\.0\.1:$Port;") "active=$(Get-Content (Join-Path $ConfDir 'listen.active.conf') -Raw)"
+    Assert-True "configure-default" ($configureExit -eq 0 -and $configureOut -match "NGINX_CONFIG_OK") "exit=$configureExit out=$configureOut"
+    Assert-True "configure-default-listen-lan" ((Get-Content -LiteralPath (Join-Path $ConfDir "listen.active.conf") -Raw) -match "listen 0\.0\.0\.0:$Port;") "active=$(Get-Content (Join-Path $ConfDir 'listen.active.conf') -Raw)"
 
     $phpOut = Join-Path $OutDir "php-cgi.out.log"
     $phpErr = Join-Path $OutDir "php-cgi.err.log"
@@ -217,19 +219,33 @@ try {
     $r = Invoke-Http "uploads" "http://127.0.0.1:$Port/uploads/probe.txt"
     Assert-True "uploads" ($r.Status -eq 200 -and $r.Text -eq "off05-upload-ok") "status=$($r.Status) body=$($r.Text)"
 
-    # 3. Localhost-only listener: the LAN address must not answer yet.
+    # 3. Default LAN listener: host loopback and the real LAN address both answer.
     $lanUrl = "http://$LanIp`:$Port/"
-    $r = Invoke-Http "local-lan-address-blocked" $lanUrl 3
-    Assert-True "local-lan-address-blocked" ($r.Status -eq 0) "lanStatus=$($r.Status)"
+    $r = Invoke-Http "default-lan-address-open" $lanUrl 5
+    Assert-True "default-lan-address-open" ($r.Status -eq 200 -and $r.Text -match '<div id="app"') "lanStatus=$($r.Status)"
+    foreach ($site in @(
+            @("boss", "http://$LanIp`:$Port/boss/"),
+            @("kds", "http://$LanIp`:$Port/kds/"),
+            @("waiter", "http://$LanIp`:$Port/waiter/"))) {
+        $r = Invoke-Http "default-lan-$($site[0])-open" $site[1] 5
+        Assert-True "default-lan-$($site[0])-open" ($r.Status -eq 200 -and $r.Text -match '<div id="app"') "status=$($r.Status)"
+    }
+    $r = Invoke-Http "default-lan-ping" "http://$LanIp`:$Port/index.php?r=tblgoods/ping" 8
+    Assert-True "default-lan-ping" ($r.Status -eq 200 -and $r.Text -match 'pong') "status=$($r.Status) body=$($r.Text)"
+    $r = Invoke-Http "default-local-address-open" "http://127.0.0.1:$Port/" 5
+    Assert-True "default-local-address-open" ($r.Status -eq 200) "status=$($r.Status)"
+    $listen = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty LocalAddress -Unique)
+    Assert-True "default-listener-0.0.0.0" ($listen -contains "0.0.0.0" -or $listen -contains "::") "listen=$($listen -join ',')"
 
-    # 4. Switch to LAN (test-only; real 8081 exposure stays in OFF-09).
+    # 4. LAN mode can be re-applied without the old -AllowLan gate.
     $lanSwitch = Invoke-PowerShellFile $Switch @{
-        InstallRoot = $Stage; DataRoot = $DataRoot; Mode = "lan"; AllowLan = $true; Port = $Port
+        InstallRoot = $Stage; DataRoot = $DataRoot; Mode = "lan"; Port = $Port
     }
     $switchOut = $lanSwitch.Output
     $switchExit = $lanSwitch.ExitCode
     Write-Utf8 (Join-Path $OutDir "switch-lan.out.txt") $switchOut
-    Assert-True "switch-lan" ($switchExit -eq 0 -and $switchOut -match "NGINX_LISTEN_OK") "exit=$switchExit out=$switchOut"
+    Assert-True "switch-lan-without-allowlan" ($switchExit -eq 0 -and $switchOut -match "NGINX_LISTEN_OK") "exit=$switchExit out=$switchOut"
     $switchJson = $null
     try {
         $line = ($switchOut -split "`r?`n" | Where-Object { $_ -match "NGINX_LISTEN_OK " } | Select-Object -First 1)
@@ -277,14 +293,16 @@ try {
     $r = Invoke-Http "rollback-lan-closed" $lanUrl 3
     Assert-True "rollback-lan-closed" ($r.Status -eq 0) "lanStatus=$($r.Status)"
 
-    # 6. Refuse LAN without the explicit gate flag.
-    $refuseResult = Invoke-PowerShellFile $Switch @{
+    # 6. LAN mode without -AllowLan succeeds (2026-11-20 default behavior).
+    $openResult = Invoke-PowerShellFile $Switch @{
         InstallRoot = $Stage; DataRoot = $DataRoot; Mode = "lan"; Port = $Port
     }
-    $refuseOut = $refuseResult.Output
-    $refuseExit = $refuseResult.ExitCode
-    Write-Utf8 (Join-Path $OutDir "switch-lan-refused.out.txt") $refuseOut
-    Assert-True "switch-lan-requires-allowlan" ($refuseExit -ne 0 -and $refuseOut -match "AllowLan") "exit=$refuseExit out=$refuseOut"
+    $openOut = $openResult.Output
+    $openExit = $openResult.ExitCode
+    Write-Utf8 (Join-Path $OutDir "switch-lan-open.out.txt") $openOut
+    Assert-True "switch-lan-without-gate" ($openExit -eq 0 -and $openOut -match "NGINX_LISTEN_OK") "exit=$openExit out=$openOut"
+    $r = Invoke-Http "no-gate-lan-open" $lanUrl 5
+    Assert-True "no-gate-lan-open" ($r.Status -eq 200) "status=$($r.Status)"
 } finally {
     try {
         if ($nginxStarted) {

@@ -135,6 +135,44 @@ final class ReceiptJsonBuilder
             $summary = [['label' => '合计', 'value' => number_format(round($total, 2), 2, '.', '')]];
         }
 
+        // 无自定义模板的旧固定版式：结账单补充服务费/优惠/应收/支付摘要。
+        // 金额只取打印事件里的服务端结账快照，不在此另算计价逻辑。
+        $legacyCtx = $options['legacyContext'] ?? null;
+        if ($docType === 'settle' && $layout === null && is_array($legacyCtx) && $legacyCtx) {
+            $money = static function ($v): string {
+                return number_format(round((float)$v, 2), 2, '.', '');
+            };
+            $rows = [['label' => '合计', 'value' => $money($total)]];
+            $fee = $legacyCtx['serviceFee'] ?? '';
+            $hasFee = is_numeric($fee) && abs((float)$fee) > 0.001;
+            if ($hasFee) {
+                $rows[] = ['label' => '服务费', 'value' => $money($fee)];
+            }
+            $discount = $legacyCtx['discount'] ?? '';
+            $hasDiscount = is_numeric($discount) && abs((float)$discount) > 0.001;
+            if ($hasDiscount) {
+                $rows[] = ['label' => '优惠', 'value' => '-' . $money($discount)];
+            }
+            $coupon = $legacyCtx['couponDiscount'] ?? '';
+            $hasCoupon = is_numeric($coupon) && abs((float)$coupon) > 0.001;
+            if ($hasCoupon) {
+                $rows[] = ['label' => '券抵扣', 'value' => '-' . $money($coupon)];
+            }
+            $due = $legacyCtx['amountDue'] ?? '';
+            $dueNum = is_numeric($due) ? round((float)$due, 2) : round(
+                $total + ($hasFee ? (float)$fee : 0)
+                - ($hasDiscount ? (float)$discount : 0)
+                - ($hasCoupon ? (float)$coupon : 0), 2);
+            if ($hasFee || $hasDiscount || $hasCoupon || abs($dueNum - round($total, 2)) > 0.005) {
+                $rows[] = ['label' => '应收', 'value' => $money($dueNum)];
+            }
+            $payment = trim((string)($legacyCtx['payment'] ?? ''));
+            if ($payment !== '') {
+                $rows[] = ['label' => '支付', 'value' => $payment];
+            }
+            $summary = $rows;
+        }
+
         $meta = [];
         $occurredAt = (string)($event['occurredAt'] ?? date('Y-m-d H:i:s'));
         $meta[] = ['label' => self::TIME_LABELS[$docType] ?? '时间', 'value' => $occurredAt];
@@ -142,6 +180,15 @@ final class ReceiptJsonBuilder
         if ($operator !== '') $meta[] = ['label' => '操作员', 'value' => $operator];
         $reason = trim((string)($event['reason'] ?? ''));
         if ($reason !== '') $meta[] = ['label' => '原因', 'value' => $reason];
+        // 转台/并台单：来源桌 → 目标桌必须明确展示。
+        // 2026-11-19 修复：只对转台/并台生效；此前以 toTableNo 兜底订单桌号，
+        // 导致普通结账单/客单也带出「来源桌(空)/目标桌」两行。
+        if (in_array($docType, ['merge', 'table_change'], true)) {
+            $fromTableNo = trim((string)($event['fromTableNo'] ?? ''));
+            $toTableNo = trim((string)($event['toTableNo'] ?? ($order['TableNo'] ?? '')));
+            $meta[] = ['label' => '来源桌', 'value' => $fromTableNo];
+            $meta[] = ['label' => '目标桌', 'value' => $toTableNo];
+        }
 
         $out = [
             'schemaVersion' => 1,

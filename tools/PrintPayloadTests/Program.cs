@@ -97,6 +97,7 @@ namespace CashRegister
             TestComplexScriptRendering();
             TestLocalization();
             TestReceiptJsonDeserialization();
+            TestPollAttemptsCopiesContract();
             TestTableOrderItemOrderIdRoundtrip();
             TestLocalPayloadRejectsBase64();
             TestNetPayloadBase64Roundtrip();
@@ -108,8 +109,10 @@ namespace CashRegister
             TestLedgerCorruptJsonFailClosed();
             TestLedgerUnreadableFailClosed();
             TestLedgerEmptyFileIsNotCorrupt();
+            TestLedgerAttemptAndCopies();
             TestLedgerRetryState();
             TestAgentVersionGate();
+            TestAgentIntentAuditFields();
             TestAgentLedgerDoneSkipsPrint();
             TestAgentLedgerIntentBlocks();
             TestAgentConnectFailureThenRetrySucceeds();
@@ -931,6 +934,24 @@ namespace CashRegister
         private static HashSet<string> ManifestResourceKeys(string culture)
             => new(ManifestResourceValues(culture).Keys, StringComparer.Ordinal);
 
+        /// <summary>
+        /// 2026-11-20：poll 下发 attempts/copies 两个独立字段，agent 不得混用。
+        /// 用服务端真实 camelCase 响应形状反序列化验证契约。
+        /// </summary>
+        private static void TestPollAttemptsCopiesContract()
+        {
+            const string json = "{\"success\":true,\"data\":{\"tasks\":[{\"id\":901,\"route\":\"net\","
+                + "\"ip\":\"192.0.2.10\",\"port\":9100,\"docType\":\"make\",\"payload\":\"\","
+                + "\"copies\":2,\"attempts\":3,\"payloadFormat\":\"escpos_raw\",\"payloadVersion\":1}],"
+                + "\"probe\":[]}}";
+            var resp = JsonSerializer.Deserialize<PrintTaskPollResponse>(
+                json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            var t = resp?.Data?.Tasks?.FirstOrDefault();
+            Check("poll JSON attempts/copies 独立反序列化",
+                t != null && t.Attempts == 3 && t.Copies == 2,
+                $"attempts={t?.Attempts} copies={t?.Copies}");
+        }
+
         private static void TestReceiptJsonDeserialization()
         {
             var dto = JsonSerializer.Deserialize<ReceiptDto>(KitchenJson, PrintLedger.JsonOpts);
@@ -1216,6 +1237,31 @@ namespace CashRegister
             });
         }
 
+        // ==================== 台账审计：Attempt 与 Copies 分开 ====================
+
+        private static void TestLedgerAttemptAndCopies()
+        {
+            string path = NewLedgerPath();
+            WithLedger(path, () =>
+            {
+                bool ok = PrintLedger.WriteIntent(551, 2, "MC-TEST", "make", 3);
+                var e = PrintLedger.Check(551).Entry;
+                Check("台账 Attempt 记录认领次数、Copies 单独记录份数",
+                    ok && e != null && e.Attempt == 2 && e.Copies == 3,
+                    $"attempt={e?.Attempt} copies={e?.Copies}");
+
+                string json = File.ReadAllText(path);
+                Check("台账 JSON 同时落 attempt 与 copies",
+                    json.Contains("\"attempt\":2") && json.Contains("\"copies\":3"), json);
+
+                PrintLedger.WriteIntent(552, 1, "MC-TEST", "make");
+                var def = PrintLedger.Check(552).Entry;
+                Check("台账缺省 copies=1（兼容旧调用）",
+                    def != null && def.Attempt == 1 && def.Copies == 1,
+                    $"attempt={def?.Attempt} copies={def?.Copies}");
+            });
+        }
+
         // ==================== ⑫ C44-02：零字节确定失败 → retry 态 ====================
 
         private static void TestLedgerRetryState()
@@ -1293,6 +1339,24 @@ namespace CashRegister
                 Check("C44-07 版本闸门不写本地台账、不上报 intent",
                     PrintLedger.Check(701).Entry == null && api.IntentIds.Count == 0);
             });
+        }
+
+        /// <summary>
+        /// 2026-11-20 审计修复：台账 attempt 必须取服务端 attempts，不能再用 copies 冒充。
+        /// </summary>
+        private static void TestAgentIntentAuditFields()
+        {
+            var ledger = new FaultyLedger();
+            var api = new FakeApi();
+            var tx = new FakeTransport();
+            var task = NetTask(730);
+            task.Attempts = 2;
+            task.Copies = 3;
+            api.QueueTask(task);
+            Tick(NewAgent(api, tx, ledger));
+            Check("C44 台账 intent 使用任务 attempts/copies（不混用）",
+                ledger.LastIntentAttempt == 2 && ledger.LastIntentCopies == 3,
+                $"attempt={ledger.LastIntentAttempt} copies={ledger.LastIntentCopies}");
         }
 
         private static void TestAgentLedgerDoneSkipsPrint()
@@ -2819,8 +2883,15 @@ namespace CashRegister
                 return new LedgerLookup { State = LedgerState.Ok, Entry = entry };
             }
 
-            public bool WriteIntent(long taskId, int attempt, string machineCode, string docType)
+            /// <summary>最近一次 WriteIntent 收到的真实认领次数/份数（审计字段回归）</summary>
+            public int LastIntentAttempt = -1;
+            public int LastIntentCopies = -1;
+
+            public bool WriteIntent(long taskId, int attempt, string machineCode, string docType,
+                                    int copies = 1)
             {
+                LastIntentAttempt = attempt;
+                LastIntentCopies = copies;
                 if (FailIntent) return false;
                 _states[taskId] = PrintLedger.StateIntent;
                 return true;

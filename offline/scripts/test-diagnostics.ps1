@@ -167,7 +167,7 @@ $diagJson = $null; try { $diagJson = $run1.Stdout | ConvertFrom-Json } catch { }
 Assert-True "diag-json" ($null -ne $diagJson -and [bool]$diagJson.ok) "json=$($run1.Text)"
 if (Test-Path -LiteralPath $bundle1) {
     $names = Get-ZipNames $bundle1
-    foreach ($requiredEntry in @("summary.json", "license.json", "backups.json", "services.json", "ports.json",
+    foreach ($requiredEntry in @("summary.json", "lan.json", "license.json", "backups.json", "services.json", "ports.json",
             "scan.json", "exclusions.json", "manifest.json", "SHA256SUMS", "logs/data/app.log", "logs/data/nested/worker.log")) {
         Assert-True "diag-entry-$requiredEntry" ($names -contains $requiredEntry) "entries=$($names -join ',')"
     }
@@ -175,6 +175,15 @@ if (Test-Path -LiteralPath $bundle1) {
             "license/clock.key", "backups/backup.key")) {
         Assert-True "diag-no-$forbidden" (-not ($names -contains $forbidden)) "forbidden entry present: $forbidden"
     }
+
+    $lanText = Get-ZipText $bundle1 "lan.json"
+    $lan = $null; try { $lan = $lanText | ConvertFrom-Json } catch { }
+    Assert-True "diag-lan-json" ($null -ne $lan -and [string]$lan.configuredIp -eq "192.168.50.20") "lan=$lanText"
+    Assert-True "diag-lan-urls" ($null -ne $lan -and $null -ne $lan.urls -and
+        [string]$lan.urls.boss -like "*192.168.50.20:8081/boss/" -and
+        [string]$lan.urls.kds -like "*192.168.50.20:8081/kds/" -and
+        [string]$lan.urls.waiter -like "*192.168.50.20:8081/waiter/") "urls=$($lan.urls | ConvertTo-Json -Compress)"
+    Assert-True "diag-lan-ip-change-flag" ($null -ne $lan -and $null -ne $lan.PSObject.Properties["ipChanged"]) "ipChanged missing"
 
     $logText = Get-ZipText $bundle1 "logs/data/app.log"
     Assert-True "diag-log-present" ($null -ne $logText) "app.log missing"

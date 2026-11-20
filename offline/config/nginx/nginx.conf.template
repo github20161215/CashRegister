@@ -2,14 +2,14 @@
 #
 # configure-nginx.ps1 replaces the placeholders with the actual install root,
 # ProgramData root and PHP-CGI port, then writes conf/nginx.conf. The listen
-# address is kept in a separate included file so local-only and LAN modes can be
+# address is kept in a separate included file so LAN and local-only modes can be
 # switched without editing this file:
-#   listen-local.conf  -> 127.0.0.1:8081
-#   listen-lan.conf    -> 0.0.0.0:8081
+#   listen-lan.conf    -> 0.0.0.0:8081  (default: host + LAN devices)
+#   listen-local.conf  -> 127.0.0.1:8081 (explicit opt-out)
 #   listen.active.conf -> copy of one of the above
 #
-# OFF-09 is the gate for making 0.0.0.0:8081 reachable from the LAN; this file
-# only provides the mechanism.
+# Since 2026-11-20 the installer enables LAN listening by default; Windows
+# Firewall is scoped to Domain/Private + LocalSubnet by configure-firewall.ps1.
 worker_processes 1;
 pid "__DATA_ROOT__/data/runtime/nginx/nginx.pid";
 error_log "__DATA_ROOT__/data/logs/nginx/error.log" warn;

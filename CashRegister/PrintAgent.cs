@@ -40,6 +40,11 @@ namespace CashRegister
         /// <summary>载荷结构版本（C38-04；超 PrintPayloadGuard.MaxSupportedPayloadVersion → failed）</summary>
         public int PayloadVersion { get; set; } = 1;
         public int Copies { get; set; } = 1;
+        /// <summary>
+        /// 本次认领是第几次尝试（服务端 poll 下发，首次为 1）。
+        /// 仅写台账审计，不参与出纸/幂等判断；旧服务端未下发时按 1 兼容。
+        /// </summary>
+        public int Attempts { get; set; } = 1;
     }
 
     public class PrintProbeItem
@@ -618,7 +623,7 @@ namespace CashRegister
 
             // ③ 写前意图双写：本地台账 + 服务端 print-task-intent（C28-01，顺序不可颠倒）
             //    台账不可写 → 不打印（没有台账就无法保证「重认领不重复出纸」）
-            if (!_ledger.WriteIntent(t.Id, t.Copies, MachineCode.Get(), t.DocType))
+            if (!_ledger.WriteIntent(t.Id, t.Attempts, MachineCode.Get(), t.DocType, t.Copies))
             {
                 return new PrintAckResult
                 {
@@ -783,7 +788,9 @@ namespace CashRegister
 
                 try
                 {
-                    int copies = Math.Max(1, Math.Min(3, t.Copies));
+                    // 后厨档口规则份数口径为 1..5（PrintPlanner/DirectDispatcher 同源），
+                    // 本机驱动路径不得再单独截断到 3，否则 copies=4/5 会少打。
+                    int copies = Math.Max(1, Math.Min(5, t.Copies));
                     for (int i = 0; i < copies; i++) ReceiptPrinter.PrintContractTo(t.LocalName, dto);
                     return true;
                 }

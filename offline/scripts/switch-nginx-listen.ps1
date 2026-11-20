@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-Switch nginx between 127.0.0.1-only and 0.0.0.0 LAN listening, with rollback.
+Switch nginx between 0.0.0.0 LAN listening and 127.0.0.1-only, with rollback.
 
 .PARAMETER Mode
-local (default) or lan. lan requires -AllowLan. OFF-09 is the acceptance gate
-for actually opening 8081 to the shop LAN; this script is only the mechanism.
+lan (default since 2026-11-20) or local. LAN mode no longer requires -AllowLan;
+the parameter is retained for compatibility with older callers.
 
 The switch is transactional: the new listen.active.conf must pass `nginx -t`,
 and if nginx is running it must reload and show the expected local address. On
@@ -13,7 +13,7 @@ any failure the previous active file is restored and nginx is reloaded again.
 param(
     [Parameter(Mandatory = $true)][string]$InstallRoot,
     [Parameter(Mandatory = $true)][string]$DataRoot,
-    [ValidateSet("local", "lan")][string]$Mode = "local",
+    [ValidateSet("local", "lan")][string]$Mode = "lan",
     [switch]$AllowLan,
     [int]$Port = 0,
     [string]$NginxExe = "",
@@ -80,9 +80,6 @@ function Restart-NginxService([string]$ServiceName, [int]$TimeoutSeconds) {
 
 $auditLog = ""
 try {
-    if ($Mode -eq "lan" -and -not $AllowLan) {
-        throw "LAN listen requires -AllowLan (OFF-09 gate); refusing to expose 0.0.0.0"
-    }
     $InstallRoot = [IO.Path]::GetFullPath($InstallRoot).TrimEnd('\', '/')
     $DataRoot = [IO.Path]::GetFullPath($DataRoot).TrimEnd('\', '/')
     $auditLog = Join-Path $DataRoot "data\logs\nginx\listen-switch.log"

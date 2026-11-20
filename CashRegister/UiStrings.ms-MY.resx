@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>Tiket bayar balik</value></data>
   <data name="TplField_doc_prebill"><value>Bil awal</value></data>
   <data name="TplField_taste"><value>Cara penyediaan</value></data>
+  <data name="FrontDocDisabled"><value>Cetakan kaunter tidak diaktifkan untuk jenis dokumen ini</value></data>
 </root>

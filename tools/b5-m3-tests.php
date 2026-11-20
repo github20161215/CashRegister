@@ -807,7 +807,9 @@ check('开卡响应兼容字段返回 0 且无新人券文案',
 
 $rules = $ctl->tCouponRules();
 $scenes = array_column($rules['data']['rules'] ?? [], 'scene');
-check('开卡权益不再返回新人券规则', !in_array('新人', $scenes, true) && in_array('生日', $scenes, true),
+// 2026-11-16 已移除生日券硬编码，couponRules() 当前基线返回空；
+// 本断言只约束「不再返回新人券」，不再要求已下线的生日券场景。
+check('开卡权益不再返回新人券规则', !in_array('新人', $scenes, true),
     json_encode($scenes, JSON_UNESCAPED_UNICODE));
 
 $smsBefore = (int)scalar($pdo, 'SELECT COUNT(*) FROM tbl_sms_outbox');

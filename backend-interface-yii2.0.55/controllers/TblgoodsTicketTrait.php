@@ -3,6 +3,7 @@
 namespace app\controllers;
 
 use app\print\TicketTemplateRegistry;
+use app\services\print\StallRoutingResolver;
 
 /**
  * 打印细化：菜品级档口例外 + 半自定义小票模板
@@ -46,26 +47,15 @@ trait TblgoodsTicketTrait
 
 	/**
 	 * 分类默认档口集合 + 单品例外 → 该菜品的最终档口集合。
-	 * 规则：先按 exclude 剔除，再按 add 追加；同一档口只出现一次。
+	 * 规则：先按 exclude 剔除，再按 add 追加；输出升序去重。
+	 * 2026-11-19：与 PrintPlanner / KDS 共用 StallRoutingResolver，避免规则分叉。
 	 */
 	private function applyItemStallRules($sidList, $rules)
 	{
-		$sidList = is_array($sidList) ? $sidList : [];
-		$rules = is_array($rules) ? $rules : [];
-		if (!$rules) {
-			return array_values(array_unique(array_map('intval', $sidList)));
-		}
-		$out = [];
-		foreach ($sidList as $sid) {
-			$sid = (int)$sid;
-			if (isset($rules[$sid]) && $rules[$sid] === 'exclude') continue;
-			if (!in_array($sid, $out, true)) $out[] = $sid;
-		}
-		foreach ($rules as $sid => $act) {
-			$sid = (int)$sid;
-			if ($act === 'add' && !in_array($sid, $out, true)) $out[] = $sid;
-		}
-		return $out;
+		return StallRoutingResolver::applyItemRules(
+			is_array($sidList) ? $sidList : [],
+			is_array($rules) ? $rules : []
+		);
 	}
 
 

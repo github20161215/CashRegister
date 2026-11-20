@@ -415,7 +415,7 @@
       "linkStallsTitle": "མཐུད་པའི་ཐབ་ཚང་ས་ཚིགས",
       "orderSourcesTitle": "མངག་ཐོའི་འབྱུང་ཁུངས",
       "excludeDishesTitle": "བསྡུ་བ་ལས་མི་འདུག་པའི་ཟས་མཆོག",
-      "stallsHelp": "ས་ཚིགས་མ་འདེམས་ན་ཟས་མཆོག་ཚང་མ་ལེན། ས་ཚིགས་མ་སྒྲིག་པའི་ཟས་མཆོག་ངོས་ཚང་མར་བསྟན",
+      "stallsHelp": "ས་ཚིགས་མ་འདེམས་ན་ཟས་མཆོག་ཚང་མ་ལེན། ས་ཚིགས་འདེམས་རྗེས། 「ཟས་མཆོག→ས་ཚིགས」ནང་ས་ཚིགས་དེ་དག་དང་འབྲེལ་བའི་ཟས་མཆོག་ཁོ་ན་བསྟན། ས་ཚིགས་དང་མ་འབྲེལ་བའི་ཟས་མཆོག་མི་བསྟན།",
       "voiceTitle": "སྒྲའི་ཉེན་བརྡ",
       "newOrderAnnounce": "མངག་ཐོ་གསར་པ་བསྒྲགས",
       "addOrderAnnounce": "ཟས་མཆོག་སྣོན་པ་བསྒྲགས",
@@ -1074,7 +1074,29 @@
       "thanks": "ཕེབས་པར་ཐུགས་རྗེ་ཆེ། བསྐྱར་ཕེབས་ལ་དགའ་བསུ",
       "reprint": "བྱུང་ཡིག་བསྐྱར་པར",
       "backTables": "ཅོག་ཙེར་ཕྱིར་ལོག",
-      "reprintSent": "བསྐྱར་པར་གྱི་རེ་ཞུ་སྤྲོད་ཟིན"
+      "reprintSent": "བསྐྱར་པར་གྱི་རེ་ཞུ་སྤྲོད་ཟིན",
+      "frontTicket": "མདུན་ངོས་བྱུང་ཡིག",
+      "printChecking": "པར་བརྒྱབ་པའི་གནས་སྟངས་བརྟག་བཞིན…",
+      "printNetworkRetry": "དྲ་རྒྱ་བརྟན་པོ་མིན། བསྐྱར་ཚོད་བྱེད་བཞིན…",
+      "printQueued": "མདུན་ངོས་པར་འཁོར་སྟོང་བར་སྒུག་བཞིན",
+      "printPrinting": "པར་བརྒྱབ་བཞིན",
+      "printDone": "མདུན་ངོས་བྱུང་ཡིག་པར་བརྒྱབ་ཟིན",
+      "printFailed": "མདུན་ངོས་བྱུང་ཡིག་པར་བརྒྱབ་མ་ཐུབ",
+      "printSkippedNoPrinter": "མདུན་ངོས་བྱུང་ཡིག་པར་མ་བརྒྱབ",
+      "printUncertain": "པར་བརྒྱབ་པའི་གྲུབ་འབྲས་གཏན་འབེབས་མིན། མདུན་ངོས་སུ་བརྟག་རོགས",
+      "printTimeout": "པར་བརྒྱབ་པའི་གྲུབ་འབྲས་མ་གཏན་འབེབས། མདུན་ངོས་སུ་བརྟག་རོགས",
+      "printNotAvailable": "མངག་ཐོའི་གནས་ཚུལ་མ་རྙེད། པར་བརྒྱབ་པའི་གནས་སྟངས་བརྟག་མི་ཐུབ",
+      "checkingTag": "བརྟག་བཞིན",
+      "printingTag": "པར་བརྒྱབ་བཞིན",
+      "doneTag": "པར་བརྒྱབ་ཟིན",
+      "failedTag": "སྐྱོན་ཡོད",
+      "uncertainTag": "གཏན་འབེབས་མིན",
+      "printRouteLocal": "USB ཐད་ཀར",
+      "printRouteNet": "དྲ་རྒྱ",
+      "reprintSubmitting": "བསྐྱར་པར་སྤྲོད་བཞིན…",
+      "reprintSubmitted": "བསྐྱར་པར་སྤྲོད་ཟིན། གནས་སྟངས་བརྟག་བཞིན…",
+      "reprintFailed": "བསྐྱར་པར་གྱི་རེ་ཞུ་མ་ཐུབ",
+      "printSkippedFrontDocDisabled": "ཡིག་ཆ་འདིའི་རིགས་ལ་མདུན་ངོས་པར་བརྒྱབ་པ་མ་ཕྱེད"
     },
     "printSettings": {
       "title": "པར་སྒྲིག",
@@ -2025,7 +2047,7 @@
       "empty": "ལས་བྱེད་ཀྱི་རྩིས་ཁྲ་མེད",
       "emptyHelp": "གཡས་སྟེང་གི་ + ལ་རྡུག་ནས་ཁ་སྣོན",
       "workNo": "ལས་བྱེད་ཨང་གྲངས {no}",
-      "returnPasswordSet": "ཕྱིར་སྤྲོད་གསང་ཚིག་བཀོད་ཟིན",
+      "returnPasswordSet": "Return/cancel password set",
       "onlineLabel": "དྲ་ཐོག",
       "loginMethods": "ནང་འཛུལ་ཐབས་ལམ",
       "passwordLogin": "ལས་བྱེད་ཨང་གྲངས་དང་གསང་ཚིག",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "གསང་ཚིག་བསྐྱར་སྒྲིག (སྟོང་ = མི་བསྒྱུར)",
       "initialPassword": "ཐོག་མའི་གསང་ཚིག",
       "passwordPlaceholder": "ཉུང་མཐར་ 6 ཡིག",
-      "returnPassword": "ཟས་མཆོག་ཕྱིར་སྤྲོད་གསང་ཚིག",
-      "returnPasswordHelp": "4–8 ཨང་ཀི། ཕྱིར་སྤྲོད་དུས་དངུལ་རྩིས་མིས་འཇུག",
+      "returnPassword": "Cashier return/cancel password",
+      "returnPasswordHelp": "4–8 digits, entered by the cashier when returning a dish or cancelling an order",
       "clear": "སོར",
       "hasReturnPassword": "བཀོད་ཟིན; སྟོང་ = མི་བསྒྱུར",
       "returnPasswordUnchanged": "བཀོད་ཟིན; སྟོང་ = མི་བསྒྱུར",
       "returnPasswordOptional": "འདེམས་ཆོག 4–8 ཨང་ཀི",
       "returnPasswordEdit": "སྟོང་ = མི་བསྒྱུར",
-      "clearReturnPassword": "ཉར་རྗེས་སོར་རྒྱུ། དངུལ་རྩིས་མིས་ཟས་མཆོག་ཕྱིར་སྤྲོད་མི་ཐུབ",
+      "clearReturnPassword": "It will be cleared after saving; the cashier will be unable to return dishes or cancel orders.",
       "cancel": "ཕྱིར་འདོར",
       "saving": "ཉར་བཞིན…",
       "save": "ཉར",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "ཁ་པར་ཨང་གྲངས་ཡང་དག་པ་འཇུག",
       "initialPasswordLength": "ཐོག་མའི་གསང་ཚིག་ཉུང་མཐར་ 6 ཡིག་གཏན་འབེབས",
       "newPasswordLength": "གསང་ཚིག་གསར་པ་ཉུང་མཐར་ 6 ཡིག་ཡིན་དགོས",
-      "returnPasswordInvalid": "ཕྱིར་སྤྲོད་གསང་ཚིག་ལ་ཨང་ཀི 4–8 ཡོད་དགོས",
+      "returnPasswordInvalid": "The return/cancel password must contain 4–8 digits",
       "created": "ལས་བྱེད་ཨང་གྲངས {no} བཟོས་ཟིན",
       "saved": "རྩིས་ཁྲ་ཉར་ཟིན",
       "saveFailed": "ཉར་མ་བྱུང",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "Cancellation reason",
+      "cancelReasonPlaceholder": "Enter a cancellation reason (2-100 characters)",
+      "cancelReasonRequired": "Please enter a 2-100 character cancellation reason",
+      "cancelPassword": "Cancellation password",
+      "cancelPasswordPlaceholder": "4-8 digits",
+      "cancelPasswordHint": "This store requires a cancellation password. Enter your own return/cancel password.",
+      "cancelPasswordInvalid": "Enter a 4-8 digit cancellation password",
+      "cancelSubmit": "Confirm cancellation",
+      "cancelReasonWrongTable": "Wrong table / wrong order",
+      "cancelReasonMoveTable": "Customer changed table",
+      "cancelReasonDuplicate": "Duplicate order",
+      "cancelNoItems": "No active dishes",
+      "cancelWarning": "The whole order will be voided and cannot be restored.",
+      "cancelAudit": "Cancellation records",
+      "cancelAuditDate": "Cancellation date",
+      "auditOperator": "Operator",
+      "auditKeywordPlaceholder": "Order no. / table / reason",
+      "auditSearch": "Search",
+      "auditModeQuick": "Quick order",
+      "auditModeTable": "Table",
+      "auditPasswordYes": "Password verified",
+      "auditPasswordNo": "Password exempt",
+      "auditNoPermission": "Only the owner/manager can view cancellation records",
+      "cancelAuditSummary": "{count} cancellation records · {amount} total",
+      "cancelAuditEmpty": "No cancellation records under the current filters",
+      "cancelAuditLoadFailed": "Failed to load cancellation records",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "ལེན་པའི་ཨང་འབོད།",
@@ -3339,7 +3388,9 @@
       "includedExtra": "ཁ་སྣོན་ {amount} ཚུད།",
       "mustSelectCount": "«{name}» ནས་ {count} རིགས་འདེམས་རོགས།",
       "pleaseSelectDish": "སྔོན་ལ་ཟས་མཆོག་འདེམས",
-      "comboIncluded": "ཚུད་པ། {items}"
+      "comboIncluded": "ཚུད་པ། {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "རྩིས་གཅོད་ལ་འགྲོ",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "དང་པོའི་མི་ {count} ལ་དངུལ་བླངས་ཟིན་པས་མི་གྲངས་ཇེ་ཉུང་དུ་གཏོང་མི་ཆོག",
       "aaGeneratedCustom": "ལྷག་མ་ {amount} ལ་མི་ {count} གི་བགོ་སྤྲོད་བཟོས་ཟིན།",
       "aaGeneratedAverage": "མི་ {count} གི་བགོ་སྤྲོད་བཟོས་ཟིན། རེ་རེར་ {amount}",
-      "aaClose": "སྒོ་རྒྱག"
+      "aaClose": "སྒོ་རྒྱག",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "རེབས་ཀོར་མངག་ཐོ།",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "སྔོན་དངུལ་བྱུང་ཡིག",
       "receiptRemark": "སྔོན་འཇོག་ {table} · {when} · {meal} · མི་ {count} · ཚོང་ཁང་ལ་སླེབས་ན་ཟས་ཀྱི་དངུལ་ལས་ཕབ་རྒྱུ།",
       "receiptItem": "སྔོན་འཇོག་སྔོན་དངུལ ({table} · {when})",
-      "receiptSent": "སྔོན་དངུལ་བྱུང་ཡིག་པར་འཁོར་ལ་གཏོང་ཟིན།"
+      "receiptSent": "སྔོན་དངུལ་བྱུང་ཡིག་པར་འཁོར་ལ་གཏོང་ཟིན།",
+      "receiptFailed": "སྔོན་དངུལ་བྱུང་ཡིག་པར་འཁོར་མ་ཐུབ"
     },
     "deposit": {
       "title": "སྔོན་དངུལ་དོ་དམ།",
@@ -4083,7 +4136,8 @@
       "noPlans": "ཚོང་ཁང་ལ་བཀང་བའི་ཚད་གཞི་མ་སྒྲིགས། དངུལ་ཚད་གང་རུང་འཇུག་ཆོག (སྦྱིན་པ་མེད)།",
       "cardFaceCreated": "བྱང་ཤོག་ཕྱེ་བ། · {date}",
       "rechargeSummary": "{name} · {level} ཚོགས་མི · ད་ལྟའི་ལྷག་དངུལ {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "པར་འཁོར་མ་ཐུབ"
     },
     "memberLevel": {
       "title": "ཚོགས་མིའི་རིམ་པ་དང་ཁེ་ཕན།",
@@ -5319,7 +5373,9 @@
       "renewWarning": "འབྲེལ་གཏུག་ཁ་པར་ནི་ཐོན་སྐྱེད་པས་ཉར་བ་ཡིན་ལ་ཚོང་ཁང་ནས་བསྒྱུར་མི་ཆོག ཁ་པར་ཨང་བསྒྱུར་དགོས་ཞེས་པ་གང་ཡིན་རུང་གཡོ་ཐབས་ཡིན།",
       "renewAuto": "དངུལ་སྤྲོད་རྗེས་སྐར་མ་ 1 ཙམ་ནས་རང་བཞིན་ཤུགས་ལྡན་འགྲོ་ལ་བསྐྱར་སྤར་མི་དགོས།",
       "cancel": "དོར",
-      "confirm": "གཏན་འབེབས"
+      "confirm": "གཏན་འབེབས",
+      "cancelRequirePassword": "Require password to cancel orders",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "ཚོང་རྫས་ཉར་ལེན།",
@@ -5440,7 +5496,8 @@
       "box": "གཞོང་།",
       "piece": "རྣམ།",
       "item": "རྣམ།",
-      "case": "སྒྲོམ།"
+      "case": "སྒྲོམ།",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "པར་འཁོར་དོ་དམ།",
@@ -5577,7 +5634,18 @@
       "loadFailed": "ཕབ་ལེན་མ་བྱུང",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "མཐུད་པའི་དངུལ་ཁང་གི་འཕྲུལ་ཆས་ཀྱི་ཨང་རྟགས་",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "མདུན་ངོས་པར་འཁོར་ཡིག་ཆ",
+      "frontDocsHint": "པར་འཁོར་ཆུང་ཆས་ལ་མ་གཏོགས་མི་འཇུག མ་འདེམས་པའི་རིགས་མདུན་ངོས་སུ་མི་འཁོར། ཐབ་ཚང་གི་ཤོག་བྱང་ལ་ཤུགས་རྐྱེན་མི་ཐེབས།",
+      "frontDocsMapHint": "སྔོན་རྩིས་ཤོག་བྱང་རྩིས་གཅོད་སོར་ཆུང་ལ་རྟེན། སྔོན་དངུལ་བྱུང་ཡིག་ཉར་ཚགས་སོར་ཆུང་ལ་རྟེན།",
+      "frontDocSettle": "རྩིས་གཅོད་བྱུང་ཡིག",
+      "frontDocGuest": "མགྲོན་པོའི་བྱུང་ཡིག",
+      "frontDocRecharge": "དངུལ་སྣོན་བྱུང་ཡིག",
+      "frontDocRefundCancel": "ཕྱིར་སྤྲོད / ཆ་མེད་ཤོག་བྱང་",
+      "frontDocStorage": "ཉར་ཚགས་བྱུང་ཡིག",
+      "frontDocShift": "ལས་རེས་སྙན་ཐོ",
+      "frontDocsNone": "མདུན་ངོས་ཡིག་ཆ་མ་འདེམས།",
+      "frontDocsSinglePrinterHint": "མདུན་ངོས་ཡིག་ཆའི་ལམ་སྟོན་ལ་སྔོན་འགོད་ཀྱི་པར་འཁོར་ཆུང་ཆས་ཕྱེ་ཟིན་ཁོ་ན་བེད་སྤྱོད་བྱེད། ཆུང་ཆས་མང་པོ་ཡོད་ན་སྔོན་འགོད་མདུན་ངོས་པར་འཁོར་གཅིག་པོ་བཞག་རོགས།"
     },
     "staff": {
       "title": "ལས་མིའི་རྩིས་ཐོ་དང་དབང་ཆ།",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "རང་འདེམས་ཤོག་མཇུག",
       "footerPlaceholder": "སྟོང་བར་ཉར་ན་སྔོན་སྒྲིག་ཤོག་མཇུག་བཀོལ་རྒྱུ།",
       "customerTicketHint": "མཁོ་མང་ཤོག་ནི་དྲ་སྒམ་པར་འཁོར་ནས་པར་རྒྱག་རྒྱུ། དངུལ་རྩིས་བྱུང་ཡིག་པར་འཁོར་གྱིས་བསྐྱར་ཟློས་པར་རྒྱག་མི་རུང་།",
-      "networkOnlyHint": "གོང་གི་སྒྲིག་གཞི་ནི་ཟས་སྒྲོམ་ལ་དྲ་སྒམ་ཟས་ཁང་པར་འཁོར་འབྲེལ་ཡོད་སྐབས་ཁོ་ན་ལག་ལེན་འཁོད། མ་འབྲེལ་ན་སྔོན་སྒྲིག་ཟས་ཁང་པར་འཁོར་གྱིས་པར་ 1 རྒྱག་རྒྱུ།",
+      "networkOnlyHint": "སྒྲིག་གཞི་འདི་དག་སྟེགས་སུ་དྲ་རྒྱ་ཐབ་ཚང་པར་འཁོར་ཡོད་ན་མ་གཏོགས་མི་འཇུག མ་སྦྲེལ་ན་སྔོན་འགོད་ཐབ་ཚང་པར་འཁོར་གྱིས་སྒྲིག་ཟིན་པའི་པར་གྲངས་བེད་སྤྱོད་བྱེད།",
       "editTip": "ཁ་ཕྱེ་ན་ཟས་སྒྲོམ་འདིར་བགོས་པའི་ཟས་ལ་མངག་ཐོ་བཏང་སྐབས་ཟས་ཁང་ཤོག་རང་བཞིན་པར་རྒྱག",
       "cancel": "དོར",
       "save": "ཉར",
       "statusOpen": "ཁ་ཕྱེ",
       "statusClosed": "བརྒྱབ",
       "ticketMake": "གྲ་སྒྲིག་ཤོག",
-      "ticketCustomer": "མཁོ་མང་ཤོག"
+      "ticketCustomer": "མཁོ་མང་ཤོག",
+      "ticketRefundCancel": "ཕྱིར་སྤྲོད / ཆ་མེད",
+      "ticketTransferMerge": "ཅོག་ཙེ་སྤོ་ / མཉམ་སྡེབ",
+      "ticketRush": "མགྱོགས་ཤོག",
+      "ticketRulesHint": "མ་འདེམས་པའི་ཡིག་ཆ་མི་འཁོར། རིགས་རེ་རེས་རང་གི་པར་གྲངས་བེད་སྤྱོད་བྱེད།",
+      "noTicketRules": "ཐབ་ཚང་ཡིག་ཆ་མ་སྒྲིག"
     },
     "groupCoupon": {
       "title": "ཚོགས་ཉོའི་ཕན་བྱང་བཤེར་བ།",

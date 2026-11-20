@@ -534,6 +534,28 @@ body {
 .pick-empty { grid-column: 1 / -1; text-align: center; color: #9ca3af; font-size: 13px; padding: 18px 0; }
 .confirm-text { font-size: 13px; color: #4b5563; line-height: 1.7; padding: 4px 0 12px; white-space: pre-line; }
 
+/* ===== 撤单/撤台弹窗 ===== */
+.cancel-dialog { width: 460px; }
+.cancel-info {
+    background: #f8fafc;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    font-size: 12px;
+    color: #4b5563;
+    line-height: 1.75;
+    max-height: 150px;
+    overflow-y: auto;
+}
+.cancel-info b { color: #111827; font-weight: 600; }
+.cancel-label { font-size: 12px; font-weight: 600; color: #374151; margin: 10px 0 6px; }
+.cancel-label .req { color: #ef4444; }
+.cancel-dialog .spec-tags { margin-bottom: 8px; }
+.cancel-dialog .dialog-textarea { margin-bottom: 2px; }
+.cancel-dialog .pwd-tip { margin-top: 6px; }
+
+
 /* ===================== 退菜授权（退菜密码） ===================== */
 .pwd-tip { font-size: 13px; color: #4b5563; line-height: 1.7; padding: 0 0 12px; white-space: pre-line; }
 .pwd-input {

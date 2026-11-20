@@ -124,7 +124,10 @@ foreach ($generatedDir in @("logs", "temp")) {
     }
 }
 Copy-Item (Join-Path $RepoRoot "offline/scripts/configure-nginx.ps1") (Join-Path $Server "scripts/configure-nginx.ps1") -Force
+Copy-Item (Join-Path $RepoRoot "offline/scripts/configure-firewall.ps1") (Join-Path $Server "scripts/configure-firewall.ps1") -Force
+Copy-Item (Join-Path $RepoRoot "offline/scripts/lan-policy.ps1") (Join-Path $Server "scripts/lan-policy.ps1") -Force
 Copy-Item (Join-Path $RepoRoot "offline/scripts/switch-nginx-listen.ps1") (Join-Path $Server "scripts/switch-nginx-listen.ps1") -Force
+Copy-Item (Join-Path $RepoRoot "offline/scripts/sync-lan-url.ps1") (Join-Path $Server "scripts/sync-lan-url.ps1") -Force
 Copy-Item (Join-Path $RepoRoot "offline/scripts/update-lan-url.ps1") (Join-Path $Server "scripts/update-lan-url.ps1") -Force
 Copy-Item (Join-Path $RepoRoot "offline/scripts/update-lan-url.php") (Join-Path $Server "scripts/update-lan-url.php") -Force
 Copy-Item (Join-Path $RepoRoot "offline/scripts/backup-instance.ps1") (Join-Path $Server "scripts/backup-instance.ps1") -Force
@@ -143,7 +146,8 @@ Copy-Item (Join-Path $RepoRoot "offline/backup/exclusions.json") (Join-Path $Ser
 $required = @(
     "server/backend/yii", "server/php/php.exe", "server/mysql/bin/mysqld.exe",
     "server/nginx/nginx.exe", "server/nginx/conf/nginx.conf.template",
-    "server/scripts/configure-nginx.ps1", "server/scripts/switch-nginx-listen.ps1",
+    "server/scripts/configure-nginx.ps1", "server/scripts/configure-firewall.ps1", "server/scripts/lan-policy.ps1",
+    "server/scripts/switch-nginx-listen.ps1", "server/scripts/sync-lan-url.ps1",
     "server/scripts/update-lan-url.ps1", "server/scripts/update-lan-url.php",
     "server/scripts/backup-instance.ps1", "server/scripts/backup-instance.php",
     "server/scripts/backup-retention.php", "server/scripts/backup-scheduled.ps1",

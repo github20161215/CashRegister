@@ -18,7 +18,10 @@ namespace CashRegister
         /// uncertain = 已向服务端确认「结果不确定」（C45-02，终态，不再参与对账）
         /// </summary>
         public string ExecState { get; set; } = "intent";
+        /// <summary>服务端认领次数（attempts，首次认领为 1），不是打印份数</summary>
         public int Attempt { get; set; }
+        /// <summary>任务份数（服务端 copies，1..5）；与 <see cref="Attempt"/> 分开记录</summary>
+        public int Copies { get; set; } = 1;
         public string MachineCode { get; set; } = string.Empty;
         public string DocType { get; set; } = string.Empty;
         /// <summary>最近一次确定失败的 error_code（retry 态用，便于现场排查）</summary>
@@ -77,7 +80,7 @@ namespace CashRegister
     public interface IPrintLedgerStore
     {
         LedgerLookup Check(long taskId);
-        bool WriteIntent(long taskId, int attempt, string machineCode, string docType);
+        bool WriteIntent(long taskId, int attempt, string machineCode, string docType, int copies = 1);
         /// <summary>写 done：**同一次落盘**同时登记待确认 ack（C45-01，杜绝「已出纸但没记待发」窗口）</summary>
         bool WriteDone(long taskId);
         /// <summary>零字节确定失败：把本次 intent 降级为可重试（C44-02），不清除历史</summary>
@@ -192,13 +195,15 @@ namespace CashRegister
         /// 返回 false = 台账不可写/不可读 —— 调用方**禁止继续打印**
         /// （无台账无法保证不重复出纸；损坏台账也不得被覆盖，C44-01）。
         /// </summary>
-        public static bool WriteIntent(long taskId, int attempt, string machineCode, string docType)
+        public static bool WriteIntent(long taskId, int attempt, string machineCode, string docType,
+                                       int copies = 1)
         {
             bool ok = TryUpdate(snap =>
             {
                 var e = Upsert(snap, taskId);
                 e.ExecState = StateIntent;
-                e.Attempt = attempt;
+                e.Attempt = Math.Max(1, attempt);
+                e.Copies = Math.Max(1, Math.Min(5, copies));
                 e.MachineCode = machineCode ?? string.Empty;
                 e.DocType = docType ?? string.Empty;
                 e.ErrorCode = string.Empty;
@@ -426,7 +431,7 @@ namespace CashRegister
 
         private static PrintLedgerEntry Clone(PrintLedgerEntry e) => new()
         {
-            TaskId = e.TaskId, ExecState = e.ExecState, Attempt = e.Attempt,
+            TaskId = e.TaskId, ExecState = e.ExecState, Attempt = e.Attempt, Copies = e.Copies,
             MachineCode = e.MachineCode, DocType = e.DocType, ErrorCode = e.ErrorCode,
             UpdatedAt = e.UpdatedAt, AckConfirmedAt = e.AckConfirmedAt,
         };
@@ -609,8 +614,9 @@ namespace CashRegister
 
         public LedgerLookup Check(long taskId) => PrintLedger.Check(taskId);
 
-        public bool WriteIntent(long taskId, int attempt, string machineCode, string docType)
-            => PrintLedger.WriteIntent(taskId, attempt, machineCode, docType);
+        public bool WriteIntent(long taskId, int attempt, string machineCode, string docType,
+                                int copies = 1)
+            => PrintLedger.WriteIntent(taskId, attempt, machineCode, docType, copies);
 
         public bool WriteDone(long taskId) => PrintLedger.WriteDone(taskId);
 

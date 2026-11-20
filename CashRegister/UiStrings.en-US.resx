@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>Refund Ticket</value></data>
   <data name="TplField_doc_prebill"><value>Pre-Bill</value></data>
   <data name="TplField_taste"><value>Preparation</value></data>
+  <data name="FrontDocDisabled"><value>Front printing is not enabled for this document type</value></data>
 </root>

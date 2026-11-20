@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>Tiket refund</value></data>
   <data name="TplField_doc_prebill"><value>Tagihan sementara</value></data>
   <data name="TplField_taste"><value>Penyajian</value></data>
+  <data name="FrontDocDisabled"><value>Cetak di kasir tidak diaktifkan untuk jenis dokumen ini</value></data>
 </root>

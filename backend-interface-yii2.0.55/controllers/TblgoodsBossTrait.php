@@ -1362,7 +1362,7 @@ trait TblgoodsBossTrait
 	 * 员工账号保存（新增 / 修改）
 	 * POST JSON: { id?, employeeNo?, name, phone, password?, role, status?, returnPassword?, clearReturnPassword? }
 	 * employeeNo 仅新增时生效（自定义工号，留空则自动生成 GX 编号）；工号是账号唯一标识，创建后不可改。
-	 * returnPassword：收银退菜密码（4-8 位数字）。留空=不修改；clearReturnPassword=true=清除。
+	 * returnPassword：收银退菜/撤单密码（4-8 位数字，同一密码）。留空=不修改；clearReturnPassword=true=清除。
 	 * 路由：index.php?r=tblgoods/boss-staff-save
 	 */
 	public function actionBossStaffSave()
@@ -1402,9 +1402,9 @@ trait TblgoodsBossTrait
 		if ($password !== '' && strlen($password) < 6) {
 			return $this->bossFail('密码至少 6 位');
 		}
-		// 收银退菜密码：4-8 位纯数字（收银机触摸屏便于输入），与登录密码相互独立
+		// 收银退菜/撤单密码：4-8 位纯数字（同一密码），与登录密码相互独立
 		if ($returnPwd !== '' && !preg_match('/^\d{4,8}$/', $returnPwd)) {
-			return $this->bossFail('退菜密码只能是 4-8 位数字');
+			return $this->bossFail('退菜/撤单密码只能是 4-8 位数字');
 		}
 		$db = \Yii::$app->db;
 		$shop = (string)$boss->shop_code;
@@ -1469,7 +1469,7 @@ trait TblgoodsBossTrait
 				$upd['fail_count'] = 0;
 				$upd['locked_until'] = null;
 			}
-			// 退菜密码：清除 / 重新设置 / 留空不动，三种情况分开处理
+			// 退菜/撤单密码：清除 / 重新设置 / 留空不动，三种情况分开处理
 			if ($clearReturnPwd) {
 				$upd['return_password_hash'] = null;
 			} elseif ($returnPwd !== '') {
@@ -1480,7 +1480,7 @@ trait TblgoodsBossTrait
 				$db->createCommand()->update('tbl_cashiers', ['token' => ''], ['id' => $id])->execute();
 			}
 
-			$rpLog = $clearReturnPwd ? '，清除退菜密码' : ($returnPwd !== '' ? '，设置退菜密码' : '');
+			$rpLog = $clearReturnPwd ? '，清除退菜/撤单密码' : ($returnPwd !== '' ? '，设置退菜/撤单密码' : '');
 			$this->writeOpLog($boss->employee_no, '修改员工账号', $row['employee_no'],
 				"修改「{$name}」（{$role}）" . ($password !== '' ? '并重置密码' : '') . $rpLog, '重要', '老板助手');
 
@@ -1522,7 +1522,7 @@ trait TblgoodsBossTrait
 		$newId = (int)$db->getLastInsertID();
 
 		$this->writeOpLog($boss->employee_no, '新建员工账号', $newNo,
-			"新增「{$name}」（{$role}），手机号 {$phone}" . ($returnPwd !== '' ? '，已设退菜密码' : ''), '重要', '老板助手');
+			"新增「{$name}」（{$role}），手机号 {$phone}" . ($returnPwd !== '' ? '，已设退菜/撤单密码' : ''), '重要', '老板助手');
 
 		return $this->bossOk(['id' => $newId, 'employeeNo' => $newNo], '账号已创建');
 	}
@@ -3217,6 +3217,23 @@ trait TblgoodsBossTrait
 				'preview' => true,
 				'text'    => implode("\n", array_column($body, 't')),
 			], '票面预览（未发送）');
+		}
+
+		// 交班单前台开关：选中了已登记的小票机时，必须勾选「交班单」才允许远程补打。
+		// 内置默认网口（id=0，门店尚未登记打印机的旧兜底）视为人工例外，保留兼容。
+		if ((int)($printer['id'] ?? 0) > 0) {
+			try {
+				$prow = $db->createCommand(
+					'SELECT type, front_doc_types FROM tbl_printers WHERE id = :i AND shop_code = :c LIMIT 1',
+					[':i' => (int)$printer['id'], ':c' => (string)$scope['shopCode']])->queryOne();
+			} catch (\Throwable $e) {
+				$prow = null;   // 旧库未迁移：保持远程补打旧行为
+			}
+			if ($prow && (string)$prow['type'] === '小票机'
+				&& !\app\print\FrontDocTypes::enabled((string)($prow['front_doc_types'] ?? ''), 'shift')) {
+				return $this->bossFail('该单据未开启前台打印', 400,
+					['errorCode' => 'E_FRONT_DOC_DISABLED']);
+			}
 		}
 
 		$payload = $this->buildEscPosReceipt($body);

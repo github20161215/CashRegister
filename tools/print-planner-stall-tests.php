@@ -88,9 +88,9 @@ function runFile(PDO $pdo, string $db, string $file): void
     }
 }
 
-require $root . '/backend-interface-yii2.0.55/print/PrintPlanner.php';
-require $root . '/backend-interface-yii2.0.55/print/ReceiptJsonBuilder.php';
-require $root . '/backend-interface-yii2.0.55/print/EscPosRenderer.php';
+require_once $root . '/backend-interface-yii2.0.55/print/PrintPlanner.php';
+require_once $root . '/backend-interface-yii2.0.55/print/ReceiptJsonBuilder.php';
+require_once $root . '/backend-interface-yii2.0.55/print/EscPosRenderer.php';
 
 $base = new PDO($dsnBase, $user, $pass, [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,

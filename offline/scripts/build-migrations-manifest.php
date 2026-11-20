@@ -20,6 +20,9 @@ $migrations = [
     '20261106_04_m2_tables_reservations.sql',
     '20261107_01_m3_payment_recharge_coupon.sql',
     '20261107_02_m4_stall_print_kds.sql',
+    '20261119_01_order_cancel_audit.sql',
+    '20261119_02_front_doc_types.sql',
+    '20261119_03_stall_ticket_rules.sql',
 ];
 if (!is_file($schema)) { fwrite(STDERR, "schema missing: {$schema}\n"); exit(2); }
 // P1（2026-11-17）：强制改密迁移必须在正式清单中，且位于 01/02 之后。

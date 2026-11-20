@@ -3,8 +3,10 @@
 Render the offline nginx configuration and select the initial listen address.
 
 .PARAMETER Mode
-local (default) binds 127.0.0.1 only. lan binds 0.0.0.0 and requires -AllowLan;
-OFF-09 is the acceptance gate for actually exposing 8081 to the shop LAN.
+lan (default since 2026-11-20) binds 0.0.0.0 so the host, phones and other
+shop-LAN devices can all reach the four endpoints. local remains available as
+an explicit opt-out (127.0.0.1 only). -AllowLan is retained for compatibility
+with older installers but is no longer required.
 
 This script only writes configuration and runs `nginx -t`; it does not start or
 reload nginx (install-services.ps1 runs it before service registration).
@@ -14,7 +16,7 @@ param(
     [Parameter(Mandatory = $true)][string]$DataRoot,
     [int]$Port = 8081,
     [int]$FastcgiPort = 9000,
-    [ValidateSet("local", "lan")][string]$Mode = "local",
+    [ValidateSet("local", "lan")][string]$Mode = "lan",
     [switch]$AllowLan,
     [string]$NginxExe = "",
     [string]$Template = "",
@@ -53,9 +55,6 @@ function Invoke-NginxCommand([string]$Exe, [string]$Root, [string[]]$Extra) {
 try {
     if ($Port -lt 1 -or $Port -gt 65535) { throw "invalid HTTP port: $Port" }
     if ($FastcgiPort -lt 1 -or $FastcgiPort -gt 65535) { throw "invalid FastCGI port: $FastcgiPort" }
-    if ($Mode -eq "lan" -and -not $AllowLan) {
-        throw "LAN listen requires -AllowLan (OFF-09 gate); refusing to expose 0.0.0.0:$Port"
-    }
 
     $InstallRoot = [IO.Path]::GetFullPath($InstallRoot).TrimEnd('\', '/')
     $DataRoot = [IO.Path]::GetFullPath($DataRoot).TrimEnd('\', '/')

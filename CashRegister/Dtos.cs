@@ -921,6 +921,8 @@ namespace CashRegister
         public string LocalName { get; set; } = string.Empty;
         public string PaperSpec { get; set; } = string.Empty;
         public string Extra { get; set; } = string.Empty;
+        /// <summary>前台小票机负责的单据（settle/guest/recharge/refund_cancel/storage/shift）；厨打机/标签机为空。</summary>
+        public List<string> FrontDocTypes { get; set; } = new();
         /// <summary>在线 / 离线 / 异常 / 未知 / 停用</summary>
         public string Status { get; set; } = string.Empty;
         public string StatusDetail { get; set; } = string.Empty;
@@ -985,6 +987,11 @@ namespace CashRegister
         public string OperatorNo { get; set; } = string.Empty;
         /// <summary>关联档口 id 列表（非 null 时服务端按此整体重绑该设备负责的档口）</summary>
         public List<int> StallIds { get; set; } = new();
+        /// <summary>
+        /// 前台小票机单据白名单；null = 旧页面未提交该字段，服务端编辑时保留原值。
+        /// 新页面始终提交数组（空数组 = 全部关闭）。
+        /// </summary>
+        public List<string>? FrontDocTypes { get; set; }
     }
 
     public class ProductSoldoutDto
@@ -1185,6 +1192,8 @@ namespace CashRegister
         // 用于后端 L2 高危接口（退款/员工/配置等）的鉴权）
         public string Token { get; set; } = string.Empty;
         public bool MustChangePassword { get; set; }
+        /// <summary>是否已设置退菜/撤单密码（布尔值，不含哈希）；撤单弹窗用于提前提示</summary>
+        public bool HasReturnPwd { get; set; }
     }
     // 系统设置
     public class SettingsDataDto

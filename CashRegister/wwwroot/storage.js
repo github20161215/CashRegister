@@ -28,7 +28,8 @@
         voucher: null,           // 当前查看的凭证记录
         searchTimer: null,
         suggestTimer: null,
-        products: null           // 商品库建议（懒加载）
+        products: null,          // 商品库建议（懒加载）
+        printSilent: false       // 存入后自动打印凭证：成功/配置跳过不弹提示
     };
 
     function $(id) { return document.getElementById(id); }
@@ -237,8 +238,8 @@
         }, '已存入 ' + (r.items || []).length + ' 件 · 凭证 ' + (first.voucherNo || '')), 'success');
         // 清空左侧表单
         $('fProduct').value = ''; $('fSpec').value = ''; $('fQty').value = 1; $('fRemark').value = '';
-        // 打印凭证（一张，列出全部商品与凭证号）
-        printVoucherReceipt(r);
+        // 打印凭证（一张，列出全部商品与凭证号）；存入后的自动打印不抢提示
+        printVoucherReceipt(r, true);
         load();
     }
 
@@ -409,7 +410,8 @@
     // 组装寄存凭证小票并送小票机（复用 printReceipt 通道）
     // 注意：C# JsonOpts 是 CamelCase 命名策略，字段必须小写驼峰（与 pay.js buildReceipt 一致），
     // 大写（ShopName/Name…）绑不上会打出空白小票。
-    function printVoucherReceipt(r) {
+    function printVoucherReceipt(r, silent) {
+        state.printSilent = !!silent;
         var shop = {};
         try { shop = JSON.parse(localStorage.getItem('shopInfo') || '{}'); } catch (e) { }
         var items = (r.items || []).map(function (it) {
@@ -422,6 +424,7 @@
             remark: r.remark ? T('cashier.storage.receiptNote', { remark: r.remark }, ' · 备注：' + r.remark) : ''
         }, '存放位置：' + (r.location || '') + ' · 取件请出示凭证号');
         var receipt = {
+            docType: 'storage',   // 前台单据开关：寄存单（订金收据同样归入此项）
             shopName: shop.shopName || shop.name || '',
             title: T('cashier.storage.receiptTitle', null, '商品寄存凭证'),
             orderNo: voucherNos,
@@ -438,12 +441,21 @@
 
     function onPrintReceiptResult(d) {
         d = d || {};
-        if (d.success) App.toast(T('cashier.storage.printSent', {
-            printer: d.printer ? T('cashier.storage.printPrinter', { printer: d.printer }, '（' + d.printer + '）') : ''
-        }, '凭证已发送到打印机' + (d.printer ? '（' + d.printer + '）' : '')), 'success');
-        else App.toast(T('cashier.storage.printFailed', {
-            message: d.message || T('cashier.storage.unknownError', null, '未知错误')
-        }, '凭证打印失败：' + (d.message || '未知错误')), 'error', 3500);
+        var silent = state.printSilent;
+        state.printSilent = false;
+        if (d.code === 'E_FRONT_DOC_DISABLED') {
+            // 门店关闭寄存单属于配置跳过：自动打印不弹错误；手动打印给明确提示。
+            console.info('[print] 前台单据未开启，已按门店配置跳过', 'code=' + d.code, 'docType=storage');
+            if (!silent) App.toast(T('cashier.storage.frontDocDisabled', null, '门店未开启寄存单，本次未打印'), 'warn', 3500);
+        } else if (d.success) {
+            if (!silent) App.toast(T('cashier.storage.printSent', {
+                printer: d.printer ? T('cashier.storage.printPrinter', { printer: d.printer }, '（' + d.printer + '）') : ''
+            }, '凭证已发送到打印机' + (d.printer ? '（' + d.printer + '）' : '')), 'success');
+        } else {
+            App.toast(T('cashier.storage.printFailed', {
+                message: d.message || T('cashier.storage.unknownError', null, '未知错误')
+            }, '凭证打印失败：' + (d.message || '未知错误')), 'error', 3500);
+        }
     }
 
     // ===================== 会员选择 =====================

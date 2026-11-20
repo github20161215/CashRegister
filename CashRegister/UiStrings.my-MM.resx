@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>ပြန်အမ်းပြေစာ</value></data>
   <data name="TplField_doc_prebill"><value>ကြိုတင်ငွေရှင်းဘောက်ချာ</value></data>
   <data name="TplField_taste"><value>ချက်ပြုတ်ပုံ</value></data>
+  <data name="FrontDocDisabled"><value>ဤစာရွက်အမျိုးအစားအတွက် ဧည့်ခံပရင့်ထုတ်ခြင်း မဖွင့်ထားပါ</value></data>
 </root>

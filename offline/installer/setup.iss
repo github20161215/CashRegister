@@ -1,7 +1,7 @@
-; Lishoufu offline setup (template; do not compile until OFF-08 authorization)
+; Lishoufu offline business-test setup
 ; Build input: offline/staging/server, offline/staging/cashier, offline/staging/web
 #define AppName "Lishoufu Offline"
-#define AppVersion "2026.11.18.5"
+#define AppVersion "2026.11.21.1"
 #define AppPublisher "Lishoufu"
 
 [Setup]
@@ -14,7 +14,7 @@ DefaultGroupName=Lishoufu
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 ArchitecturesInstallIn64BitMode=x64
-OutputDir=..\..\work\offline-release-2026.11.18.5\installer-output
+OutputDir=..\..\work\offline-release-2026.11.21.1\installer-output
 OutputBaseFilename=Lishoufu-Offline-Setup-{#AppVersion}-win10-x64
 Compression=lzma2
 SolidCompression=yes
@@ -52,7 +52,8 @@ Source: "..\install-resources\db\migrations\*.sql"; DestDir: "{app}\server\migra
 ; Vendor license public keys are supplied by the authorized packaging step.
 ; Building without offline/license/public-keys.json must fail.
 Source: "..\license\public-keys.json"; DestDir: "{app}\server\license"; Flags: ignoreversion
-Source: "..\..\docs\离线版安装使用说明-2026.11.18.5.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\docs\离线版安装使用说明-2026.11.21.1.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\docs\离线版安装说明-2026.11.21.1-简版.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Code]
 var

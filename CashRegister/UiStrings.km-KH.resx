@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>វិក្កយបត្រសងប្រាក់វិញ</value></data>
   <data name="TplField_doc_prebill"><value>វិក្កយបត្របណ្ដោះអាសន្ន</value></data>
   <data name="TplField_taste"><value>របៀបធ្វើ</value></data>
+  <data name="FrontDocDisabled"><value>ការបោះពុម្ពនៅផ្នែកខាងមុខមិនត្រូវបានបើកសម្រាប់ឯកសារប្រភេទនេះទេ</value></data>
 </root>

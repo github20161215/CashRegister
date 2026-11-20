@@ -173,6 +173,10 @@ final class DirectDispatcher
             // 载荷非法：确定失败零出纸，重置转 cloud（agent 侧按 E_PAYLOAD 校验终态）
             return $this->resetToCloud($pdo, $id, 'error_code:payload_invalid|base64 解码失败或为空');
         }
+        // 份数（2026-11-19）：与 PrintAgent 的 net 分支同口径——打印机自身不做份数，
+        // 由服务端把同一字节流重复投递。缺这一步时档口规则 copies=2 实际只出一张。
+        $copies = max(1, min(5, (int)($row['copies'] ?? 1)));
+        if ($copies > 1) $bytes = str_repeat($bytes, $copies);
 
         // ---- 阶段 1：connect（未建立 = 确定失败零字节）----
         $errno = 0;

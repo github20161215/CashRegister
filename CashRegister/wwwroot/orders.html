@@ -20,6 +20,7 @@
                 <button class="btn-ghost" onclick="onSearch()">🔍</button>
             </div>
             <button class="btn-ghost" onclick="openFilter()">🕐 <span data-i18n="cashier.orders.filterDate">筛选 · 日期</span><span id="filterDot" class="filter-dot" hidden></span></button>
+            <button class="btn-ghost" id="cancelAuditBtn" onclick="openCancelAudits()" hidden>📋 <span data-i18n="cashier.orders.cancelAudit">撤单记录</span></button>
             <button class="btn-ghost" onclick="exportOrders()">📥 <span data-i18n="cashier.orders.export">导出</span></button>
         </div>
     </header>
@@ -169,6 +170,101 @@
                 <div class="foot-btns">
                     <button class="btn-cancel" onclick="closeRefund()" data-i18n="cashier.orders.cancel">取消</button>
                     <button class="btn-primary" onclick="submitRefund()">✓ <span data-i18n="cashier.orders.confirm">确定</span></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 撤单 / 撤台弹窗（原因必填 + 条件密码） ============ -->
+    <div class="modal-mask" id="cancelModal" hidden onclick="if(event.target===this)closeCancel()">
+        <div class="modal refund-modal">
+            <div class="modal-head">
+                <span class="modal-title">⊘ <span data-i18n="cashier.orders.cancelOrder">撤单</span>
+                    <small class="danger" data-i18n="cashier.orders.irreversible">不可撤销</small></span>
+                <button class="modal-close" onclick="closeCancel()">⊘</button>
+            </div>
+            <div class="modal-body">
+                <div class="refund-warn">⚠ <span data-i18n="cashier.orders.cancelWarning">整单作废后不可恢复</span></div>
+                <div class="refund-info" id="cancelInfo"></div>
+
+                <div class="f-label"><span data-i18n="cashier.orders.cancelReason">撤单原因</span> <i>*</i></div>
+                <div class="chips" id="cancelReasonChips">
+                    <button type="button" class="chip on" data-reason="顾客取消" data-i18n="cashier.orders.customerCancelled">顾客取消</button>
+                    <button type="button" class="chip" data-reason="开错台/点错单" data-i18n="cashier.orders.cancelReasonWrongTable">开错台/点错单</button>
+                    <button type="button" class="chip" data-reason="客人换桌" data-i18n="cashier.orders.cancelReasonMoveTable">客人换桌</button>
+                    <button type="button" class="chip" data-reason="重复开单" data-i18n="cashier.orders.cancelReasonDuplicate">重复开单</button>
+                    <button type="button" class="chip" data-reason="其他" data-i18n="cashier.orders.other">其他</button>
+                </div>
+                <input type="text" id="cancelReasonText" maxlength="100"
+                       placeholder="请填写撤单原因（2-100 字）" data-i18n-placeholder="cashier.orders.cancelReasonPlaceholder"
+                       style="width:100%;border:1px solid #E5E7EB;border-radius:10px;padding:9px 12px;font-size:13px;outline:none;">
+
+                <div id="cancelPwdWrap" hidden>
+                    <div class="f-label" style="margin-top:12px;"><span data-i18n="cashier.orders.cancelPassword">撤单密码</span> <i>*</i></div>
+                    <input type="password" id="cancelPassword" inputmode="numeric" maxlength="8" autocomplete="off"
+                           placeholder="4-8 位数字" data-i18n-placeholder="cashier.orders.cancelPasswordPlaceholder"
+                           style="width:100%;border:1px solid #E5E7EB;border-radius:10px;padding:9px 12px;font-size:13px;outline:none;">
+                    <div class="f-tip" id="cancelPwdTip"></div>
+                </div>
+                <div class="f-tip warn-tip" id="cancelErr" hidden></div>
+            </div>
+            <div class="modal-foot">
+                <span class="f-applied"></span>
+                <div class="foot-btns">
+                    <button class="btn-cancel" onclick="closeCancel()" data-i18n="cashier.orders.cancel">取消</button>
+                    <button class="btn-primary" id="cancelSubmitBtn" onclick="submitCancelOrder()"
+                            data-i18n="cashier.orders.cancelSubmit">确认撤单</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 撤单记录（老板/店长/管理员） ============ -->
+    <div class="modal-mask" id="cancelAuditModal" hidden onclick="if(event.target===this)closeCancelAudits()">
+        <div class="modal" style="width:980px;max-width:96vw;">
+            <div class="modal-head">
+                <span class="modal-title">📋 <span data-i18n="cashier.orders.cancelAudit">撤单记录</span></span>
+                <button class="modal-close" onclick="closeCancelAudits()">⊘</button>
+            </div>
+            <div class="modal-body">
+                <div class="f-grid">
+                    <div>
+                        <div class="f-label" data-i18n="cashier.orders.cancelAuditDate">撤单日期</div>
+                        <div class="date-range">
+                            <input type="date" id="caDateFrom"> <span data-i18n="cashier.orders.to">至</span>
+                            <input type="date" id="caDateTo">
+                        </div>
+                    </div>
+                    <div>
+                        <div class="f-label" data-i18n="cashier.orders.auditOperator">操作员工</div>
+                        <select id="caOperator"><option value="" data-i18n="cashier.orders.unlimited">不限</option></select>
+                    </div>
+                </div>
+                <div class="f-grid">
+                    <div>
+                        <div class="f-label" data-i18n="cashier.orders.orderMode">订单模式</div>
+                        <select id="caMode">
+                            <option value="" data-i18n="cashier.orders.all">全部</option>
+                            <option value="quick" data-i18n="cashier.orders.auditModeQuick">直接点餐</option>
+                            <option value="table" data-i18n="cashier.orders.auditModeTable">桌台</option>
+                        </select>
+                    </div>
+                    <div>
+                        <div class="f-label" data-i18n="cashier.orders.keyword">关键词</div>
+                        <input type="text" id="caKeyword" placeholder="订单号 / 桌号 / 原因"
+                               data-i18n-placeholder="cashier.orders.auditKeywordPlaceholder"
+                               style="width:100%;border:1px solid #E5E7EB;border-radius:10px;padding:9px 12px;font-size:13px;">
+                    </div>
+                </div>
+                <div style="text-align:right;margin:6px 0 10px;">
+                    <button class="btn-primary" onclick="loadCancelAudits(1)" data-i18n="cashier.orders.auditSearch">查询</button>
+                </div>
+                <div class="f-tip" id="cancelAuditSummary"></div>
+                <div id="cancelAuditList" style="max-height:50vh;overflow:auto;"></div>
+                <div class="pager" id="caPager" hidden>
+                    <button class="pg-btn" id="caPrev" onclick="loadCancelAudits(caPage - 1)">‹</button>
+                    <span class="pg-info" id="caPageInfo">1 / 1</span>
+                    <button class="pg-btn" id="caNext" onclick="loadCancelAudits(caPage + 1)">›</button>
                 </div>
             </div>
         </div>

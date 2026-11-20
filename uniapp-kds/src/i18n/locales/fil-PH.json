@@ -415,7 +415,7 @@
       "linkStallsTitle": "Mga naka-link na istasyon sa kusina",
       "orderSourcesTitle": "Mga pinagmulan ng order",
       "excludeDishesTitle": "Ibukod ang pagkain sa pagsasama",
-      "stallsHelp": "Walang piling istasyon = tanggapin lahat ng pagkain. Makikita sa lahat ng screen ang pagkain na walang istasyon.",
+      "stallsHelp": "Walang piling istasyon = tanggapin lahat ng pagkain. Kapag may napiling istasyon, ipapakita lamang ang mga pagkaing naka-link sa mga istasyong iyon sa «Pagkain → Istasyon»; hindi ipapakita ang mga pagkaing walang naka-link na istasyon.",
       "voiceTitle": "Voice alert",
       "newOrderAnnounce": "Ipahayag ang bagong order",
       "addOrderAnnounce": "Ipahayag ang idinagdag na pagkain",
@@ -1074,7 +1074,29 @@
       "thanks": "Salamat sa pagbisita. Bumalik kayo.",
       "reprint": "I-print muli ang receipt",
       "backTables": "Bumalik sa mga mesa",
-      "reprintSent": "Naipadala ang kahilingan sa pag-print muli"
+      "reprintSent": "Naipadala ang kahilingan sa pag-print muli",
+      "frontTicket": "Resibo sa kahera",
+      "printChecking": "Sinusuri ang status ng pag-print…",
+      "printNetworkRetry": "Hindi stable ang network. Sinusubukang muli…",
+      "printQueued": "Nakapila sa printer ng kahera",
+      "printPrinting": "Nagpi-print",
+      "printDone": "Napi-print na ang resibo sa kahera",
+      "printFailed": "Bigo ang pag-print ng resibo sa kahera",
+      "printSkippedNoPrinter": "Hindi napi-print ang resibo sa kahera",
+      "printUncertain": "Hindi tiyak ang resulta ng pag-print. Suriin sa kahera.",
+      "printTimeout": "Hindi pa nakumpirma ang resulta ng pag-print. Suriin sa kahera.",
+      "printNotAvailable": "Walang impormasyon ng order. Hindi masusuri ang status ng pag-print.",
+      "checkingTag": "Sinusuri",
+      "printingTag": "Nagpi-print",
+      "doneTag": "Napi-print",
+      "failedTag": "Error",
+      "uncertainTag": "Hindi tiyak",
+      "printRouteLocal": "Lokal na USB",
+      "printRouteNet": "Network",
+      "reprintSubmitting": "Ipinapadala ang muling pag-print…",
+      "reprintSubmitted": "Naipadala ang muling pag-print. Sinusuri ang status…",
+      "reprintFailed": "Bigo ang kahilingan sa muling pag-print",
+      "printSkippedFrontDocDisabled": "Hindi naka-enable ang pag-print sa kahera para sa uri ng dokumentong ito"
     },
     "printSettings": {
       "title": "Mga setting ng pag-print",
@@ -2025,7 +2047,7 @@
       "empty": "Walang account ng empleyado",
       "emptyHelp": "I-tap ang + sa kanang itaas para magdagdag",
       "workNo": "Employee no. {no}",
-      "returnPasswordSet": "Nakatakda ang return password",
+      "returnPasswordSet": "Nakatakda ang return/cancel password",
       "onlineLabel": "Online",
       "loginMethods": "Mga paraan ng pag-sign in",
       "passwordLogin": "Employee no. at password",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "I-reset ang password (blangko = hindi babaguhin)",
       "initialPassword": "Paunang password",
       "passwordPlaceholder": "Hindi bababa sa 6 na karakter",
-      "returnPassword": "Password sa pagbabalik ng pagkain",
-      "returnPasswordHelp": "4–8 digit, inilalagay ng cashier kapag nagbabalik ng pagkain",
+      "returnPassword": "Return/cancel password ng cashier",
+      "returnPasswordHelp": "4–8 digit, ipinapasok ng cashier kapag nag-return ng pagkain o nagkansela ng order",
       "clear": "I-clear",
       "hasReturnPassword": "Nakatakda; blangko = hindi babaguhin",
       "returnPasswordUnchanged": "Nakatakda; blangko = hindi babaguhin",
       "returnPasswordOptional": "Opsyonal, 4–8 digit",
       "returnPasswordEdit": "Blangko = hindi babaguhin",
-      "clearReturnPassword": "Mabubura pagkatapos i-save; hindi na makakapagbalik ng pagkain ang cashier.",
+      "clearReturnPassword": "Mabubura pagkatapos i-save; hindi na makakapag-return ng pagkain o makakapagkansela ng order ang cashier.",
       "cancel": "Kanselahin",
       "saving": "Nagse-save…",
       "save": "I-save",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "Maglagay ng tamang numero ng telepono",
       "initialPasswordLength": "Magtakda ng paunang password na hindi bababa sa 6 na karakter",
       "newPasswordLength": "Dapat hindi bababa sa 6 na karakter ang bagong password",
-      "returnPasswordInvalid": "Dapat may 4–8 digit ang return password",
+      "returnPasswordInvalid": "Ang return/cancel password ay dapat 4–8 digit",
       "created": "Nagawa ang employee no. {no}",
       "saved": "Na-save ang account",
       "saveFailed": "Hindi ma-save",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "Dahilan ng pagkansela",
+      "cancelReasonPlaceholder": "Ilagay ang dahilan ng pagkansela (2-100 character)",
+      "cancelReasonRequired": "Maglagay ng dahilan ng pagkansela na 2-100 character",
+      "cancelPassword": "Password sa pagkansela",
+      "cancelPasswordPlaceholder": "4-8 digit",
+      "cancelPasswordHint": "Kailangan ng password sa pagkansela sa tindahang ito. Ipasok ang sariling return/cancel password.",
+      "cancelPasswordInvalid": "Maglagay ng 4-8 digit na password sa pagkansela",
+      "cancelSubmit": "Kumpirmahin ang pagkansela",
+      "cancelReasonWrongTable": "Maling mesa / maling order",
+      "cancelReasonMoveTable": "Nagpalit ng mesa ang customer",
+      "cancelReasonDuplicate": "Dobleng order",
+      "cancelNoItems": "Walang aktibong pagkain",
+      "cancelWarning": "Makansela ang buong order at hindi na maibabalik.",
+      "cancelAudit": "Mga tala ng pagkansela",
+      "cancelAuditDate": "Petsa ng pagkansela",
+      "auditOperator": "Operator",
+      "auditKeywordPlaceholder": "Order no. / mesa / dahilan",
+      "auditSearch": "Maghanap",
+      "auditModeQuick": "Direktang order",
+      "auditModeTable": "Mesa",
+      "auditPasswordYes": "Na-verify ang password",
+      "auditPasswordNo": "Walang password",
+      "auditNoPermission": "May-ari/manager lang ang makakakita ng mga tala ng pagkansela",
+      "cancelAuditSummary": "{count} tala ng pagkansela · kabuuan {amount}",
+      "cancelAuditEmpty": "Walang tala ng pagkansela sa kasalukuyang filter",
+      "cancelAuditLoadFailed": "Nabigo ang pag-load ng mga tala ng pagkansela",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "Tawag sa pagkuha",
@@ -3339,7 +3388,9 @@
       "includedExtra": "May kasamang dagdag na {amount}",
       "mustSelectCount": "Pumili ng {count} item mula sa「{name}」",
       "pleaseSelectDish": "Pumili muna ng pagkain",
-      "comboIncluded": "Kasama: {items}"
+      "comboIncluded": "Kasama: {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "Checkout",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "Nagbayad na ang unang {count} bisita at hindi na maaaring alisin",
       "aaGeneratedCustom": "Nagawa ang {count} share para sa natitirang {amount}",
       "aaGeneratedAverage": "Nagawa ang {count} share · {amount} bawat isa",
-      "aaClose": "Isara"
+      "aaClose": "Isara",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "Pag-order sa mesa",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "Resibo ng deposit",
       "receiptRemark": "Reserbasyon {table} · {when} · {meal} · {count} bisita · Ibabawas sa bisita",
       "receiptItem": "Deposit ng reserbasyon ({table} · {when})",
-      "receiptSent": "Ipinadala ang resibo ng deposit sa printer"
+      "receiptSent": "Ipinadala ang resibo ng deposit sa printer",
+      "receiptFailed": "Bigo ang pag-print ng deposit receipt"
     },
     "deposit": {
       "title": "Pamamahala ng deposit",
@@ -4083,7 +4136,8 @@
       "noPlans": "Walang naka-configure na top-up plan. Maglagay ng kahit anong halaga nang walang bonus.",
       "cardFaceCreated": "Pagbukas ng card · {date}",
       "rechargeSummary": "{name} · {level} member · Balance {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "Bigo ang pag-print"
     },
     "memberLevel": {
       "title": "Mga level at benepisyo ng miyembro",
@@ -5319,7 +5373,9 @@
       "renewWarning": "Ang mga contact number ay pinapanatili ng vendor. Mag-ingat sa sinumang humihiling na palitan ang numero.",
       "renewAuto": "Aktibo mga isang minuto pagkatapos ng bayad; hindi kailangang mag-restart",
       "cancel": "Kanselahin",
-      "confirm": "Kumpirmahin"
+      "confirm": "Kumpirmahin",
+      "cancelRequirePassword": "Kailangan ng password para kanselahin ang order",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "Imbakan ng item",
@@ -5440,7 +5496,8 @@
       "box": "kahon",
       "piece": "piraso",
       "item": "item",
-      "case": "kaso"
+      "case": "kaso",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "Pamamahala ng printer",
@@ -5577,7 +5634,18 @@
       "loadFailed": "Hindi ma-load",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "Bound na machine code ng cashier",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "Mga dokumentong ipi-print sa kahera",
+      "frontDocsHint": "Para lang sa receipt printer. Ang hindi naka-check na uri ay hindi ipi-print sa kahera; hindi apektado ang kitchen ticket.",
+      "frontDocsMapHint": "Ang pre-bill ay sumusunod sa settlement switch; ang deposit receipt ay sumusunod sa storage switch.",
+      "frontDocSettle": "Resibo ng bayad",
+      "frontDocGuest": "Resibo ng bisita",
+      "frontDocRecharge": "Resibo ng recharge",
+      "frontDocRefundCancel": "Ticket ng return / cancel",
+      "frontDocStorage": "Resibo ng imbakan",
+      "frontDocShift": "Ulat ng shift",
+      "frontDocsNone": "Walang napiling dokumento sa kahera",
+      "frontDocsSinglePrinterHint": "Tanging ang default na aktibong receipt printer ang ginagamit para sa mga dokumento sa kahera. Kung marami, isa lang ang panatilihing default na front printer."
     },
     "staff": {
       "title": "Mga account at pahintulot ng employee",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "Custom na footer",
       "footerPlaceholder": "Iwanang blangko para sa default na footer",
       "customerTicketHint": "Network printer lang ang nagpi-print ng customer ticket. Iwasan ang doble sa cashier receipt printer.",
-      "networkOnlyHint": "Naka-apply lang ang mga rule kapag may naka-bind na network kitchen printer.",
+      "networkOnlyHint": "Nalalapat lang ang mga patakarang ito kapag may network kitchen printer ang istasyon; kung hindi naka-link, gagamitin ng default na kitchen printer ang naka-configure na kopya.",
       "editTip": "Kapag naka-enable, awtomatikong ipi-print sa station na ito ang kitchen ticket ng mga naka-assign na produkto kapag may order.",
       "cancel": "Kanselahin",
       "save": "I-save",
       "statusOpen": "Bukas",
       "statusClosed": "Sarado",
       "ticketMake": "Preparation ticket",
-      "ticketCustomer": "Customer ticket"
+      "ticketCustomer": "Customer ticket",
+      "ticketRefundCancel": "Return / cancel",
+      "ticketTransferMerge": "Lipat / pagsamahin ang mesa",
+      "ticketRush": "Ticket ng pagmamadali",
+      "ticketRulesHint": "Ang hindi naka-check na dokumento ay hindi ipi-print; bawat uri ay may sariling bilang ng kopya.",
+      "noTicketRules": "Walang naka-configure na dokumento sa kusina"
     },
     "groupCoupon": {
       "title": "Pag-redeem ng group coupon",

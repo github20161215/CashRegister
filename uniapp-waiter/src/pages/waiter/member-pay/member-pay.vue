@@ -197,7 +197,8 @@ export default {
         const tasks = []
         if (balanceUsed > 0) {
           tasks.push(pay.orderPay({
-            orderId: this.orderId, method: '会员余额', amount: balanceUsed,
+            // 会员余额是「抵扣额」，不能再计入现金实收 amount（服务端 thisPay=amount+balanceUsed）。
+            orderId: this.orderId, method: '会员余额', amount: 0,
             memberId: this.selected.id, balanceUsed,
             clientActionId: this.payActionBase + '-bal',
             promoId: this.promoId, promoName: this.promoName, promoAmount: this.promoAmount,
@@ -217,13 +218,16 @@ export default {
         Promise.all(tasks).then(results => {
           this.submitting = false
           this.payActionBase = ''   // 两笔均成功后释放；失败保留同一键重试
-          const last = results[results.length - 1] || {}
+          // 组合支付两笔并发：真正收齐的一笔才带 settle 打印事件。
+          const settledResult = results.filter(r => r && r.success && r.data && r.data.settled)[0]
+          const last = settledResult || results[results.length - 1] || {}
           const d = last.data || {}
           if (last.success && d.settled) {
             uni.redirectTo({
               url: `/pages/waiter/pay-success/pay-success?tableId=${this.tableId}&tableNo=${this.tableNo}&orderId=${this.orderId}`
-                + `&payable=${d.total || this.payable}&received=${d.received}&method=${encodeURIComponent(this.$t('waiter.memberPay.checkoutMethod'))}`
+                + `&payable=${d.total || this.payable}&received=${(Number(d.received) || 0) + (Number(d.receivedBalance) || 0)}&method=${encodeURIComponent(this.$t('waiter.memberPay.checkoutMethod'))}`
                 + `&memberName=${encodeURIComponent(this.selected.name)}&balanceUsed=${d.balanceUsed || balanceUsed}&change=0`
+                + `&printEventId=${encodeURIComponent(d.printEventId || '')}`
             })
           } else if (last.success) {
             uni.showToast({ title: last.message || this.$t('waiter.memberPay.receivedOneRemain'), icon: 'none' })

@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>İade fişi</value></data>
   <data name="TplField_doc_prebill"><value>Ön hesap</value></data>
   <data name="TplField_taste"><value>Hazırlanış</value></data>
+  <data name="FrontDocDisabled"><value>Bu belge türü için kasa yazdırması etkin değil</value></data>
 </root>

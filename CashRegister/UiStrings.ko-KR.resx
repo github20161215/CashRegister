@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>반품 전표</value></data>
   <data name="TplField_doc_prebill"><value>임시 계산서</value></data>
   <data name="TplField_taste"><value>조리법</value></data>
+  <data name="FrontDocDisabled"><value>이 전표의 프런트 인쇄가 활성화되어 있지 않습니다</value></data>
 </root>

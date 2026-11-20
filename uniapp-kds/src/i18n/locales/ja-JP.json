@@ -415,7 +415,7 @@
       "linkStallsTitle": "連携する調理場",
       "orderSourcesTitle": "注文元",
       "excludeDishesTitle": "統合しない料理を指定",
-      "stallsHelp": "調理場を選択しない = すべての料理を受信。調理場未割当の料理はすべての画面に表示されます。",
+      "stallsHelp": "調理場を選択しない = すべての料理を受信。調理場を選択すると、「料理→調理場」でそれらの調理場に関連付けられた料理のみ表示されます。調理場に関連付けられていない料理は表示されません。",
       "voiceTitle": "音声通知",
       "newOrderAnnounce": "新規注文の通知",
       "addOrderAnnounce": "追加料理の通知",
@@ -1074,7 +1074,29 @@
       "thanks": "ご来店ありがとうございました。またお越しください。",
       "reprint": "レシート再印刷",
       "backTables": "テーブル一覧へ",
-      "reprintSent": "再印刷を送信しました"
+      "reprintSent": "再印刷を送信しました",
+      "frontTicket": "フロント票",
+      "printChecking": "印刷状態を確認中…",
+      "printNetworkRetry": "通信が不安定です。再試行中…",
+      "printQueued": "フロントプリンターの空きを待機中",
+      "printPrinting": "印刷中",
+      "printDone": "フロント票を印刷しました",
+      "printFailed": "フロント票の印刷に失敗しました",
+      "printSkippedNoPrinter": "フロント票は印刷されていません",
+      "printUncertain": "印刷結果が不明です。フロントで確認してください。",
+      "printTimeout": "印刷結果を確認できません。フロントで確認してください。",
+      "printNotAvailable": "注文情報を取得できないため、印刷状態を確認できません。",
+      "checkingTag": "確認中",
+      "printingTag": "印刷中",
+      "doneTag": "印刷済み",
+      "failedTag": "異常",
+      "uncertainTag": "要確認",
+      "printRouteLocal": "USB ローカル",
+      "printRouteNet": "ネットワーク",
+      "reprintSubmitting": "再印刷を送信中…",
+      "reprintSubmitted": "再印刷を送信しました。状態を確認中…",
+      "reprintFailed": "再印刷の送信に失敗しました",
+      "printSkippedFrontDocDisabled": "この伝票のフロント印刷は有効になっていません"
     },
     "printSettings": {
       "title": "印刷設定",
@@ -2025,7 +2047,7 @@
       "empty": "従業員アカウントがありません",
       "emptyHelp": "右上の＋から追加してください",
       "workNo": "社員番号 {no}",
-      "returnPasswordSet": "返品パスワード設定済み",
+      "returnPasswordSet": "返品/キャンセルパスワード設定済み",
       "onlineLabel": "オンライン",
       "loginMethods": "ログイン方法",
       "passwordLogin": "ID・パスワードでログイン",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "パスワード再設定（空欄なら変更しません）",
       "initialPassword": "初期パスワード",
       "passwordPlaceholder": "6文字以上",
-      "returnPassword": "レジ返品パスワード",
-      "returnPasswordHelp": "4〜8桁の数字。レジ担当者が返品時に入力",
+      "returnPassword": "レジ返品/キャンセルパスワード",
+      "returnPasswordHelp": "4〜8桁の数字。レジ担当者が返品・キャンセル時に入力",
       "clear": "クリア",
       "hasReturnPassword": "設定済み。空欄なら変更しません",
       "returnPasswordUnchanged": "設定済み。空欄なら変更なし",
       "returnPasswordOptional": "任意、4〜8桁の数字",
       "returnPasswordEdit": "空欄なら変更しません",
-      "clearReturnPassword": "保存後にクリアされ、レジ担当者は返品できなくなります",
+      "clearReturnPassword": "保存後にクリアされ、レジ担当者は返品・キャンセルができなくなります",
       "cancel": "キャンセル",
       "saving": "保存中…",
       "save": "保存",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "正しい携帯番号を入力してください",
       "initialPasswordLength": "6文字以上の初期パスワードを設定してください",
       "newPasswordLength": "新しいパスワードは6文字以上必要です",
-      "returnPasswordInvalid": "返品パスワードは4〜8桁の数字のみです",
+      "returnPasswordInvalid": "返品/キャンセルパスワードは4〜8桁の数字のみです",
       "created": "社員番号{no}を作成しました",
       "saved": "アカウントを保存しました",
       "saveFailed": "保存に失敗しました",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "キャンセル理由",
+      "cancelReasonPlaceholder": "キャンセル理由を入力（2〜100文字）",
+      "cancelReasonRequired": "2〜100文字のキャンセル理由を入力してください",
+      "cancelPassword": "キャンセルパスワード",
+      "cancelPasswordPlaceholder": "4〜8桁の数字",
+      "cancelPasswordHint": "この店舗ではキャンセルパスワードが必要です。本人の返品/キャンセルパスワードを入力してください。",
+      "cancelPasswordInvalid": "4〜8桁の数字のキャンセルパスワードを入力してください",
+      "cancelSubmit": "キャンセルを確定",
+      "cancelReasonWrongTable": "テーブル/注文の間違い",
+      "cancelReasonMoveTable": "お客様が席を移動",
+      "cancelReasonDuplicate": "重複注文",
+      "cancelNoItems": "有効な料理がありません",
+      "cancelWarning": "注文全体が無効になり、元に戻せません。",
+      "cancelAudit": "キャンセル記録",
+      "cancelAuditDate": "キャンセル日",
+      "auditOperator": "操作スタッフ",
+      "auditKeywordPlaceholder": "注文番号 / テーブル / 理由",
+      "auditSearch": "検索",
+      "auditModeQuick": "直接注文",
+      "auditModeTable": "テーブル",
+      "auditPasswordYes": "パスワード確認済み",
+      "auditPasswordNo": "パスワード免除",
+      "auditNoPermission": "キャンセル記録はオーナー/店長のみ閲覧できます",
+      "cancelAuditSummary": "キャンセル記録 {count} 件 · 合計 {amount}",
+      "cancelAuditEmpty": "現在の条件にキャンセル記録はありません",
+      "cancelAuditLoadFailed": "キャンセル記録の読み込みに失敗しました",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "呼び出し受け取り",
@@ -3339,7 +3388,9 @@
       "includedExtra": "{amount} の追加料金を含む",
       "mustSelectCount": "「{name}」から {count} 品選択してください",
       "pleaseSelectDish": "先に料理を選択してください",
-      "comboIncluded": "内容：{items}"
+      "comboIncluded": "内容：{items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "会計",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "先頭 {count} 名は入金記録があるため人数を減らせません",
       "aaGeneratedCustom": "残り {amount} に合わせて {count} 名分の未収を生成しました",
       "aaGeneratedAverage": "{count} 名分の未収を生成しました。1人あたり {amount}",
-      "aaClose": "閉じる"
+      "aaClose": "閉じる",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "テーブル注文",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "手付金領収書",
       "receiptRemark": "予約 {table} · {when} · {meal} · {count} 名 · 来店時に充当、未来店は予約規則に従います",
       "receiptItem": "予約手付金（{table} · {when}）",
-      "receiptSent": "手付金領収書をプリンターに送信しました"
+      "receiptSent": "手付金領収書をプリンターに送信しました",
+      "receiptFailed": "預り金領収書の印刷に失敗しました"
     },
     "deposit": {
       "title": "手付金管理",
@@ -4083,7 +4136,8 @@
       "noPlans": "本店にチャージプランがありません。金額を直接入力してチャージ（プレゼントなし）",
       "cardFaceCreated": "発行日 · {date}",
       "rechargeSummary": "{name} · {level}会員 · 現在の残高 {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "印刷に失敗しました"
     },
     "memberLevel": {
       "title": "会員ランクと特典",
@@ -5319,7 +5373,9 @@
       "renewWarning": "連絡先はメーカーが管理、店舗では変更できません。番号変更を求めるサポートは詐欺です。",
       "renewAuto": "支払完了後約1分で自動アクティブ化、再起動不要",
       "cancel": "キャンセル",
-      "confirm": "確定"
+      "confirm": "確定",
+      "cancelRequirePassword": "注文キャンセルにパスワードを要求",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "商品お預かり",
@@ -5440,7 +5496,8 @@
       "box": "箱",
       "piece": "点",
       "item": "個",
-      "case": "ケース"
+      "case": "ケース",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "プリンター管理",
@@ -5577,7 +5634,18 @@
       "loadFailed": "読み込みに失敗しました",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "紐付けられたレジ端末コード",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "フロント印刷伝票",
+      "frontDocsHint": "レシートプリンターのみ有効です。未チェックの伝票はフロントで印刷されません。キッチン票には影響しません。",
+      "frontDocsMapHint": "仮会計は会計伝票、預り金領収書は預かり伝票の設定に従います。",
+      "frontDocSettle": "会計伝票",
+      "frontDocGuest": "客票",
+      "frontDocRecharge": "チャージ伝票",
+      "frontDocRefundCancel": "返品 / 取消伝票",
+      "frontDocStorage": "預かり証",
+      "frontDocShift": "交代レポート",
+      "frontDocsNone": "フロント伝票が未選択です",
+      "frontDocsSinglePrinterHint": "前台伝票のルーティングには既定の有効なレシートプリンターのみを使用します。複数ある場合は既定のフロントプリンターを1台だけにしてください。"
     },
     "staff": {
       "title": "従業員アカウントと権限",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "カスタム票フッター",
       "footerPlaceholder": "空なら既定「Lishoufu · 厨房伝票」",
       "customerTicketHint": "「客単」をチェックすると、このステーションのネットワークプリンターが別途客単を1枚印刷しお客様確認用にします。レジ小票プリンターで客単を印刷する場合はチェックしないでください（重複防止）。",
-      "networkOnlyHint": "上記ルールはステーションにネットワークキッチンプリンターがバインドされている場合のみ有効。未バインド時は既定のキッチンプリンターで1部出票。",
+      "networkOnlyHint": "これらのルールは档口にネットワーク厨房プリンターが割り当てられている場合のみ有効です。未割り当ての場合は既定の厨房プリンターで設定部数を使用します。",
       "editTip": "有効にすると、このステーションに割り当てられた商品の注文時に厨房伝票を自動印刷",
       "cancel": "キャンセル",
       "save": "保存",
       "statusOpen": "営業中",
       "statusClosed": "休業中",
       "ticketMake": "調理伝票",
-      "ticketCustomer": "客単"
+      "ticketCustomer": "客単",
+      "ticketRefundCancel": "返品 / 取消",
+      "ticketTransferMerge": "テーブル移動 / 統合",
+      "ticketRush": "催促票",
+      "ticketRulesHint": "未チェックの伝票は印刷されません。伝票ごとに個別の部数を使用します。",
+      "noTicketRules": "後厨伝票が未設定です"
     },
     "groupCoupon": {
       "title": "グルメチケット消込",

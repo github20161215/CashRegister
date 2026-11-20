@@ -92,6 +92,14 @@ export const pay = {
   // 整单结账（一次收清）
   tableCheckout(data) {
     return post('r=tblgoods/table-checkout', data)
+  },
+  // 结账单真实打印状态 {orderId, printEventId}
+  settlePrintStatus(data) {
+    return post('r=tblgoods/settle-print-status', data)
+  },
+  // 重打结账单 {orderId, clientActionId}
+  settleReprint(data) {
+    return post('r=tblgoods/settle-reprint', data)
   }
 }
 

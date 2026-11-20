@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>Ticket de devolución</value></data>
   <data name="TplField_doc_prebill"><value>Pre-cuenta</value></data>
   <data name="TplField_taste"><value>Preparación</value></data>
+  <data name="FrontDocDisabled"><value>La impresión en caja no está activada para este tipo de documento</value></data>
 </root>

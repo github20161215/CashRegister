@@ -64,6 +64,7 @@
         promoLoading: false,
         hardBlock: false,       // 门店设置：库存不足是否禁止下单（由 stockSettings 拉取）
         printSilent: false,     // 本次客单打印是否静默（下单后自动出单时不抢提示）
+        printDocType: 'guest',  // 本次打印的单据类型，回执诊断与「门店未开启」提示使用
         printAfterReload: false, // 下单成功后：明细刷新完成即自动打一张客单
         pendingPay: false,      // 点「去结账」时购物车还有菜 → 先下单，成功后再进结账页
         payAfterReload: false,  // 明细刷新完成即跳结账页（配合 pendingPay）
@@ -71,6 +72,8 @@
         rushBatch: null,        // 一次催菜动作的 kds / print-event 两个独立分区
         orderFingerprint: '',   // 下单幂等键对应的载荷指纹；购物车变化时必须换新 ID
         returnActionIds: {},    // 收银端退菜：orderId:itemId:qty → 稳定 clientActionId（网络重试复用）
+        cancelRequirePassword: true, // 门店设置：撤台/撤单是否要求密码（缺省开启）
+        cancelBusy: false,           // 撤单提交中，防抖
         tables: [],             // 桌台列表（转台/并台选目标用）
         pickMode: '',           // '' | move | merge
         lastAction: '',         // 最近一次桌台类写操作，用于回执后决定去留
@@ -128,6 +131,12 @@
                 if (e.key === 'Enter') { e.preventDefault(); submitReturnPwd(); }
             });
         }
+        var cp = $('cancelPwd');
+        if (cp) {
+            cp.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') { e.preventDefault(); submitCancelOrder(); }
+            });
+        }
 
         App.onMessage(function (event) {
             var msg = event.data || {};
@@ -141,9 +150,15 @@
                 applyOrder(msg.data || {});
             } else if (msg.action === 'settingsGetResult') {
                 var sd = msg.data || {};
-                if (sd.success !== false && sd.data && sd.data.pos && sd.data.pos.display) {
-                    applyDisplaySettings(sd.data.pos.display);
-                    try { localStorage.setItem('posDisplay', JSON.stringify(state.display)); } catch (e) { /* 忽略 */ }
+                if (sd.success !== false && sd.data && sd.data.pos) {
+                    if (sd.data.pos.display) {
+                        applyDisplaySettings(sd.data.pos.display);
+                        try { localStorage.setItem('posDisplay', JSON.stringify(state.display)); } catch (e) { /* 忽略 */ }
+                    }
+                    var pc = sd.data.pos.cashier || {};
+                    if (typeof pc.cancelRequirePassword === 'boolean') {
+                        state.cancelRequirePassword = pc.cancelRequirePassword;
+                    }
                 }
             } else if (msg.action === 'defaultTableResult') {
                 // 旧版宿主兼容：收银点餐只接收快餐上下文，不再使用默认桌台。
@@ -194,7 +209,11 @@
                 var kind = (d.actionKind === 'rush' || d.actionKind === 'order' || d.actionKind === 'cancel')
                     ? d.actionKind : '';
                 if (kind) {
-                    slots.resolve(kind, d);
+                    // 撤单密码校验失败发生在任何撤单写入之前：保留幂等键，用户改正密码后
+                    // 重试仍复用同一 clientActionId，不因一次密码错误误清槽。
+                    var keepCancelKey = kind === 'cancel' && !d.success
+                        && String(d.code || '').indexOf('E_CANCEL_PASSWORD_') === 0;
+                    if (!keepCancelKey) slots.resolve(kind, d);
                     if (kind === 'order' && slots.peek('order') === '') state.orderFingerprint = '';
                 }
                 // 首次下单由服务端建单（快捷单延迟建单）：把新 orderId 写回上下文，后续明细/结账/打印都要用
@@ -231,11 +250,25 @@
                 } else if (d.success && state.lastAction === 'kdsFlag') {
                     state.lastAction = '';
                     reloadOrderDetail();
-                } else if (d.success && (state.lastAction === 'cancelTableOrder'
-                           || state.lastAction === 'moveTable' || state.lastAction === 'mergeTable')) {
+                } else if (d.success && state.lastAction === 'cancelTableOrder') {
+                    state.cancelBusy = false;
+                    $('cancelSubmit').disabled = false;
+                    $('cancelMask').hidden = true;
+                    $('cancelPwd').value = '';
                     state.lastAction = '';
                     App.navTo(isQuickMode() ? 'main' : 'tables');
                     return;
+                } else if (d.success && (state.lastAction === 'moveTable' || state.lastAction === 'mergeTable')) {
+                    state.lastAction = '';
+                    App.navTo(isQuickMode() ? 'main' : 'tables');
+                    return;
+                } else if (!d.success && state.lastAction === 'cancelTableOrder') {
+                    // 撤单失败（密码错/原因非法/审计回滚等）：保留弹窗供修正，
+                    // 后端 message 原样展示，不统一吞成「网络异常」。
+                    state.cancelBusy = false;
+                    $('cancelSubmit').disabled = false;
+                    showCancelErr(d.message || T('cashier.orders.cancelFailed', null, '撤单失败'));
+                    state.lastAction = '';
                 }
                 if (d.success && state.pendingSubmit) {
                     state.cart = [];
@@ -264,12 +297,29 @@
                 if (d.success) App.post({ action: 'loadPosMenu' });
             } else if (msg.action === 'printReceiptResult') {
                 var pr = msg.data || {};
-                if (!pr.success) App.toast(pr.message || T('cashier.dining.printFailed', null, '客单打印失败'), 'error');
-                else if (!state.printSilent) {
+                // 门店在前台单据开关里关闭了该单据：这是配置导致的预期跳过，
+                // 自动出单不弹红色错误；手动点击时给出明确但不误导的提示。
+                var docDisabled = pr.code === 'E_FRONT_DOC_DISABLED';
+                if (docDisabled) {
+                    console.info('[print] 前台单据未开启，已按门店配置跳过',
+                        'code=' + pr.code, 'docType=' + (state.printDocType || 'guest'));
+                    if (!state.printSilent) {
+                        var msgKey = state.printDocType === 'prebill'
+                            ? 'cashier.dining.prebillDocDisabled'
+                            : 'cashier.dining.frontDocDisabled';
+                        App.toast(T(msgKey, null, state.printDocType === 'prebill'
+                            ? '门店未开启预结单，本次未打印'
+                            : '门店未开启客单，本次未打印'), 'warn', 3000);
+                    }
+                } else if (!pr.success) {
+                    // 打印机离线、驱动/网络异常、模板损坏等真实失败仍必须提示
+                    App.toast(pr.message || T('cashier.dining.printFailed', null, '客单打印失败'), 'error');
+                } else if (!state.printSilent) {
                     App.toast(T('cashier.dining.printSent', { printer: pr.printer ? '：' + pr.printer : '' },
                         '客单已发送到打印机' + (pr.printer ? '：' + pr.printer : '')), 'success', 2500);
                 }
                 state.printSilent = false;
+                state.printDocType = 'guest';
             }
         });
 
@@ -769,33 +819,137 @@
         App.toast(isMove ? T('cashier.dining.moving', null, '正在转台…') : T('cashier.dining.merging', null, '正在并台…'), 'info', 1200);
     }
 
+    // ===================== 撤单/撤台（原因必填 + 条件密码） =====================
+    function cancelReasonOptions() {
+        return [
+            { key: 'cashier.orders.customerCancelled', text: '顾客取消' },
+            { key: 'cashier.orders.cancelReasonWrongTable', text: '开错台/点错单' },
+            { key: 'cashier.orders.cancelReasonMoveTable', text: '客人换桌' },
+            { key: 'cashier.orders.cancelReasonDuplicate', text: '重复开单' },
+            { key: 'cashier.orders.other', text: '其他' }
+        ];
+    }
+
+    function needsCancelPassword() {
+        // 2026-11-20 客户要求：门店开启撤单密码后，店长/管理员/老板/收银员
+        // 等所有角色撤单/撤台都必须输入本人密码；后端 table-order-cancel 独立校验。
+        return state.cancelRequirePassword !== false;
+    }
+
+    function cancelItemsSummary() {
+        var rows = (state.ordered || []).filter(function (it) { return (Number(it.effQty) || Number(it.qty) || 0) > 0; });
+        if (!rows.length) return T('cashier.orders.cancelNoItems', null, '无有效菜品');
+        var parts = rows.slice(0, 8).map(function (it) {
+            return (it.name || '') + ' ×' + (Number(it.effQty) || Number(it.qty) || 1);
+        });
+        if (rows.length > 8) parts.push('…');
+        return parts.join('、');
+    }
+
+    function renderCancelReasons() {
+        var box = $('cancelReasons');
+        if (!box) return;
+        box.innerHTML = cancelReasonOptions().map(function (r) {
+            return '<button type="button" class="spec-tag" data-reason="' + esc(T(r.key, null, r.text)) + '">' +
+                esc(T(r.key, null, r.text)) + '</button>';
+        }).join('');
+        box.querySelectorAll('[data-reason]').forEach(function (btn) {
+            btn.onclick = function () {
+                var val = btn.getAttribute('data-reason') || '';
+                box.querySelectorAll('.spec-tag').forEach(function (x) { x.classList.remove('on'); });
+                btn.classList.add('on');
+                var other = T('cashier.orders.other', null, '其他');
+                var inp = $('cancelReason');
+                if (val === other) {
+                    inp.value = '';
+                    inp.focus();
+                } else {
+                    inp.value = val;
+                }
+            };
+        });
+    }
+
+    function showCancelErr(msg) {
+        var el = $('cancelErr');
+        if (!el) return;
+        el.textContent = msg || '';
+        el.hidden = !msg;
+    }
+
     function cancelOrder() {
         $('moreMenu').hidden = true;
-        var no = (state.order && state.order.orderNo) || '';
-        if (!state.order || !state.order.id) { App.toast(T('cashier.dining.noActiveOrder', null, '没有进行中的订单'), 'warn'); return; }
-        var quick = isQuickMode();
-        askConfirm(quick
-                ? T('cashier.dining.cancelOrderTitle', null, '确认取消订单')
-                : T('cashier.dining.cancelTableTitle', null, '确认撤台'),
-            T('cashier.dining.cancelWarning', {
-                number: no,
-                table: quick ? '' : T('cashier.dining.releaseTable', null, '\n桌台将释放为空闲。'),
-                irreversible: T('cashier.dining.irreversibleLine', null, '\n操作不可撤销。')
-            }, '订单 #' + no + ' 将整单作废，菜品、后厨票和取餐队列一并撤销。'
-                + (quick ? '' : '\n桌台将释放为空闲。') + '\n操作不可撤销。'),
-            function () {
-                state.lastAction = 'cancelTableOrder';
-                App.post({
-                    action: 'cancelTableOrder',
-                    data: {
-                        orderId: Number(state.order.id),
-                        tableId: (state.table && state.table.tableId) || 0,
-                        reason: quick ? '收银点餐手动取消' : '点餐页手动撤台',
-                        // 网络重试复用同一动作 ID，服务端同事务写幂等快照
-                        clientActionId: takeClientActionId('cancel')
-                    }
-                });
-            });
+        if (!state.order || !state.order.id) {
+            App.toast(T('cashier.dining.noActiveOrder', null, '没有进行中的订单'), 'warn');
+            return;
+        }
+        var quick = isQuickMode() || state.order.orderMode === 'quick';
+        var no = state.order.orderNo || state.order.id;
+        var tableNo = (state.table && state.table.tableNo) || '';
+        $('cancelTitle').textContent = quick
+            ? T('cashier.dining.cancelOrderTitle', null, '确认取消订单')
+            : T('cashier.dining.cancelTableTitle', null, '确认撤台');
+        $('cancelInfo').innerHTML =
+            '<div>' + esc(T('cashier.orders.orderNo', null, '订单号')) + '：<b>#' + esc(no) + '</b></div>' +
+            '<div>' + esc(T('cashier.orders.orderMode', null, '订单模式')) + '：<b>' +
+                esc(quick ? T('cashier.orders.auditModeQuick', null, '直接点餐') : T('cashier.orders.auditModeTable', null, '桌台')) + '</b>' +
+                (quick ? '' : ' · ' + esc(T('cashier.orders.table', null, '桌台')) + '：<b>' + esc(tableNo || '—') + '</b>') + '</div>' +
+            '<div>' + esc(T('cashier.orders.dishes', null, '菜品')) + '：' + esc(cancelItemsSummary()) + '</div>' +
+            '<div>' + esc(T('cashier.orders.amount', null, '金额')) + '：<b>' + money(orderedAmount()) + '</b></div>';
+        renderCancelReasons();
+        $('cancelReason').value = '';
+        showCancelErr('');
+        var needPwd = needsCancelPassword();
+        $('cancelPwdWrap').hidden = !needPwd;
+        $('cancelPwd').value = '';
+        var cu = App.getUser ? App.getUser() : null;
+        $('cancelPwdTip').textContent = needPwd
+            ? (cu && cu.hasReturnPwd === false
+                ? T('cashier.orders.cancelPasswordNotSet', null, '该账号尚未设置退菜/撤单密码，请联系店长设置')
+                : T('cashier.orders.cancelPasswordHint', null, '门店已开启撤单密码，请输入本人退菜/撤单密码'))
+            : '';
+        $('cancelSubmit').disabled = false;
+        state.cancelBusy = false;
+        $('cancelMask').hidden = false;
+        setTimeout(function () { try { (needPwd ? $('cancelPwd') : $('cancelReason')).focus(); } catch (e) { /* 触摸屏 */ } }, 80);
+    }
+
+    function closeCancelModal() {
+        if (state.cancelBusy) return;
+        $('cancelMask').hidden = true;
+        $('cancelPwd').value = '';
+        $('cancelReason').value = '';
+        showCancelErr('');
+    }
+
+    function submitCancelOrder() {
+        if (state.cancelBusy) return;
+        var reason = ($('cancelReason').value || '').trim();
+        if (reason.length < 2 || reason.length > 100) {
+            showCancelErr(T('cashier.orders.cancelReasonRequired', null, '请填写 2-100 字的撤单原因'));
+            return;
+        }
+        var needPwd = needsCancelPassword();
+        var pwd = needPwd ? ($('cancelPwd').value || '').trim() : '';
+        if (needPwd && !/^\d{4,8}$/.test(pwd)) {
+            showCancelErr(T('cashier.orders.cancelPasswordInvalid', null, '请输入 4-8 位数字撤单密码'));
+            return;
+        }
+        state.cancelBusy = true;
+        $('cancelSubmit').disabled = true;
+        showCancelErr('');
+        state.lastAction = 'cancelTableOrder';
+        var payload = {
+            orderId: Number(state.order.id),
+            tableId: (state.table && state.table.tableId) || 0,
+            reason: reason,
+            operatorNo: App.operatorNo ? App.operatorNo() : '',
+            device: '收银机',
+            // 网络重试复用同一动作 ID，服务端同事务写幂等快照
+            clientActionId: takeClientActionId('cancel')
+        };
+        if (needPwd) payload.cancelPassword = pwd;   // 仅本次请求内存携带，不落任何存储
+        App.post({ action: 'cancelTableOrder', data: payload });
     }
 
     /** 预结单：不打收款明细，只给顾客核对金额 */
@@ -807,6 +961,7 @@
         r.title = T('cashier.dining.prebillTitle', null, '预结单');
         r.settled = false;
         state.printSilent = false;
+        state.printDocType = 'prebill';
         App.post({ action: 'printReceipt', data: r });
     }
 
@@ -1999,6 +2154,7 @@
             return;
         }
         state.printSilent = !!silent;
+        state.printDocType = r.docType || 'guest';
         App.post({ action: 'printReceipt', data: r });
     }
 
@@ -2019,6 +2175,8 @@
     window.toggleMore = toggleMore;
     window.pickTable = pickTable;
     window.cancelOrder = cancelOrder;
+    window.closeCancelModal = closeCancelModal;
+    window.submitCancelOrder = submitCancelOrder;
     window.printPrebill = printPrebill;
     window.confirmYes = confirmYes;
     window.closePwdModal = closePwdModal;

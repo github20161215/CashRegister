@@ -15,7 +15,7 @@ let updateState = {
 };
 
 const DEFAULT_POS = {
-    cashier: { autoEnter: false, autoCashbox: true, receiptCount: 1, roundMode: 'jiao', maxDiscount: 20, callPrefix: 'A-', allowNegative: false, forceCashCheck: true },
+    cashier: { autoEnter: false, autoCashbox: true, receiptCount: 1, roundMode: 'jiao', maxDiscount: 20, callPrefix: 'A-', allowNegative: false, forceCashCheck: true, cancelRequirePassword: true },
     hours: {
         segments: [
             { name: '午市', start: '10:00', end: '14:00' },
@@ -339,6 +339,10 @@ function renderCashier() {
         <div class="form-row-item">
             <div class="form-label-block"><div class="form-label">${T('cashier.settings.forceCashCheck', null, '交接班强制点钞')}</div><div class="form-desc">${T('cashier.settings.forceCashCheckHint', null, '交班时必须输入实点现金才能结束班次')}</div></div>
             <div class="form-control"><label class="switch"><input type="checkbox" id="ckForceCash" ${c.forceCashCheck ? 'checked' : ''}><span class="slider"></span></label></div>
+        </div>
+        <div class="form-row-item">
+            <div class="form-label-block"><div class="form-label">${T('cashier.settings.cancelRequirePassword', null, '撤台/撤单需要密码')}</div><div class="form-desc">${T('cashier.settings.cancelRequirePasswordHint', null, '开启后，收银员撤单必须输入本人退菜/撤单密码；店长、管理员、老板免密')}</div></div>
+            <div class="form-control"><label class="switch"><input type="checkbox" id="ckCancelPwd" ${c.cancelRequirePassword !== false ? 'checked' : ''}><span class="slider"></span></label></div>
         </div>
     `;
 }
@@ -1191,7 +1195,7 @@ function collectSection(section) {
             logo_path: data.shop.logo_path, license_path: data.shop.license_path, food_license_path: data.shop.food_license_path
         };
     } else if (section === 'cashier') {
-        out.pos = { cashier: { autoEnter: chk('ckAutoEnter'), autoCashbox: chk('ckCashbox'), receiptCount: parseInt(g('ckReceipt')) || 0, roundMode: segV('ckRound'), maxDiscount: parseFloat(g('ckMaxDisc')) || 0, callPrefix: g('ckPrefix') || 'A-', allowNegative: chk('ckNegative'), forceCashCheck: chk('ckForceCash') } };
+        out.pos = { cashier: { autoEnter: chk('ckAutoEnter'), autoCashbox: chk('ckCashbox'), receiptCount: parseInt(g('ckReceipt')) || 0, roundMode: segV('ckRound'), maxDiscount: parseFloat(g('ckMaxDisc')) || 0, callPrefix: g('ckPrefix') || 'A-', allowNegative: chk('ckNegative'), forceCashCheck: chk('ckForceCash'), cancelRequirePassword: chk('ckCancelPwd') } };
     } else if (section === 'hours') {
         const segs = readHours();
         out.pos = { hours: { segments: segs, crossDay: chk('hrCross'), autoSwitch: chk('hrAuto'), offShowRest: chk('hrOffRest'), offlineAccept: chk('hrOffAccept'), closeRemind: chk('hrCloseRemind') } };

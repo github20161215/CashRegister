@@ -415,7 +415,7 @@
       "linkStallsTitle": "ស្ថានីយផ្ទះបាយដែលភ្ជាប់",
       "orderSourcesTitle": "ប្រភពការកម្ម៉ង់",
       "excludeDishesTitle": "ដកម្ហូបចេញពីការបញ្ចូល",
-      "stallsHelp": "មិនជ្រើសស្ថានីយ = ទទួលម្ហូបទាំងអស់។ ម្ហូបដែលគ្មានស្ថានីយនឹងបង្ហាញលើអេក្រង់ទាំងអស់។",
+      "stallsHelp": "មិនជ្រើសស្ថានីយ = ទទួលម្ហូបទាំងអស់។ បន្ទាប់ពីជ្រើសស្ថានីយ នឹងបង្ហាញតែម្ហូបដែលភ្ជាប់នឹងស្ថានីយទាំងនោះក្នុង «ម្ហូប → ស្ថានីយ» ប៉ុណ្ណោះ។ ម្ហូបដែលមិនភ្ជាប់នឹងស្ថានីយនឹងមិនបង្ហាញទេ។",
       "voiceTitle": "ការជូនដំណឹងដោយសំឡេង",
       "newOrderAnnounce": "ប្រកាសការកម្ម៉ង់ថ្មី",
       "addOrderAnnounce": "ប្រកាសម្ហូបបន្ថែម",
@@ -1074,7 +1074,29 @@
       "thanks": "អរគុណសម្រាប់ការមកលេង។ សូមអញ្ជើញមកម្តងទៀត។",
       "reprint": "បោះពុម្ពបង្កាន់ដៃឡើងវិញ",
       "backTables": "ត្រឡប់ទៅតុ",
-      "reprintSent": "បានផ្ញើសំណើបោះពុម្ពឡើងវិញ"
+      "reprintSent": "បានផ្ញើសំណើបោះពុម្ពឡើងវិញ",
+      "frontTicket": "បង្កាន់ដៃផ្នែកខាងមុខ",
+      "printChecking": "កំពុងពិនិត្យស្ថានភាពបោះពុម្ព…",
+      "printNetworkRetry": "បណ្តាញមិនស្ថិតស្ថេរ។ កំពុងព្យាយាមម្តងទៀត…",
+      "printQueued": "នៅក្នុងជួរម៉ាស៊ីនបោះពុម្ពផ្នែកខាងមុខ",
+      "printPrinting": "កំពុងបោះពុម្ព",
+      "printDone": "បានបោះពុម្ពបង្កាន់ដៃផ្នែកខាងមុខ",
+      "printFailed": "បោះពុម្ពបង្កាន់ដៃផ្នែកខាងមុខមិនបានសម្រេច",
+      "printSkippedNoPrinter": "បង្កាន់ដៃផ្នែកខាងមុខមិនត្រូវបានបោះពុម្ព",
+      "printUncertain": "លទ្ធផលបោះពុម្ពមិនច្បាស់លាស់។ សូមពិនិត្យនៅផ្នែកខាងមុខ។",
+      "printTimeout": "មិនទាន់បញ្ជាក់លទ្ធផលបោះពុម្ព។ សូមពិនិត្យនៅផ្នែកខាងមុខ។",
+      "printNotAvailable": "មិនមានព័ត៌មានការកម្ម៉ង់។ មិនអាចពិនិត្យស្ថានភាពបោះពុម្ពបានទេ។",
+      "checkingTag": "ពិនិត្យ",
+      "printingTag": "បោះពុម្ព",
+      "doneTag": "បោះពុម្ពរួច",
+      "failedTag": "មានបញ្ហា",
+      "uncertainTag": "រង់ចាំបញ្ជាក់",
+      "printRouteLocal": "USB ម៉ាស៊ីននេះ",
+      "printRouteNet": "បណ្តាញ",
+      "reprintSubmitting": "កំពុងផ្ញើសំណើបោះពុម្ពឡើងវិញ…",
+      "reprintSubmitted": "បានផ្ញើសំណើបោះពុម្ពឡើងវិញ។ កំពុងពិនិត្យស្ថានភាព…",
+      "reprintFailed": "សំណើបោះពុម្ពឡើងវិញបរាជ័យ",
+      "printSkippedFrontDocDisabled": "ការបោះពុម្ពនៅផ្នែកខាងមុខមិនត្រូវបានបើកសម្រាប់ឯកសារប្រភេទនេះទេ"
     },
     "printSettings": {
       "title": "ការកំណត់បោះពុម្ព",
@@ -2025,7 +2047,7 @@
       "empty": "មិនមានគណនីបុគ្គលិក",
       "emptyHelp": "ប៉ះ + នៅជ្រុងខាងលើស្តាំដើម្បីបន្ថែម",
       "workNo": "លេខបុគ្គលិក {no}",
-      "returnPasswordSet": "បានកំណត់ពាក្យសម្ងាត់សងវិញ",
+      "returnPasswordSet": "Return/cancel password set",
       "onlineLabel": "អនឡាញ",
       "loginMethods": "វិធីចូល",
       "passwordLogin": "លេខបុគ្គលិក និងពាក្យសម្ងាត់",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "កំណត់ពាក្យសម្ងាត់ឡើងវិញ (ទទេ = មិនប្តូរ)",
       "initialPassword": "ពាក្យសម្ងាត់ដំបូង",
       "passwordPlaceholder": "យ៉ាងតិច 6 តួ",
-      "returnPassword": "ពាក្យសម្ងាត់សងម្ហូបវិញ",
-      "returnPasswordHelp": "4–8 ខ្ទង់ បញ្ចូលដោយកាស៊ីយេពេលសងម្ហូប",
+      "returnPassword": "Cashier return/cancel password",
+      "returnPasswordHelp": "4–8 digits, entered by the cashier when returning a dish or cancelling an order",
       "clear": "សម្អាត",
       "hasReturnPassword": "បានកំណត់; ទទេ = មិនប្តូរ",
       "returnPasswordUnchanged": "បានកំណត់; ទទេ = មិនប្តូរ",
       "returnPasswordOptional": "ស្រេចចិត្ត, 4–8 ខ្ទង់",
       "returnPasswordEdit": "ទទេ = មិនប្តូរ",
-      "clearReturnPassword": "នឹងលុបបន្ទាប់ពីរក្សាទុក; កាស៊ីយេនឹងមិនអាចសងម្ហូបបានទៀតទេ។",
+      "clearReturnPassword": "It will be cleared after saving; the cashier will be unable to return dishes or cancel orders.",
       "cancel": "បោះបង់",
       "saving": "កំពុងរក្សាទុក…",
       "save": "រក្សាទុក",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "បញ្ចូលលេខទូរស័ព្ទត្រឹមត្រូវ",
       "initialPasswordLength": "កំណត់ពាក្យសម្ងាត់ដំបូងយ៉ាងតិច 6 តួ",
       "newPasswordLength": "ពាក្យសម្ងាត់ថ្មីត្រូវមានយ៉ាងតិច 6 តួ",
-      "returnPasswordInvalid": "ពាក្យសម្ងាត់សងម្ហូបត្រូវមាន 4–8 ខ្ទង់",
+      "returnPasswordInvalid": "The return/cancel password must contain 4–8 digits",
       "created": "បានបង្កើតលេខបុគ្គលិក {no}",
       "saved": "បានរក្សាទុកគណនី",
       "saveFailed": "រក្សាទុកមិនបាន",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "Cancellation reason",
+      "cancelReasonPlaceholder": "Enter a cancellation reason (2-100 characters)",
+      "cancelReasonRequired": "Please enter a 2-100 character cancellation reason",
+      "cancelPassword": "Cancellation password",
+      "cancelPasswordPlaceholder": "4-8 digits",
+      "cancelPasswordHint": "This store requires a cancellation password. Enter your own return/cancel password.",
+      "cancelPasswordInvalid": "Enter a 4-8 digit cancellation password",
+      "cancelSubmit": "Confirm cancellation",
+      "cancelReasonWrongTable": "Wrong table / wrong order",
+      "cancelReasonMoveTable": "Customer changed table",
+      "cancelReasonDuplicate": "Duplicate order",
+      "cancelNoItems": "No active dishes",
+      "cancelWarning": "The whole order will be voided and cannot be restored.",
+      "cancelAudit": "Cancellation records",
+      "cancelAuditDate": "Cancellation date",
+      "auditOperator": "Operator",
+      "auditKeywordPlaceholder": "Order no. / table / reason",
+      "auditSearch": "Search",
+      "auditModeQuick": "Quick order",
+      "auditModeTable": "Table",
+      "auditPasswordYes": "Password verified",
+      "auditPasswordNo": "Password exempt",
+      "auditNoPermission": "Only the owner/manager can view cancellation records",
+      "cancelAuditSummary": "{count} cancellation records · {amount} total",
+      "cancelAuditEmpty": "No cancellation records under the current filters",
+      "cancelAuditLoadFailed": "Failed to load cancellation records",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "ហៅយកអាហារ",
@@ -3339,7 +3388,9 @@
       "includedExtra": "រួមទាំងតម្លៃបន្ថែម {amount}",
       "mustSelectCount": "សូមជ្រើស {count} មុខពី «{name}»",
       "pleaseSelectDish": "សូមជ្រើសមុខម្ហូបជាមុន",
-      "comboIncluded": "រួមមាន៖ {items}"
+      "comboIncluded": "រួមមាន៖ {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "គិតលុយ",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "ភ្ញៀវ {count} នាក់ដំបូងបានបង់ប្រាក់ហើយ មិនអាចដកចេញបានទេ",
       "aaGeneratedCustom": "បានបង្កើតចំណែក {count} សម្រាប់ចំនួននៅសល់ {amount}",
       "aaGeneratedAverage": "បានបង្កើត {count} ចំណែក · {amount} ក្នុងម្នាក់",
-      "aaClose": "បិទ"
+      "aaClose": "បិទ",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "ការកម្ម៉ង់នៅតុ",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "បង្កាន់ដៃប្រាក់កក់",
       "receiptRemark": "ការកក់ {table} · {when} · {meal} · {count} នាក់ · កាត់ចូលការញ៉ាំពេលមកដល់",
       "receiptItem": "ប្រាក់កក់ការកក់ ({table} · {when})",
-      "receiptSent": "បានផ្ញើបង្កាន់ដៃប្រាក់កក់ទៅម៉ាស៊ីនបោះពុម្ព"
+      "receiptSent": "បានផ្ញើបង្កាន់ដៃប្រាក់កក់ទៅម៉ាស៊ីនបោះពុម្ព",
+      "receiptFailed": "បោះពុម្ពបង្កាន់ដៃកក់ប្រាក់មិនបានសម្រេច"
     },
     "deposit": {
       "title": "គ្រប់គ្រងប្រាក់កក់",
@@ -4083,7 +4136,8 @@
       "noPlans": "ហាងនេះមិនទាន់កំណត់គម្រោងសាកប្រាក់ទេ អាចបញ្ចូលចំនួនតាមចិត្តដោយគ្មានអំណោយ។",
       "cardFaceCreated": "ថ្ងៃបើកកាត · {date}",
       "rechargeSummary": "{name} · សមាជិក {level} · សមតុល្យ {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "បោះពុម្ពមិនបានសម្រេច"
     },
     "memberLevel": {
       "title": "កម្រិតសមាជិក និងអត្ថប្រយោជន៍",
@@ -5319,7 +5373,9 @@
       "renewWarning": "លេខទំនាក់ទំនងគ្រប់គ្រងដោយក្រុមហ៊ុនផលិត។ សូមប្រយ័ត្នចំពោះជនណាដែលសុំប្តូរលេខ។",
       "renewAuto": "ធ្វើឱ្យសកម្មប្រហែល 1 នាទីក្រោយបង់ប្រាក់; មិនចាំបាច់ចាប់ផ្តើមឡើងវិញ",
       "cancel": "បោះបង់",
-      "confirm": "យល់ព្រម"
+      "confirm": "យល់ព្រម",
+      "cancelRequirePassword": "Require password to cancel orders",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "រក្សាទុកទំនិញ",
@@ -5440,7 +5496,8 @@
       "box": "ប្រអប់",
       "piece": "ដុំ",
       "item": "មុខ",
-      "case": "ហឹប"
+      "case": "ហឹប",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "គ្រប់គ្រងម៉ាស៊ីនបោះពុម្ព",
@@ -5577,7 +5634,18 @@
       "loadFailed": "ផ្ទុកបរាជ័យ",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "លេខកូដម៉ាស៊ីនគិតលុយដែលភ្ជាប់",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "ឯកសារបោះពុម្ពនៅផ្នែកខាងមុខ",
+      "frontDocsHint": "អនុវត្តចំពោះតែម៉ាស៊ីនបោះពុម្ពបង្កាន់ដៃ។ ប្រភេទដែលមិនបានជ្រើសនឹងមិនបោះពុម្ពនៅផ្នែកខាងមុខទេ។ សំបុត្រផ្ទះបាយមិនរងផលប៉ះពាល់។",
+      "frontDocsMapHint": "វិក្កយបត្របណ្តោះអាសន្នអនុវត្តតាមកុងតាក់វិក្កយបត្រ; បង្កាន់ដៃកក់ប្រាក់អនុវត្តតាមកុងតាក់ផ្ទុក។",
+      "frontDocSettle": "វិក្កយបត្រ",
+      "frontDocGuest": "បង្កាន់ដៃភ្ញៀវ",
+      "frontDocRecharge": "បង្កាន់ដៃបញ្ចូលទឹកប្រាក់",
+      "frontDocRefundCancel": "សំបុត្របង្វិល / បោះបង់",
+      "frontDocStorage": "បង្កាន់ដៃផ្ទុក",
+      "frontDocShift": "របាយការណ៍វេន",
+      "frontDocsNone": "មិនបានជ្រើសឯកសារផ្នែកខាងមុខ",
+      "frontDocsSinglePrinterHint": "ប្រព័ន្ធប្រើតែម៉ាស៊ីនបោះពុម្ពបង្កាន់ដៃដែលបើក និងជាលំនាំដើមសម្រាប់ឯកសារផ្នែកខាងមុខ។ ប្រសិនបើមានច្រើន សូមទុកតែមួយជាម៉ាស៊ីនផ្នែកខាងមុខលំនាំដើម។"
     },
     "staff": {
       "title": "គណនី និងសិទ្ធិបុគ្គលិក",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "ជើងសំបុត្រផ្ទាល់ខ្លួន",
       "footerPlaceholder": "ទុកទទេដើម្បីប្រើជើងសំបុត្រលំនាំដើម",
       "customerTicketHint": "សំបុត្រអតិថិជនបោះពុម្ពលើម៉ាស៊ីនតាមបណ្តាញ។ កុំធីក ប្រសិនបើម៉ាស៊ីនបង្កាន់ដៃរបស់គ្រឿងគិតលុយបោះពុម្ពសំបុត្រនេះ ដើម្បីជៀសវាងបោះពុម្ពស្ទួន។",
-      "networkOnlyHint": "ច្បាប់ទាំងនេះអនុវត្តតែពេលមានម៉ាស៊ីនបោះពុម្ពផ្ទះបាយតាមបណ្តាញភ្ជាប់ប៉ុណ្ណោះ។",
+      "networkOnlyHint": "ច្បាប់ទាំងនេះអនុវត្តតែពេលស្ថានីយមានម៉ាស៊ីនបោះពុម្ពផ្ទះបាយបណ្តាញប៉ុណ្ណោះ; បើមិនភ្ជាប់ នឹងប្រើម៉ាស៊ីនបោះពុម្ពផ្ទះបាយលំនាំដើមតាមចំនួនច្បាប់ដែលបានកំណត់។",
       "editTip": "ពេលបើក មុខម្ហូបដែលកំណត់ទៅស្ថានីយនេះនឹងបោះពុម្ពសំបុត្រផ្ទះបាយស្វ័យប្រវត្តិពេលកម្ម៉ង់។",
       "cancel": "បោះបង់",
       "save": "រក្សាទុក",
       "statusOpen": "បើក",
       "statusClosed": "បានបិទ",
       "ticketMake": "សំបុត្រចម្អិន",
-      "ticketCustomer": "សំបុត្រអតិថិជន"
+      "ticketCustomer": "សំបុត្រអតិថិជន",
+      "ticketRefundCancel": "បង្វិល / បោះបង់",
+      "ticketTransferMerge": "ផ្លាស់ / បញ្ចូលតុ",
+      "ticketRush": "សំបុត្រជំរុញ",
+      "ticketRulesHint": "ឯកសារដែលមិនបានជ្រើសនឹងមិនបោះពុម្ពទេ; ប្រភេទនីមួយៗប្រើចំនួនច្បាប់ផ្ទាល់ខ្លួន។",
+      "noTicketRules": "មិនបានកំណត់ឯកសារផ្ទះបាយ"
     },
     "groupCoupon": {
       "title": "ការប្រើគូប៉ុងក្រុម",

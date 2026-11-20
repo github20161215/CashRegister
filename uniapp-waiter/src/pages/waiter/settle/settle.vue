@@ -257,8 +257,9 @@ export default {
             // 已收齐 → 结账成功页
             uni.redirectTo({
               url: `/pages/waiter/pay-success/pay-success?tableId=${this.tableId}&tableNo=${this.tableNo}&orderId=${this.orderId}`
-                + `&payable=${d.total || this.payable}&received=${d.received}&method=${encodeURIComponent(d.payMethod || '')}`
+                + `&payable=${d.total || this.payable}&received=${(Number(d.received) || 0) + (Number(d.receivedBalance) || 0)}&method=${encodeURIComponent(d.payMethod || '')}`
                 + `&memberName=${encodeURIComponent(d.memberName || '')}&balanceUsed=${d.balanceUsed || 0}&change=${d.changeAmount || 0}`
+                + `&printEventId=${encodeURIComponent(d.printEventId || '')}`
             })
           } else {
             uni.showToast({ title: this.$t('waiter.settle.receivedOne', { remain: d.remain || 0 }), icon: 'success' })

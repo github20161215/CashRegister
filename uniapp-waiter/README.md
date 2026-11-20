@@ -29,11 +29,21 @@
 | 05 | 下单确认 | pages/waiter/order-confirm/order-confirm | 新增菜品复核+整单备注+打印开关+档口预览 |
 | 06 | 加菜·退菜 | pages/waiter/order-detail/order-detail | 已点状态（已上桌/制作中/已退）、加一份、退菜（店长权限） |
 | 07 | 换台·并台 | pages/waiter/transfer/transfer | 当前桌信息/空闲桌九宫/换台并台双模式 |
-| 08 | 结账单 | pages/waiter/checkout/checkout | 消费明细（含已退红字）+优惠匹配+费用汇总+快捷操作 |
-| 09 | 结算方式 | pages/waiter/settle/settle | 快捷金额+支付方式+组合支付（分笔记收款） |
-| 10 | 会员结账 | pages/waiter/member-pay/member-pay | 手机号查询+等级折扣+余额抵扣 |
-| 11 | 结账成功 | pages/waiter/pay-success/pay-success | 金额三卡+同步/打印结果+小票预览+重打 |
+| 08 | 结账单 | pages/waiter/checkout/checkout | 消费明细（含已退红字）+优惠匹配+费用汇总+快捷操作（入口暂隐藏） |
+| 09 | 结算方式 | pages/waiter/settle/settle | 快捷金额+支付方式+组合支付（分笔记收款）（入口暂隐藏） |
+| 10 | 会员结账 | pages/waiter/member-pay/member-pay | 手机号查询+等级折扣+余额抵扣（入口暂隐藏） |
+| 11 | 结账成功 | pages/waiter/pay-success/pay-success | 金额三卡+同步/打印结果+小票预览+重打（入口暂隐藏） |
 | 12 | 打印设置 | pages/waiter/print-settings/print-settings | 打印机状态（主收银）+打印开关+后厨单预览 |
+
+## 服务员端结账（预留隐藏）
+
+当前门店统一在收银台 / 吧台结账，服务员端只隐藏结账入口：
+
+- 已下单菜品页只保留「打印加菜单」，不再显示「去结账」按钮；
+- 结账单 / 结算 / 会员结账 / 结账完成页面代码、`pages.json` 注册与
+  `api/index.js` 中的 `pos-order-pay` / `table-checkout` 等接口全部保留；
+- 恢复方式：把 `src/common/features.js` 的 `WAITER_CHECKOUT_ENABLED` 改为 `true`
+  并重新构建，结账按钮即恢复显示。
 
 ## 后端接口（全部真实可用，已 curl 验证）
 - `tblgoods/login` `tblgoods/staff-list` — 登录与员工

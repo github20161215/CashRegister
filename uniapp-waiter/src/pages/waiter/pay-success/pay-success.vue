@@ -44,11 +44,14 @@
             </view>
           </view>
           <view class="r-row">
-            <view class="r-ico ok"><text>✓</text></view>
+            <view class="r-ico" :class="printIconClass"><text>{{ printIcon }}</text></view>
             <view class="col" style="flex:1;">
-              <text class="r-name">{{ $t('waiter.paySuccess.frontPrinted') }}</text>
-              <text class="r-sub">{{ $t('waiter.paySuccess.frontPrintedHelp', { time: doneTime }) }}</text>
+              <text class="r-name">{{ $t('waiter.paySuccess.frontTicket') }}</text>
+              <text class="r-sub">{{ printMessage }}</text>
+              <text class="r-sub" v-if="printDetail">{{ printDetail }}</text>
+              <text class="r-sub" v-if="printPrinterName">{{ printPrinterName }}<text v-if="printRouteLabel"> · {{ printRouteLabel }}</text></text>
             </view>
+            <view class="tag" :class="printTagClass">{{ printTagText }}</view>
           </view>
           <view class="r-row">
             <view class="r-ico wait"><text>⏱</text></view>
@@ -92,7 +95,9 @@
         </view>
 
         <view class="row" style="gap: 14px; margin-top: 16px;">
-          <view class="btn-ghost reprint" @click="reprint"><text>{{ $t('waiter.paySuccess.reprint') }}</text></view>
+          <view class="btn-ghost reprint" :class="{ disabled: reprintSubmitting }" @click="reprint">
+            <text>{{ reprintSubmitting ? $t('waiter.paySuccess.reprintSubmitting') : $t('waiter.paySuccess.reprint') }}</text>
+          </view>
           <view class="btn-primary reprint" @click="backToTables"><text>{{ $t('waiter.paySuccess.backTables') }}</text></view>
         </view>
       </view>
@@ -101,7 +106,7 @@
 </template>
 
 <script>
-import { table } from '@/api/index.js'
+import { table, pay } from '@/api/index.js'
 import { formatMoney } from '@/utils/money.js'
 import storage from '@/utils/storage.js'
 
@@ -113,12 +118,81 @@ export default {
       subtotal: 0, promoAmount: 0,
       method: '', memberName: '', balanceUsed: 0,
       items: [],
-      doneTime: ''
+      doneTime: '',
+      printEventId: '',
+      printState: 'checking',
+      printDetail: '',
+      printPrinterName: '',
+      printRoute: '',
+      printTaskId: 0,
+      printPollTimer: null,
+      printPollStartedAt: 0,
+      printPollSeq: 0,
+      reprintSubmitting: false
     }
   },
   computed: {
     user() { return storage.user.get() || {} },
     shopName() { return uni.getStorageSync('shop_name') || this.$t('waiter.common.shop') },
+    printTerminal() {
+      return ['done', 'failed', 'skipped_no_printer', 'skipped_front_doc_disabled', 'uncertain', 'timeout', 'not_available'].indexOf(this.printState) !== -1
+    },
+    printMessage() {
+      const keys = {
+        checking: 'printChecking',
+        retrying: 'printNetworkRetry',
+        queued: 'printQueued',
+        printing: 'printPrinting',
+        done: 'printDone',
+        failed: 'printFailed',
+        skipped_no_printer: 'printSkippedNoPrinter',
+        skipped_front_doc_disabled: 'printSkippedFrontDocDisabled',
+        uncertain: 'printUncertain',
+        timeout: 'printTimeout',
+        not_available: 'printNotAvailable'
+      }
+      return this.$t('waiter.paySuccess.' + (keys[this.printState] || 'printChecking'))
+    },
+    printIcon() {
+      if (this.printState === 'done') return '✓'
+      if (['queued', 'printing', 'checking', 'retrying'].indexOf(this.printState) !== -1) return '⏱'
+      if (['failed', 'skipped_no_printer', 'skipped_front_doc_disabled'].indexOf(this.printState) !== -1) return '✕'
+      if (['uncertain', 'timeout'].indexOf(this.printState) !== -1) return '!'
+      return '—'
+    },
+    printIconClass() {
+      if (this.printState === 'done') return 'ok'
+      if (['queued', 'printing', 'checking', 'retrying'].indexOf(this.printState) !== -1) return 'wait'
+      if (['failed', 'skipped_no_printer', 'skipped_front_doc_disabled'].indexOf(this.printState) !== -1) return 'bad'
+      return 'uncertain'
+    },
+    printTagText() {
+      const keys = {
+        checking: 'checkingTag',
+        retrying: 'checkingTag',
+        queued: 'queued',
+        printing: 'printingTag',
+        done: 'doneTag',
+        failed: 'failedTag',
+        skipped_no_printer: 'failedTag',
+        skipped_front_doc_disabled: 'failedTag',
+        uncertain: 'uncertainTag',
+        timeout: 'uncertainTag',
+        not_available: 'failedTag'
+      }
+      return this.$t('waiter.paySuccess.' + (keys[this.printState] || 'checkingTag'))
+    },
+    printTagClass() {
+      if (this.printState === 'done') return 'tag-green'
+      if (['queued', 'printing', 'checking', 'retrying'].indexOf(this.printState) !== -1) return 'tag-orange'
+      if (['failed', 'skipped_no_printer', 'skipped_front_doc_disabled'].indexOf(this.printState) !== -1) return 'tag-red'
+      return 'tag-gray'
+    },
+    printRouteLabel() {
+      if (this.printRoute === 'local') return this.$t('waiter.paySuccess.printRouteLocal')
+      if (this.printRoute === 'net') return this.$t('waiter.paySuccess.printRouteNet')
+      return ''
+    },
     methodLabel() {
       const keys = {
         微信支付: 'waiter.settle.wechat',
@@ -142,13 +216,104 @@ export default {
     this.method = decodeURIComponent(options.method || '')
     this.memberName = decodeURIComponent(options.memberName || '')
     this.balanceUsed = parseFloat(options.balanceUsed) || 0
+    this.printEventId = decodeURIComponent(options.printEventId || '')
     const d = new Date()
     const p = n => String(n).padStart(2, '0')
     this.doneTime = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
     this.loadDetail()
+    this.startPrintPolling()
+  },
+  onUnload() {
+    this.printPollSeq++
+    this.stopPrintPolling()
   },
   methods: {
     money: formatMoney,
+    startPrintPolling() {
+      this.stopPrintPolling()
+      this.printPollSeq++
+      this.printPollStartedAt = Date.now()
+      this.printDetail = ''
+      this.printPrinterName = ''
+      this.printRoute = ''
+      this.printTaskId = 0
+      if (this.orderId <= 0) {
+        this.printState = 'not_available'
+        return
+      }
+      this.printState = 'checking'
+      this.pollPrintStatus(this.printPollSeq)
+    },
+    stopPrintPolling() {
+      if (this.printPollTimer) {
+        clearTimeout(this.printPollTimer)
+        this.printPollTimer = null
+      }
+    },
+    schedulePrintPoll(seq) {
+      this.stopPrintPolling()
+      if (seq !== this.printPollSeq || this.printTerminal) return
+      const delay = this.printState === 'retrying' ? 2000 : 1750
+      this.printPollTimer = setTimeout(() => {
+        this.printPollTimer = null
+        this.pollPrintStatus(seq)
+      }, delay)
+    },
+    pollPrintStatus(seq) {
+      if (seq !== this.printPollSeq || this.printTerminal) return
+      if (Date.now() - this.printPollStartedAt > 30000) {
+        this.printState = 'timeout'
+        this.printDetail = ''
+        return
+      }
+      pay.settlePrintStatus({ orderId: this.orderId, printEventId: this.printEventId }).then(res => {
+        if (seq !== this.printPollSeq || this.printTerminal) return
+        if (!res || !res.success) {
+          this.printState = 'failed'
+          this.printDetail = (res && res.message) || ''
+          return
+        }
+        const d = res.data || {}
+        this.printTaskId = d.frontPrintTaskId || 0
+        this.printPrinterName = d.printerName || ''
+        this.printRoute = d.route || ''
+        const status = String(d.taskStatus || '')
+        if (status === 'done') {
+          this.printState = 'done'
+          this.printDetail = ''
+          return
+        }
+        if (status === 'uncertain') {
+          this.printState = 'uncertain'
+          this.printDetail = ''
+          return
+        }
+        if (status === 'failed') {
+          this.printState = 'failed'
+          this.printDetail = d.message || ''
+          return
+        }
+        if (status === 'skipped_no_printer') {
+          this.printState = 'skipped_no_printer'
+          this.printDetail = d.message || ''
+          return
+        }
+        if (status === 'skipped_front_doc_disabled') {
+          this.printState = 'skipped_front_doc_disabled'
+          this.printDetail = ''
+          return
+        }
+        this.printState = status === 'claimed' ? 'printing' : 'queued'
+        this.printDetail = ''
+        this.schedulePrintPoll(seq)
+      }).catch(() => {
+        if (seq !== this.printPollSeq || this.printTerminal) return
+        // 网络抖动不等于打印失败：保留“重试”并继续轮询，绝不显示已打印。
+        this.printState = 'retrying'
+        this.printDetail = ''
+        this.schedulePrintPoll(seq)
+      })
+    },
     async loadDetail() {
       try {
         const res = await table.orderDetail({ tableId: this.tableId, orderId: this.orderId })
@@ -162,7 +327,29 @@ export default {
       } catch (e) { console.error(e) }
     },
     reprint() {
-      uni.showToast({ title: this.$t('waiter.paySuccess.reprintSent'), icon: 'success' })
+      if (this.reprintSubmitting) return
+      if (this.orderId <= 0) {
+        uni.showToast({ title: this.$t('waiter.paySuccess.reprintFailed'), icon: 'none' })
+        return
+      }
+      this.reprintSubmitting = true
+      const actionId = 'waiter-rpt-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
+      pay.settleReprint({ orderId: this.orderId, clientActionId: actionId }).then(res => {
+        this.reprintSubmitting = false
+        if (!res || !res.success) {
+          uni.showToast({ title: (res && res.message) || this.$t('waiter.paySuccess.reprintFailed'), icon: 'none' })
+          return
+        }
+        const d = res.data || {}
+        if (d.printEventId) this.printEventId = d.printEventId
+        uni.showToast({ title: this.$t('waiter.paySuccess.reprintSubmitted'), icon: 'none' })
+        this.startPrintPolling()
+      }).catch(err => {
+        this.reprintSubmitting = false
+        const body = err && err.data ? err.data : null
+        const msg = body && body.message ? body.message : ''
+        if (msg) uni.showToast({ title: msg, icon: 'none' })
+      })
     },
     backToTables() {
       uni.reLaunch({ url: '/pages/waiter/table-overview/table-overview' })
@@ -206,6 +393,8 @@ export default {
 }
 .r-ico.ok { background: #D1FAE5; color: #10B981; }
 .r-ico.wait { background: #FEF3C7; color: #F59E0B; }
+.r-ico.bad { background: #FEE2E2; color: #DC2626; }
+.r-ico.uncertain { background: #EEF2F8; color: #64748B; }
 .r-name { font-size: 14px; font-weight: 600; }
 .r-sub { font-size: 12px; color: #8A94A6; margin-top: 2px; }
 
@@ -218,4 +407,5 @@ export default {
 .rc-row.strong { font-weight: 700; color: #111827; }
 .rc-footer { display: block; text-align: center; font-size: 12px; color: #8A94A6; margin-top: 8px; }
 .reprint { flex: 1; height: 48px; }
+.reprint.disabled { opacity: 0.55; }
 </style>

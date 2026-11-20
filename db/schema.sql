@@ -651,6 +651,36 @@ CREATE TABLE IF NOT EXISTS `tbl_oplogs_archive` (
   KEY `idx_operator` (`operator_no`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='员工管理操作日志';
 
+-- ---------------------------- tbl_order_cancel_audits ----------------------------
+CREATE TABLE IF NOT EXISTS `tbl_order_cancel_audits` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(30) NOT NULL DEFAULT '' COMMENT '所属门店',
+  `cancel_batch_id` varchar(40) NOT NULL DEFAULT '' COMMENT '一次撤单操作批次 ID（并台组共享）',
+  `order_id` int NOT NULL DEFAULT '0' COMMENT '被撤订单 tbl_orders.Id',
+  `order_no` varchar(100) NOT NULL DEFAULT '' COMMENT '订单号',
+  `order_mode` varchar(10) NOT NULL DEFAULT 'quick' COMMENT 'quick=直接点餐 / table=桌台',
+  `table_id` int unsigned NOT NULL DEFAULT '0' COMMENT '桌台 ID，可为 0',
+  `table_no` varchar(100) NOT NULL DEFAULT '' COMMENT '桌号，可为空',
+  `operator_no` varchar(50) NOT NULL DEFAULT '' COMMENT '实际操作员工工号',
+  `operator_name` varchar(50) NOT NULL DEFAULT '' COMMENT '操作员工姓名',
+  `operator_role` varchar(20) NOT NULL DEFAULT '' COMMENT '操作员工角色',
+  `device` varchar(40) NOT NULL DEFAULT '' COMMENT '收银机/点餐宝等来源',
+  `reason` varchar(100) NOT NULL DEFAULT '' COMMENT '用户填写的撤单原因',
+  `items_snapshot` text COMMENT '撤单前有效菜品 JSON 快照',
+  `item_count` int NOT NULL DEFAULT '0' COMMENT '有效菜品项数',
+  `total_amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '撤单前订单金额',
+  `password_required` tinyint(1) NOT NULL DEFAULT '0' COMMENT '本次是否要求密码',
+  `password_verified` tinyint(1) NOT NULL DEFAULT '0' COMMENT '本次是否通过密码校验',
+  `client_action_id` varchar(64) NOT NULL DEFAULT '' COMMENT '幂等键',
+  `canceled_at` datetime NOT NULL COMMENT '撤单时间',
+  `request_ip` varchar(45) NOT NULL DEFAULT '' COMMENT '请求来源 IP（内网溯源）',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_batch_order` (`shop_code`,`cancel_batch_id`,`order_id`),
+  KEY `idx_shop_time` (`shop_code`,`canceled_at`),
+  KEY `idx_shop_order` (`shop_code`,`order_id`),
+  KEY `idx_shop_operator` (`shop_code`,`operator_no`,`canceled_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='撤单/撤台结构化审计记录';
+
 -- ---------------------------- tbl_order_items ----------------------------
 CREATE TABLE IF NOT EXISTS `tbl_order_items` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
@@ -901,6 +931,21 @@ CREATE TABLE IF NOT EXISTS `stall_printer_map` (
   KEY `idx_shop_printer` (`shop_code`,`printer_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='档口↔打印机多对多关系';
 
+-- ---------------------------- stall_ticket_rules ----------------------------
+CREATE TABLE IF NOT EXISTS `stall_ticket_rules` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `shop_code` varchar(30) NOT NULL DEFAULT '',
+  `stall_id` int unsigned NOT NULL,
+  `doc_type` varchar(20) NOT NULL COMMENT 'make/refund_cancel/transfer_merge/rush',
+  `copies` tinyint unsigned NOT NULL DEFAULT '1',
+  `enabled` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_shop_stall_doc` (`shop_code`,`stall_id`,`doc_type`),
+  KEY `idx_shop_stall` (`shop_code`,`stall_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='档口按单据类型的独立打印开关与份数';
+
 -- ---------------------------- kds_print_config ----------------------------
 CREATE TABLE IF NOT EXISTS `kds_print_config` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
@@ -1094,6 +1139,7 @@ CREATE TABLE IF NOT EXISTS `tbl_printers` (
   `bound_machine_code` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '绑定的收银机机器码（USB local 任务目标代理）',
   `paper_spec` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '纸张规格，如 80mm 热敏',
   `extra` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '附加信息，如刀切正常',
+  `front_doc_types` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '前台小票机负责的单据：settle,guest,recharge,refund_cancel,storage,shift',
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '在线' COMMENT '在线/离线',
   `offline_minutes` int DEFAULT '0' COMMENT '离线分钟数',
   `status_detail` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '状态说明：脱机/缺纸/卡纸等',

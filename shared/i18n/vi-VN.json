@@ -415,7 +415,7 @@
       "linkStallsTitle": "Quầy bếp liên kết",
       "orderSourcesTitle": "Nguồn đơn",
       "excludeDishesTitle": "Loại trừ món khỏi gộp",
-      "stallsHelp": "Không chọn quầy = nhận tất cả món. Món chưa gán quầy hiển thị trên mọi màn hình.",
+      "stallsHelp": "Không chọn quầy = nhận tất cả món. Sau khi chọn quầy, chỉ hiển thị các món được liên kết với các quầy đó trong «Món → Quầy»; món không liên kết với quầy sẽ không hiển thị.",
       "voiceTitle": "Thông báo giọng nói",
       "newOrderAnnounce": "Đọc đơn mới",
       "addOrderAnnounce": "Đọc món thêm",
@@ -1074,7 +1074,29 @@
       "thanks": "Cảm ơn quý khách, hẹn gặp lại.",
       "reprint": "In lại hóa đơn",
       "backTables": "Quay lại danh sách bàn",
-      "reprintSent": "Đã gửi yêu cầu in lại"
+      "reprintSent": "Đã gửi yêu cầu in lại",
+      "frontTicket": "Hóa đơn quầy",
+      "printChecking": "Đang kiểm tra trạng thái in…",
+      "printNetworkRetry": "Mạng không ổn định. Đang thử lại…",
+      "printQueued": "Đang chờ máy in quầy",
+      "printPrinting": "Đang in",
+      "printDone": "Đã in hóa đơn quầy",
+      "printFailed": "In hóa đơn quầy thất bại",
+      "printSkippedNoPrinter": "Hóa đơn quầy chưa được in",
+      "printUncertain": "Kết quả in không chắc chắn. Vui lòng kiểm tra tại quầy.",
+      "printTimeout": "Chưa xác nhận kết quả in. Vui lòng kiểm tra tại quầy.",
+      "printNotAvailable": "Không có thông tin đơn hàng. Không thể kiểm tra trạng thái in.",
+      "checkingTag": "Đang kiểm tra",
+      "printingTag": "Đang in",
+      "doneTag": "Đã in",
+      "failedTag": "Lỗi",
+      "uncertainTag": "Chưa xác nhận",
+      "printRouteLocal": "USB cục bộ",
+      "printRouteNet": "Mạng",
+      "reprintSubmitting": "Đang gửi in lại…",
+      "reprintSubmitted": "Đã gửi in lại. Đang kiểm tra trạng thái…",
+      "reprintFailed": "Gửi yêu cầu in lại thất bại",
+      "printSkippedFrontDocDisabled": "Chưa bật in tại quầy cho loại chứng từ này"
     },
     "printSettings": {
       "title": "Cài đặt in",
@@ -2025,7 +2047,7 @@
       "empty": "Chưa có tài khoản nhân viên",
       "emptyHelp": "Nhấn + ở góc trên bên phải để thêm",
       "workNo": "Mã nhân viên {no}",
-      "returnPasswordSet": "Đã đặt mật khẩu trả món",
+      "returnPasswordSet": "Đã đặt mật khẩu trả món/hủy đơn",
       "onlineLabel": "Trực tuyến",
       "loginMethods": "Cách đăng nhập",
       "passwordLogin": "Mã nhân viên và mật khẩu",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "Đặt lại mật khẩu (để trống nếu không đổi)",
       "initialPassword": "Mật khẩu ban đầu",
       "passwordPlaceholder": "Ít nhất 6 ký tự",
-      "returnPassword": "Mật khẩu trả món tại quầy",
-      "returnPasswordHelp": "4–8 chữ số, thu ngân nhập khi trả món",
+      "returnPassword": "Mật khẩu trả món/hủy đơn tại quầy",
+      "returnPasswordHelp": "4–8 chữ số, thu ngân nhập khi trả món hoặc hủy đơn",
       "clear": "Xóa",
       "hasReturnPassword": "Đã đặt; để trống nếu không đổi",
       "returnPasswordUnchanged": "Đã đặt; để trống để giữ nguyên",
       "returnPasswordOptional": "Không bắt buộc, 4–8 chữ số",
       "returnPasswordEdit": "Để trống nếu không đổi",
-      "clearReturnPassword": "Sẽ bị xóa sau khi lưu; thu ngân sẽ không thể trả món.",
+      "clearReturnPassword": "Sẽ bị xóa sau khi lưu; thu ngân sẽ không thể trả món hoặc hủy đơn.",
       "cancel": "Hủy",
       "saving": "Đang lưu…",
       "save": "Lưu",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "Nhập số điện thoại hợp lệ",
       "initialPasswordLength": "Đặt mật khẩu ban đầu ít nhất 6 ký tự",
       "newPasswordLength": "Mật khẩu mới phải có ít nhất 6 ký tự",
-      "returnPasswordInvalid": "Mật khẩu trả món chỉ gồm 4–8 chữ số",
+      "returnPasswordInvalid": "Mật khẩu trả món/hủy đơn chỉ gồm 4–8 chữ số",
       "created": "Đã tạo mã nhân viên {no}",
       "saved": "Đã lưu tài khoản",
       "saveFailed": "Không lưu được",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "Lý do hủy",
+      "cancelReasonPlaceholder": "Nhập lý do hủy (2-100 ký tự)",
+      "cancelReasonRequired": "Vui lòng nhập lý do hủy 2-100 ký tự",
+      "cancelPassword": "Mật khẩu hủy đơn",
+      "cancelPasswordPlaceholder": "4-8 chữ số",
+      "cancelPasswordHint": "Cửa hàng này yêu cầu mật khẩu hủy. Nhập mật khẩu trả món/hủy của bạn.",
+      "cancelPasswordInvalid": "Nhập mật khẩu hủy gồm 4-8 chữ số",
+      "cancelSubmit": "Xác nhận hủy",
+      "cancelReasonWrongTable": "Sai bàn/sai đơn",
+      "cancelReasonMoveTable": "Khách đổi bàn",
+      "cancelReasonDuplicate": "Đơn trùng",
+      "cancelNoItems": "Không có món còn hiệu lực",
+      "cancelWarning": "Toàn bộ đơn sẽ bị hủy và không thể khôi phục.",
+      "cancelAudit": "Lịch sử hủy đơn",
+      "cancelAuditDate": "Ngày hủy",
+      "auditOperator": "Nhân viên thao tác",
+      "auditKeywordPlaceholder": "Mã đơn / bàn / lý do",
+      "auditSearch": "Tìm kiếm",
+      "auditModeQuick": "Đặt trực tiếp",
+      "auditModeTable": "Bàn",
+      "auditPasswordYes": "Đã xác minh mật khẩu",
+      "auditPasswordNo": "Miễn mật khẩu",
+      "auditNoPermission": "Chỉ chủ cửa hàng/quản lý mới xem được lịch sử hủy đơn",
+      "cancelAuditSummary": "{count} bản ghi hủy · tổng {amount}",
+      "cancelAuditEmpty": "Không có bản ghi hủy với bộ lọc hiện tại",
+      "cancelAuditLoadFailed": "Không tải được lịch sử hủy đơn",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "Gọi số nhận món",
@@ -3339,7 +3388,9 @@
       "includedExtra": "Gồm phụ thu {amount}",
       "mustSelectCount": "«{name}» cần chọn {count} mục",
       "pleaseSelectDish": "Chọn món trước",
-      "comboIncluded": "Gồm: {items}"
+      "comboIncluded": "Gồm: {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "Thanh toán",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "{count} khách đầu đã trả, không thể bớt",
       "aaGeneratedCustom": "Đã tạo {count} phần cho {amount} còn lại",
       "aaGeneratedAverage": "Đã tạo {count} phần · mỗi phần {amount}",
-      "aaClose": "Đóng"
+      "aaClose": "Đóng",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "Gọi món tại bàn",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "Biên nhận tiền cọc",
       "receiptRemark": "Đặt {table} · {when} · {meal} · {count} khách · Trừ khi đến dùng",
       "receiptItem": "Tiền cọc đặt bàn ({table} · {when})",
-      "receiptSent": "Biên nhận tiền cọc đã gửi tới máy in"
+      "receiptSent": "Biên nhận tiền cọc đã gửi tới máy in",
+      "receiptFailed": "In biên lai đặt cọc thất bại"
     },
     "deposit": {
       "title": "Quản lý tiền cọc",
@@ -4083,7 +4136,8 @@
       "noPlans": "Chưa cấu hình gói nạp. Có thể nhập số tiền bất kỳ, không kèm quà.",
       "cardFaceCreated": "Mở thẻ · {date}",
       "rechargeSummary": "{name} · hội viên {level} · Số dư hiện tại {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "In thất bại"
     },
     "memberLevel": {
       "title": "Hạng và quyền lợi hội viên",
@@ -5319,7 +5373,9 @@
       "renewWarning": "Số điện thoại do nhà sản xuất duy trì. Bất kỳ ai yêu cầu đổi số đều là lừa đảo.",
       "renewAuto": "Kích hoạt khoảng 1 phút sau thanh toán; không cần khởi động lại",
       "cancel": "Hủy",
-      "confirm": "Xác nhận"
+      "confirm": "Xác nhận",
+      "cancelRequirePassword": "Yêu cầu mật khẩu khi hủy đơn",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "Gửi giữ hàng",
@@ -5440,7 +5496,8 @@
       "box": "hộp",
       "piece": "cái",
       "item": "mục",
-      "case": "thùng"
+      "case": "thùng",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "Quản lý máy in",
@@ -5577,7 +5634,18 @@
       "loadFailed": "Không tải được",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "Mã máy thu ngân được liên kết",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "Chứng từ in tại quầy",
+      "frontDocsHint": "Chỉ áp dụng cho máy in hóa đơn. Loại không chọn sẽ không in tại quầy; phiếu bếp không bị ảnh hưởng.",
+      "frontDocsMapHint": "Phiếu tạm tính theo công tắc hóa đơn; biên lai đặt cọc theo công tắc gửi giữ.",
+      "frontDocSettle": "Hóa đơn",
+      "frontDocGuest": "Phiếu khách",
+      "frontDocRecharge": "Phiếu nạp tiền",
+      "frontDocRefundCancel": "Phiếu trả / hủy",
+      "frontDocStorage": "Biên lai gửi giữ",
+      "frontDocShift": "Báo cáo ca",
+      "frontDocsNone": "Chưa chọn chứng từ quầy",
+      "frontDocsSinglePrinterHint": "Chỉ máy in hóa đơn đang bật mặc định được dùng cho chứng từ quầy. Nếu có nhiều máy, chỉ giữ một máy làm máy in quầy mặc định."
     },
     "staff": {
       "title": "Tài khoản và quyền nhân viên",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "Cuối phiếu tùy chỉnh",
       "footerPlaceholder": "Để trống dùng cuối phiếu mặc định",
       "customerTicketHint": "Phiếu khách in trên máy in mạng. Tránh in trùng với máy in hóa đơn của quầy.",
-      "networkOnlyHint": "Các quy tắc chỉ có hiệu lực khi trạm có máy in bếp mạng được liên kết.",
+      "networkOnlyHint": "Các quy tắc này chỉ áp dụng khi trạm có máy in bếp mạng; nếu chưa liên kết, máy in bếp mặc định dùng số bản đã cấu hình.",
       "editTip": "Nếu bật, món được gán cho trạm sẽ tự in phiếu bếp khi gọi.",
       "cancel": "Hủy",
       "save": "Lưu",
       "statusOpen": "Đang mở",
       "statusClosed": "Đã đóng",
       "ticketMake": "Phiếu chế biến",
-      "ticketCustomer": "Phiếu khách"
+      "ticketCustomer": "Phiếu khách",
+      "ticketRefundCancel": "Trả / hủy",
+      "ticketTransferMerge": "Chuyển / gộp bàn",
+      "ticketRush": "Phiếu nhắc",
+      "ticketRulesHint": "Chứng từ không chọn sẽ không in; mỗi loại dùng số bản riêng.",
+      "noTicketRules": "Chưa cấu hình chứng từ bếp"
     },
     "groupCoupon": {
       "title": "Dùng phiếu nhóm",

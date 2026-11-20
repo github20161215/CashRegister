@@ -220,7 +220,12 @@ trait AuthGate
 			// change-password is the recovery route: callers need a real HTTP
 			// 401, not a 200 envelope with code=401. Other legacy routes keep
 			// their existing 200 envelope until OFF-09 normalizes them.
-			if ($routeId === 'change-password' || $routeId === 'backup-now' || $routeId === 'backup-status') {
+			// 点餐宝结账打印状态/重打也必须是真实 401，否则 request.js 不会清理
+			// 过期会话并回到登录页，成功页会停在“查询失败”。
+			if (in_array($routeId, [
+				'change-password', 'backup-now', 'backup-status',
+				'settle-print-status', 'settle-reprint',
+			], true)) {
 				\Yii::$app->response->statusCode = 401;
 			}
 			return false;

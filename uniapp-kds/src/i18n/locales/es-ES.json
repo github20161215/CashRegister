@@ -415,7 +415,7 @@
       "linkStallsTitle": "Estaciones de cocina vinculadas",
       "orderSourcesTitle": "Orígenes de pedidos",
       "excludeDishesTitle": "Excluir platos de la combinación",
-      "stallsHelp": "No seleccionar ninguna estación = recibir todos los platos. Los platos sin estación se ven en todas las pantallas.",
+      "stallsHelp": "No seleccionar ninguna estación = recibir todos los platos. Tras seleccionar estaciones, solo se muestran los platos vinculados a esas estaciones en «Plato → Estación»; los platos sin estación no se muestran.",
       "voiceTitle": "Avisos de voz",
       "newOrderAnnounce": "Anunciar pedidos nuevos",
       "addOrderAnnounce": "Anunciar platos añadidos",
@@ -1074,7 +1074,29 @@
       "thanks": "Gracias por su visita. Vuelva pronto.",
       "reprint": "Reimprimir ticket",
       "backTables": "Volver a mesas",
-      "reprintSent": "Solicitud de reimpresión enviada"
+      "reprintSent": "Solicitud de reimpresión enviada",
+      "frontTicket": "Ticket de caja",
+      "printChecking": "Comprobando estado de impresión…",
+      "printNetworkRetry": "Red inestable. Reintentando…",
+      "printQueued": "En cola para la impresora de caja",
+      "printPrinting": "Imprimiendo",
+      "printDone": "Ticket de caja impreso",
+      "printFailed": "Error al imprimir el ticket de caja",
+      "printSkippedNoPrinter": "El ticket de caja no se imprimió",
+      "printUncertain": "Resultado de impresión incierto. Compruébelo en caja.",
+      "printTimeout": "Resultado de impresión sin confirmar. Compruébelo en caja.",
+      "printNotAvailable": "Información del pedido no disponible. No se puede consultar la impresión.",
+      "checkingTag": "Comprobando",
+      "printingTag": "Imprimiendo",
+      "doneTag": "Impreso",
+      "failedTag": "Error",
+      "uncertainTag": "Sin confirmar",
+      "printRouteLocal": "USB local",
+      "printRouteNet": "Red",
+      "reprintSubmitting": "Enviando reimpresión…",
+      "reprintSubmitted": "Reimpresión enviada. Comprobando estado…",
+      "reprintFailed": "Error al solicitar la reimpresión",
+      "printSkippedFrontDocDisabled": "La impresión en caja no está activada para este tipo de documento"
     },
     "printSettings": {
       "title": "Ajustes de impresión",
@@ -2025,7 +2047,7 @@
       "empty": "Sin cuentas de empleado",
       "emptyHelp": "Pulsa + arriba a la derecha para añadir una",
       "workNo": "N.º de empleado {no}",
-      "returnPasswordSet": "Contraseña de devolución definida",
+      "returnPasswordSet": "Contraseña de devolución/cancelación definida",
       "onlineLabel": "En línea",
       "loginMethods": "Métodos de acceso",
       "passwordLogin": "N.º de empleado y contraseña",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "Restablecer contraseña (vacío para no cambiar)",
       "initialPassword": "Contraseña inicial",
       "passwordPlaceholder": "Al menos 6 caracteres",
-      "returnPassword": "Contraseña de devolución en caja",
-      "returnPasswordHelp": "4–8 dígitos, la introduce el cajero al devolver un plato",
+      "returnPassword": "Contraseña de devolución/cancelación en caja",
+      "returnPasswordHelp": "4–8 dígitos, la introduce el cajero al devolver un plato o cancelar un pedido",
       "clear": "Borrar",
       "hasReturnPassword": "Definida; vacío para no cambiar",
       "returnPasswordUnchanged": "Definida; vacío para mantenerla",
       "returnPasswordOptional": "Opcional, 4–8 dígitos",
       "returnPasswordEdit": "Vacío para no cambiar",
-      "clearReturnPassword": "Se borrará al guardar y el cajero no podrá devolver platos.",
+      "clearReturnPassword": "Se borrará al guardar y el cajero no podrá devolver platos ni cancelar pedidos.",
       "cancel": "Cancelar",
       "saving": "Guardando…",
       "save": "Guardar",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "Introduce un teléfono válido",
       "initialPasswordLength": "Define una contraseña inicial de al menos 6 caracteres",
       "newPasswordLength": "La nueva contraseña debe tener al menos 6 caracteres",
-      "returnPasswordInvalid": "La contraseña de devolución debe tener 4–8 dígitos",
+      "returnPasswordInvalid": "La contraseña de devolución/cancelación debe tener 4–8 dígitos",
       "created": "N.º de empleado {no} creado",
       "saved": "Cuenta guardada",
       "saveFailed": "No se pudo guardar",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "Motivo de cancelación",
+      "cancelReasonPlaceholder": "Introduce un motivo de cancelación (2-100 caracteres)",
+      "cancelReasonRequired": "Introduce un motivo de cancelación de 2-100 caracteres",
+      "cancelPassword": "Contraseña de cancelación",
+      "cancelPasswordPlaceholder": "4-8 dígitos",
+      "cancelPasswordHint": "Esta tienda exige contraseña de cancelación. Introduce tu contraseña de devolución/cancelación.",
+      "cancelPasswordInvalid": "Introduce una contraseña de cancelación de 4-8 dígitos",
+      "cancelSubmit": "Confirmar cancelación",
+      "cancelReasonWrongTable": "Mesa equivocada / pedido equivocado",
+      "cancelReasonMoveTable": "El cliente cambió de mesa",
+      "cancelReasonDuplicate": "Pedido duplicado",
+      "cancelNoItems": "No hay platos activos",
+      "cancelWarning": "El pedido completo se anulará y no se podrá restaurar.",
+      "cancelAudit": "Registros de cancelación",
+      "cancelAuditDate": "Fecha de cancelación",
+      "auditOperator": "Operador",
+      "auditKeywordPlaceholder": "N.º de pedido / mesa / motivo",
+      "auditSearch": "Buscar",
+      "auditModeQuick": "Pedido rápido",
+      "auditModeTable": "Mesa",
+      "auditPasswordYes": "Contraseña verificada",
+      "auditPasswordNo": "Sin contraseña",
+      "auditNoPermission": "Solo el propietario/gerente puede ver los registros de cancelación",
+      "cancelAuditSummary": "{count} registros de cancelación · {amount} en total",
+      "cancelAuditEmpty": "No hay registros de cancelación con los filtros actuales",
+      "cancelAuditLoadFailed": "No se pudieron cargar los registros de cancelación",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "Llamada de recogida",
@@ -3339,7 +3388,9 @@
       "includedExtra": "Incluye {amount} extra",
       "mustSelectCount": "Elige {count} opción(es) de «{name}»",
       "pleaseSelectDish": "Selecciona platos primero",
-      "comboIncluded": "Incluye: {items}"
+      "comboIncluded": "Incluye: {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "Cobro",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "Los primeros {count} comensales ya han pagado y no se pueden quitar",
       "aaGeneratedCustom": "Generadas {count} partes por los {amount} restantes",
       "aaGeneratedAverage": "Generadas {count} partes · {amount} cada una",
-      "aaClose": "Cerrar"
+      "aaClose": "Cerrar",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "Pedidos en mesa",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "Recibo de depósito",
       "receiptRemark": "Reserva {table} · {when} · {meal} · {count} comensales · Se descuenta en la visita",
       "receiptItem": "Depósito de reserva ({table} · {when})",
-      "receiptSent": "Recibo del depósito enviado a la impresora"
+      "receiptSent": "Recibo del depósito enviado a la impresora",
+      "receiptFailed": "Error al imprimir el recibo de depósito"
     },
     "deposit": {
       "title": "Gestión de depósitos",
@@ -4083,7 +4136,8 @@
       "noPlans": "No hay planes de recarga configurados. Introduce cualquier importe sin regalo.",
       "cardFaceCreated": "Tarjeta creada · {date}",
       "rechargeSummary": "{name} · miembro {level} · Saldo actual {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "Error de impresión"
     },
     "memberLevel": {
       "title": "Niveles y beneficios de miembros",
@@ -5319,7 +5373,9 @@
       "renewWarning": "Los teléfonos los mantiene el fabricante. Cualquiera que pida cambiar un número es un fraude.",
       "renewAuto": "Se activa aproximadamente 1 minuto después del pago; no hace falta reiniciar",
       "cancel": "Cancelar",
-      "confirm": "Confirmar"
+      "confirm": "Confirmar",
+      "cancelRequirePassword": "Se requiere contraseña para cancelar pedidos",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "Depósito de artículos",
@@ -5440,7 +5496,8 @@
       "box": "cajas",
       "piece": "uds.",
       "item": "artículos",
-      "case": "cajas"
+      "case": "cajas",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "Gestión de impresoras",
@@ -5577,7 +5634,18 @@
       "loadFailed": "No se pudo cargar",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "Código de máquina de caja vinculado",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "Documentos de impresión en caja",
+      "frontDocsHint": "Solo se aplica a impresoras de recibos. Los tipos no marcados no se imprimen en caja; los tickets de cocina no se ven afectados.",
+      "frontDocsMapHint": "Las pre-cuentas siguen el interruptor de cuenta; los recibos de depósito siguen el de depósito.",
+      "frontDocSettle": "Cuenta",
+      "frontDocGuest": "Recibo de cliente",
+      "frontDocRecharge": "Recibo de recarga",
+      "frontDocRefundCancel": "Ticket de devolución / anulación",
+      "frontDocStorage": "Resguardo de depósito",
+      "frontDocShift": "Informe de turno",
+      "frontDocsNone": "No hay documentos de caja seleccionados",
+      "frontDocsSinglePrinterHint": "Solo se utiliza la impresora de recibos activa predeterminada para los documentos de caja. Si hay varias, mantenga solo una como impresora de caja predeterminada."
     },
     "staff": {
       "title": "Cuentas y permisos de empleados",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "Pie personalizado",
       "footerPlaceholder": "Vacío para el pie predeterminado",
       "customerTicketHint": "Los tickets de cliente se imprimen en impresoras de red. Evita duplicarlos con la impresora de recibos de la caja.",
-      "networkOnlyHint": "Estas reglas solo se aplican si hay una impresora de cocina en red vinculada.",
+      "networkOnlyHint": "Estas reglas solo se aplican si el puesto tiene una impresora de cocina en red; sin vinculación se usa la impresora de cocina predeterminada con las copias configuradas.",
       "editTip": "Si está activo, los productos asignados imprimen ticket de cocina al pedir.",
       "cancel": "Cancelar",
       "save": "Guardar",
       "statusOpen": "Abierta",
       "statusClosed": "Cerrada",
       "ticketMake": "Ticket de preparación",
-      "ticketCustomer": "Ticket de cliente"
+      "ticketCustomer": "Ticket de cliente",
+      "ticketRefundCancel": "Devolución / anulación",
+      "ticketTransferMerge": "Cambio / unión de mesa",
+      "ticketRush": "Ticket de reclamo",
+      "ticketRulesHint": "Los documentos no marcados no se imprimen; cada tipo usa su propio número de copias.",
+      "noTicketRules": "No hay documentos de cocina configurados"
     },
     "groupCoupon": {
       "title": "Canje de cupones de grupo",

@@ -2,8 +2,8 @@
     "schemaVersion": 1,
     "schema": {
         "path": "schema.sql",
-        "size": 131328,
-        "sha256": "8aa5b415f0dfeb06efb61cd8ff22d7f2504c2e2f89ebd636e9deef7eb32866da"
+        "size": 134551,
+        "sha256": "cff7f4a5b86bbf7eacd48bb85b79445b34e92b1140205bd4dddf6f67baf72587"
     },
     "migrations": [
         {
@@ -55,6 +55,21 @@
             "path": "20261107_02_m4_stall_print_kds.sql",
             "size": 17669,
             "sha256": "f6b6583be70b764f841b30bf13d51d54b45f78d31a0ff51d9453851967cc3351"
+        },
+        {
+            "path": "20261119_01_order_cancel_audit.sql",
+            "size": 2637,
+            "sha256": "b127637bd325d2612c1d0e0df416ecc8ee3921d0e288eae9bac0b43036f8a8e0"
+        },
+        {
+            "path": "20261119_02_front_doc_types.sql",
+            "size": 1763,
+            "sha256": "8095082bcd89c064e965c8fb95ea959cd46fbc6977964f6c245e5aef477354a2"
+        },
+        {
+            "path": "20261119_03_stall_ticket_rules.sql",
+            "size": 2408,
+            "sha256": "86d1aa66bb8a50f538ade323d76d9453fc985f51296a3c2462035d659085bb52"
         }
     ]
 }

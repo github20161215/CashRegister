@@ -399,6 +399,7 @@ App.onMessage((event) => {
                     employeeNo: msg.data.employeeNo || employeeNoSaved(),
                     name: msg.data.name || '',
                     role: msg.data.role || '收银员',
+                    hasReturnPwd: msg.data.hasReturnPwd === true,
                     loginAt: new Date().toISOString()
                 });
                 const user = App.getUser();
@@ -421,7 +422,7 @@ App.onMessage((event) => {
                 showToast(T('cashier.login.changePasswordSuccess', null, '密码已修改'), 'success', 1200);
                 setTimeout(() => {
                     const p = pendingLogin || {};
-                    App.setUser({ employeeNo: p.employeeNo || employeeNoSaved(), name: p.name || '', role: p.role || '收银员', loginAt: new Date().toISOString() });
+                    App.setUser({ employeeNo: p.employeeNo || employeeNoSaved(), name: p.name || '', role: p.role || '收银员', hasReturnPwd: p.hasReturnPwd === true, loginAt: new Date().toISOString() });
                     App.navTo('main');
                 }, 800);
             } else {

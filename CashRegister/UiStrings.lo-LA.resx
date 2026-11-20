@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>ໃບຄືນເງິນ</value></data>
   <data name="TplField_doc_prebill"><value>ບິນຈ່າຍລ່ວງໜ້າ</value></data>
   <data name="TplField_taste"><value>ວິທີເຮັດ</value></data>
+  <data name="FrontDocDisabled"><value>ການພິມຢູ່ໜ້າຮ້ານບໍ່ໄດ້ເປີດສຳລັບເອກະສານປະເພດນີ້</value></data>
 </root>

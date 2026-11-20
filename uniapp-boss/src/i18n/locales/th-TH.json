@@ -415,7 +415,7 @@
       "linkStallsTitle": "แผนกครัวที่เชื่อมโยง",
       "orderSourcesTitle": "แหล่งออเดอร์",
       "excludeDishesTitle": "ยกเว้นเมนูจากการรวม",
-      "stallsHelp": "ไม่เลือกแผนก = รับทุกเมนู เมนูที่ไม่มีแผนกจะแสดงทุกจอ",
+      "stallsHelp": "ไม่เลือกแผนก = รับทุกเมนู หลังจากเลือกแผนกแล้ว จะแสดงเฉพาะเมนูที่เชื่อมโยงกับแผนกเหล่านั้นใน «เมนู → แผนก» เท่านั้น เมนูที่ไม่ได้เชื่อมโยงกับแผนกจะไม่แสดง",
       "voiceTitle": "แจ้งเตือนด้วยเสียง",
       "newOrderAnnounce": "ประกาศออเดอร์ใหม่",
       "addOrderAnnounce": "ประกาศเมนูที่เพิ่ม",
@@ -1074,7 +1074,29 @@
       "thanks": "ขอบคุณที่มาใช้บริการ ยินดีต้อนรับอีกครั้ง",
       "reprint": "พิมพ์ใบเสร็จซ้ำ",
       "backTables": "กลับไปหน้าโต๊ะ",
-      "reprintSent": "ส่งคำขอพิมพ์ซ้ำแล้ว"
+      "reprintSent": "ส่งคำขอพิมพ์ซ้ำแล้ว",
+      "frontTicket": "ใบเสร็จหน้าร้าน",
+      "printChecking": "กำลังตรวจสอบสถานะการพิมพ์…",
+      "printNetworkRetry": "เครือข่ายไม่เสถียร กำลังลองใหม่…",
+      "printQueued": "อยู่ในคิวเครื่องพิมพ์หน้าร้าน",
+      "printPrinting": "กำลังพิมพ์",
+      "printDone": "พิมพ์ใบเสร็จหน้าร้านแล้ว",
+      "printFailed": "พิมพ์ใบเสร็จหน้าร้านไม่สำเร็จ",
+      "printSkippedNoPrinter": "ใบเสร็จหน้าร้านยังไม่ได้พิมพ์",
+      "printUncertain": "ผลการพิมพ์ไม่แน่นอน กรุณาตรวจสอบที่หน้าร้าน",
+      "printTimeout": "ยังไม่ยืนยันผลการพิมพ์ กรุณาตรวจสอบที่หน้าร้าน",
+      "printNotAvailable": "ไม่พบข้อมูลคำสั่งซื้อ ไม่สามารถตรวจสอบสถานะการพิมพ์",
+      "checkingTag": "ตรวจสอบ",
+      "printingTag": "กำลังพิมพ์",
+      "doneTag": "พิมพ์แล้ว",
+      "failedTag": "ผิดปกติ",
+      "uncertainTag": "รอยืนยัน",
+      "printRouteLocal": "USB เครื่องนี้",
+      "printRouteNet": "เครือข่าย",
+      "reprintSubmitting": "กำลังส่งคำขอพิมพ์ซ้ำ…",
+      "reprintSubmitted": "ส่งคำขอพิมพ์ซ้ำแล้ว กำลังตรวจสอบสถานะ…",
+      "reprintFailed": "ส่งคำขอพิมพ์ซ้ำไม่สำเร็จ",
+      "printSkippedFrontDocDisabled": "การพิมพ์ที่เคาน์เตอร์ไม่ได้เปิดใช้งานสำหรับเอกสารประเภทนี้"
     },
     "printSettings": {
       "title": "ตั้งค่าการพิมพ์",
@@ -2025,7 +2047,7 @@
       "empty": "ยังไม่มีบัญชีพนักงาน",
       "emptyHelp": "กด + มุมขวาบนเพื่อเพิ่ม",
       "workNo": "รหัสพนักงาน {no}",
-      "returnPasswordSet": "ตั้งรหัสคืนอาหารแล้ว",
+      "returnPasswordSet": "ตั้งรหัสคืนอาหาร/ยกเลิกแล้ว",
       "onlineLabel": "ออนไลน์",
       "loginMethods": "วิธีเข้าสู่ระบบ",
       "passwordLogin": "รหัสพนักงานและรหัสผ่าน",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "รีเซ็ตรหัสผ่าน (เว้นว่างหากไม่เปลี่ยน)",
       "initialPassword": "รหัสผ่านเริ่มต้น",
       "passwordPlaceholder": "อย่างน้อย 6 ตัวอักษร",
-      "returnPassword": "รหัสคืนอาหารที่แคชเชียร์",
-      "returnPasswordHelp": "ตัวเลข 4–8 หลัก แคชเชียร์กรอกเมื่อคืนอาหาร",
+      "returnPassword": "รหัสคืนอาหาร/ยกเลิกที่แคชเชียร์",
+      "returnPasswordHelp": "ตัวเลข 4–8 หลัก แคชเชียร์กรอกเมื่อคืนอาหารหรือยกเลิกออเดอร์",
       "clear": "ล้าง",
       "hasReturnPassword": "ตั้งแล้ว เว้นว่างหากไม่เปลี่ยน",
       "returnPasswordUnchanged": "ตั้งแล้ว เว้นว่างเพื่อคงเดิม",
       "returnPasswordOptional": "ไม่บังคับ ตัวเลข 4–8 หลัก",
       "returnPasswordEdit": "เว้นว่างหากไม่เปลี่ยน",
-      "clearReturnPassword": "จะถูกล้างหลังบันทึกและแคชเชียร์จะคืนอาหารไม่ได้",
+      "clearReturnPassword": "จะถูกล้างหลังบันทึกและแคชเชียร์จะคืนอาหารหรือยกเลิกออเดอร์ไม่ได้",
       "cancel": "ยกเลิก",
       "saving": "กำลังบันทึก…",
       "save": "บันทึก",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "กรอกเบอร์มือถือที่ถูกต้อง",
       "initialPasswordLength": "ตั้งรหัสผ่านเริ่มต้นอย่างน้อย 6 ตัวอักษร",
       "newPasswordLength": "รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร",
-      "returnPasswordInvalid": "รหัสคืนอาหารต้องเป็นตัวเลข 4–8 หลัก",
+      "returnPasswordInvalid": "รหัสคืนอาหาร/ยกเลิกต้องเป็นตัวเลข 4–8 หลัก",
       "created": "สร้างรหัสพนักงาน {no} แล้ว",
       "saved": "บันทึกบัญชีแล้ว",
       "saveFailed": "บันทึกไม่สำเร็จ",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "เหตุผลการยกเลิก",
+      "cancelReasonPlaceholder": "กรอกเหตุผลการยกเลิก (2-100 ตัวอักษร)",
+      "cancelReasonRequired": "กรุณากรอกเหตุผลการยกเลิก 2-100 ตัวอักษร",
+      "cancelPassword": "รหัสผ่านยกเลิก",
+      "cancelPasswordPlaceholder": "ตัวเลข 4-8 หลัก",
+      "cancelPasswordHint": "ร้านนี้ต้องใช้รหัสยกเลิก กรุณากรอกรหัสคืนอาหาร/ยกเลิกของคุณ",
+      "cancelPasswordInvalid": "กรุณากรอกรหัสยกเลิกเป็นตัวเลข 4-8 หลัก",
+      "cancelSubmit": "ยืนยันการยกเลิก",
+      "cancelReasonWrongTable": "ผิดโต๊ะ/ผิดออเดอร์",
+      "cancelReasonMoveTable": "ลูกค้าย้ายโต๊ะ",
+      "cancelReasonDuplicate": "ออเดอร์ซ้ำ",
+      "cancelNoItems": "ไม่มีเมนูที่ยังมีผล",
+      "cancelWarning": "ออเดอร์ทั้งหมดจะถูกยกเลิกและกู้คืนไม่ได้",
+      "cancelAudit": "บันทึกการยกเลิก",
+      "cancelAuditDate": "วันที่ยกเลิก",
+      "auditOperator": "พนักงานผู้ทำรายการ",
+      "auditKeywordPlaceholder": "เลขที่ออเดอร์ / โต๊ะ / เหตุผล",
+      "auditSearch": "ค้นหา",
+      "auditModeQuick": "สั่งตรง",
+      "auditModeTable": "โต๊ะ",
+      "auditPasswordYes": "ยืนยันรหัสแล้ว",
+      "auditPasswordNo": "ยกเว้นรหัส",
+      "auditNoPermission": "เฉพาะเจ้าของ/ผู้จัดการเท่านั้นที่ดูบันทึกการยกเลิกได้",
+      "cancelAuditSummary": "บันทึกการยกเลิก {count} รายการ · รวม {amount}",
+      "cancelAuditEmpty": "ไม่มีบันทึกการยกเลิกตามเงื่อนไขปัจจุบัน",
+      "cancelAuditLoadFailed": "โหลดบันทึกการยกเลิกไม่สำเร็จ",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "เรียกคิวรับอาหาร",
@@ -3339,7 +3388,9 @@
       "includedExtra": "รวมส่วนเพิ่ม {amount}",
       "mustSelectCount": "«{name}» ต้องเลือก {count} อย่าง",
       "pleaseSelectDish": "โปรดเลือกเมนูก่อน",
-      "comboIncluded": "รวม: {items}"
+      "comboIncluded": "รวม: {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "ชำระเงิน",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "{count} คนแรกมีบันทึกรับเงินแล้ว จึงลดจำนวนคนไม่ได้",
       "aaGeneratedCustom": "สร้างรายการรอรับ {count} คนตามยอดเหลือ {amount} แล้ว",
       "aaGeneratedAverage": "สร้างรายการรอรับ {count} คนแล้ว คนละ {amount}",
-      "aaClose": "ปิด"
+      "aaClose": "ปิด",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "สั่งอาหารที่โต๊ะ",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "ใบรับเงินจอง",
       "receiptRemark": "จอง {table} · {when} · {meal} · {count} คน · หักค่าอาหารเมื่อมาถึง หากไม่มาเป็นไปตามกติกาการจอง",
       "receiptItem": "เงินจอง ({table} · {when})",
-      "receiptSent": "ส่งใบรับเงินจองไปยังเครื่องพิมพ์แล้ว"
+      "receiptSent": "ส่งใบรับเงินจองไปยังเครื่องพิมพ์แล้ว",
+      "receiptFailed": "พิมพ์ใบรับเงินมัดจำไม่สำเร็จ"
     },
     "deposit": {
       "title": "จัดการเงินจอง",
@@ -4083,7 +4136,8 @@
       "noPlans": "ร้านนี้ยังไม่มีแพ็กเกจเงินฝาก กรอกยอดเติมเองได้ (ไม่มีของแถม)",
       "cardFaceCreated": "วันที่เปิดบัตร · {date}",
       "rechargeSummary": "{name} · สมาชิก{level} · ยอดเงินปัจจุบัน {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "พิมพ์ไม่สำเร็จ"
     },
     "memberLevel": {
       "title": "ระดับสมาชิกและสิทธิ์",
@@ -5319,7 +5373,9 @@
       "renewWarning": "เบอร์ติดต่อดูแลโดยผู้ผลิต ร้านแก้ไขไม่ได้; หากมีผู้แอบอ้างเป็นบริการลูกค้าให้เปลี่ยนเบอร์ถือเป็นการฉ้อโกง",
       "renewAuto": "เปิดใช้งานอัตโนมัติประมาณ 1 นาทีหลังชำระ ไม่ต้องรีสตาร์ท",
       "cancel": "ยกเลิก",
-      "confirm": "ยืนยัน"
+      "confirm": "ยืนยัน",
+      "cancelRequirePassword": "ต้องใช้รหัสผ่านในการยกเลิกออเดอร์",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "ฝากเก็บสินค้า",
@@ -5440,7 +5496,8 @@
       "box": "กล่อง",
       "piece": "ชิ้น",
       "item": "ชิ้น",
-      "case": "ลัง"
+      "case": "ลัง",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "จัดการเครื่องพิมพ์",
@@ -5577,7 +5634,18 @@
       "loadFailed": "โหลดไม่สำเร็จ",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "รหัสเครื่องเก็บเงินที่ผูก",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "เอกสารพิมพ์ที่เคาน์เตอร์",
+      "frontDocsHint": "ใช้กับเครื่องพิมพ์ใบเสร็จเท่านั้น ประเภทที่ไม่เลือกจะไม่พิมพ์ที่เคาน์เตอร์ ตั๋วครัวไม่ได้รับผลกระทบ",
+      "frontDocsMapHint": "ใบเรียกเก็บล่วงหน้าใช้สวิตช์ใบเสร็จ และใบรับเงินมัดจำใช้สวิตช์รับฝาก",
+      "frontDocSettle": "ใบเสร็จ",
+      "frontDocGuest": "ใบเสร็จลูกค้า",
+      "frontDocRecharge": "ใบเสร็จเติมเงิน",
+      "frontDocRefundCancel": "ตั๋วคืน / ยกเลิก",
+      "frontDocStorage": "ใบรับฝาก",
+      "frontDocShift": "รายงานกะ",
+      "frontDocsNone": "ยังไม่ได้เลือกเอกสารเคาน์เตอร์",
+      "frontDocsSinglePrinterHint": "ระบบใช้เฉพาะเครื่องพิมพ์ใบเสร็จที่เปิดใช้งานและเป็นค่าเริ่มต้นสำหรับเอกสารเคาน์เตอร์ หากมีหลายเครื่อง ให้เหลือเครื่องเดียวเป็นเครื่องพิมพ์หน้าร้านค่าเริ่มต้น"
     },
     "staff": {
       "title": "บัญชีพนักงานและสิทธิ์",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "ท้ายใบกำหนดเอง",
       "footerPlaceholder": "เว้นว่าง = ใช้ค่าเริ่มต้น «Lishoufu · ใบครัว»",
       "customerTicketHint": "เมื่อติ๊ก «ใบลูกค้า» เครื่องพิมพ์เครือข่ายของสถานีนี้จะออกใบลูกค้าทั้งออเดอร์ให้ลูกค้าตรวจสอบอีกใบ; หากใบลูกค้าพิมพ์จากเครื่องพิมพ์ใบเสร็จของเครื่องคิดเงิน โปรดอย่าติ๊กเพื่อเลี่ยงพิมพ์ซ้ำ",
-      "networkOnlyHint": "กติกาข้างต้นมีผลเฉพาะเมื่อสถานีผูกเครื่องพิมพ์ครัวพอร์ตเครือข่ายแล้ว; หากยังไม่ผูกจะกลับไปใช้เครื่องพิมพ์ครัวเริ่มต้น 1 ใบ",
+      "networkOnlyHint": "กฎเหล่านี้ใช้เมื่อสถานีมีเครื่องพิมพ์ครัวเครือข่ายเท่านั้น หากไม่ได้ผูกจะใช้เครื่องพิมพ์ครัวเริ่มต้นตามจำนวนสำเนาที่ตั้งไว้",
       "editTip": "เมื่อเปิด เมนูที่กำหนดให้สถานีนี้จะพิมพ์ใบครัวอัตโนมัติเมื่อสั่ง",
       "cancel": "ยกเลิก",
       "save": "บันทึก",
       "statusOpen": "เปิดทำการ",
       "statusClosed": "ปิดทำการแล้ว",
       "ticketMake": "ใบสั่งทำ",
-      "ticketCustomer": "ใบลูกค้า"
+      "ticketCustomer": "ใบลูกค้า",
+      "ticketRefundCancel": "คืน / ยกเลิก",
+      "ticketTransferMerge": "ย้าย / รวมโต๊ะ",
+      "ticketRush": "ตั๋วเร่ง",
+      "ticketRulesHint": "เอกสารที่ไม่เลือกจะไม่พิมพ์ แต่ละประเภทใช้จำนวนสำเนาของตัวเอง",
+      "noTicketRules": "ยังไม่ได้ตั้งค่าเอกสารครัว"
     },
     "groupCoupon": {
       "title": "ใช้คูปองกลุ่ม",

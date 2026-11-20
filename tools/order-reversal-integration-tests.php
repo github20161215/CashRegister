@@ -6,7 +6,8 @@ declare(strict_types=1);
  * 退菜/撤单/结账后退款统一冲减集成测试（隔离库）。
  *
  * 覆盖问题 2 起；后续问题按 2 → 3 → 1 顺序追加场景。
- * 前置：LICENSE_TEST_DSN 指向已执行 schema.sql + 20261031_01_order_reversal.sql 的空库。
+ * 前置：LICENSE_TEST_DSN 指向已执行 schema.sql + 20261031_01_order_reversal.sql
+ *       + 20261119_01_order_cancel_audit.sql 的空库（撤单现在强制写结构化审计）。
  */
 
 $root = dirname(__DIR__);
@@ -79,6 +80,7 @@ function cleanupShop(PDO $pdo, string $shop): void
         'DELETE FROM tbl_print_tasks WHERE shop_code=:s',
         'DELETE FROM tbl_print_events WHERE shop_code=:s',
         'DELETE FROM tbl_client_actions WHERE shop_code=:s',
+        'DELETE FROM tbl_order_cancel_audits WHERE shop_code=:s',
         'DELETE FROM tbl_kds_tickets WHERE shop_code=:s',
         'DELETE FROM tbl_kds_devices WHERE shop_code=:s',
         'DELETE FROM tbl_pickups WHERE shop_code=:s',
@@ -160,8 +162,9 @@ function makeMenuPrinter(PDO $pdo, string $shop): int
          VALUES(15,:s,'后厨','厨打机','网口','192.168.1.5:9100','',1,0,'在线')",
         [':s' => $shop]);
     execSql($pdo,
-        "INSERT INTO tbl_printers(id,shop_code,name,type,connection,address,local_name,enabled,is_default,status)
-         VALUES(14,:s,'TP586L-A','小票机','USB','','TP586L-A',1,1,'在线')",
+        "INSERT INTO tbl_printers(id,shop_code,name,type,connection,address,local_name,enabled,is_default,status,front_doc_types)
+         VALUES(14,:s,'TP586L-A','小票机','USB','','TP586L-A',1,1,'在线',
+                'settle,guest,recharge,refund_cancel,storage,shift')",
         [':s' => $shop]);
     execSql($pdo,
         "INSERT INTO tbl_print_agent_heartbeat(shop_code,machine_code,last_beat_at,created_at)
@@ -201,9 +204,9 @@ execSql($pdo,
      VALUES('REVTEST01',:s,'01','TEST','集成测试',:t,'正常',:t)",
     [':s' => $shop, ':t' => date('Y-m-d H:i:s')]);
 execSql($pdo,
-    "INSERT INTO tbl_cashiers(employee_no,name,phone,password_hash,role,shop_code,status,token,token_expires_at)
-     VALUES('REV-MGR','退菜测试店长','13900000000','x','店长',:s,'正常','rev-boss-token',:e)",
-    [':s' => $shop, ':e' => date('Y-m-d H:i:s', time() + 86400)]);
+    "INSERT INTO tbl_cashiers(employee_no,name,phone,password_hash,return_password_hash,role,shop_code,status,token,token_expires_at)
+     VALUES('REV-MGR','退菜测试店长','13900000000','x',:p,'店长',:s,'正常','rev-boss-token',:e)",
+    [':p' => password_hash('4444', PASSWORD_DEFAULT), ':s' => $shop, ':e' => date('Y-m-d H:i:s', time() + 86400)]);
 Yii::$app->request->headers->set('X-Machine-Code', 'REV-TEST-01');
 
 $controller = new TblgoodsController('tblgoods', Yii::$app);
@@ -220,7 +223,9 @@ execSql($pdo, "INSERT INTO tbl_tables(shop_code,TableNo,Area,Status,OrderId,Amou
 $tableA = (int)$pdo->lastInsertId();
 $kdsA = makeKdsTicket($pdo, $shop, $orderA, 'REV-CANCEL-A', $itemA, $pid, '撤单测试菜', 3, 1);
 
-$cancelBody = ['orderId' => $orderA, 'tableId' => $tableA, 'reason' => '客人离店', 'clientActionId' => 'test_cancel_a'];
+// 2026-11-19 起撤单必须可识别操作员（审计要求），此处使用已种子的店长账号
+$cancelBody = ['orderId' => $orderA, 'tableId' => $tableA, 'reason' => '客人离店',
+    'operatorNo' => 'REV-MGR', 'cancelPassword' => '4444', 'clientActionId' => 'test_cancel_a'];
 $resA = callAction($controller, 'actionTableOrderCancel', $cancelBody);
 check('撤单成功', !empty($resA['success']), json_encode($resA, JSON_UNESCAPED_UNICODE));
 check('撤单后库存只回补未退的 2 份', (float)scalar($pdo,
@@ -283,7 +288,8 @@ execSql($pdo,
      VALUES(:s,:rid,'ev_dup','cancel','pos','order','REV-CANCEL-B',:o,'{}','x','skipped',:t)",
     [':s' => $shop, ':rid' => $failReq, ':o' => $orderB, ':t' => date('Y-m-d H:i:s')]);
 $resB = callAction($controller, 'actionTableOrderCancel', [
-    'orderId' => $orderB, 'reason' => '回滚测试', 'clientActionId' => $failBase,
+    'orderId' => $orderB, 'reason' => '回滚测试', 'operatorNo' => 'REV-MGR',
+    'cancelPassword' => '4444', 'clientActionId' => $failBase,
 ]);
 check('打印事件冲突时撤单失败', empty($resB['success']), json_encode($resB, JSON_UNESCAPED_UNICODE));
 check('打印失败时订单仍为进行中', (string)scalar($pdo,

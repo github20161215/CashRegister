@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>قايتۇرۇش تالونى</value></data>
   <data name="TplField_doc_prebill"><value>ئالدىن ھېسابات چېكى</value></data>
   <data name="TplField_taste"><value>تەييارلاش ئۇسۇلى</value></data>
+  <data name="FrontDocDisabled"><value>بۇ خىل ھۆججەت ئۈچۈن ئالدى تەرەپ بېسىش ئېچىلمىغان</value></data>
 </root>

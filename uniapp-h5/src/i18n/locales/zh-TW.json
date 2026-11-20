@@ -279,7 +279,7 @@
       "linkStallsTitle": "關聯後廚檔口",
       "orderSourcesTitle": "訂單來源",
       "excludeDishesTitle": "指定菜品不合併",
-      "stallsHelp": "不選任何檔口 = 接收全部菜品；未分配檔口的菜品所有螢幕都可見。",
+      "stallsHelp": "不選任何檔口 = 接收全部菜品。選擇檔口後，只顯示「菜品單品→檔口」中關聯到這些檔口的菜品；未關聯檔口的菜品不顯示。",
       "voiceTitle": "語音提醒",
       "newOrderAnnounce": "來新訂單播報",
       "addOrderAnnounce": "加菜播報",
@@ -1409,7 +1409,7 @@
       "empty": "暫無員工帳號",
       "emptyHelp": "點右上角 + 新增一個",
       "workNo": "工號 {no}",
-      "returnPasswordSet": "退菜密碼已設",
+      "returnPasswordSet": "退菜/撤單密碼已設",
       "onlineLabel": "在線",
       "loginMethods": "登入方式",
       "passwordLogin": "帳號密碼登入",
@@ -1430,14 +1430,14 @@
       "resetPasswordHint": "重設密碼（留空則不修改）",
       "initialPassword": "初始密碼",
       "passwordPlaceholder": "至少 6 位",
-      "returnPassword": "收銀退菜密碼",
-      "returnPasswordHelp": "4-8 位數字，收銀員退菜時輸入",
+      "returnPassword": "收銀退菜/撤單密碼",
+      "returnPasswordHelp": "4-8 位數字，收銀員退菜或撤單時輸入",
       "clear": "清除",
       "hasReturnPassword": "已設定，留空則不修改",
       "returnPasswordUnchanged": "已設定，留空不修改",
       "returnPasswordOptional": "可不填，4-8 位數字",
       "returnPasswordEdit": "不填則不修改",
-      "clearReturnPassword": "儲存後清除，收銀員將無法退菜",
+      "clearReturnPassword": "儲存後清除，收銀員將無法退菜或撤單",
       "cancel": "取消",
       "saving": "儲存中…",
       "save": "儲存",
@@ -1456,7 +1456,7 @@
       "invalidPhone": "請輸入正確的手機號碼",
       "initialPasswordLength": "請設定至少 6 位的初始密碼",
       "newPasswordLength": "新密碼至少 6 位",
-      "returnPasswordInvalid": "退菜密碼只能是 4-8 位數字",
+      "returnPasswordInvalid": "退菜/撤單密碼只能是 4-8 位數字",
       "created": "已建立 工號{no}",
       "saved": "帳號已儲存",
       "saveFailed": "儲存失敗",
@@ -2472,7 +2472,29 @@
       "thanks": "謝謝光臨，歡迎下次再來",
       "reprint": "重印小票",
       "backTables": "返回桌台",
-      "reprintSent": "已重新發送列印"
+      "reprintSent": "已重新發送列印",
+      "frontTicket": "前台小票",
+      "printChecking": "正在查詢列印狀態…",
+      "printNetworkRetry": "網路波動，正在重試…",
+      "printQueued": "排隊中，等待前台印表機",
+      "printPrinting": "正在列印",
+      "printDone": "前台小票已列印",
+      "printFailed": "前台小票列印失敗",
+      "printSkippedNoPrinter": "前台小票未列印",
+      "printUncertain": "列印結果不確定，請到前台確認",
+      "printTimeout": "暫未確認列印結果，請到前台查看",
+      "printNotAvailable": "未取得訂單資訊，無法查詢列印狀態",
+      "checkingTag": "查詢中",
+      "printingTag": "列印中",
+      "doneTag": "已列印",
+      "failedTag": "異常",
+      "uncertainTag": "待確認",
+      "printRouteLocal": "USB 本機列印",
+      "printRouteNet": "網路埠列印",
+      "reprintSubmitting": "正在提交重印…",
+      "reprintSubmitted": "已提交重印，正在查詢狀態",
+      "reprintFailed": "重印提交失敗",
+      "printSkippedFrontDocDisabled": "該單據未開啟前台列印"
     },
     "printSettings": {
       "title": "列印設定",
@@ -3039,7 +3061,34 @@
       "returnPick": "請選擇要退的菜品",
       "returnQtyTooLarge": "退菜數量超過可退數量",
       "returnSuccess": "退菜成功，金額與後廚票已同步",
-      "noReturnable": "沒有可退的菜品（已上桌 / 已退 / 已退款）"
+      "noReturnable": "沒有可退的菜品（已上桌 / 已退 / 已退款）",
+      "cancelReason": "撤單原因",
+      "cancelReasonPlaceholder": "請填寫撤單原因（2-100 字）",
+      "cancelReasonRequired": "請填寫 2-100 字的撤單原因",
+      "cancelPassword": "撤單密碼",
+      "cancelPasswordPlaceholder": "4-8 位數字",
+      "cancelPasswordHint": "門店已開啟撤單密碼，請輸入本人退菜/撤單密碼",
+      "cancelPasswordInvalid": "請輸入 4-8 位數字撤單密碼",
+      "cancelSubmit": "確認撤單",
+      "cancelReasonWrongTable": "開錯台/點錯單",
+      "cancelReasonMoveTable": "客人換桌",
+      "cancelReasonDuplicate": "重複開單",
+      "cancelNoItems": "無有效菜品",
+      "cancelWarning": "整單作廢後不可恢復",
+      "cancelAudit": "撤單記錄",
+      "cancelAuditDate": "撤單日期",
+      "auditOperator": "操作員工",
+      "auditKeywordPlaceholder": "訂單號 / 桌號 / 原因",
+      "auditSearch": "查詢",
+      "auditModeQuick": "直接點餐",
+      "auditModeTable": "桌台",
+      "auditPasswordYes": "已驗證密碼",
+      "auditPasswordNo": "免密",
+      "auditNoPermission": "僅老闆/店長可查看撤單記錄",
+      "cancelAuditSummary": "共 {count} 條撤單記錄 · 合計 {amount}",
+      "cancelAuditEmpty": "當前條件下暫無撤單記錄",
+      "cancelAuditLoadFailed": "載入撤單記錄失敗",
+      "cancelPasswordNotSet": "該帳號尚未設定退菜/撤單密碼，請聯繫店長設定"
     },
     "call": {
       "title": "叫號取餐",
@@ -3339,7 +3388,9 @@
       "includedExtra": "含加價 {amount}",
       "mustSelectCount": "「{name}」要選 {count} 樣",
       "pleaseSelectDish": "請先選菜",
-      "comboIncluded": "含：{items}"
+      "comboIncluded": "含：{items}",
+      "frontDocDisabled": "門店未開啟客單，本次未列印",
+      "prebillDocDisabled": "門店未開啟預結單，本次未列印"
     },
     "pay": {
       "title": "結帳",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "前 {count} 位已有收款記錄，不能再減少人數",
       "aaGeneratedCustom": "已按剩餘 {amount} 補全 {count} 位待收",
       "aaGeneratedAverage": "已產生 {count} 位待收，人均 {amount}",
-      "aaClose": "關閉"
+      "aaClose": "關閉",
+      "frontDocDisabled": "門店未開啟結帳單，本次未列印"
     },
     "tables": {
       "title": "桌台點餐",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "訂金收據",
       "receiptRemark": "預訂 {table} · {when} · {meal} · {count} 人 · 到店消費抵扣",
       "receiptItem": "預訂訂金（{table} · {when}）",
-      "receiptSent": "訂金收據已送到小票機"
+      "receiptSent": "訂金收據已送到小票機",
+      "receiptFailed": "訂金收據列印失敗"
     },
     "deposit": {
       "title": "訂金管理",
@@ -4083,7 +4136,8 @@
       "noPlans": "本店暫無儲值活動檔位，可直接輸入金額儲值（無贈送）",
       "cardFaceCreated": "開卡日期 · {date}",
       "rechargeSummary": "{name} · {level}會員 · 目前餘額 {balance}",
-      "loadFailed": "載入失敗"
+      "loadFailed": "載入失敗",
+      "printFailed": "列印失敗"
     },
     "memberLevel": {
       "title": "會員等級與權益",
@@ -5319,7 +5373,9 @@
       "renewWarning": "聯絡電話由廠商維護，門市不可修改；任何要求改號碼的客服都是詐騙。",
       "renewAuto": "付款完成後約 1 分鐘自動啟用，無需重啟",
       "cancel": "取消",
-      "confirm": "確定"
+      "confirm": "確定",
+      "cancelRequirePassword": "撤台/撤單需要密碼",
+      "cancelRequirePasswordHint": "開啟後，所有操作員撤單/撤台都必須輸入本人的退菜/撤單密碼；未設定密碼的帳號不能撤單"
     },
     "storage": {
       "title": "商品寄放",
@@ -5440,7 +5496,8 @@
       "box": "盒",
       "piece": "件",
       "item": "個",
-      "case": "箱"
+      "case": "箱",
+      "frontDocDisabled": "門店未開啟寄存單，本次未列印"
     },
     "printer": {
       "title": "印表機管理",
@@ -5577,7 +5634,18 @@
       "loadFailed": "載入失敗",
       "boundMachineHint": "僅前台 USB 小票機需要；填寫後 local 任務固定投給該收銀機，留空則使用最近心跳代理。",
       "boundMachineCode": "綁定收銀機機器碼",
-      "goAddStall": "去新增檔口"
+      "goAddStall": "去新增檔口",
+      "frontDocs": "前台列印單據",
+      "frontDocsHint": "僅小票機生效；未勾選的單據不出前台紙，後廚票不受影響。",
+      "frontDocsMapHint": "預結單歸入結帳單；訂金收據歸入寄存單。",
+      "frontDocSettle": "結帳單",
+      "frontDocGuest": "客單",
+      "frontDocRecharge": "儲值單",
+      "frontDocRefundCancel": "退菜 / 撤桌單",
+      "frontDocStorage": "寄存單",
+      "frontDocShift": "交班單",
+      "frontDocsNone": "未勾選前台單據",
+      "frontDocsSinglePrinterHint": "目前僅預設啟用的小票機參與前台單據路由；多台小票機時請只保留一台預設前台機。"
     },
     "staff": {
       "title": "員工帳號與權限",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "自訂票尾",
       "footerPlaceholder": "留空使用預設「立收富 · 廚房單」",
       "customerTicketHint": "勾「客單」後，網口機會另出整單客單；若由收銀機列印客單，請勿勾選以免重複。",
-      "networkOnlyHint": "以上規則只在檔口已綁定網口廚房機時生效。",
+      "networkOnlyHint": "以上規則只在檔口已綁定網路埠廚打機時生效；未綁定時會退回預設廚打機按規則份數出單。",
       "editTip": "開啟後，分配到該檔口的菜品下單時自動列印廚房單",
       "cancel": "取消",
       "save": "儲存",
       "statusOpen": "營業中",
       "statusClosed": "已停業",
       "ticketMake": "製作單",
-      "ticketCustomer": "客單"
+      "ticketCustomer": "客單",
+      "ticketRefundCancel": "退菜 / 撤桌",
+      "ticketTransferMerge": "轉台 / 併桌",
+      "ticketRush": "催菜單",
+      "ticketRulesHint": "未勾選的單據不列印；每類單據使用各自的份數。",
+      "noTicketRules": "未設定後廚單據"
     },
     "groupCoupon": {
       "title": "團購券核銷",

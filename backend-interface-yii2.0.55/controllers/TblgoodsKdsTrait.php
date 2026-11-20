@@ -2,6 +2,8 @@
 
 namespace app\controllers;
 
+use app\services\print\StallRoutingResolver;
+
 /**
  * TblgoodsController 业务域拆分 — Kds
  * 后厨 KDS（kds-*）：设备登录/配置/出票轮询/划菜/回退/催单/退菜回执/补打。
@@ -713,8 +715,14 @@ trait TblgoodsKdsTrait
 			}
 		}
 
+		// 档口路由上下文（与 PrintPlanner 共用 StallRoutingResolver）
+		//    一次加载分类矩阵、单品例外与本批菜品的分类，禁止逐菜品查库（N+1）。
+		//    禁止读取 tbl_products.stall_id 旧字段：KDS 与后厨制作单必须同一口径。
+		$routing = StallRoutingResolver::forShop(
+			$db->getMasterPdo(), $shop, array_column($items, 'product_id'));
+		$stallCache = [];   // product_id => 有效档口 ID 列表（升序去重）
+
 		// 4) 惰性建票 + 退菜/加菜同步
-		$stallCache = [];
 		foreach ($items as $it) {
 			$itemId = (int)$it['id'];
 			$oid = (int)$it['order_id'];
@@ -723,20 +731,7 @@ trait TblgoodsKdsTrait
 			if (!$exist) {
 				$pid = (int)$it['product_id'];
 				if (!isset($stallCache[$pid])) {
-					// 原始档口：优先旧字段 tbl_products.stall_id；为空时按分类矩阵解析一次，
-					// 供 KDS 阶段打印与退菜原路路由使用（B5-12）。
-					$stallId = (int)$db->createCommand(
-						'SELECT stall_id FROM tbl_products WHERE id = :p LIMIT 1', [':p' => $pid])->queryScalar() ?: 0;
-					if ($stallId <= 0) {
-						$catId = $this->kdsProductCategoryId($db, $shop, $pid);
-						if ($catId > 0) {
-							$stallId = (int)$db->createCommand(
-								'SELECT stall_id FROM stall_category_map
-								  WHERE shop_code = :c AND category_id = :cat ORDER BY stall_id ASC LIMIT 1',
-								[':c' => $shop, ':cat' => $catId])->queryScalar() ?: 0;
-						}
-					}
-					$stallCache[$pid] = $stallId;
+					$stallCache[$pid] = $routing->effectiveStalls($pid);
 				}
 				$tableNo = (string)$o['TableNo'];
 				$orderType = $tableNo !== '' ? '堂食' : '自取';
@@ -764,7 +759,8 @@ trait TblgoodsKdsTrait
 					'item_note' => mb_substr((string)($it['item_note'] ?? ''), 0, 200),
 					'order_remark' => mb_substr((string)$o['Remark'], 0, 200),
 					'table_no' => $tableNo, 'order_type' => $orderType, 'source' => $src,
-					'stall_id' => $stallCache[$pid], 'state' => $firstState,
+					// 兼容快照：首个有效档口；KDS 显示过滤始终按有效集合实时判定（见步骤 5）。
+					'stall_id' => $stallCache[$pid] ? (int)$stallCache[$pid][0] : 0, 'state' => $firstState,
 					'return_qty' => $initReturn, 'returned' => $initReturn > 0 ? 1 : 0,
 					'return_notified' => 0, 'last_return_qty' => $initReturn,
 					'order_time' => $tOrderTime,
@@ -795,25 +791,30 @@ trait TblgoodsKdsTrait
 			}
 		}
 
-		// 5) 查询全部相关票行（档口过滤：未分配档口的菜品所有屏可见）
-		$stallFilter = array_values(array_filter(explode(',', (string)$device['stalls']), 'strlen'));
+		// 5) 查询全部相关票行（档口过滤在 PHP 侧按「当前有效配置」实时判定）
+		//    设备未关联档口：显示全部（单机兼容）。
+		//    设备已关联档口：只保留「有效档口 ∩ 设备档口」非空的票；未关联档口的菜品隐藏，
+		//    不再使用 OR t.stall_id = 0 宽放，也不依赖建票时的 ticket.stall_id 快照。
+		$stallFilter = [];
+		foreach (explode(',', (string)$device['stalls']) as $sid) {
+			$sid = (int)trim($sid);
+			if ($sid > 0 && !in_array($sid, $stallFilter, true)) $stallFilter[] = $sid;
+		}
 		$where = 't.shop_code = :c AND t.order_time >= :s
 		          AND o.Status NOT IN (\'已作废\', \'已取消\', \'已退款\', \'已退单\')';
 		$bind3 = [':c' => $shop, ':s' => $since];
-		if ($stallFilter) {
-			$ph3 = [];
-			foreach ($stallFilter as $i => $sid) {
-				$ph3[] = ':st' . $i;
-				$bind3[':st' . $i] = (int)$sid;
-			}
-			$where .= ' AND (t.stall_id IN (' . implode(',', $ph3) . ') OR t.stall_id = 0)';
-		}
 		// 已作废/已退单的订单可能已不在订单查询里，但历史票行还在 —— 必须按订单状态
 		// 再过滤一次，否则结账后退单的票会永远留在 KDS 屏上。
 		$tickets = $db->createCommand(
 			"SELECT t.* FROM tbl_kds_tickets t
 			   JOIN tbl_orders o ON o.Id = t.order_id
 			  WHERE {$where} ORDER BY t.order_time ASC, t.id ASC", $bind3)->queryAll();
+		if ($stallFilter) {
+			$tickets = array_values(array_filter($tickets, function ($r) use ($routing, $stallFilter) {
+				$effective = $routing->effectiveStalls((int)$r['product_id']);
+				return $effective !== [] && array_intersect($stallFilter, $effective) !== [];
+			}));
+		}
 
 		// counts 只统计「仍会在卡片区出现」的票：部分退菜按剩余量继续显示，
 		// 整票退完且无待处理量的不再计入待配/待制作；前端顶部数字另由同一份卡片

@@ -279,7 +279,7 @@
       "linkStallsTitle": "Linked kitchen stations",
       "orderSourcesTitle": "Order sources",
       "excludeDishesTitle": "Exclude dishes from merging",
-      "stallsHelp": "Select no station to receive all dishes. Dishes without a station are visible on every screen.",
+      "stallsHelp": "Select no station to receive all dishes. After selecting stations, only dishes linked to those stations under Item → Station are shown; dishes not linked to a station are hidden.",
       "voiceTitle": "Voice alerts",
       "newOrderAnnounce": "Announce new orders",
       "addOrderAnnounce": "Announce added dishes",
@@ -1409,7 +1409,7 @@
       "empty": "No employee accounts",
       "emptyHelp": "Tap + in the upper-right to add one",
       "workNo": "Employee ID {no}",
-      "returnPasswordSet": "Return password set",
+      "returnPasswordSet": "Return/cancel password set",
       "onlineLabel": "Online",
       "loginMethods": "Sign-in methods",
       "passwordLogin": "Employee ID and password",
@@ -1430,14 +1430,14 @@
       "resetPasswordHint": "Reset password (leave blank to keep current)",
       "initialPassword": "Initial password",
       "passwordPlaceholder": "At least 6 characters",
-      "returnPassword": "Cashier dish-return password",
-      "returnPasswordHelp": "4–8 digits, entered by the cashier when returning a dish",
+      "returnPassword": "Cashier return/cancel password",
+      "returnPasswordHelp": "4–8 digits, entered by the cashier when returning a dish or cancelling an order",
       "clear": "Clear",
       "hasReturnPassword": "Set; leave blank to keep current",
       "returnPasswordUnchanged": "Set; leave blank to keep unchanged",
       "returnPasswordOptional": "Optional, 4–8 digits",
       "returnPasswordEdit": "Leave blank to keep unchanged",
-      "clearReturnPassword": "It will be cleared after saving; the cashier will be unable to return dishes.",
+      "clearReturnPassword": "It will be cleared after saving; the cashier will be unable to return dishes or cancel orders.",
       "cancel": "Cancel",
       "saving": "Saving…",
       "save": "Save",
@@ -1456,7 +1456,7 @@
       "invalidPhone": "Enter a valid phone number",
       "initialPasswordLength": "Set an initial password of at least 6 characters",
       "newPasswordLength": "The new password must be at least 6 characters",
-      "returnPasswordInvalid": "The return password must contain 4–8 digits",
+      "returnPasswordInvalid": "The return/cancel password must contain 4–8 digits",
       "created": "Employee ID {no} created",
       "saved": "Account saved",
       "saveFailed": "Unable to save",
@@ -2472,7 +2472,29 @@
       "thanks": "Thank you. Please visit again.",
       "reprint": "Reprint receipt",
       "backTables": "Back to tables",
-      "reprintSent": "Reprint request sent"
+      "reprintSent": "Reprint request sent",
+      "frontTicket": "Front receipt",
+      "printChecking": "Checking print status…",
+      "printNetworkRetry": "Network hiccup. Retrying…",
+      "printQueued": "Queued for the front printer",
+      "printPrinting": "Printing",
+      "printDone": "Front receipt printed",
+      "printFailed": "Front receipt failed to print",
+      "printSkippedNoPrinter": "Front receipt was not printed",
+      "printUncertain": "Print result uncertain. Please check at the cashier.",
+      "printTimeout": "Print result not confirmed. Please check at the cashier.",
+      "printNotAvailable": "Order information unavailable. Cannot check print status.",
+      "checkingTag": "Checking",
+      "printingTag": "Printing",
+      "doneTag": "Printed",
+      "failedTag": "Issue",
+      "uncertainTag": "Unconfirmed",
+      "printRouteLocal": "Local USB",
+      "printRouteNet": "Network",
+      "reprintSubmitting": "Submitting reprint…",
+      "reprintSubmitted": "Reprint submitted. Checking status…",
+      "reprintFailed": "Reprint request failed",
+      "printSkippedFrontDocDisabled": "Front printing is not enabled for this document type"
     },
     "printSettings": {
       "title": "Print settings",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "Cancellation reason",
+      "cancelReasonPlaceholder": "Enter a cancellation reason (2-100 characters)",
+      "cancelReasonRequired": "Please enter a 2-100 character cancellation reason",
+      "cancelPassword": "Cancellation password",
+      "cancelPasswordPlaceholder": "4-8 digits",
+      "cancelPasswordHint": "This store requires a cancellation password. Enter your own return/cancel password.",
+      "cancelPasswordInvalid": "Enter a 4-8 digit cancellation password",
+      "cancelSubmit": "Confirm cancellation",
+      "cancelReasonWrongTable": "Wrong table / wrong order",
+      "cancelReasonMoveTable": "Customer changed table",
+      "cancelReasonDuplicate": "Duplicate order",
+      "cancelNoItems": "No active dishes",
+      "cancelWarning": "The whole order will be voided and cannot be restored.",
+      "cancelAudit": "Cancellation records",
+      "cancelAuditDate": "Cancellation date",
+      "auditOperator": "Operator",
+      "auditKeywordPlaceholder": "Order no. / table / reason",
+      "auditSearch": "Search",
+      "auditModeQuick": "Quick order",
+      "auditModeTable": "Table",
+      "auditPasswordYes": "Password verified",
+      "auditPasswordNo": "Password exempt",
+      "auditNoPermission": "Only the owner/manager can view cancellation records",
+      "cancelAuditSummary": "{count} cancellation records · {amount} total",
+      "cancelAuditEmpty": "No cancellation records under the current filters",
+      "cancelAuditLoadFailed": "Failed to load cancellation records",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "Pickup Calls",
@@ -3339,7 +3388,9 @@
       "includedExtra": "Includes {amount} extra",
       "mustSelectCount": "Select {count} item(s) from \"{name}\"",
       "pleaseSelectDish": "Select dishes first",
-      "comboIncluded": "Includes: {items}"
+      "comboIncluded": "Includes: {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "Checkout",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "The first {count} guests already paid and cannot be removed",
       "aaGeneratedCustom": "Generated {count} shares for the remaining {amount}",
       "aaGeneratedAverage": "Generated {count} shares · {amount} each",
-      "aaClose": "Close"
+      "aaClose": "Close",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "Table Ordering",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "Deposit Receipt",
       "receiptRemark": "Reservation {table} · {when} · {meal} · {count} guests · Applied to the visit",
       "receiptItem": "Reservation deposit ({table} · {when})",
-      "receiptSent": "Deposit receipt sent to the printer"
+      "receiptSent": "Deposit receipt sent to the printer",
+      "receiptFailed": "Deposit receipt failed to print"
     },
     "deposit": {
       "title": "Deposit Management",
@@ -4083,7 +4136,8 @@
       "noPlans": "No top-up plans are configured. Enter any amount without a bonus.",
       "cardFaceCreated": "Card opened · {date}",
       "rechargeSummary": "{name} · {level} member · Balance {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "Printing failed"
     },
     "memberLevel": {
       "title": "Member Levels and Benefits",
@@ -5319,7 +5373,9 @@
       "renewWarning": "Contact numbers are maintained by the vendor. Beware of anyone requesting a number change.",
       "renewAuto": "Activates about one minute after payment; no restart required",
       "cancel": "Cancel",
-      "confirm": "Confirm"
+      "confirm": "Confirm",
+      "cancelRequirePassword": "Require password to cancel orders",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "Item Storage",
@@ -5440,7 +5496,8 @@
       "box": "boxes",
       "piece": "pcs",
       "item": "items",
-      "case": "cases"
+      "case": "cases",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "Printer Management",
@@ -5577,7 +5634,18 @@
       "loadFailed": "Unable to load",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "Bound cashier machine code",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "Front-desk print documents",
+      "frontDocsHint": "Applies to receipt printers only. Unchecked document types will not print at the front desk; kitchen tickets are unaffected.",
+      "frontDocsMapHint": "Pre-bills follow the settlement switch; deposit receipts follow the storage switch.",
+      "frontDocSettle": "Settlement receipt",
+      "frontDocGuest": "Guest receipt",
+      "frontDocRecharge": "Recharge receipt",
+      "frontDocRefundCancel": "Return / cancellation ticket",
+      "frontDocStorage": "Storage voucher",
+      "frontDocShift": "Shift report",
+      "frontDocsNone": "No front-desk documents selected",
+      "frontDocsSinglePrinterHint": "Only the default enabled receipt printer is used for front-desk documents. If you have multiple receipt printers, keep exactly one as the default front printer."
     },
     "staff": {
       "title": "Employee Accounts & Permissions",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "Custom Footer",
       "footerPlaceholder": "Leave blank for default footer",
       "customerTicketHint": "Customer tickets print on networked printers. Avoid duplicate printing with the cashier receipt printer.",
-      "networkOnlyHint": "These rules apply only when a networked kitchen printer is bound.",
+      "networkOnlyHint": "These rules apply only when the station has a network kitchen printer; unbound stations fall back to the default kitchen printer using the configured copies.",
       "editTip": "When enabled, products assigned to this station print kitchen tickets on order.",
       "cancel": "Cancel",
       "save": "Save",
       "statusOpen": "Open",
       "statusClosed": "Closed",
       "ticketMake": "Preparation Ticket",
-      "ticketCustomer": "Customer Ticket"
+      "ticketCustomer": "Customer Ticket",
+      "ticketRefundCancel": "Return / cancellation",
+      "ticketTransferMerge": "Table transfer / merge",
+      "ticketRush": "Rush ticket",
+      "ticketRulesHint": "Unchecked documents are not printed; each document type uses its own copy count.",
+      "noTicketRules": "No kitchen documents configured"
     },
     "groupCoupon": {
       "title": "Group Coupon Redemption",

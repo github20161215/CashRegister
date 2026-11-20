@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>Cupom de reembolso</value></data>
   <data name="TplField_doc_prebill"><value>Pré-conta</value></data>
   <data name="TplField_taste"><value>Preparo</value></data>
+  <data name="FrontDocDisabled"><value>A impressão no caixa não está ativada para este tipo de documento</value></data>
 </root>

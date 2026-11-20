@@ -397,8 +397,9 @@ try {
     /* ============ E. PrintPlanner（真实测试库） ============ */
     $pdo->prepare(
         "INSERT INTO tbl_printers
-           (shop_code,name,type,connection,address,paper_spec,enabled,is_default,status,created_at)
-         VALUES (?,?, '小票机','网口','127.0.0.1:19881','58mm 热敏',1,1,'在线',NOW())"
+           (shop_code,name,type,connection,address,paper_spec,front_doc_types,enabled,is_default,status,created_at)
+         VALUES (?,?, '小票机','网口','127.0.0.1:19881','58mm 热敏',
+                 'settle,guest,recharge,refund_cancel,storage,shift',1,1,'在线',NOW())"
     )->execute([$shop, 'V2前台小票机']);
 
     $insertTpl = static function (PDO $pdo, string $shop, string $type, array $layout): void {

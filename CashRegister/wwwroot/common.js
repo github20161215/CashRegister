@@ -571,7 +571,10 @@ window.addEventListener('load', function () {
     const App = W.App = W.App || {};
     if (App.openServerDialog) return;   // 防重复注入
 
-    const S = { baseUrl: '', cands: [], testUrl: '', testOk: false, lastShop: '' };
+    const S = {
+        baseUrl: '', cands: [], testUrl: '', testOk: false, lastShop: '',
+        lanUrl: '', lanIp: '', lanFound: false, lanEndpoints: null
+    };
     let qrLoaded = false, qrLoading = null;
 
     const $ = id => document.getElementById(id);
@@ -698,9 +701,24 @@ window.addEventListener('load', function () {
 
         const tip = $('srvLan');
         if (tip) {
-            tip.innerHTML = S.baseUrl
-                ? '点餐宝 / KDS / 老板端可直接填这个地址：<br><b>' + esc(S.baseUrl) + '</b>'
-                : '当前地址未设置。';
+            if (!S.lanFound || !S.lanUrl) {
+                tip.innerHTML = '未读取到本机局域网地址（离线版初始化后自动生成）。<br>' +
+                    '请确认已通过安装包完成初始化，或在收银机网络连通后重新打开本窗口。';
+            } else {
+                const e = S.lanEndpoints || {};
+                const row = (label, url) => url
+                    ? '<div style="display:flex;gap:8px;line-height:1.9"><span style="flex:none;width:54px;color:#6B7280">' +
+                      esc(label) + '</span><b style="word-break:break-all">' + esc(url) + '</b></div>'
+                    : '';
+                tip.innerHTML =
+                    '局域网地址（手机 / 其他电脑）：<b>' + esc(S.lanUrl) + '</b>' +
+                    '<div style="margin-top:6px">' +
+                      row('顾客 H5', e.h5) + row('老板端', e.boss) +
+                      row('KDS', e.kds) + row('点餐宝', e.waiter) +
+                      row('探活', e.ping) +
+                    '</div>' +
+                    '<div style="margin-top:6px;color:#6B7280">二维码使用该局域网地址；换网络/改 IP 后由开机任务自动更新。</div>';
+            }
         }
         renderQr();
     }
@@ -721,7 +739,9 @@ window.addEventListener('load', function () {
     function renderQr() {
         const box = $('srvQrBox');
         if (!box) return;
-        const text = S.baseUrl || '';
+        // 离线版二维码必须指向局域网地址；baseUrl 在收银机上通常是 127.0.0.1，
+        // 手机扫码会直接失败。没有 LAN 地址时才退回 baseUrl（云版场景）。
+        const text = (S.lanFound && S.lanUrl) ? S.lanUrl : (S.baseUrl || '');
         if (!text) { box.innerHTML = ''; return; }
         loadQr().then(ok => {
             if (!ok || typeof W.QRCode === 'undefined') { box.innerHTML = '<div class="srv-tip">二维码组件未加载</div>'; return; }
@@ -757,6 +777,10 @@ window.addEventListener('load', function () {
             case 'apiBaseInfoResult':
                 S.baseUrl = d.baseUrl || '';
                 S.cands = d.candidates || []; S.lastShop = d.lastShopName || '';
+                S.lanUrl = d.lanUrl || '';
+                S.lanIp = d.lanIp || '';
+                S.lanFound = d.lanFound === true;
+                S.lanEndpoints = d.lanEndpoints || null;
                 render();
                 break;
             case 'testApiBaseResult':

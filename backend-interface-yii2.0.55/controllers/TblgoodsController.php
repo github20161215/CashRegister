@@ -157,6 +157,10 @@ class TblgoodsController extends \yii\web\Controller
 		return [
 			// 退款 / 退卡 / 退菜 / 撤台（资金冲退与订单作废）
 			'pos-order-refund', 'pos-refund-approve', 'order-item-return', 'table-order-cancel',
+			// 撤单审计查询（仅老板/店长/管理员，action 内再做角色判定）
+			'cancel-audits',
+			// 点餐宝结账单真实打印状态 / 重打（登录 + 当前门店作用域）
+			'settle-print-status', 'settle-reprint',
 			// 点餐宝预约详情（含客户信息；必须登录令牌 + 本店作用域）
 			'waiter-reservation-detail',
 			// 员工与权限管理

@@ -415,7 +415,7 @@
       "linkStallsTitle": "ສະຖານີຄົວທີ່ເຊື່ອມຕໍ່",
       "orderSourcesTitle": "ແຫຼ່ງອໍເດີ",
       "excludeDishesTitle": "ຍົກເວັ້ນອາຫານຈາກການລວມ",
-      "stallsHelp": "ບໍ່ເລືອກສະຖານີ = ຮັບອາຫານທັງໝົດ ອາຫານທີ່ບໍ່ມີສະຖານີຈະສະແດງເທິງທຸກຈໍ",
+      "stallsHelp": "ບໍ່ເລືອກສະຖານີ = ຮັບອາຫານທັງໝົດ. ຫຼັງຈາກເລືອກສະຖານີ, ຈະສະແດງສະເພາະອາຫານທີ່ເຊື່ອມໂຍງກັບສະຖານີເຫຼົ່ານັ້ນໃນ «ອາຫານ → ສະຖານີ» ເທົ່ານັ້ນ; ອາຫານທີ່ບໍ່ເຊື່ອມໂຍງກັບສະຖານີຈະບໍ່ສະແດງ.",
       "voiceTitle": "ແຈ້ງເຕືອນດ້ວຍສຽງ",
       "newOrderAnnounce": "ປະກາດອໍເດີໃໝ່",
       "addOrderAnnounce": "ປະກາດອາຫານທີ່ເພີ່ມ",
@@ -1074,7 +1074,29 @@
       "thanks": "ຂອບໃຈທີ່ມາ ຍິນດີຕ້ອນຮັບຄັ້ງຕໍ່ໄປ",
       "reprint": "ພິມໃບບິນຄືນ",
       "backTables": "ກັບໄປໜ້າໂຕະ",
-      "reprintSent": "ສົ່ງຄຳຂໍພິມຄືນແລ້ວ"
+      "reprintSent": "ສົ່ງຄຳຂໍພິມຄືນແລ້ວ",
+      "frontTicket": "ໃບບິນໜ້າຮ້ານ",
+      "printChecking": "ກຳລັງກວດສອບສະຖານະການພິມ…",
+      "printNetworkRetry": "ເຄືອຂ່າຍບໍ່ສະຖຽນ. ກຳລັງລອງໃໝ່…",
+      "printQueued": "ຢູ່ໃນຄິວເຄື່ອງພິມໜ້າຮ້ານ",
+      "printPrinting": "ກຳລັງພິມ",
+      "printDone": "ພິມໃບບິນໜ້າຮ້ານແລ້ວ",
+      "printFailed": "ພິມໃບບິນໜ້າຮ້ານບໍ່ສຳເລັດ",
+      "printSkippedNoPrinter": "ໃບບິນໜ້າຮ້ານຍັງບໍ່ໄດ້ພິມ",
+      "printUncertain": "ຜົນການພິມບໍ່ແນ່ນອນ. ກະລຸນາກວດສອບທີ່ໜ້າຮ້ານ.",
+      "printTimeout": "ຍັງບໍ່ຢືນຢັນຜົນການພິມ. ກະລຸນາກວດສອບທີ່ໜ້າຮ້ານ.",
+      "printNotAvailable": "ບໍ່ພົບຂໍ້ມູນອໍເດີ. ບໍ່ສາມາດກວດສອບສະຖານະການພິມ.",
+      "checkingTag": "ກວດສອບ",
+      "printingTag": "ກຳລັງພິມ",
+      "doneTag": "ພິມແລ້ວ",
+      "failedTag": "ຜິດປົກກະຕິ",
+      "uncertainTag": "ລໍຖ້າຢືນຢັນ",
+      "printRouteLocal": "USB ເຄື່ອງນີ້",
+      "printRouteNet": "ເຄືອຂ່າຍ",
+      "reprintSubmitting": "ກຳລັງສົ່ງຄຳຂໍພິມຄືນ…",
+      "reprintSubmitted": "ສົ່ງຄຳຂໍພິມຄືນແລ້ວ. ກຳລັງກວດສອບສະຖານະ…",
+      "reprintFailed": "ສົ່ງຄຳຂໍພິມຄືນບໍ່ສຳເລັດ",
+      "printSkippedFrontDocDisabled": "ການພິມຢູ່ໜ້າຮ້ານບໍ່ໄດ້ເປີດສຳລັບເອກະສານປະເພດນີ້"
     },
     "printSettings": {
       "title": "ການຕັ້ງຄ່າພິມ",
@@ -2025,7 +2047,7 @@
       "empty": "ບໍ່ມີບັນຊີພະນັກງານ",
       "emptyHelp": "ແຕະ + ຢູ່ມຸມຂວາເທິງເພື່ອເພີ່ມ",
       "workNo": "ລະຫັດພະນັກງານ {no}",
-      "returnPasswordSet": "ຕັ້ງລະຫັດຄືນອາຫານແລ້ວ",
+      "returnPasswordSet": "Return/cancel password set",
       "onlineLabel": "ອອນລາຍ",
       "loginMethods": "ວິທີເຂົ້າ",
       "passwordLogin": "ລະຫັດພະນັກງານ ແລະ ລະຫັດຜ່ານ",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "ຕັ້ງລະຫັດຜ່ານໃໝ່ (ຫວ່າງ = ບໍ່ປ່ຽນ)",
       "initialPassword": "ລະຫັດຜ່ານເລີ່ມຕົ້ນ",
       "passwordPlaceholder": "ຢ່າງໜ້ອຍ 6 ຕົວອັກສອນ",
-      "returnPassword": "ລະຫັດຄືນອາຫານ",
-      "returnPasswordHelp": "4–8 ຫຼັກ, ໃສ່ໂດຍແຄຊເຊຍເມື່ອຄືນອາຫານ",
+      "returnPassword": "Cashier return/cancel password",
+      "returnPasswordHelp": "4–8 digits, entered by the cashier when returning a dish or cancelling an order",
       "clear": "ລຶບລ້າງ",
       "hasReturnPassword": "ຕັ້ງແລ້ວ; ຫວ່າງ = ບໍ່ປ່ຽນ",
       "returnPasswordUnchanged": "ຕັ້ງແລ້ວ; ຫວ່າງ = ບໍ່ປ່ຽນ",
       "returnPasswordOptional": "ບໍ່ບັງຄັບ, 4–8 ຫຼັກ",
       "returnPasswordEdit": "ຫວ່າງ = ບໍ່ປ່ຽນ",
-      "clearReturnPassword": "ຈະຖືກລຶບຫຼັງບັນທຶກ; ແຄຊເຊຍຈະຄືນອາຫານບໍ່ໄດ້ອີກ.",
+      "clearReturnPassword": "It will be cleared after saving; the cashier will be unable to return dishes or cancel orders.",
       "cancel": "ຍົກເລີກ",
       "saving": "ກຳລັງບັນທຶກ…",
       "save": "ບັນທຶກ",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "ໃສ່ເບີໂທທີ່ຖືກຕ້ອງ",
       "initialPasswordLength": "ກຳນົດລະຫັດຜ່ານເລີ່ມຕົ້ນຢ່າງໜ້ອຍ 6 ຕົວອັກສອນ",
       "newPasswordLength": "ລະຫັດຜ່ານໃໝ່ຕ້ອງມີຢ່າງໜ້ອຍ 6 ຕົວອັກສອນ",
-      "returnPasswordInvalid": "ລະຫັດຄືນອາຫານຕ້ອງມີ 4–8 ຫຼັກ",
+      "returnPasswordInvalid": "The return/cancel password must contain 4–8 digits",
       "created": "ສ້າງລະຫັດພະນັກງານ {no} ແລ້ວ",
       "saved": "ບັນທຶກບັນຊີແລ້ວ",
       "saveFailed": "ບັນທຶກບໍ່ໄດ້",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "Cancellation reason",
+      "cancelReasonPlaceholder": "Enter a cancellation reason (2-100 characters)",
+      "cancelReasonRequired": "Please enter a 2-100 character cancellation reason",
+      "cancelPassword": "Cancellation password",
+      "cancelPasswordPlaceholder": "4-8 digits",
+      "cancelPasswordHint": "This store requires a cancellation password. Enter your own return/cancel password.",
+      "cancelPasswordInvalid": "Enter a 4-8 digit cancellation password",
+      "cancelSubmit": "Confirm cancellation",
+      "cancelReasonWrongTable": "Wrong table / wrong order",
+      "cancelReasonMoveTable": "Customer changed table",
+      "cancelReasonDuplicate": "Duplicate order",
+      "cancelNoItems": "No active dishes",
+      "cancelWarning": "The whole order will be voided and cannot be restored.",
+      "cancelAudit": "Cancellation records",
+      "cancelAuditDate": "Cancellation date",
+      "auditOperator": "Operator",
+      "auditKeywordPlaceholder": "Order no. / table / reason",
+      "auditSearch": "Search",
+      "auditModeQuick": "Quick order",
+      "auditModeTable": "Table",
+      "auditPasswordYes": "Password verified",
+      "auditPasswordNo": "Password exempt",
+      "auditNoPermission": "Only the owner/manager can view cancellation records",
+      "cancelAuditSummary": "{count} cancellation records · {amount} total",
+      "cancelAuditEmpty": "No cancellation records under the current filters",
+      "cancelAuditLoadFailed": "Failed to load cancellation records",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "ເອີ້ນຮັບອາຫານ",
@@ -3339,7 +3388,9 @@
       "includedExtra": "ລວມຄ່າເພີ່ມ {amount}",
       "mustSelectCount": "«{name}» ຕ້ອງເລືອກ {count} ຢ່າງ",
       "pleaseSelectDish": "ກະລຸນາເລືອກອາຫານກ່ອນ",
-      "comboIncluded": "ລວມ: {items}"
+      "comboIncluded": "ລວມ: {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "ຈ່າຍເງິນ",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "ຄົນທຳອິດ {count} ຄົນມີບັນທຶກຮັບເງິນແລ້ວ ຈຶ່ງຫຼຸດຈຳນວນຄົນບໍ່ໄດ້",
       "aaGeneratedCustom": "ເຕີມລາຍການຕ້ອງເກັບ {count} ຄົນຕາມຍອດເຫຼືອ {amount} ແລ້ວ",
       "aaGeneratedAverage": "ສ້າງລາຍການຕ້ອງເກັບ {count} ຄົນແລ້ວ ຄົນລະ {amount}",
-      "aaClose": "ປິດ"
+      "aaClose": "ປິດ",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "ສັ່ງອາຫານທີ່ໂຕະ",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "ໃບຮັບເງິນມັດຈຳ",
       "receiptRemark": "ຈອງ {table} · {when} · {meal} · {count} ຄົນ · ຫັກຕອນມາກິນ, ຖ້າບໍ່ມາຈັດຕາມກົດການຈອງ",
       "receiptItem": "ເງິນມັດຈຳການຈອງ ({table} · {when})",
-      "receiptSent": "ສົ່ງໃບຮັບເງິນມັດຈຳໄປເຄື່ອງພິມແລ້ວ"
+      "receiptSent": "ສົ່ງໃບຮັບເງິນມັດຈຳໄປເຄື່ອງພິມແລ້ວ",
+      "receiptFailed": "ພິມໃບຮັບເງິນມັດຈຳບໍ່ສຳເລັດ"
     },
     "deposit": {
       "title": "ຈັດການເງິນມັດຈຳ",
@@ -4083,7 +4136,8 @@
       "noPlans": "ຮ້ານນີ້ຍັງບໍ່ມີແພັກເງິນສະສົມ ສາມາດໃສ່ຈຳນວນເຕີມໄດ້ເລີຍ (ບໍ່ມີເງິນແຖມ)",
       "cardFaceCreated": "ວັນເປີດບັດ · {date}",
       "rechargeSummary": "{name} · ສະມາຊິກ{level} · ຍອດປັດຈຸບັນ {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "ພິມບໍ່ສຳເລັດ"
     },
     "memberLevel": {
       "title": "ລະດັບ ແລະ ສິດທິສະມາຊິກ",
@@ -5319,7 +5373,9 @@
       "renewWarning": "ເບີໂທຕິດຕໍ່ຜູ້ຜະລິດເປັນຜູ້ດູແລ ຮ້ານແກ້ໄຂບໍ່ໄດ້; ຜູ້ໃດທີ່ຂໍໃຫ້ປ່ຽນເບີໂທແມ່ນການຫຼອກລວງ.",
       "renewAuto": "ຫຼັງຊຳລະເງິນປະມານ 1 ນາທີຈະເປີດໃຊ້ອັດຕະໂນມັດ ບໍ່ຕ້ອງຣີສະຕາດ",
       "cancel": "ຍົກເລີກ",
-      "confirm": "ຕົກລົງ"
+      "confirm": "ຕົກລົງ",
+      "cancelRequirePassword": "Require password to cancel orders",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "ຝາກ-ເອົາສິນຄ້າ",
@@ -5440,7 +5496,8 @@
       "box": "ກ່ອງ",
       "piece": "ຊິ້ນ",
       "item": "ອັນ",
-      "case": "ຫີບ"
+      "case": "ຫີບ",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "ຈັດການເຄື່ອງພິມ",
@@ -5577,7 +5634,18 @@
       "loadFailed": "ໂຫຼດບໍ່ສຳເລັດ",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "ລະຫັດເຄື່ອງຄິດເງິນທີ່ຜູກ",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "ເອກະສານພິມຢູ່ໜ້າຮ້ານ",
+      "frontDocsHint": "ໃຊ້ກັບເຄື່ອງພິມໃບບິນເທົ່ານັ້ນ. ປະເພດທີ່ບໍ່ໄດ້ເລືອກຈະບໍ່ພິມຢູ່ໜ້າຮ້ານ; ປີ້ຄົວບໍ່ໄດ້ຮັບຜົນກະທົບ.",
+      "frontDocsMapHint": "ໃບບິນຊົ່ວຄາວໃຊ້ສະວິດໃບບິນ; ໃບຮັບເງິນມັດຈຳໃຊ້ສະວິດຝາກເກັບ.",
+      "frontDocSettle": "ໃບບິນ",
+      "frontDocGuest": "ໃບບິນລູກຄ້າ",
+      "frontDocRecharge": "ໃບບິນເຕີມເງິນ",
+      "frontDocRefundCancel": "ປີ້ຄືນ / ຍົກເລີກ",
+      "frontDocStorage": "ໃບຮັບຝາກ",
+      "frontDocShift": "ລາຍງານກະ",
+      "frontDocsNone": "ຍັງບໍ່ໄດ້ເລືອກເອກະສານໜ້າຮ້ານ",
+      "frontDocsSinglePrinterHint": "ລະບົບໃຊ້ພຽງເຄື່ອງພິມໃບບິນທີ່ເປີດໃຊ້ແລະເປັນຄ່າເລີ່ມຕົ້ນສຳລັບເອກະສານໜ້າຮ້ານ. ຖ້າມີຫຼາຍເຄື່ອງ ໃຫ້ເກັບພຽງເຄື່ອງດຽວເປັນເຄື່ອງພິມໜ້າຮ້ານຫຼັກ."
     },
     "staff": {
       "title": "ບັນຊີພະນັກງານ ແລະ ສິດທິ",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "ທ້າຍບິນກຳນົດເອງ",
       "footerPlaceholder": "ປະຫວ່າງໄວ້ = ໃຊ້ຄ່າເລີ່ມຕົ້ນ «Lishoufu · ບິນຄົວ»",
       "customerTicketHint": "ຫຼັງຕິກ «ບິນລູກຄ້າ» ເຄື່ອງພິມພອດເນັດຂອງຊ່ອງຄົວນີ້ຈະອອກບິນລູກຄ້າເຕັມບິນໃຫ້ລູກຄ້າກວດ; ຖ້າບິນລູກຄ້າພິມດ້ວຍເຄື່ອງພິມບິນຂອງເຄື່ອງເກັບເງິນ ຫ້າມຕິກ ເພື່ອຫຼີກລ້ຽງການອອກບິນຊ້ຳ.",
-      "networkOnlyHint": "ກົດເຫຼົ່ານີ້ໃຊ້ໄດ້ສະເພາະເມື່ອຊ່ອງຄົວຜູກເຄື່ອງພິມຄົວພອດເນັດແລ້ວ; ຖ້າຍັງບໍ່ຜູກ ຈະກັບໄປໃຊ້ເຄື່ອງພິມຄົວເລີ່ມຕົ້ນ ພິມ 1 ສະບັບ.",
+      "networkOnlyHint": "ກົດເຫຼົ່ານີ້ໃຊ້ເມື່ອສະຖານີມີເຄື່ອງພິມຄົວເຄືອຂ່າຍເທົ່ານັ້ນ; ຖ້າບໍ່ໄດ້ຜູກ ຈະໃຊ້ເຄື່ອງພິມຄົວເລີ່ມຕົ້ນຕາມຈຳນວນສຳເນົາທີ່ຕັ້ງໄວ້.",
       "editTip": "ເມື່ອເປີດ ອາຫານທີ່ກຳນົດໃຫ້ຊ່ອງຄົວນີ້ຈະພິມບິນຄົວອັດຕະໂນມັດເມື່ອສັ່ງ",
       "cancel": "ຍົກເລີກ",
       "save": "ບັນທຶກ",
       "statusOpen": "ເປີດຢູ່",
       "statusClosed": "ປິດແລ້ວ",
       "ticketMake": "ບິນຜະລິດ",
-      "ticketCustomer": "ບິນລູກຄ້າ"
+      "ticketCustomer": "ບິນລູກຄ້າ",
+      "ticketRefundCancel": "ຄືນ / ຍົກເລີກ",
+      "ticketTransferMerge": "ຍ້າຍ / ລວມໂຕະ",
+      "ticketRush": "ປີ້ເລັ່ງ",
+      "ticketRulesHint": "ເອກະສານທີ່ບໍ່ໄດ້ເລືອກຈະບໍ່ພິມ; ແຕ່ລະປະເພດໃຊ້ຈຳນວນສຳເນົາຂອງຕົນ.",
+      "noTicketRules": "ຍັງບໍ່ໄດ້ຕັ້ງຄ່າເອກະສານຄົວ"
     },
     "groupCoupon": {
       "title": "ໃຊ້ຄູປອງກຸ່ມ",

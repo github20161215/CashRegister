@@ -5,6 +5,8 @@ declare(strict_types=1);
 /**
  * 退菜/撤单/退款并发测试：两个独立 PHP 进程同时冲减同一订单行。
  * 预期：行锁后第二个请求只能看到已冲减后的余额，合计不超过可退数量。
+ *
+ * 前置库需执行 db/migrations/20261119_01_order_cancel_audit.sql（撤单强制审计）。
  */
 
 $root = dirname(__DIR__);
@@ -55,6 +57,7 @@ function cleanup(PDO $pdo, string $shop): void
     foreach ([
         'DELETE FROM tbl_print_plan_items WHERE shop_code=:s','DELETE FROM tbl_print_tasks WHERE shop_code=:s',
         'DELETE FROM tbl_print_events WHERE shop_code=:s','DELETE FROM tbl_client_actions WHERE shop_code=:s',
+        'DELETE FROM tbl_order_cancel_audits WHERE shop_code=:s',
         'DELETE FROM tbl_kds_tickets WHERE shop_code=:s','DELETE FROM tbl_kds_devices WHERE shop_code=:s',
         'DELETE FROM tbl_pickups WHERE shop_code=:s','DELETE FROM tbl_order_refund_items WHERE shop_code=:s',
         'DELETE FROM tbl_order_refunds WHERE shop_code=:s','DELETE FROM tbl_order_payment WHERE shop_code=:s',
@@ -186,8 +189,8 @@ execSql($pdo, "INSERT INTO tbl_kds_tickets(shop_code,order_id,order_no,item_id,p
     VALUES(:s,:o,'CONC-CANCEL-3',:i,:p,'并发撤单',3,'pending_prep',:t,'C-01')",
     [':s'=>$shop,':o'=>$order3,':i'=>$item3,':p'=>$pid3,':t'=>date('Y-m-d H:i:s')]);
 $res3 = runPair($root, $dsn, $user, $pass, $shop, $machine, 'actionTableOrderCancel',
-    ['orderId'=>$order3,'reason'=>'并发撤单A','clientActionId'=>'conc_cancel_a'],
-    ['orderId'=>$order3,'reason'=>'并发撤单B','clientActionId'=>'conc_cancel_b']);
+    ['orderId'=>$order3,'reason'=>'并发撤单A','operatorNo'=>'CONC-MGR','clientActionId'=>'conc_cancel_a'],
+    ['orderId'=>$order3,'reason'=>'并发撤单B','operatorNo'=>'CONC-MGR','clientActionId'=>'conc_cancel_b']);
 $okCount3 = (int)!empty($res3[0]['success']) + (int)!empty($res3[1]['success']);
 check('并发撤单恰好一个成功', $okCount3 === 1, json_encode($res3, JSON_UNESCAPED_UNICODE));
 check('并发撤单库存只 +3', (float)scalar($pdo, 'SELECT stock_qty FROM tbl_products WHERE id=:p', [':p'=>$pid3]) === 103.0,

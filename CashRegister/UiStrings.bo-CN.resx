@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>ཕྱིར་སྤྲོད་བྱང་བུ་</value></data>
   <data name="TplField_doc_prebill"><value>སྔོན་རྩིས་བྱུང་ཡིག</value></data>
   <data name="TplField_taste"><value>བཟོ་སྟངས།</value></data>
+  <data name="FrontDocDisabled"><value>ཡིག་ཆ་འདིའི་རིགས་ལ་མདུན་ངོས་པར་བརྒྱབ་པ་མ་ཕྱེད</value></data>
 </root>

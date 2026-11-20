@@ -91,6 +91,7 @@
         drawerBusy: false,   // 开钱箱请求进行中（防连点）
         printing: false,     // 打印小票请求进行中（防连点）
         printSilent: false,  // 本次打印是否静默（结账后自动打印时不抢提示）
+        printDocType: 'settle', // 本次打印的单据类型，回执诊断使用
         lastEarnPoints: 0,   // 最近一笔收款获得积分（V2 结账单 earnPoints 字段）
         replaceNext: false,  // true = 下一次数字键整体覆盖（点过快捷键之后）
         member: null,        // 选中的会员 {id,name,level,phone,balance}
@@ -2336,6 +2337,7 @@
         if (!state.data) { App.toast('缺少订单数据，无法打印小票', 'warn'); return; }
         state.printing = true;
         state.printSilent = silent;
+        state.printDocType = o.docType || 'settle';
         App.post({ action: 'printReceipt', data: buildReceipt(o.docType) });
         // 回执未到时的兜底解锁（例如宿主异常）
         setTimeout(function () { state.printing = false; }, 8000);
@@ -2344,12 +2346,22 @@
     function onPrintReceiptResult(res) {
         var d = res || {};
         state.printing = false;
-        if (state.printSilent) {          // 自动打印：只在失败时提示，避免和结账提示打架
+        var docType = state.printDocType || 'settle';
+        state.printDocType = 'settle';
+        // 门店在前台单据开关里关闭了该单据：配置导致的预期跳过，不算打印故障。
+        var docDisabled = d.code === 'E_FRONT_DOC_DISABLED';
+        if (docDisabled) {
+            console.info('[print] 前台单据未开启，已按门店配置跳过',
+                'code=' + d.code, 'docType=' + docType);
+        }
+        if (state.printSilent) {          // 自动打印：只在真实失败时提示，避免和结账提示打架
             state.printSilent = false;
-            if (!d.success) App.toast('小票打印失败：' + (d.message || '未知错误'), 'error', 3500);
+            if (!d.success && !docDisabled) App.toast('小票打印失败：' + (d.message || '未知错误'), 'error', 3500);
             return;
         }
-        if (d.success) {
+        if (docDisabled) {
+            App.toast(T('cashier.pay.frontDocDisabled', null, '门店未开启结账单，本次未打印'), 'warn', 3000);
+        } else if (d.success) {
             App.toast('小票已发送到打印机' + (d.printer ? '（' + d.printer + '）' : ''), 'success');
         } else {
             App.toast('小票打印失败：' + (d.message || '未知错误'), 'error', 3500);

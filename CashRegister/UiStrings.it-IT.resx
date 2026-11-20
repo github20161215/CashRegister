@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>Scontrino rimborso</value></data>
   <data name="TplField_doc_prebill"><value>Preconto</value></data>
   <data name="TplField_taste"><value>Preparazione</value></data>
+  <data name="FrontDocDisabled"><value>La stampa alla cassa non è attivata per questo tipo di documento</value></data>
 </root>

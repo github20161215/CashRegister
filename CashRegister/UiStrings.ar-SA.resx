@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>تذكرة استرداد</value></data>
   <data name="TplField_doc_prebill"><value>فاتورة أولية</value></data>
   <data name="TplField_taste"><value>طريقة التحضير</value></data>
+  <data name="FrontDocDisabled"><value>طباعة الكاشير غير مفعّلة لهذا النوع من المستندات</value></data>
 </root>

@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>退菜單</value></data>
   <data name="TplField_doc_prebill"><value>預結單</value></data>
   <data name="TplField_taste"><value>做法</value></data>
+  <data name="FrontDocDisabled"><value>該單據未開啟前台列印</value></data>
 </root>

@@ -8,6 +8,8 @@ declare(strict_types=1);
  * 环境变量：
  *   BASE_URL=http://127.0.0.1:8899
  *   LICENSE_TEST_DSN / LICENSE_TEST_USER / LICENSE_TEST_PASS
+ *
+ * 前置库需执行 db/migrations/20261119_01_order_cancel_audit.sql（撤单强制审计）。
  */
 
 $root = dirname(__DIR__);
@@ -57,6 +59,7 @@ function httpPost(string $base, string $route, array $body, array $headers = [])
 foreach ([
     'DELETE FROM tbl_print_plan_items WHERE shop_code=:s','DELETE FROM tbl_print_tasks WHERE shop_code=:s',
     'DELETE FROM tbl_print_events WHERE shop_code=:s','DELETE FROM tbl_client_actions WHERE shop_code=:s',
+    'DELETE FROM tbl_order_cancel_audits WHERE shop_code=:s',
     'DELETE FROM tbl_kds_tickets WHERE shop_code=:s','DELETE FROM tbl_kds_devices WHERE shop_code=:s',
     'DELETE FROM tbl_order_refund_items WHERE shop_code=:s','DELETE FROM tbl_order_refunds WHERE shop_code=:s',
     'DELETE FROM tbl_order_payment WHERE shop_code=:s','DELETE FROM tbl_stock_flows WHERE shop_code=:s',
@@ -68,9 +71,9 @@ foreach ([
 $t = date('Y-m-d H:i:s');
 execSql($pdo, "INSERT INTO tbl_device_binds(machine_code,shop_code,terminal_no,bind_code,device_name,bound_at,status,created_at)
     VALUES('HTTPTEST01',:s,'01','TEST','HTTP测试',:t,'正常',:t)", [':s' => $shop, ':t' => $t]);
-execSql($pdo, "INSERT INTO tbl_cashiers(employee_no,name,password_hash,role,shop_code,status,token,token_expires_at)
-    VALUES('HTTP-MGR','HTTP店长','x','店长',:s,'正常','http-token',:e)",
-    [':s' => $shop, ':e' => date('Y-m-d H:i:s', time() + 3600)]);
+execSql($pdo, "INSERT INTO tbl_cashiers(employee_no,name,password_hash,return_password_hash,role,shop_code,status,token,token_expires_at)
+    VALUES('HTTP-MGR','HTTP店长','x',:p,'店长',:s,'正常','http-token',:e)",
+    [':p' => password_hash('4444', PASSWORD_DEFAULT), ':s' => $shop, ':e' => date('Y-m-d H:i:s', time() + 3600)]);
 execSql($pdo, "INSERT INTO tbl_products(shop_code,code,name,category,price,stock_qty,use_stock,soldout,price_mode,stall_id)
     VALUES(:s,'HTTP-P1','HTTP菜品','测试',10.00,100,1,0,'unit',0)", [':s' => $shop]);
 $pid = (int)$pdo->lastInsertId();
@@ -113,9 +116,20 @@ check('HTTP 退菜库存只 +1（97→98）', (float)scalar($pdo, 'SELECT stock_
 check('HTTP 退菜只一张退菜单', (int)scalar($pdo,
     "SELECT COUNT(*) FROM tbl_print_events WHERE shop_code=:s AND event_type='refund' AND JSON_EXTRACT(payload,'$.bizRef.bizNo')='HTTP-ORDER-1'", [':s' => $shop]) === 1);
 
+// HTTP 撤单：店长同样必须验密；缺密码先被拒绝
+[$stNoPwd, $cancelNoPwd, $rawNoPwd] = httpPost($base, 'tblgoods/table-order-cancel', [
+    'orderId' => $orderId, 'reason' => 'HTTP撤单无密码', 'operatorNo' => 'HTTP-MGR',
+    'clientActionId' => 'http_cancel_nopwd',
+], $headers);
+check('HTTP 店长缺撤单密码被拒绝', $stNoPwd === 200 && empty($cancelNoPwd['success'])
+    && ($cancelNoPwd['code'] ?? '') === 'E_CANCEL_PASSWORD_REQUIRED',
+    "status=$stNoPwd raw=$rawNoPwd");
+
 // HTTP 撤单：只回补剩余 2 份
 [$st, $cancel, $raw] = httpPost($base, 'tblgoods/table-order-cancel', [
-    'orderId' => $orderId, 'reason' => 'HTTP撤单', 'clientActionId' => 'http_cancel_1',
+    'orderId' => $orderId, 'reason' => 'HTTP撤单', 'operatorNo' => 'HTTP-MGR',
+    'cancelPassword' => '4444',
+    'clientActionId' => 'http_cancel_1',
 ], $headers);
 check('HTTP 撤单成功', $st === 200 && !empty($cancel['success']), "status=$st raw=$raw");
 // 撤单只回补未退的 2 份：98 → 100（若错误按原 qty 回库会变成 101）
@@ -123,6 +137,16 @@ check('HTTP 撤单库存只 +2（98→100）', (float)scalar($pdo, 'SELECT stock
     'stock=' . scalar($pdo, 'SELECT stock_qty FROM tbl_products WHERE id=:p', [':p' => $pid]));
 check('HTTP 撤单生成 cancel 事件', (int)scalar($pdo,
     "SELECT COUNT(*) FROM tbl_print_events WHERE shop_code=:s AND event_type='cancel' AND JSON_EXTRACT(payload,'$.bizRef.bizNo')='HTTP-ORDER-1'", [':s' => $shop]) === 1);
+
+// 撤单审计：HTTP 链路 + token 角色校验
+[$st, $auditRes, $raw] = httpPost($base, 'tblgoods/cancel-audits', [
+    'page' => 1, 'pageSize' => 20, 'keyword' => 'HTTP-ORDER-1',
+], $headers);
+check('HTTP 店长可查询撤单审计', $st === 200 && !empty($auditRes['data']['list'])
+    && (string)($auditRes['data']['list'][0]['orderNo'] ?? '') === 'HTTP-ORDER-1',
+    "status=$st raw=$raw");
+check('HTTP 撤单审计不泄露密码', strpos((string)$raw, 'return_password_hash') === false
+    && strpos((string)$raw, '$2y$') === false);
 
 // HTTP 结账后部分退款
 execSql($pdo, "INSERT INTO tbl_orders(shop_code,OrderNo,TableNo,Status,Time,Cashier,Amount,Subtotal,ItemCount,QtyCount,Dishes)

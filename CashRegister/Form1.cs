@@ -401,6 +401,44 @@ namespace CashRegister
         /// <summary>去重比较用键</summary>
         private static string BaseKey(string url) { return NormalizeBase(url).ToLowerInvariant(); }
 
+        /// <summary>
+        /// 离线版 LAN 地址：初始化/update-lan-url 写入 ProgramData 的 server.json /
+        /// installation.json。收银端自身走 127.0.0.1，但「服务器地址」页面和二维码
+        /// 必须展示手机/其他电脑可访问的地址。
+        /// </summary>
+        private static (string lanUrl, string lanIp, bool found) ReadLanEndpointInfo()
+        {
+            try
+            {
+                string dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    "Lishoufu", "config");
+                foreach (var name in new[] { "server.json", "installation.json" })
+                {
+                    string path = Path.Combine(dir, name);
+                    if (!File.Exists(path)) continue;
+                    using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                    string? url = null;
+                    if (doc.RootElement.TryGetProperty("lanUrl", out var u))
+                        url = u.GetString();
+                    if (string.IsNullOrWhiteSpace(url) && doc.RootElement.TryGetProperty("lanIp", out var ipEl))
+                    {
+                        var ip = ipEl.GetString();
+                        if (!string.IsNullOrWhiteSpace(ip))
+                            url = "http://" + ip + ":8081/";
+                    }
+                    if (string.IsNullOrWhiteSpace(url)) continue;
+                    url = url!.Trim();
+                    if (!url.EndsWith("/", StringComparison.Ordinal)) url += "/";
+                    string host = "";
+                    try { host = new Uri(url).Host; } catch { }
+                    return (url, host, true);
+                }
+            }
+            catch { }
+            return ("", "", false);
+        }
+
         private static string? ReadServerUrl()
         {
             try
@@ -1572,6 +1610,16 @@ namespace CashRegister
 
                         try
                         {
+                            // 前台单据开关：设置里未勾选该单据时，本机入口也不出纸。
+                            // 规则来自服务端 front_doc_types（缓存 5 分钟），不在 C# 维护第二份。
+                            var gate = await FrontDocPolicy.CheckAsync(api, receipt.DocType);
+                            if (!gate.Enabled)
+                            {
+                                Log("前台单据未开启：" + (receipt.DocType ?? "") + " / " + gate.Reason);
+                                ReplyPrintReceipt(false, L.T("FrontDocDisabled"), "", "E_FRONT_DOC_DISABLED");
+                                break;
+                            }
+
                             // 2026-11-18：出票前按任务上下文重新查询生效模板（落库后立即生效）。
                             // 无模板 → Layout=null 走旧版式；模板损坏 → 明确失败、零出纸。
                             await ApplyTicketLayoutAsync(receipt);
@@ -1643,6 +1691,11 @@ namespace CashRegister
                 // ---------- 订单查询 / 退单 / 挂单（orders 页，透传 pos-order-*） ----------
                 case "ordersList":
                     await RelayPosApi("pos-order-list", CaseData(root), "ordersListResult");
+                    break;
+
+                // 撤单审计记录（仅老板/店长/管理员；后端 cancel-audits 二次校验角色）
+                case "cancelAudits":
+                    await RelayPosApi("cancel-audits", CaseData(root), "cancelAuditsResult");
                     break;
 
                 case "ordersDetail":
@@ -1724,6 +1777,13 @@ namespace CashRegister
                             : new ShiftDto();
                         try
                         {
+                            // 交班单同受前台单据开关控制：未勾选时不出纸并明确提示。
+                            var gate = await FrontDocPolicy.CheckAsync(api, "shift");
+                            if (!gate.Enabled)
+                            {
+                                L.ShowMessage(L.T("FrontDocDisabled"));
+                                break;
+                            }
                             string usedPrinter = ReceiptPrinter.PrintShift(shiftPrint);
                             Log("交班单已打印：" + usedPrinter);
                         }
@@ -2850,6 +2910,8 @@ namespace CashRegister
                 case "apiBaseInfo":
                     {
                         var bk = LoadAddressBook();
+                        var lan = ReadLanEndpointInfo();
+                        string lanBase = lan.lanUrl.TrimEnd('/');
                         webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
                         {
                             action = "apiBaseInfoResult",
@@ -2858,6 +2920,17 @@ namespace CashRegister
                                 baseUrl = api.BaseUrl,
                                 lastShopName = bk.lastShopName,
                                 candidates = bk.items.Select(c => new { c.url, c.shop, c.shopCode }).ToList(),
+                                lanUrl = lan.found ? lan.lanUrl : "",
+                                lanIp = lan.found ? lan.lanIp : "",
+                                lanFound = lan.found,
+                                lanEndpoints = lan.found ? (object)new
+                                {
+                                    h5 = lan.lanUrl,
+                                    boss = lanBase + "/boss/",
+                                    kds = lanBase + "/kds/",
+                                    waiter = lanBase + "/waiter/",
+                                    ping = lanBase + "/index.php?r=tblgoods/ping",
+                                } : null,
                             }
                         }, JsonOpts));
                         break;
@@ -3073,12 +3146,12 @@ namespace CashRegister
             }
         }
 
-        private void ReplyPrintReceipt(bool success, string message, string printer)
+        private void ReplyPrintReceipt(bool success, string message, string printer, string code = "")
         {
             try
             {
                 webView?.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(
-                    new { action = "printReceiptResult", data = new { success, message, printer } }, JsonOpts));
+                    new { action = "printReceiptResult", data = new { success, message, printer, code } }, JsonOpts));
             }
             catch { /* 页面已关闭等情况忽略 */ }
         }
@@ -3204,6 +3277,7 @@ namespace CashRegister
             try
             {
                 var dbList = await api.GetPrintersAsync();
+                FrontDocPolicy.Set(dbList);
                 var pcList = PrinterManager.ListPcPrinters();
                 var merged = PrinterManager.Merge(dbList, pcList);
 
@@ -3256,6 +3330,7 @@ namespace CashRegister
                 var ids = RootIds(root);            // 可选：只检测指定 id
                 var detect = await api.DetectPrintersAsync(ids);
                 var dbList = detect.List.Count > 0 ? detect.List : await api.GetPrintersAsync();
+                FrontDocPolicy.Set(dbList);
                 var pcList = PrinterManager.ListPcPrinters();
                 var merged = PrinterManager.Merge(dbList, pcList);
 
@@ -3387,6 +3462,7 @@ namespace CashRegister
                 var r = await api.SavePrinterAsync(dto);
                 if (r?.Data?.List != null && r.Data.List.Count > 0)
                 {
+                    FrontDocPolicy.Set(r.Data.List);
                     var pcList = PrinterManager.ListPcPrinters();
                     var merged = PrinterManager.Merge(r.Data.List, pcList);
                     var msg = new
@@ -3512,6 +3588,7 @@ namespace CashRegister
         {
             if (r?.Code == 200 && r.Data?.List != null)
             {
+                FrontDocPolicy.Set(r.Data.List);
                 var pcList = PrinterManager.ListPcPrinters();
                 var merged = PrinterManager.Merge(r.Data.List, pcList);
                 var msg = new

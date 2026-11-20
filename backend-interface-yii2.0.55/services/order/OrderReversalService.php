@@ -6,6 +6,8 @@ namespace app\services\order;
 
 use yii\db\Connection;
 
+require_once dirname(__DIR__, 2) . '/print/FrontDocTypes.php';
+
 /**
  * 订单冲减统一服务：进行中退菜、未结账撤单、结账后整单/部分退款。
  *
@@ -202,13 +204,23 @@ final class OrderReversalService
         int $tableId,
         string $reason,
         string $clientActionId = '',
-        string $payloadHash = ''
+        string $payloadHash = '',
+        array $auditContext = []
     ): array {
         $clientActionId = trim($clientActionId);
         $hit = $this->guard($clientActionId, 'table-order-cancel', $payloadHash);
         if ($hit !== null) return $hit;
 
-        $reason = mb_substr(trim($reason) !== '' ? trim($reason) : '手动撤台', 0, 100);
+        $reason = trim($reason);
+        if (mb_strlen($reason) < 2 || mb_strlen($reason) > 100) {
+            throw new ReversalException('E_CANCEL_REASON_REQUIRED', '请填写 2-100 字的撤单原因');
+        }
+        $cancelBatchId = bin2hex(random_bytes(16));
+        $auditOperatorRole = (string)($auditContext['operator_role'] ?? '');
+        $auditPasswordRequired = !empty($auditContext['password_required']) ? 1 : 0;
+        $auditPasswordVerified = !empty($auditContext['password_verified']) ? 1 : 0;
+        $auditRequestIp = mb_substr((string)($auditContext['request_ip'] ?? ''), 0, 45);
+
         $tx = $this->db->beginTransaction();
         try {
             $root = $this->lockOrder($orderId);
@@ -244,6 +256,7 @@ final class OrderReversalService
                 $qtyByItem = [];
                 $stockLines = [];
                 $printLines = [];
+                $itemsSnapshot = [];
                 foreach ($items as $it) {
                     $eff = max(0, (int)$it['qty'] - (int)$it['return_qty'] - (int)$it['refunded_qty']);
                     // 未退数量才回库；已退过的部分绝不能按原 qty 再回一次。
@@ -255,6 +268,16 @@ final class OrderReversalService
                             'price'      => (float)$it['price'],
                         ];
                         $printLines[] = $this->printLine($it, $eff);
+                        // 审计快照只记录撤单前仍有效的菜品行（已退完的不计入）。
+                        $itemsSnapshot[] = [
+                            'itemId'    => (int)$it['id'],
+                            'productId' => (int)$it['product_id'],
+                            'name'      => (string)$it['product_name'],
+                            'spec'      => (string)$it['spec'],
+                            'qty'       => $eff,
+                            'price'     => round((float)$it['price'], 2),
+                            'amount'    => round((float)$it['price'] * $eff, 2),
+                        ];
                     }
                     $qtyByItem[(int)$it['id']] = $eff;
                     // 撤单后该行不应再被任何退款/撤单流程回库。
@@ -265,6 +288,45 @@ final class OrderReversalService
                 $this->db->createCommand()->update('tbl_orders',
                     ['Status' => '已作废', 'Remark' => $reason],
                     ['Id' => $oid, 'shop_code' => $this->shopCode])->execute();
+
+                // 结构化审计：与订单作废/库存/桌台/KDS/打印在同一事务内；
+                // 写入失败抛异常 → 外层回滚整单撤单（fail-closed）。
+                $tblRow = $this->db->createCommand(
+                    'SELECT Id, TableNo FROM tbl_tables
+                      WHERE shop_code = :c AND OrderId = :o ORDER BY Id ASC LIMIT 1',
+                    [':c' => $this->shopCode, ':o' => $oid])->queryOne();
+                $auditTableId = $tblRow ? (int)$tblRow['Id'] : 0;
+                $auditTableNo = $tblRow ? (string)$tblRow['TableNo'] : (string)$o['TableNo'];
+                // 有真实桌台记录即桌台单；否则按订单桌号判断（空/0000 = 直接点餐）
+                $orderMode = (!empty($tblRow) || ($auditTableNo !== '' && $auditTableNo !== '0000'))
+                    ? 'table' : 'quick';
+                try {
+                    $this->db->createCommand()->insert('tbl_order_cancel_audits', [
+                        'shop_code'          => $this->shopCode,
+                        'cancel_batch_id'    => $cancelBatchId,
+                        'order_id'           => $oid,
+                        'order_no'           => mb_substr((string)$o['OrderNo'], 0, 100),
+                        'order_mode'         => $orderMode,
+                        'table_id'           => $auditTableId,
+                        'table_no'           => mb_substr($auditTableNo, 0, 100),
+                        'operator_no'        => mb_substr((string)$this->opNo, 0, 50),
+                        'operator_name'      => mb_substr((string)$this->opName, 0, 50),
+                        'operator_role'      => mb_substr($auditOperatorRole, 0, 20),
+                        'device'             => mb_substr((string)$this->device, 0, 40),
+                        'reason'             => mb_substr($reason, 0, 100),
+                        'items_snapshot'     => json_encode($itemsSnapshot, JSON_UNESCAPED_UNICODE),
+                        'item_count'         => count($itemsSnapshot),
+                        'total_amount'       => round((float)$o['Amount'], 2),
+                        'password_required'  => $auditPasswordRequired,
+                        'password_verified'  => $auditPasswordVerified,
+                        'client_action_id'   => mb_substr($clientActionId, 0, 64),
+                        'canceled_at'        => $now,
+                        'request_ip'         => $auditRequestIp,
+                    ])->execute();
+                } catch (\Throwable $e) {
+                    throw new ReversalException('E_CANCEL_AUDIT_FAILED',
+                        '撤单审计写入失败，撤单已回滚', 500);
+                }
 
                 if ($stockLines) {
                     $this->stockReturn($stockLines, 'CX-' . (string)$o['OrderNo']);
@@ -1001,9 +1063,15 @@ final class OrderReversalService
         array $extra = []
     ): void {
         if (!$lines) return;
-        // B5-11：退菜/撤单打印受「退菜」开关控制；关闭后业务继续但不建打印事件。
+        // B5-11：stage_return 控制后厨退菜/撤单打印阶段；front_doc_types.refund_cancel
+        // 独立控制前台副本。stage_return 关闭但前台副本开启时，仍建 frontOnly 事件，
+        // 由 PrintPlanner 只投前台、不生成后厨档口任务。
         list($returnOn, $configVersion) = $this->stagePrintConfig('return');
-        if (!$returnOn) return;
+        $frontOnly = false;
+        if (!$returnOn) {
+            if (!$this->frontRefundCancelEnabled()) return;
+            $frontOnly = true;
+        }
         $bizNo = (string)$order['OrderNo'];
         $requestId = $this->eventRequestId($clientActionId, $suffix . '#v' . $configVersion, $orderSuffix);
         $event = [
@@ -1027,6 +1095,7 @@ final class OrderReversalService
             'stagePrint' => true,
             'configVersion' => $configVersion,
         ] + $extra;
+        if ($frontOnly) $event['frontOnly'] = true;
         $payloadJson = json_encode($event, JSON_UNESCAPED_UNICODE);
         $this->db->createCommand()->insert('tbl_print_events', [
             'shop_code' => $this->shopCode,
@@ -1043,6 +1112,25 @@ final class OrderReversalService
             'plan_status' => 'pending',
             'created_at' => date('Y-m-d H:i:s'),
         ])->execute();
+    }
+
+    /**
+     * 前台小票机是否开启「退菜/撤台单」。
+     * 旧库没有 front_doc_types 列时返回 false，保持「stage_return 决定是否建事件」的旧行为。
+     */
+    private function frontRefundCancelEnabled(): bool
+    {
+        try {
+            $row = $this->db->createCommand(
+                "SELECT front_doc_types FROM tbl_printers
+                  WHERE shop_code = :c AND enabled = 1 AND type = '小票机'
+                  ORDER BY is_default DESC, id ASC LIMIT 1",
+                [':c' => $this->shopCode])->queryOne();
+        } catch (\Throwable $e) {
+            return false;   // 旧库未迁移：沿用 stage_return 旧行为
+        }
+        if (!$row) return false;
+        return \app\print\FrontDocTypes::enabled((string)($row['front_doc_types'] ?? ''), 'refund_cancel');
     }
 
     /** KDS 阶段开关（退菜/撤单打印）：无配置时按默认开启，保持既有出票行为。 */

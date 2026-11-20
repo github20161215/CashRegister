@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>Чек возврата</value></data>
   <data name="TplField_doc_prebill"><value>Предчек</value></data>
   <data name="TplField_taste"><value>Приготовление</value></data>
+  <data name="FrontDocDisabled"><value>Печать на кассе для этого типа документа отключена</value></data>
 </root>

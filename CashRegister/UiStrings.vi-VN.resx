@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>Phiếu trả hàng</value></data>
   <data name="TplField_doc_prebill"><value>Hóa đơn tạm tính</value></data>
   <data name="TplField_taste"><value>Cách làm</value></data>
+  <data name="FrontDocDisabled"><value>Chưa bật in tại quầy cho loại chứng từ này</value></data>
 </root>

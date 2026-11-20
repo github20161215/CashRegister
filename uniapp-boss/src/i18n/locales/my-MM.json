@@ -415,7 +415,7 @@
       "linkStallsTitle": "ချိတ်ဆက်ထားသော မီးဖိုချောင်စခန်းများ",
       "orderSourcesTitle": "အော်ဒါ ရင်းမြစ်",
       "excludeDishesTitle": "ပေါင်းခြင်းမှ ခြွင်းချက်ဟင်းပွဲများ",
-      "stallsHelp": "စခန်း မရွေးပါက ဟင်းပွဲအားလုံးကို လက်ခံမည်။ စခန်း မသတ်မှတ်ထားသော ဟင်းပွဲများသည် မျက်နှာပြင်အားလုံးတွင် ပြမည်",
+      "stallsHelp": "စခန်း မရွေးပါက ဟင်းပွဲအားလုံးကို လက်ခံမည်။ စခန်းများ ရွေးပြီးပါက «ဟင်းပွဲ → စခန်း» တွင် ထိုစခန်းများနှင့် ချိတ်ဆက်ထားသော ဟင်းပွဲများသာ ပြမည်။ စခန်းနှင့် မချိတ်ဆက်ထားသော ဟင်းပွဲများကို မပြပါ။",
       "voiceTitle": "အသံဖြင့် သတိပေးချက်",
       "newOrderAnnounce": "အော်ဒါအသစ် ကြေညာ",
       "addOrderAnnounce": "ထပ်တိုးဟင်းပွဲ ကြေညာ",
@@ -1074,7 +1074,29 @@
       "thanks": "လာရောက်သည့်အတွက် ကျေးဇူးတင်ပါသည်။ နောက်တစ်ကြိမ် ကြိုဆိုပါသည်",
       "reprint": "ပြေစာ ပြန်ပရင့်",
       "backTables": "စားပွဲများသို့ ပြန်သွား",
-      "reprintSent": "ပြန်ပရင့်ရန် တောင်းဆိုမှု ပို့ပြီး"
+      "reprintSent": "ပြန်ပရင့်ရန် တောင်းဆိုမှု ပို့ပြီး",
+      "frontTicket": "ဧည့်ခံပြေစာ",
+      "printChecking": "ပရင့်ထုတ်မှု အခြေအနေ စစ်ဆေးနေသည်…",
+      "printNetworkRetry": "ကွန်ရက် မတည်ငြိမ်ပါ။ ထပ်မံကြိုးစားနေသည်…",
+      "printQueued": "ဧည့်ခံပရင်တာ တန်းစီနေသည်",
+      "printPrinting": "ပရင့်ထုတ်နေသည်",
+      "printDone": "ဧည့်ခံပြေစာ ပရင့်ထုတ်ပြီး",
+      "printFailed": "ဧည့်ခံပြေစာ ပရင့်ထုတ်မှု မအောင်မြင်ပါ",
+      "printSkippedNoPrinter": "ဧည့်ခံပြေစာ မပရင့်ထုတ်ရသေးပါ",
+      "printUncertain": "ပရင့်ထုတ်မှု ရလဒ် မသေချာပါ။ ဧည့်ခံကောင်တာတွင် စစ်ဆေးပါ။",
+      "printTimeout": "ပရင့်ထုတ်မှု ရလဒ် အတည်မပြုရသေးပါ။ ဧည့်ခံကောင်တာတွင် စစ်ဆေးပါ။",
+      "printNotAvailable": "အော်ဒါ အချက်အလက် မရနိုင်ပါ။ ပရင့်ထုတ်မှု အခြေအနေ စစ်ဆေး၍ မရပါ။",
+      "checkingTag": "စစ်ဆေးနေသည်",
+      "printingTag": "ပရင့်ထုတ်နေသည်",
+      "doneTag": "ပရင့်ထုတ်ပြီး",
+      "failedTag": "ချို့ယွင်းချက်",
+      "uncertainTag": "အတည်မပြုရသေး",
+      "printRouteLocal": "USB ဤစက်",
+      "printRouteNet": "ကွန်ရက်",
+      "reprintSubmitting": "ပြန်ပရင့်ရန် ပို့နေသည်…",
+      "reprintSubmitted": "ပြန်ပရင့်ရန် ပို့ပြီး။ အခြေအနေ စစ်ဆေးနေသည်…",
+      "reprintFailed": "ပြန်ပရင့်ရန် တောင်းဆိုမှု မအောင်မြင်ပါ",
+      "printSkippedFrontDocDisabled": "ဤစာရွက်အမျိုးအစားအတွက် ဧည့်ခံပရင့်ထုတ်ခြင်း မဖွင့်ထားပါ"
     },
     "printSettings": {
       "title": "ပရင့် ဆက်တင်",
@@ -2025,7 +2047,7 @@
       "empty": "ဝန်ထမ်း အကောင့် မရှိ",
       "emptyHelp": "ညာဘက်အပေါ်ထောင့် + ကို နှိပ်ပြီး ထည့်ပါ",
       "workNo": "ဝန်ထမ်းနံပါတ် {no}",
-      "returnPasswordSet": "ပြန်အမ်းစကားဝှက် သတ်မှတ်ပြီး",
+      "returnPasswordSet": "Return/cancel password set",
       "onlineLabel": "အွန်လိုင်း",
       "loginMethods": "ဝင်ရောက်နည်းလမ်းများ",
       "passwordLogin": "ဝန်ထမ်းနံပါတ် နှင့် စကားဝှက်",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "စကားဝှက် ပြန်သတ်မှတ် (ကွက်လပ် = မပြောင်း)",
       "initialPassword": "ကနဦး စကားဝှက်",
       "passwordPlaceholder": "အနည်းဆုံး ၆ လုံး",
-      "returnPassword": "ဟင်းပွဲ ပြန်အမ်းစကားဝှက်",
-      "returnPasswordHelp": "၄–၈ လုံး၊ ဟင်းပွဲ ပြန်အမ်းချိန် ငွေရှင်းသူက ထည့်သည်",
+      "returnPassword": "Cashier return/cancel password",
+      "returnPasswordHelp": "4–8 digits, entered by the cashier when returning a dish or cancelling an order",
       "clear": "ရှင်းလင်း",
       "hasReturnPassword": "သတ်မှတ်ပြီး; ကွက်လပ် = မပြောင်း",
       "returnPasswordUnchanged": "သတ်မှတ်ပြီး; ကွက်လပ် = မပြောင်း",
       "returnPasswordOptional": "ရွေးချယ်နိုင်၊ ၄–၈ လုံး",
       "returnPasswordEdit": "ကွက်လပ် = မပြောင်း",
-      "clearReturnPassword": "သိမ်းပြီးနောက် ဖျက်ပစ်မည်; ငွေရှင်းသူသည် ဟင်းပွဲ ပြန်အမ်း၍ မရတော့ပါ။",
+      "clearReturnPassword": "It will be cleared after saving; the cashier will be unable to return dishes or cancel orders.",
       "cancel": "ပယ်ဖျက်",
       "saving": "သိမ်းနေသည်…",
       "save": "သိမ်း",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "မှန်ကန်သော ဖုန်းနံပါတ် ထည့်ပါ",
       "initialPasswordLength": "ကနဦး စကားဝှက် အနည်းဆုံး ၆ လုံး သတ်မှတ်ပါ",
       "newPasswordLength": "စကားဝှက် အသစ်သည် အနည်းဆုံး ၆ လုံး ဖြစ်ရမည်",
-      "returnPasswordInvalid": "ပြန်အမ်းစကားဝှက်သည် ၄–၈ လုံး ပါရမည်",
+      "returnPasswordInvalid": "The return/cancel password must contain 4–8 digits",
       "created": "ဝန်ထမ်းနံပါတ် {no} ဖန်တီးပြီး",
       "saved": "အကောင့် သိမ်းပြီး",
       "saveFailed": "သိမ်းမရပါ",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "Cancellation reason",
+      "cancelReasonPlaceholder": "Enter a cancellation reason (2-100 characters)",
+      "cancelReasonRequired": "Please enter a 2-100 character cancellation reason",
+      "cancelPassword": "Cancellation password",
+      "cancelPasswordPlaceholder": "4-8 digits",
+      "cancelPasswordHint": "This store requires a cancellation password. Enter your own return/cancel password.",
+      "cancelPasswordInvalid": "Enter a 4-8 digit cancellation password",
+      "cancelSubmit": "Confirm cancellation",
+      "cancelReasonWrongTable": "Wrong table / wrong order",
+      "cancelReasonMoveTable": "Customer changed table",
+      "cancelReasonDuplicate": "Duplicate order",
+      "cancelNoItems": "No active dishes",
+      "cancelWarning": "The whole order will be voided and cannot be restored.",
+      "cancelAudit": "Cancellation records",
+      "cancelAuditDate": "Cancellation date",
+      "auditOperator": "Operator",
+      "auditKeywordPlaceholder": "Order no. / table / reason",
+      "auditSearch": "Search",
+      "auditModeQuick": "Quick order",
+      "auditModeTable": "Table",
+      "auditPasswordYes": "Password verified",
+      "auditPasswordNo": "Password exempt",
+      "auditNoPermission": "Only the owner/manager can view cancellation records",
+      "cancelAuditSummary": "{count} cancellation records · {amount} total",
+      "cancelAuditEmpty": "No cancellation records under the current filters",
+      "cancelAuditLoadFailed": "Failed to load cancellation records",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "အစားအသောက် လာယူရန် ခေါ်ဆိုခြင်း",
@@ -3339,7 +3388,9 @@
       "includedExtra": "ထပ်ပေါင်းငွေ {amount} ပါဝင်",
       "mustSelectCount": "«{name}» မှ {count} မျိုး ရွေးပါ",
       "pleaseSelectDish": "ဦးစွာ ဟင်းပွဲ ရွေးပါ",
-      "comboIncluded": "ပါဝင်သည်- {items}"
+      "comboIncluded": "ပါဝင်သည်- {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "ငွေရှင်း",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "ရှေ့ {count} ဦးတွင် ငွေလက်ခံ မှတ်တမ်း ရှိပြီးဖြစ်၍ ဦးရေ ပြန်လျှော့၍ မရပါ",
       "aaGeneratedCustom": "ကျန် {amount} အရ {count} ဦး ကောက်ခံရန် ဖြည့်ပြီး",
       "aaGeneratedAverage": "{count} ဦး ကောက်ခံရန် ထုတ်ပြီး၊ တစ်ဦးလျှင် {amount}",
-      "aaClose": "ပိတ်"
+      "aaClose": "ပိတ်",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "စားပွဲ မှာယူမှု",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "ကြိုတင်ငွေ ပြေစာ",
       "receiptRemark": "ကြိုတင်မှာယူ {table} · {when} · {meal} · {count} ဦး · ဆိုင်ရောက်စားသုံးချိန် နုတ်ယူမည်၊ မရောက်ပါက ကြိုတင်မှာယူ စည်းမျဉ်းအတိုင်း ကိုင်တွယ်မည်",
       "receiptItem": "ကြိုတင်မှာယူ ကြိုတင်ငွေ ({table} · {when})",
-      "receiptSent": "ကြိုတင်ငွေ ပြေစာကို ဘောက်ချာပရင်တာသို့ ပို့ပြီး"
+      "receiptSent": "ကြိုတင်ငွေ ပြေစာကို ဘောက်ချာပရင်တာသို့ ပို့ပြီး",
+      "receiptFailed": "စပေါ်ငွေလက်ခံပြေစာ ပရင့်မထုတ်နိုင်ပါ"
     },
     "deposit": {
       "title": "ကြိုတင်ငွေ စီမံ",
@@ -4083,7 +4136,8 @@
       "noPlans": "ဤဆိုင်တွင် ငွေသိမ်း အဆင့် မသတ်မှတ်ရသေးပါ၊ ပမာဏတိုက်ရိုက်ထည့်ပြီး ဖြည့်နိုင်သည် (လက်ဆောင်မရှိ)",
       "cardFaceCreated": "ကတ်ဖွင့်ရက်စွဲ · {date}",
       "rechargeSummary": "{name} · {level} အဖွဲ့ဝင် · လက်ရှိ လက်ကျန် {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "ပရင့်ထုတ်မှု မအောင်မြင်ပါ"
     },
     "memberLevel": {
       "title": "အဖွဲ့ဝင် အဆင့်နှင့် အခွင့်အရေး",
@@ -5319,7 +5373,9 @@
       "renewWarning": "ဆက်သွယ်ရန် နံပါတ်များကို ထုတ်လုပ်သူက ထိန်းသိမ်းသည်၊ ဆိုင်က ပြင်၍ မရပါ။ နံပါတ်ပြောင်းရန် တောင်းဆိုသော မည်သည့် ဝန်ဆောင်မှုမဆို လိမ်လည်မှု ဖြစ်သည်။",
       "renewAuto": "ငွေရှင်းပြီးနောက် ၁ မိနစ်ခန့်အကြာ အလိုအလျောက် အသက်ဝင်မည်၊ ပြန်စရန် မလိုပါ",
       "cancel": "မလုပ်တော့",
-      "confirm": "အတည်ပြု"
+      "confirm": "အတည်ပြု",
+      "cancelRequirePassword": "Require password to cancel orders",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "ကုန်ပစ္စည်း သိမ်းဆည်း/ထုတ်ယူ",
@@ -5440,7 +5496,8 @@
       "box": "သေတ္တာ",
       "piece": "ခု",
       "item": "ခု",
-      "case": "ထုပ်ကြီး"
+      "case": "ထုပ်ကြီး",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "ပရင်တာ စီမံ",
@@ -5577,7 +5634,18 @@
       "loadFailed": "ဖွင့်မရပါ",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "ချိတ်ဆက်ထားသော ငွေကိုင်စက်ကုဒ်",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "ဧည့်ခံ ပရင့်ထုတ်စာရွက်များ",
+      "frontDocsHint": "ပြေစာပရင်တာများအတွက်သာ။ မရွေးချယ်ထားသော အမျိုးအစားများကို ဧည့်ခံတွင် ပရင့်မထုတ်ပါ။ မီးဖိုချောင်လက်မှတ်များ မထိခိုက်ပါ။",
+      "frontDocsMapHint": "ကြိုတင်ငွေရှင်းလက်မှတ်သည် ငွေရှင်းခလုတ်ကို လိုက်နာသည်။ စပေါ်ငွေလက်ခံပြေစာသည် သိမ်းဆည်းခလုတ်ကို လိုက်နာသည်။",
+      "frontDocSettle": "ငွေရှင်းပြေစာ",
+      "frontDocGuest": "ဧည့်သည် ပြေစာ",
+      "frontDocRecharge": "ငွေဖြည့် ပြေစာ",
+      "frontDocRefundCancel": "ပြန်ပို့ / ပယ်ဖျက် လက်မှတ်",
+      "frontDocStorage": "သိမ်းဆည်းပြေစာ",
+      "frontDocShift": "အလှည့်အစီရင်ခံစာ",
+      "frontDocsNone": "ဧည့်ခံစာရွက် မရွေးချယ်ရသေးပါ",
+      "frontDocsSinglePrinterHint": "ဧည့်ခံစာရွက်များအတွက် မူလဖွင့်ထားသော ပြေစာပရင်တာကိုသာ အသုံးပြုသည်။ ပရင်တာများစွာရှိပါက မူလဧည့်ခံပရင်တာအဖြစ် တစ်လုံးသာ ထားရှိပါ။"
     },
     "staff": {
       "title": "ဝန်ထမ်း အကောင့်နှင့် ခွင့်ပြုချက်",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "စိတ်ကြိုက် စာရွက်အောက်ခြေ",
       "footerPlaceholder": "ဗလာထားပါက မူလ «Lishoufu · မီးဖိုစာရွက်» ကို သုံးမည်",
       "customerTicketHint": "«ဖောက်သည်စာရွက်» ကို ခြစ်ပါက ဤဌာန၏ ကွန်ရက်ပရင်တာက အော်ဒါအပြည့်အစုံ ဖောက်သည်စာရွက် တစ်စောင် ထပ်ထုတ်မည်၊ ဖောက်သည်က စစ်ဆေးနိုင်သည်။ ဖောက်သည်စာရွက်ကို ငွေရှင်းစက် ပရင်တာက ထုတ်ပါက ထပ်နေမှု ရှောင်ရန် မခြစ်ပါနှင့်။",
-      "networkOnlyHint": "အထက်ပါ စည်းမျဉ်းများသည် ဌာနတွင် ကွန်ရက်မီးဖိုပရင်တာ ချိတ်ဆက်ထားမှသာ အကျိုးသက်ရောက်သည်၊ မချိတ်ဆက်ပါက မူလမီးဖိုပရင်တာဖြင့် ၁ စောင် ထုတ်မည်သို့ ပြန်သွားမည်။",
+      "networkOnlyHint": "ဤစည်းမျဉ်းများသည် စခန်းတွင် ကွန်ရက်မီးဖိုချောင်ပရင်တာ ရှိမှသာ သက်ဆိုင်သည်။ ချိတ်ဆက်မထားပါက မူလမီးဖိုချောင်ပရင်တာသည် သတ်မှတ်ထားသော မိတ္တူအရေအတွက်ကို အသုံးပြုသည်။",
       "editTip": "ဖွင့်ပြီးနောက် ဤဌာနသို့ ခွဲဝေထားသော ဟင်းပွဲများ မှာယူချိန် မီးဖိုစာရွက် အလိုအလျောက် ပရင့်ထုတ်မည်",
       "cancel": "မလုပ်တော့",
       "save": "သိမ်း",
       "statusOpen": "ဖွင့်လှစ်နေသည်",
       "statusClosed": "ပိတ်ထားသည်",
       "ticketMake": "ချက်ပြုတ်စာရွက်",
-      "ticketCustomer": "ဖောက်သည်စာရွက်"
+      "ticketCustomer": "ဖောက်သည်စာရွက်",
+      "ticketRefundCancel": "ပြန်ပို့ / ပယ်ဖျက်",
+      "ticketTransferMerge": "စားပွဲရွှေ့ / ပေါင်းစည်း",
+      "ticketRush": "အလျင်အမြန် လက်မှတ်",
+      "ticketRulesHint": "မရွေးချယ်ထားသော စာရွက်များကို ပရင့်မထုတ်ပါ။ အမျိုးအစားတစ်ခုစီသည် မိမိ၏ မိတ္တူအရေအတွက်ကို အသုံးပြုသည်။",
+      "noTicketRules": "မီးဖိုချောင်စာရွက် မသတ်မှတ်ရသေးပါ"
     },
     "groupCoupon": {
       "title": "အစုလိုက်ဝယ် ကူပွန် အတည်ပြု",

@@ -175,6 +175,33 @@
         </div>
     </div>
 
+    <!-- 撤单/撤台：原因必填 + 按门店设置显示密码（店长/管理员/老板免密） -->
+    <div id="cancelMask" class="mask" hidden>
+        <div class="dialog cancel-dialog">
+            <div class="dialog-title" id="cancelTitle" data-i18n="cashier.dining.cancelTableTitle">确认撤台</div>
+            <div class="cancel-info" id="cancelInfo"></div>
+            <div class="cancel-label"><span data-i18n="cashier.orders.cancelReason">撤单原因</span> <span class="req">*</span></div>
+            <div class="spec-tags" id="cancelReasons"></div>
+            <textarea id="cancelReason" class="dialog-textarea" maxlength="100"
+                      data-i18n-placeholder="cashier.orders.cancelReasonPlaceholder"
+                      placeholder="请填写撤单原因（2-100 字）"></textarea>
+            <div id="cancelPwdWrap" hidden>
+                <div class="cancel-label" data-i18n="cashier.orders.cancelPassword">撤单密码</div>
+                <input id="cancelPwd" class="dialog-input pwd-input" type="password"
+                       inputmode="numeric" maxlength="8" autocomplete="off"
+                       data-i18n-placeholder="cashier.orders.cancelPasswordPlaceholder"
+                       placeholder="4-8 位数字">
+                <div class="pwd-tip" id="cancelPwdTip"></div>
+            </div>
+            <div class="pwd-err" id="cancelErr" hidden></div>
+            <div class="dialog-btns">
+                <button class="btn-plain" onclick="closeCancelModal()" data-i18n="cashier.dining.cancel">取消</button>
+                <button class="btn-primary" id="cancelSubmit" onclick="submitCancelOrder()"
+                        data-i18n="cashier.orders.cancelSubmit">确认撤单</button>
+            </div>
+        </div>
+    </div>
+
     <!-- 退菜授权：收银员输退菜密码（店长/管理员免密） -->
     <div id="pwdMask" class="mask" hidden>
         <div class="dialog">

@@ -7,6 +7,25 @@
 
     var TYPES = ['全部', '小票机', '厨打机', '标签机', '本机设备'];
 
+    // 前台小票机单据白名单（与后端 app\print\FrontDocTypes::ALL 一致）
+    var FRONT_DOCS = [
+        { key: 'settle', i18n: 'frontDocSettle', fallback: '结账单' },
+        { key: 'guest', i18n: 'frontDocGuest', fallback: '客单' },
+        { key: 'recharge', i18n: 'frontDocRecharge', fallback: '充值单' },
+        { key: 'refund_cancel', i18n: 'frontDocRefundCancel', fallback: '退菜 / 撤台单' },
+        { key: 'storage', i18n: 'frontDocStorage', fallback: '寄存单' },
+        { key: 'shift', i18n: 'frontDocShift', fallback: '交班单' }
+    ];
+
+    function frontDocLabel(key) {
+        for (var i = 0; i < FRONT_DOCS.length; i++) {
+            if (FRONT_DOCS[i].key === key) {
+                return T('cashier.printer.' + FRONT_DOCS[i].i18n, null, FRONT_DOCS[i].fallback);
+            }
+        }
+        return key;
+    }
+
     var state = {
         list: [],          // 合并后的设备列表
         pcNames: [],       // 本机系统打印机名（表单下拉用）
@@ -22,6 +41,7 @@
         testingKey: '',
         editKey: '',       // 正在编辑的设备 key（'' = 新增）
         pendingPcForNew: '',// 从「添加为设备」进来的本机打印机名
+        savingForm: false, // 保存请求在途：失败时保留弹窗并显示服务端错误
         stalls: [],        // 本店档口（关联档口多选的数据源）
         formPrinterId: 0   // 表单当前编辑的设备 id（0=新增，用于回填已关联档口）
     };
@@ -119,6 +139,34 @@
         return out;
     }
 
+    /** 前台单据多选：仅小票机显示；未勾选允许保存（= 不出任何前台纸） */
+    function renderFrontDocPicker(selected) {
+        var box = $('formFrontDocs');
+        if (!box) return;
+        var on = (selected || []).map(String);
+        box.innerHTML = FRONT_DOCS.map(function (d) {
+            var checked = on.indexOf(d.key) >= 0 ? ' checked' : '';
+            return '<label class="stall-chk"><input type="checkbox" value="' + d.key + '"' + checked + '>'
+                + esc(frontDocLabel(d.key)) + '</label>';
+        }).join('');
+    }
+
+    function pickedFrontDocTypes() {
+        var box = $('formFrontDocs');
+        if (!box) return [];
+        var out = [];
+        Array.prototype.forEach.call(box.querySelectorAll('input[type="checkbox"]'), function (c) {
+            if (c.checked) out.push(c.value);
+        });
+        return out;
+    }
+
+    function frontDocSummary(p) {
+        var types = (p && p.frontDocTypes) || [];
+        if (!types.length) return '';
+        return types.map(frontDocLabel).join('、');
+    }
+
     function onRender(d) {
         state.detecting = false;
         state.testingKey = '';
@@ -137,6 +185,23 @@
         renderPrintModeBar();
         renderList();
         updateDetectBtn();
+
+        // 保存回执：失败不关闭弹窗，服务端错误显示在表单内。
+        if (state.savingForm) {
+            state.savingForm = false;
+            var btn = $('formSaveBtn');
+            if (btn) btn.disabled = false;
+            if (d.ok === false) {
+                var tip = $('formTip');
+                if (tip) {
+                    tip.textContent = d.message || T('cashier.printer.saveFailed', null, '保存失败');
+                    tip.className = 'form-tip err';
+                }
+                $('formOverlay').hidden = false;
+            } else {
+                closeModal('formOverlay');
+            }
+        }
 
         if (d.message) App.toast(d.message, d.ok === false ? 'error' : 'success');
     }
@@ -471,6 +536,12 @@
 
             var tags = statusTag(p);
             if (isReceipt(p)) tags += '<span class="tag tag-receipt">' + T('cashier.printer.receiptBadge', null, '收银小票机') + '</span>';
+            if (p.type === '小票机') {
+                var fds = frontDocSummary(p);
+                tags += '<span class="tag tag-frontdocs' + (fds ? '' : ' off') + '" title="'
+                    + esc(T('cashier.printer.frontDocs', null, '前台打印单据')) + '">'
+                    + esc(fds || T('cashier.printer.frontDocsNone', null, '未勾选前台单据')) + '</span>';
+            }
             if (p.isDefault) tags += '<span class="tag tag-default">' + T('cashier.printer.defaultBadge', null, '默认设备') + '</span>';
             var boundN = boundStallIds(p.id).length;
             if (boundN) tags += '<span class="tag tag-stall">' + T('cashier.printer.stallBadge', { count: boundN }, '关联 ' + boundN + ' 档口') + '</span>';
@@ -619,7 +690,15 @@
         // 关联档口：新增时无已绑档口；编辑时按档口侧 printer_id 回填勾选
         state.formPrinterId = p ? (Number(p.id) || 0) : 0;
         renderStallPicker(state.formPrinterId);
+        renderFrontDocPicker(p ? (p.frontDocTypes || []) : []);
+        onTypeChange();
         $('formOverlay').hidden = false;
+    };
+
+    /** 设备类型切换：小票机显示「前台打印单据」，厨打机/标签机隐藏 */
+    window.onTypeChange = function () {
+        var grp = $('grpFrontDocs');
+        if (grp) grp.hidden = $('formType').value !== '小票机';
     };
 
     function fillLocalOptions(selected) {
@@ -672,6 +751,8 @@
             isDefault: $('formDefault').checked,
             enabled: $('formEnabled').checked,
             stallIds: pickedStallIds(),   // 关联档口（服务端按此整体重绑该设备负责的档口）
+            // 前台单据仅小票机提交；厨打机/标签机传空数组，服务端也会强制清空。
+            frontDocTypes: $('formType').value === '小票机' ? pickedFrontDocTypes() : [],
             operatorNo: opNo()
         };
 
@@ -689,11 +770,17 @@
         if (conn === '网口' && dto.address.indexOf(':') < 0) dto.address += ':9100';
         if (!dto.enabled) dto.isDefault = false;
 
+        state.savingForm = true;
         $('formSaveBtn').disabled = true;
         App.post({ action: 'printerSave', data: dto });
         App.post({ action: 'loadStalls' });   // 保存后刷新档口绑定（列表「关联 N 档口」标签）
-        setTimeout(function () { $('formSaveBtn').disabled = false; }, 1200);
-        window.closeModal('formOverlay');
+        // 兜底解锁：宿主异常时不让保存按钮永久禁用（正常回执会立即解锁）。
+        setTimeout(function () {
+            if (!state.savingForm) return;
+            state.savingForm = false;
+            $('formSaveBtn').disabled = false;
+        }, 10000);
+        // 不立即关闭弹窗：等 renderPrinters 回执，失败时保留并显示服务端错误。
     };
 
     // ===================== 其他 =====================

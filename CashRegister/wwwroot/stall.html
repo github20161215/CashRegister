@@ -86,20 +86,25 @@
                 <div class="rule-title" data-i18n="cashier.stall.printRules">打印规则</div>
                 <div class="form-row">
                     <label data-i18n="cashier.stall.ticketType">票据类型</label>
-                    <div class="chk-line" id="fTickets">
-                        <label class="chk"><input type="checkbox" value="制作单" checked> <span data-i18n="cashier.stall.makeTicket">制作单（后厨）</span></label>
-                        <label class="chk"><input type="checkbox" value="客单"> <span data-i18n="cashier.stall.customerTicket">客单（顾客核对）</span></label>
+                    <div class="ticket-rule-list" id="fTicketRules">
+                        <div class="ticket-rule-row" data-doc="make">
+                            <label class="chk"><input type="checkbox" data-doc="make" onchange="onTicketToggle(this)"> <span data-i18n="cashier.stall.ticketMake">制作单</span></label>
+                            <select class="ticket-copies" data-doc="make"></select>
+                        </div>
+                        <div class="ticket-rule-row" data-doc="refund_cancel">
+                            <label class="chk"><input type="checkbox" data-doc="refund_cancel" onchange="onTicketToggle(this)"> <span data-i18n="cashier.stall.ticketRefundCancel">退菜 / 撤台</span></label>
+                            <select class="ticket-copies" data-doc="refund_cancel"></select>
+                        </div>
+                        <div class="ticket-rule-row" data-doc="transfer_merge">
+                            <label class="chk"><input type="checkbox" data-doc="transfer_merge" onchange="onTicketToggle(this)"> <span data-i18n="cashier.stall.ticketTransferMerge">转台 / 并台</span></label>
+                            <select class="ticket-copies" data-doc="transfer_merge"></select>
+                        </div>
+                        <div class="ticket-rule-row" data-doc="rush">
+                            <label class="chk"><input type="checkbox" data-doc="rush" onchange="onTicketToggle(this)"> <span data-i18n="cashier.stall.ticketRush">催菜单</span></label>
+                            <select class="ticket-copies" data-doc="rush"></select>
+                        </div>
                     </div>
-                </div>
-                <div class="form-row">
-                    <label data-i18n="cashier.stall.printCopies">打印份数</label>
-                    <select id="fCopies">
-                        <option value="1" data-i18n="cashier.stall.copyCount" data-i18n-params='{"count":1}'>1 份</option>
-                        <option value="2" data-i18n="cashier.stall.copyCount" data-i18n-params='{"count":2}'>2 份</option>
-                        <option value="3" data-i18n="cashier.stall.copyCount" data-i18n-params='{"count":3}'>3 份</option>
-                        <option value="4" data-i18n="cashier.stall.copyCount" data-i18n-params='{"count":4}'>4 份</option>
-                        <option value="5" data-i18n="cashier.stall.copyCount" data-i18n-params='{"count":5}'>5 份</option>
-                    </select>
+                    <div class="rule-hint" data-i18n="cashier.stall.ticketRulesHint">未勾选的单据不打印；每类单据使用各自的份数。</div>
                 </div>
                 <div class="form-row">
                     <label data-i18n="cashier.stall.activeAreas">生效桌台区域</label>
@@ -114,8 +119,7 @@
                     <label data-i18n="cashier.stall.customFooterLabel">自定义票尾</label>
                     <input type="text" id="fTplFooter" maxlength="60" placeholder="留空用默认「立收富 · 厨房单」" data-i18n-placeholder="cashier.stall.footerPlaceholder">
                 </div>
-                <div class="rule-hint" data-i18n="cashier.stall.customerTicketHint">勾「客单」后，该档口的网口机会另出一张整单客单给顾客核对；若客单由收银机本机小票机打印，请不要勾选。</div>
-                <div class="rule-hint" data-i18n="cashier.stall.networkOnlyHint">以上规则只在档口已绑定网口厨打机时生效；未绑定时会退回默认厨打机按 1 份出单。</div>
+                <div class="rule-hint" data-i18n="cashier.stall.networkOnlyHint">以上规则只在档口已绑定网口厨打机时生效；未绑定时会退回默认厨打机按规则份数出单。</div>
             </div>
 
             <div class="form-tip" id="fTip" data-i18n="cashier.stall.editTip">开启后，分配到该档口的菜品下单时自动打印厨房单</div>

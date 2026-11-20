@@ -231,4 +231,5 @@
   <data name="TplField_doc_refund"><value>Resibo ng refund</value></data>
   <data name="TplField_doc_prebill"><value>Pre-bill</value></data>
   <data name="TplField_taste"><value>Paghahanda</value></data>
+  <data name="FrontDocDisabled"><value>Hindi naka-enable ang pag-print sa kahera para sa uri ng dokumentong ito</value></data>
 </root>

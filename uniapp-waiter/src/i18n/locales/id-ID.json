@@ -415,7 +415,7 @@
       "linkStallsTitle": "Stasiun dapur tertaut",
       "orderSourcesTitle": "Sumber pesanan",
       "excludeDishesTitle": "Kecualikan hidangan dari penggabungan",
-      "stallsHelp": "Tidak memilih stasiun = menerima semua hidangan. Hidangan tanpa stasiun terlihat di semua layar.",
+      "stallsHelp": "Tidak memilih stasiun = menerima semua hidangan. Setelah memilih stasiun, hanya hidangan yang tertaut ke stasiun tersebut di «Hidangan → Stasiun» yang ditampilkan; hidangan tanpa stasiun tidak ditampilkan.",
       "voiceTitle": "Pemberitahuan suara",
       "newOrderAnnounce": "Umumkan pesanan baru",
       "addOrderAnnounce": "Umumkan hidangan tambahan",
@@ -1074,7 +1074,29 @@
       "thanks": "Terima kasih atas kunjungan Anda. Sampai jumpa lagi.",
       "reprint": "Cetak ulang struk",
       "backTables": "Kembali ke meja",
-      "reprintSent": "Permintaan cetak ulang dikirim"
+      "reprintSent": "Permintaan cetak ulang dikirim",
+      "frontTicket": "Struk kasir",
+      "printChecking": "Memeriksa status cetak…",
+      "printNetworkRetry": "Jaringan tidak stabil. Mencoba lagi…",
+      "printQueued": "Dalam antrean printer kasir",
+      "printPrinting": "Sedang mencetak",
+      "printDone": "Struk kasir sudah dicetak",
+      "printFailed": "Gagal mencetak struk kasir",
+      "printSkippedNoPrinter": "Struk kasir belum dicetak",
+      "printUncertain": "Hasil cetak tidak pasti. Periksa di kasir.",
+      "printTimeout": "Hasil cetak belum terkonfirmasi. Periksa di kasir.",
+      "printNotAvailable": "Informasi pesanan tidak tersedia. Status cetak tidak dapat diperiksa.",
+      "checkingTag": "Memeriksa",
+      "printingTag": "Mencetak",
+      "doneTag": "Tercetak",
+      "failedTag": "Kesalahan",
+      "uncertainTag": "Belum pasti",
+      "printRouteLocal": "USB lokal",
+      "printRouteNet": "Jaringan",
+      "reprintSubmitting": "Mengirim cetak ulang…",
+      "reprintSubmitted": "Cetak ulang terkirim. Memeriksa status…",
+      "reprintFailed": "Permintaan cetak ulang gagal",
+      "printSkippedFrontDocDisabled": "Cetak di kasir tidak diaktifkan untuk jenis dokumen ini"
     },
     "printSettings": {
       "title": "Pengaturan cetak",
@@ -2025,7 +2047,7 @@
       "empty": "Belum ada akun karyawan",
       "emptyHelp": "Ketuk + di kanan atas untuk menambah",
       "workNo": "Nomor induk {no}",
-      "returnPasswordSet": "Sandi pengembalian diatur",
+      "returnPasswordSet": "Sandi pengembalian/pembatalan diatur",
       "onlineLabel": "Online",
       "loginMethods": "Metode masuk",
       "passwordLogin": "Nomor induk dan sandi",
@@ -2046,14 +2068,14 @@
       "resetPasswordHint": "Atur ulang sandi (kosong = tidak diubah)",
       "initialPassword": "Sandi awal",
       "passwordPlaceholder": "Minimal 6 karakter",
-      "returnPassword": "Sandi pengembalian hidangan",
-      "returnPasswordHelp": "4–8 digit, dimasukkan kasir saat mengembalikan hidangan",
+      "returnPassword": "Sandi pengembalian/pembatalan hidangan",
+      "returnPasswordHelp": "4–8 digit, dimasukkan kasir saat mengembalikan hidangan atau membatalkan pesanan",
       "clear": "Hapus",
       "hasReturnPassword": "Sudah diatur; kosong = tidak diubah",
       "returnPasswordUnchanged": "Sudah diatur; kosong = tidak diubah",
       "returnPasswordOptional": "Opsional, 4–8 digit",
       "returnPasswordEdit": "Kosong = tidak diubah",
-      "clearReturnPassword": "Akan dihapus setelah disimpan; kasir tidak dapat lagi mengembalikan hidangan.",
+      "clearReturnPassword": "Akan dihapus setelah disimpan; kasir tidak dapat lagi mengembalikan hidangan atau membatalkan pesanan.",
       "cancel": "Batal",
       "saving": "Menyimpan…",
       "save": "Simpan",
@@ -2072,7 +2094,7 @@
       "invalidPhone": "Masukkan nomor telepon yang valid",
       "initialPasswordLength": "Tetapkan sandi awal minimal 6 karakter",
       "newPasswordLength": "Sandi baru harus minimal 6 karakter",
-      "returnPasswordInvalid": "Sandi pengembalian harus berisi 4–8 digit",
+      "returnPasswordInvalid": "Sandi pengembalian/pembatalan harus berisi 4–8 digit",
       "created": "Nomor induk {no} dibuat",
       "saved": "Akun tersimpan",
       "saveFailed": "Gagal menyimpan",
@@ -3039,7 +3061,34 @@
       "returnPick": "Select items to return",
       "returnQtyTooLarge": "Return quantity exceeds available quantity",
       "returnSuccess": "Return completed; amount and kitchen ticket synced",
-      "noReturnable": "No returnable items (served / returned / refunded)"
+      "noReturnable": "No returnable items (served / returned / refunded)",
+      "cancelReason": "Alasan pembatalan",
+      "cancelReasonPlaceholder": "Masukkan alasan pembatalan (2-100 karakter)",
+      "cancelReasonRequired": "Masukkan alasan pembatalan 2-100 karakter",
+      "cancelPassword": "Kata sandi pembatalan",
+      "cancelPasswordPlaceholder": "4-8 digit",
+      "cancelPasswordHint": "Toko ini mewajibkan kata sandi pembatalan. Masukkan kata sandi pengembalian/pembatalan Anda.",
+      "cancelPasswordInvalid": "Masukkan kata sandi pembatalan 4-8 digit",
+      "cancelSubmit": "Konfirmasi pembatalan",
+      "cancelReasonWrongTable": "Salah meja / salah pesanan",
+      "cancelReasonMoveTable": "Pelanggan pindah meja",
+      "cancelReasonDuplicate": "Pesanan ganda",
+      "cancelNoItems": "Tidak ada hidangan aktif",
+      "cancelWarning": "Seluruh pesanan akan dibatalkan dan tidak dapat dipulihkan.",
+      "cancelAudit": "Riwayat pembatalan",
+      "cancelAuditDate": "Tanggal pembatalan",
+      "auditOperator": "Petugas",
+      "auditKeywordPlaceholder": "No. pesanan / meja / alasan",
+      "auditSearch": "Cari",
+      "auditModeQuick": "Pesanan langsung",
+      "auditModeTable": "Meja",
+      "auditPasswordYes": "Kata sandi terverifikasi",
+      "auditPasswordNo": "Bebas kata sandi",
+      "auditNoPermission": "Hanya pemilik/manajer yang dapat melihat riwayat pembatalan",
+      "cancelAuditSummary": "{count} riwayat pembatalan · total {amount}",
+      "cancelAuditEmpty": "Tidak ada riwayat pembatalan dengan filter saat ini",
+      "cancelAuditLoadFailed": "Gagal memuat riwayat pembatalan",
+      "cancelPasswordNotSet": "This account has not set a return/cancel password. Please ask the manager to set it."
     },
     "call": {
       "title": "Panggilan Ambil",
@@ -3339,7 +3388,9 @@
       "includedExtra": "Termasuk tambahan {amount}",
       "mustSelectCount": "Pilih {count} item dari \"{name}\"",
       "pleaseSelectDish": "Pilih hidangan terlebih dahulu",
-      "comboIncluded": "Termasuk: {items}"
+      "comboIncluded": "Termasuk: {items}",
+      "frontDocDisabled": "Customer receipt is disabled for this store; nothing was printed.",
+      "prebillDocDisabled": "Pre-bill is disabled for this store; nothing was printed."
     },
     "pay": {
       "title": "Pembayaran",
@@ -3602,7 +3653,8 @@
       "aaTooManyPaid": "{count} tamu pertama sudah membayar dan tidak dapat dikurangi",
       "aaGeneratedCustom": "Dibuat {count} bagian untuk sisa {amount}",
       "aaGeneratedAverage": "Dibuat {count} bagian · {amount} per tamu",
-      "aaClose": "Tutup"
+      "aaClose": "Tutup",
+      "frontDocDisabled": "Settlement receipt is disabled for this store; nothing was printed."
     },
     "tables": {
       "title": "Pesan di Meja",
@@ -3810,7 +3862,8 @@
       "receiptTitle": "Tanda Terima Deposit",
       "receiptRemark": "Reservasi {table} · {when} · {meal} · {count} tamu · Dapat dipakai saat berkunjung",
       "receiptItem": "Deposit reservasi ({table} · {when})",
-      "receiptSent": "Tanda terima deposit dikirim ke printer"
+      "receiptSent": "Tanda terima deposit dikirim ke printer",
+      "receiptFailed": "Gagal mencetak tanda terima deposit"
     },
     "deposit": {
       "title": "Manajemen Deposit",
@@ -4083,7 +4136,8 @@
       "noPlans": "Paket isi ulang belum diatur. Masukkan jumlah berapa pun tanpa bonus.",
       "cardFaceCreated": "Kartu dibuka · {date}",
       "rechargeSummary": "{name} · anggota {level} · Saldo {balance}",
-      "loadFailed": "Unable to load"
+      "loadFailed": "Unable to load",
+      "printFailed": "Gagal mencetak"
     },
     "memberLevel": {
       "title": "Level dan Manfaat Anggota",
@@ -5319,7 +5373,9 @@
       "renewWarning": "Nomor kontak dikelola vendor. Waspadai siapa pun yang meminta perubahan nomor.",
       "renewAuto": "Aktif sekitar satu menit setelah pembayaran; tidak perlu mulai ulang",
       "cancel": "Batal",
-      "confirm": "Konfirmasi"
+      "confirm": "Konfirmasi",
+      "cancelRequirePassword": "Wajib kata sandi untuk membatalkan pesanan",
+      "cancelRequirePasswordHint": "When enabled, every operator must enter their own return/cancel password to cancel an order; accounts without a password cannot cancel."
     },
     "storage": {
       "title": "Penyimpanan Barang",
@@ -5440,7 +5496,8 @@
       "box": "kotak",
       "piece": "buah",
       "item": "item",
-      "case": "kardus"
+      "case": "kardus",
+      "frontDocDisabled": "Storage voucher is disabled for this store; nothing was printed."
     },
     "printer": {
       "title": "Manajemen Printer",
@@ -5577,7 +5634,18 @@
       "loadFailed": "Gagal memuat",
       "boundMachineHint": "Required for the front USB receipt printer; when set, local tasks target this cashier; leave blank to use the latest heartbeat agent.",
       "boundMachineCode": "Kode mesin kasir terikat",
-      "goAddStall": "Add a station"
+      "goAddStall": "Add a station",
+      "frontDocs": "Dokumen cetak kasir",
+      "frontDocsHint": "Hanya berlaku untuk printer struk. Jenis yang tidak dicentang tidak dicetak di kasir; tiket dapur tidak terpengaruh.",
+      "frontDocsMapHint": "Prabill mengikuti sakelar struk; tanda terima deposit mengikuti sakelar penitipan.",
+      "frontDocSettle": "Struk",
+      "frontDocGuest": "Struk pelanggan",
+      "frontDocRecharge": "Struk isi ulang",
+      "frontDocRefundCancel": "Tiket retur / pembatalan",
+      "frontDocStorage": "Tanda terima penitipan",
+      "frontDocShift": "Laporan shift",
+      "frontDocsNone": "Belum ada dokumen kasir dipilih",
+      "frontDocsSinglePrinterHint": "Hanya printer struk aktif default yang digunakan untuk dokumen kasir. Jika ada beberapa printer, pertahankan satu sebagai printer kasir default."
     },
     "staff": {
       "title": "Akun & Izin Karyawan",
@@ -5840,14 +5908,19 @@
       "customFooterLabel": "Footer Kustom",
       "footerPlaceholder": "Kosongkan untuk footer default",
       "customerTicketHint": "Tiket pelanggan dicetak di printer jaringan. Hindari cetak ganda dengan printer struk kasir.",
-      "networkOnlyHint": "Aturan ini hanya berlaku jika printer dapur jaringan terhubung.",
+      "networkOnlyHint": "Aturan ini hanya berlaku jika stasiun memiliki printer dapur jaringan; jika tidak terhubung, printer dapur default memakai jumlah salinan yang dikonfigurasi.",
       "editTip": "Jika aktif, produk yang ditetapkan ke stasiun ini otomatis mencetak tiket dapur saat dipesan.",
       "cancel": "Batal",
       "save": "Simpan",
       "statusOpen": "Buka",
       "statusClosed": "Tutup",
       "ticketMake": "Tiket Persiapan",
-      "ticketCustomer": "Tiket Pelanggan"
+      "ticketCustomer": "Tiket Pelanggan",
+      "ticketRefundCancel": "Retur / pembatalan",
+      "ticketTransferMerge": "Pindah / gabung meja",
+      "ticketRush": "Tiket percepatan",
+      "ticketRulesHint": "Dokumen yang tidak dicentang tidak dicetak; setiap jenis memakai jumlah salinannya sendiri.",
+      "noTicketRules": "Belum ada dokumen dapur dikonfigurasi"
     },
     "groupCoupon": {
       "title": "Penukaran Voucher Grup",

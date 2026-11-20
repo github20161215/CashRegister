@@ -2408,11 +2408,51 @@ trait TblgoodsCommonTrait
 	private function tableOrderCancelCore($ctx, $data)
 	{
 		$db = \Yii::$app->db;
-		$shopCode = $ctx['shopCode'];
+		$shopCode = (string)$ctx['shopCode'];
 		$orderId = (int)($data['orderId'] ?? 0);
 		$tableId = (int)($data['tableId'] ?? 0);
-		$reason  = mb_substr(trim((string)($data['reason'] ?? '')), 0, 100);
-		if ($reason === '') $reason = '手动撤台';
+		$reason  = trim((string)($data['reason'] ?? ''));
+
+		// 操作员必须可识别：撤单审计要记录实际操作员工与角色
+		$opNo = trim((string)($ctx['opNo'] ?? ''));
+		$op = $opNo !== '' ? $this->findCashier($opNo, $shopCode) : null;
+		if (!$op) {
+			return ['ok' => false, 'code' => 'E_CANCEL_OPERATOR_REQUIRED',
+				'message' => '未识别到操作员，请重新登录'];
+		}
+
+		// 撤单原因必须由用户真实填写，禁止固定默认值
+		$reasonLen = mb_strlen($reason);
+		if ($reasonLen < 2 || $reasonLen > 100) {
+			return ['ok' => false, 'code' => 'E_CANCEL_REASON_REQUIRED',
+				'message' => '请填写 2-100 字的撤单原因'];
+		}
+
+		// 门店设置：撤台/撤单是否需要密码（缺省开启）
+		// 2026-11-20 客户要求：开启后所有角色（含店长/管理员/老板）都必须验密，
+		// 旧的「管理层免密」约定不再适用；未设置密码的账号由 checkReturnPassword 拒绝。
+		$pos = $this->posSettings($shopCode);
+		$requirePwd = !array_key_exists('cancelRequirePassword', $pos['cashier'] ?? [])
+			? true : (bool)$pos['cashier']['cancelRequirePassword'];
+		$role = (string)$op->role;
+		$pwdRequired = $requirePwd;
+		$pwdVerified = false;
+		if ($pwdRequired) {
+			$state = $this->checkReturnPassword($op, (string)($data['cancelPassword'] ?? ''), true);
+			if ($state !== true) {
+				$map = [
+					'NO_RETURN_PWD'   => ['E_CANCEL_PASSWORD_NOT_SET',
+						'该账号尚未设置退菜/撤单密码，请让店长在员工账号中设置'],
+					'NEED_RETURN_PWD' => ['E_CANCEL_PASSWORD_REQUIRED',
+						'撤单需要输入退菜/撤单密码'],
+					'BAD_RETURN_PWD'  => ['E_CANCEL_PASSWORD_INVALID',
+						'撤单密码不正确'],
+				];
+				$hit = $map[$state] ?? ['E_CANCEL_PASSWORD_INVALID', '撤单未授权'];
+				return ['ok' => false, 'code' => $hit[0], 'message' => $hit[1]];
+			}
+			$pwdVerified = true;
+		}
 
 		if ($orderId <= 0 && $tableId > 0) {
 			$row = $db->createCommand('SELECT OrderId FROM tbl_tables WHERE Id = :id AND shop_code = :c',
@@ -2420,19 +2460,25 @@ trait TblgoodsCommonTrait
 			$orderId = $row ? (int)$row['OrderId'] : 0;
 		}
 		if ($orderId <= 0) {
-			return ['ok' => false, 'message' => '该桌台没有进行中的订单'];
+			return ['ok' => false, 'code' => 'E_ORDER_NOT_FOUND', 'message' => '该桌台没有进行中的订单'];
 		}
 
 		try {
 			$svc = new \app\services\order\OrderReversalService(
-				$db, (string)$shopCode, (string)$ctx['opNo'], (string)$ctx['opName'],
+				$db, $shopCode, $opNo, (string)$op->name,
 				(string)$ctx['device'], 'pos', $this->requestLocale());
 			$resp = $svc->cancelOrder(
 				$orderId,
 				$tableId,
 				$reason,
 				trim((string)($data['clientActionId'] ?? '')),
-				hash('sha256', (string)\Yii::$app->request->getRawBody())
+				hash('sha256', (string)\Yii::$app->request->getRawBody()),
+				[
+					'operator_role'     => $role,
+					'password_required' => $pwdRequired,
+					'password_verified' => $pwdVerified,
+					'request_ip'        => (string)\Yii::$app->request->userIP,
+				]
 			);
 			return [
 				'ok' => !empty($resp['success']),
@@ -2661,6 +2707,113 @@ trait TblgoodsCommonTrait
 
 
 	/** 换台 */
+	/**
+	 * 转台/并台打印事件（2026-11-19）。
+	 *
+	 * - 业务已经成功后再调用；事件写入失败由调用方记日志，不回滚业务。
+	 * - 事件类型统一：move→table_change，merge→merge；Planner 共用 transfer_merge 规则。
+	 * - 明细由服务端订单行重建，stallId 优先取 KDS 票原始档口，categoryId 由商品分类回填。
+	 */
+	private function appendTableChangePrintEvent($db, $shopCode, $ctx, $mode, array $from, array $to,
+		array $order, array $orderIds, $fromOrderNo = '')
+	{
+		$orderIds = array_values(array_unique(array_filter(array_map('intval', $orderIds))));
+		if (!$orderIds) return '';
+		$ph = [];
+		$bind = [':c' => (string)$shopCode];
+		foreach ($orderIds as $i => $oid) {
+			$ph[] = ':o' . $i;
+			$bind[':o' . $i] = $oid;
+		}
+		$items = $db->createCommand(
+			'SELECT id, order_id, product_id, product_name, price, qty, return_qty, refunded_qty,
+			        spec, item_note, sku_name
+			   FROM tbl_order_items
+			  WHERE shop_code = :c AND order_id IN (' . implode(',', $ph) . ')
+			  ORDER BY order_id ASC, id ASC', $bind)->queryAll();
+		if (!$items) return '';
+
+		$productIds = [];
+		$itemIds = [];
+		foreach ($items as $it) {
+			$productIds[] = (int)$it['product_id'];
+			$itemIds[] = (int)$it['id'];
+		}
+		$trace = $this->productTraceMap($db, $shopCode, $productIds);
+
+		$kdsStall = [];
+		if ($itemIds) {
+			$ph2 = [];
+			$bind2 = [':c' => (string)$shopCode];
+			foreach ($itemIds as $i => $iid) {
+				$ph2[] = ':i' . $i;
+				$bind2[':i' . $i] = $iid;
+			}
+			foreach ($db->createCommand(
+				'SELECT item_id, MIN(stall_id) AS stall_id FROM tbl_kds_tickets
+				  WHERE shop_code = :c AND item_id IN (' . implode(',', $ph2) . ') AND stall_id > 0
+				  GROUP BY item_id', $bind2)->queryAll() as $r) {
+				$kdsStall[(int)$r['item_id']] = (int)$r['stall_id'];
+			}
+		}
+
+		$lines = [];
+		foreach ($items as $it) {
+			$eff = max(0, (int)$it['qty'] - (int)$it['return_qty'] - (int)$it['refunded_qty']);
+			if ($eff <= 0 || (int)$it['product_id'] <= 0) continue;
+			$pid = (int)$it['product_id'];
+			$price = round((float)$it['price'], 2);
+			$line = [
+				'lineId' => (int)$it['id'],
+				'productId' => $pid,
+				'name' => (string)$it['product_name'],
+				'spec' => (string)($it['spec'] ?? ''),
+				'skuName' => (string)($it['sku_name'] ?? ''),
+				'itemNote' => (string)($it['item_note'] ?? ''),
+				'qty' => $eff,
+				'stallId' => (int)($kdsStall[(int)$it['id']] ?? 0),
+				'categoryId' => (int)($trace[$pid]['categoryId'] ?? 0),
+				'unitPrice' => $price,
+				'price' => $price,
+			];
+			$lines[] = $line;
+		}
+		if (!$lines) return '';
+
+		$eventType = $mode === 'merge' ? 'merge' : 'table_change';
+		$requestId = 'table-' . $mode . ':' . substr(sha1(
+			$shopCode . '|' . (int)$from['Id'] . '|' . (int)$to['Id'] . '|' . (int)$order['Id']
+			. '|' . microtime(true) . '|' . bin2hex(random_bytes(4))
+		), 0, 40);
+		$event = [
+			'requestId' => $requestId,
+			'shopCode' => (string)$shopCode,
+			'eventType' => $eventType,
+			'sourceCode' => $this->sourceFromDevice((string)($ctx['device'] ?? '')),
+			'device' => mb_substr((string)($ctx['device'] ?? ''), 0, 60),
+			'locale' => $this->requestLocale(),
+			'bizRef' => [
+				'bizType' => 'order',
+				'bizNo' => (string)($order['OrderNo'] ?? ''),
+				'orderId' => (int)($order['Id'] ?? 0),
+				'tableNo' => (string)($to['TableNo'] ?? ''),
+			],
+			'operatorName' => (string)($ctx['opName'] ?? ''),
+			'occurredAt' => date('Y-m-d H:i:s'),
+			'fromTableNo' => (string)($from['TableNo'] ?? ''),
+			'toTableNo' => (string)($to['TableNo'] ?? ''),
+			'fromOrderNo' => (string)$fromOrderNo,
+			'changeMode' => $mode,
+			'subtitle' => (string)$from['TableNo'] . ' → ' . (string)$to['TableNo'],
+			'people' => (int)($order['People'] ?? 0),
+			'waiterName' => (string)($order['Waiter'] ?? ''),
+			'lines' => $lines,
+		];
+		$payloadJson = json_encode($event, JSON_UNESCAPED_UNICODE);
+		return $this->appendPrintEvent($db, $shopCode, $event, hash('sha256', $payloadJson));
+	}
+
+
 	private function tableMoveCore($ctx, $data)
 	{
 		$fromId = (int)($data['fromId'] ?? 0);
@@ -2706,7 +2859,27 @@ trait TblgoodsCommonTrait
 		$this->writeOpLog($ctx['opNo'], '桌台换台',
 			"{$from['Area']}-{$from['TableNo']} → {$to['Area']}-{$to['TableNo']}",
 			"整单换至「{$to['TableNo']}」", '重要', $ctx['device'], $ctx['opName']);
-		return ['ok' => true, 'message' => '换台成功'];
+
+		// 转台打印事件：业务已完成后再写 Outbox；写失败只记日志，不回滚换台。
+		$printEventId = '';
+		$printWarning = '';
+		try {
+			$order = (int)$from['OrderId'] > 0
+				? $db->createCommand('SELECT * FROM tbl_orders WHERE Id = :i AND shop_code = :c',
+					[':i' => (int)$from['OrderId'], ':c' => $shopCode])->queryOne()
+				: null;
+			if ($order) {
+				$printEventId = $this->appendTableChangePrintEvent(
+					$db, $shopCode, $ctx, 'move', $from, $to, $order, [(int)$order['Id']]);
+			}
+		} catch (\Throwable $e) {
+			$printWarning = '转台打印事件写入失败：' . $e->getMessage();
+			\Yii::warning($printWarning, 'print');
+		}
+		return ['ok' => true, 'message' => '换台成功', 'data' => [
+			'printEventId' => $printEventId,
+			'printWarning' => $printWarning,
+		]];
 	}
 
 
@@ -2778,7 +2951,28 @@ trait TblgoodsCommonTrait
 		$this->writeOpLog($ctx['opNo'], '桌台并台',
 			"{$from['Area']}-{$from['TableNo']} → {$to['Area']}-{$to['TableNo']}",
 			"「{$from['TableNo']}」¥{$from['Amount']} 并入「{$to['TableNo']}」，统一结账", '重要', $ctx['device'], $ctx['opName']);
-		return ['ok' => true, 'message' => "并台成功：{$from['TableNo']} 并入 {$to['TableNo']}，两桌可分别加菜，结账统一收"];
+
+		// 并台打印事件：业务事务已提交后再写 Outbox；写失败只记日志，不回滚并台。
+		$printEventId = '';
+		$printWarning = '';
+		try {
+			$toOrder = $db->createCommand('SELECT * FROM tbl_orders WHERE Id = :i AND shop_code = :c',
+				[':i' => $toOrderId, ':c' => $shopCode])->queryOne();
+			$fromOrderNo = (string)$db->createCommand('SELECT OrderNo FROM tbl_orders WHERE Id = :i AND shop_code = :c',
+				[':i' => $fromOrderId, ':c' => $shopCode])->queryScalar();
+			if ($toOrder) {
+				$printEventId = $this->appendTableChangePrintEvent(
+					$db, $shopCode, $ctx, 'merge', $from, $to, $toOrder,
+					[$fromOrderId, $toOrderId], $fromOrderNo);
+			}
+		} catch (\Throwable $e) {
+			$printWarning = '并台打印事件写入失败：' . $e->getMessage();
+			\Yii::warning($printWarning, 'print');
+		}
+		return ['ok' => true, 'message' => "并台成功：{$from['TableNo']} 并入 {$to['TableNo']}，两桌可分别加菜，结账统一收", 'data' => [
+			'printEventId' => $printEventId,
+			'printWarning' => $printWarning,
+		]];
 	}
 
 
@@ -4004,6 +4198,146 @@ trait TblgoodsCommonTrait
 
 
 	/**
+	 * 构建点餐宝最终结账的 settle 打印事件载荷。
+	 *
+	 * 只读取服务端订单明细/金额快照，不采信移动端传来的行或金额：
+	 *   - lines 由主单 + 并台子单的有效数量（qty-return_qty-refunded_qty）重建；
+	 *   - 金额、优惠、服务费、实收、找零、会员抵扣、支付方式均由收款内核传入；
+	 *   - 并台组只生成主单一张票，明细覆盖整组。
+	 *
+	 * @param \yii\db\Connection $db
+	 * @param string $shopCode
+	 * @param array $order 主订单行
+	 * @param array $orderIds 主单 + 并台子单 Id
+	 * @param array $amounts 收款内核计算后的权威金额
+	 * @param array $ctx 操作上下文（device/opName）
+	 * @param string $requestId 稳定幂等键
+	 * @return array
+	 */
+	private function buildSettlePrintEventPayload($db, $shopCode, array $order, array $orderIds,
+		array $amounts, array $ctx, $requestId)
+	{
+		$shopCode = (string)$shopCode;
+		$orderIds = array_values(array_unique(array_filter(array_map('intval', $orderIds))));
+		if (!$orderIds) $orderIds = [(int)($order['Id'] ?? 0)];
+
+		$ph = [];
+		$bind = [':c' => $shopCode];
+		foreach ($orderIds as $i => $oid) {
+			$ph[] = ':o' . $i;
+			$bind[':o' . $i] = $oid;
+		}
+		$rows = $db->createCommand(
+			'SELECT id, product_id, product_name, spec, price, qty, return_qty, refunded_qty, item_note
+			   FROM tbl_order_items
+			  WHERE shop_code = :c AND order_id IN (' . implode(',', $ph) . ')
+			  ORDER BY order_id ASC, id ASC', $bind)->queryAll();
+
+		$lines = [];
+		foreach ($rows as $r) {
+			$effQty = max(0, (int)$r['qty'] - (int)$r['return_qty'] - (int)$r['refunded_qty']);
+			if ($effQty <= 0) continue;
+			$price = round((float)$r['price'], 2);
+			$line = [
+				'lineId'    => (int)$r['id'],
+				'productId' => (int)$r['product_id'],
+				'name'      => (string)$r['product_name'],
+				'spec'      => (string)($r['spec'] ?? ''),
+				'qty'       => $effQty,
+				'price'     => $price,
+				'amount'    => round($price * $effQty, 2),
+			];
+			$note = trim((string)($r['item_note'] ?? ''));
+			if ($note !== '') $line['itemNote'] = $note;
+			$lines[] = $line;
+		}
+
+		$money = static function ($v) {
+			return number_format(round((float)$v, 2), 2, '.', '');
+		};
+		$total = round((float)($amounts['total'] ?? 0), 2);
+		$serviceFee = round((float)($amounts['serviceFee'] ?? 0), 2);
+		$promoAmount = round((float)($amounts['promoAmount'] ?? 0), 2);
+		$memberDiscount = round((float)($amounts['memberDiscount'] ?? 0), 2);
+		$couponDiscount = round((float)($amounts['couponDiscount'] ?? 0), 2);
+		$discount = round($promoAmount + $memberDiscount, 2);
+		$received = round((float)($amounts['received'] ?? 0), 2);
+		$receivedBalance = round((float)($amounts['receivedBalance'] ?? 0), 2);
+		$change = round((float)($amounts['change'] ?? 0), 2);
+		$tendered = round((float)($amounts['tendered'] ?? 0), 2);
+		$payMethod = trim((string)($amounts['payMethod'] ?? ''));
+		if ($payMethod === '') $payMethod = '支付';
+		$pointsGiven = (int)($amounts['pointsGiven'] ?? 0);
+		$memberName = (string)($amounts['memberName'] ?? '');
+
+		// 票面支付摘要：支付方式、实收、会员余额、服务费、找零全部来自收款内核。
+		$payment = '';
+		if ($received <= 0.001 && $receivedBalance > 0.001) {
+			$payment = $payMethod . ' 实收 ¥' . $money($receivedBalance) . '（会员余额）';
+		} else {
+			$payment = $payMethod . ' 实收 ¥' . $money($received + $receivedBalance);
+			if ($receivedBalance > 0.001) {
+				$payment .= '（其中会员余额 ¥' . $money($receivedBalance) . '）';
+			}
+		}
+		if ($serviceFee > 0.001) $payment .= '，服务费 ¥' . $money($serviceFee);
+		if ($change > 0.001) $payment .= '，找零 ¥' . $money($change);
+		if ($tendered > 0.001 && $change > 0.001) $payment .= '，顾客实付 ¥' . $money($tendered);
+
+		$context = [
+			'total'          => $money($total),
+			'discount'       => $discount > 0.001 ? $money($discount) : '',
+			'couponDiscount' => $couponDiscount > 0.001 ? $money($couponDiscount) : '',
+			'amountDue'      => $money($total),
+			// serviceFee 不是 V2 模板字段，仅给无自定义模板的旧固定版式补摘要用。
+			'serviceFee'     => $money($serviceFee),
+			'payment'        => $payment,
+			'earnPoints'     => $pointsGiven > 0 ? (string)$pointsGiven : '',
+			'memberName'     => $memberName,
+			'memberLevel'    => (string)($order['MemberLevel'] ?? ''),
+			'remark'         => (string)($order['Remark'] ?? ''),
+			'waiter'         => (string)($order['Waiter'] ?? ''),
+			'operator'       => (string)($ctx['opName'] ?? ''),
+			'orderTime'      => (string)($order['Time'] ?? ''),
+		];
+
+		return [
+			'requestId'    => (string)$requestId,
+			'shopCode'     => $shopCode,
+			'eventType'    => 'settle',
+			'sourceCode'   => $this->sourceFromDevice((string)($ctx['device'] ?? '')),
+			'device'       => mb_substr((string)($ctx['device'] ?? ''), 0, 60),
+			'bizRef'       => [
+				'bizType' => 'order',
+				'bizNo'   => (string)($order['OrderNo'] ?? ''),
+				'orderId' => (int)($order['Id'] ?? 0),
+				'tableNo' => (string)($order['TableNo'] ?? ''),
+			],
+			'operatorName' => (string)($ctx['opName'] ?? ''),
+			'occurredAt'   => date('Y-m-d H:i:s'),
+			'people'       => (int)($order['People'] ?? 0),
+			'waiterName'   => (string)($order['Waiter'] ?? ''),
+			'orderTime'    => (string)($order['Time'] ?? ''),
+			'remark'       => (string)($order['Remark'] ?? ''),
+			'total'        => $money($total),
+			'discount'     => $money($discount),
+			'couponDiscount' => $money($couponDiscount),
+			'amountDue'    => $money($total),
+			'payment'      => $payment,
+			'serviceFee'   => $money($serviceFee),
+			'received'     => $money($received),
+			'balanceUsed'  => $money($receivedBalance),
+			'change'       => $money($change),
+			'tendered'     => $money($tendered),
+			'payMethod'    => $payMethod,
+			'pointsGiven'  => $pointsGiven,
+			'context'      => $context,
+			'lines'        => $lines,
+		];
+	}
+
+
+	/**
 	 * 收款内核（整单结清 / AA 分笔收款共用）
 	 *
 	 * 语义：每调用一次就往 tbl_order_payment 记一笔收款；累计（实收 + 会员余额抵扣）≥ 订单应收时
@@ -4126,6 +4460,11 @@ trait TblgoodsCommonTrait
 				if (trim((string)$order['Status']) !== '进行中') {
 					throw new \Exception('并台主订单已结束（' . $order['Status'] . '），无需重复收款');
 				}
+			}
+			// 组合支付：会员余额可能已在上一笔抵扣，最后一笔现金/扫码未带 memberId。
+			// 积分发放与会员归属必须沿用订单行已落库的会员，否则收齐后漏发积分。
+			if ($memberId <= 0 && (int)($order['MemberId'] ?? 0) > 0) {
+				$memberId = (int)$order['MemberId'];
 			}
 			// 组内其他「进行中」订单：金额并入本单应收，结清时一起关单
 			$childIds = [];
@@ -4418,13 +4757,15 @@ trait TblgoodsCommonTrait
 			if ($receivedBalance > 0) $methods[] = '会员余额';
 			$finalPay = implode('+', array_values(array_unique($methods))) ?: '会员余额';
 
+			$orderChangeTotal = round((float)$order['ChangeAmount'] + ($amount > 0 ? $change : 0), 2);
+			$orderTenderedTotal = round((float)($order['TenderedAmount'] ?? 0) + ($amount > 0 ? $tendered : 0), 2);
 			$upd = [
 				'PayMethod'      => $finalPay,
 				'Cashier'        => (string)$ctx['opName'],
 				'ReceivedAmount' => $received,
 				'BalanceUsed'    => $receivedBalance,
-				'ChangeAmount'   => round((float)$order['ChangeAmount'] + ($amount > 0 ? $change : 0), 2),
-				'TenderedAmount' => round((float)($order['TenderedAmount'] ?? 0) + ($amount > 0 ? $tendered : 0), 2),
+				'ChangeAmount'   => $orderChangeTotal,
+				'TenderedAmount' => $orderTenderedTotal,
 			];
 			if ($balanceUsed > 0) {
 				$upd['MemberId'] = $memberId;
@@ -4461,6 +4802,46 @@ trait TblgoodsCommonTrait
 					  WHERE OrderId IN (" . implode(',', $phs2) . ") AND shop_code = :sc", $b2)->execute();
 			}
 
+			// 点餐宝/移动端最终收齐：在同一事务内写 settle 前台打印事件。
+			// 主收银机自身结账不在此生成（它走本地打印），避免重复出两张结账单。
+			$settlePrintEventId = '';
+			$settlePrintStatus = '';
+			$settlePrintTaskId = 0;
+			if ($settled && $this->isMobileSource((string)($ctx['device'] ?? ''))) {
+				$settleRequestId = 'settle:' . $shopCode . ':' . $orderId;
+				$existingEventId = $db->createCommand(
+					'SELECT event_id FROM tbl_print_events WHERE shop_code = :c AND request_id = :r LIMIT 1',
+					[':c' => $shopCode, ':r' => $settleRequestId])->queryScalar();
+				if ($existingEventId !== false && (string)$existingEventId !== '') {
+					// 同一订单的自动 settle 事件已存在（理论上的重试窗口）→ 复用，绝不写第二张。
+					$settlePrintEventId = (string)$existingEventId;
+				} else {
+					$settleEvent = $this->buildSettlePrintEventPayload(
+						$db, $shopCode, $order, array_merge([$orderId], $childIds), [
+							'total'          => $total,
+							'serviceFee'     => $orderFee,
+							'promoAmount'    => $orderPromo,
+							'memberDiscount' => $orderMbr,
+							'couponDiscount' => $orderCpn,
+							'received'       => $received,
+							'receivedBalance' => $receivedBalance,
+							'change'         => $orderChangeTotal,
+							'tendered'       => $orderTenderedTotal,
+							'payMethod'      => $finalPay,
+							'pointsGiven'    => $pointsGiven,
+							'memberName'     => $memberName,
+						], $ctx, $settleRequestId);
+					try {
+						$settlePrintEventId = $this->appendPrintEvent(
+							$db, $shopCode, $settleEvent,
+							hash('sha256', json_encode($settleEvent, JSON_UNESCAPED_UNICODE)));
+					} catch (\Throwable $pe) {
+						throw new \Exception('E_SETTLE_PRINT_EVENT_FAILED: 结账单打印事件写入失败，本次结账已回滚，请重试', 0, $pe);
+					}
+				}
+				$settlePrintStatus = 'queued';
+			}
+
 			$isQuickOrder = trim((string)$tableNo) === '' || trim((string)$tableNo) === '0000';
 			$finalMessage = $settled ? ($isQuickOrder ? '结账成功' : '结账成功，桌台已置为待清台') : '收款成功';
 			$responseData = [
@@ -4491,6 +4872,9 @@ trait TblgoodsCommonTrait
 				'remain'          => max(0, $remain),
 				'payMethod'       => $finalPay,
 				'settled'         => $settled,
+				'printEventId'    => $settlePrintEventId,
+				'frontPrintStatus'=> $settlePrintStatus,
+				'frontPrintTaskId'=> $settlePrintTaskId,
 				'clientActionId'  => $clientActionId,
 			];
 
@@ -4770,7 +5154,130 @@ trait TblgoodsCommonTrait
 		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
 		$r = $this->tableOrderCancelCore($this->posTableCtx($data), $data);
-		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
+		$out = [
+			'success' => $r['ok'],
+			'message' => $r['message'],
+			'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null,
+		];
+		if (!empty($r['code'])) {
+			// code 供 C# SaveResultDto 透传给页面；errorCode 与各端新接口命名保持一致
+			$out['code'] = (string)$r['code'];
+			$out['errorCode'] = (string)$r['code'];
+		}
+		return $out;
+	}
+
+
+	/**
+	 * 撤单审计记录查询（仅老板/店长/管理员）
+	 * 路由：index.php?r=tblgoods/cancel-audits
+	 * POST JSON: { page, pageSize, dateFrom, dateTo, operatorNo, orderMode, keyword }
+	 */
+	public function actionCancelAudits()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$viewer = $this->requestTokenCashier();
+		if (!$viewer || !in_array((string)$viewer['role'], ['老板', '店长', '管理员'], true)) {
+			return $this->clientActionError(403, 'E_CANCEL_AUDIT_FORBIDDEN',
+				'仅老板/店长可查看撤单记录');
+		}
+
+		$db = \Yii::$app->db;
+		$shopCode = $this->currentShopCode();
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$page = max(1, (int)($data['page'] ?? 1));
+		$pageSize = (int)($data['pageSize'] ?? 20);
+		if ($pageSize < 1 || $pageSize > 50) $pageSize = 20;
+
+		$where = ['a.shop_code = :c'];
+		$params = [':c' => $shopCode];
+		$dateFrom = trim((string)($data['dateFrom'] ?? ''));
+		$dateTo = trim((string)($data['dateTo'] ?? ''));
+		if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+			$where[] = 'a.canceled_at >= :df';
+			$params[':df'] = $dateFrom . ' 00:00:00';
+		}
+		if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+			$where[] = 'a.canceled_at < :dt';
+			$params[':dt'] = date('Y-m-d', strtotime($dateTo) + 86400) . ' 00:00:00';
+		}
+		$operatorNo = trim((string)($data['operatorNo'] ?? ''));
+		if ($operatorNo !== '') {
+			$where[] = 'a.operator_no = :op';
+			$params[':op'] = $operatorNo;
+		}
+		$orderMode = trim((string)($data['orderMode'] ?? ''));
+		if (in_array($orderMode, ['quick', 'table'], true)) {
+			$where[] = 'a.order_mode = :mode';
+			$params[':mode'] = $orderMode;
+		}
+		$keyword = trim((string)($data['keyword'] ?? ''));
+		if ($keyword !== '') {
+			$where[] = '(a.order_no LIKE :kw OR a.table_no LIKE :kw OR a.reason LIKE :kw OR a.operator_name LIKE :kw)';
+			$params[':kw'] = '%' . $keyword . '%';
+		}
+		$w = ' WHERE ' . implode(' AND ', $where);
+
+		$total = (int)$db->createCommand(
+			'SELECT COUNT(*) FROM tbl_order_cancel_audits a' . $w, $params)->queryScalar();
+		$sumAmount = round((float)$db->createCommand(
+			'SELECT COALESCE(SUM(a.total_amount),0) FROM tbl_order_cancel_audits a' . $w, $params
+		)->queryScalar(), 2);
+
+		$rows = $db->createCommand(
+			'SELECT a.* FROM tbl_order_cancel_audits a' . $w
+			. ' ORDER BY a.id DESC LIMIT ' . (($page - 1) * $pageSize) . ', ' . $pageSize,
+			$params)->queryAll();
+
+		$list = [];
+		foreach ($rows as $r) {
+			$items = json_decode((string)($r['items_snapshot'] ?? ''), true);
+			$list[] = [
+				'id'               => (int)$r['id'],
+				'batchId'          => (string)$r['cancel_batch_id'],
+				'orderId'          => (int)$r['order_id'],
+				'orderNo'          => (string)$r['order_no'],
+				'orderMode'        => (string)$r['order_mode'],
+				'tableId'          => (int)$r['table_id'],
+				'tableNo'          => (string)$r['table_no'],
+				'operatorNo'       => (string)$r['operator_no'],
+				'operatorName'     => (string)$r['operator_name'],
+				'operatorRole'     => (string)$r['operator_role'],
+				'device'           => (string)$r['device'],
+				'reason'           => (string)$r['reason'],
+				'items'            => is_array($items) ? $items : [],
+				'itemCount'        => (int)$r['item_count'],
+				'totalAmount'      => round((float)$r['total_amount'], 2),
+				'passwordRequired' => (int)$r['password_required'] === 1,
+				'passwordVerified' => (int)$r['password_verified'] === 1,
+				'clientActionId'   => (string)$r['client_action_id'],
+				'canceledAt'       => (string)$r['canceled_at'],
+				'requestIp'        => (string)$r['request_ip'],
+			];
+		}
+
+		$operators = [];
+		foreach ($db->createCommand(
+			'SELECT operator_no, MAX(operator_name) AS operator_name
+			   FROM tbl_order_cancel_audits WHERE shop_code = :c
+			  GROUP BY operator_no ORDER BY operator_no ASC',
+			[':c' => $shopCode])->queryAll() as $op) {
+			if ((string)$op['operator_no'] === '') continue;
+			$operators[] = [
+				'operatorNo'   => (string)$op['operator_no'],
+				'operatorName' => (string)$op['operator_name'],
+			];
+		}
+
+		return $this->bossOk([
+			'list'      => $list,
+			'total'     => $total,
+			'page'      => $page,
+			'pageSize'  => $pageSize,
+			'pages'     => max(1, (int)ceil($total / $pageSize)),
+			'summary'   => ['count' => $total, 'amount' => $sumAmount],
+			'operators' => $operators,
+		]);
 	}
 
 
@@ -4914,14 +5421,14 @@ trait TblgoodsCommonTrait
 
 
 	/**
-	 * 校验退菜密码（员工个人密码，店长端员工账号中设置，4-8 位数字）
-	 * - 店长 / 管理员 / 老板：免密（与原「店长/管理员才可退菜」的放行范围一致，老板权限最高不额外卡）
-	 * - 其余角色：比对本人 return_password_hash
+	 * 校验退菜/撤单密码（员工个人密码，店长端员工账号中设置，4-8 位数字）
+	 * - 默认模式（退菜单行）：店长 / 管理员 / 老板免密，其余角色比对本人 return_password_hash
+	 * - requireForAllRoles=true（撤单/撤台）：所有角色都必须比对本人密码，未设置密码直接拒绝
 	 * @return true|string true=通过，其余为失败原因码（NO_RETURN_PWD / NEED_RETURN_PWD / BAD_RETURN_PWD）
 	 */
-	private function checkReturnPassword($op, $pwd)
+	private function checkReturnPassword($op, $pwd, bool $requireForAllRoles = false)
 	{
-		if (in_array((string)$op->role, ['店长', '管理员', '老板'], true)) {
+		if (!$requireForAllRoles && in_array((string)$op->role, ['店长', '管理员', '老板'], true)) {
 			return true;
 		}
 		$hash = (string)\Yii::$app->db->createCommand(
@@ -4933,6 +5440,10 @@ trait TblgoodsCommonTrait
 		$pwd = trim($pwd);
 		if ($pwd === '') {
 			return 'NEED_RETURN_PWD';
+		}
+		// 后端同样强制 4-8 位数字，不能只依赖前端输入框校验
+		if (preg_match('/^\d{4,8}$/', $pwd) !== 1) {
+			return 'BAD_RETURN_PWD';
 		}
 		return password_verify($pwd, $hash) ? true : 'BAD_RETURN_PWD';
 	}
@@ -4993,6 +5504,262 @@ trait TblgoodsCommonTrait
 			if ($again !== null) return $again;
 		}
 		return ['success' => $r['ok'], 'message' => $r['message'], 'data' => !empty($r['ok']) ? ($r['data'] ?? null) : null];
+	}
+
+
+	/**
+	 * 结账单打印状态查询（点餐宝成功页轮询） 路由：index.php?r=tblgoods/settle-print-status
+	 *
+	 * 只允许查询当前门店订单；eventId 必须属于该订单，禁止跨店/跨订单读取。
+	 */
+	public function actionSettlePrintStatus()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$data = json_decode(\Yii::$app->request->getRawBody(), true) ?: [];
+		$orderId = (int)($data['orderId'] ?? 0);
+		$eventId = trim((string)($data['printEventId'] ?? ''));
+		if ($orderId <= 0) {
+			return $this->clientActionError(400, 'E_PARAM_INVALID', '缺少订单号');
+		}
+		$shopCode = $this->currentShopCode();
+		$db = \Yii::$app->db;
+		$order = $db->createCommand(
+			'SELECT Id, OrderNo FROM tbl_orders WHERE Id = :o AND shop_code = :c LIMIT 1',
+			[':o' => $orderId, ':c' => $shopCode])->queryOne();
+		if (!$order) {
+			return $this->clientActionError(404, 'E_ORDER_NOT_FOUND', '订单不存在');
+		}
+
+		if ($eventId !== '') {
+			$event = $db->createCommand(
+				"SELECT * FROM tbl_print_events
+				  WHERE shop_code = :c AND event_id = :e AND order_id = :o AND event_type = 'settle'
+				  ORDER BY id DESC LIMIT 1",
+				[':c' => $shopCode, ':e' => $eventId, ':o' => $orderId])->queryOne();
+		} else {
+			$event = $db->createCommand(
+				"SELECT * FROM tbl_print_events
+				  WHERE shop_code = :c AND order_id = :o AND event_type = 'settle'
+				  ORDER BY id DESC LIMIT 1",
+				[':c' => $shopCode, ':o' => $orderId])->queryOne();
+		}
+		if (!$event) {
+			return $this->clientActionError(404, 'E_SETTLE_PRINT_NOT_FOUND', '未找到结账单打印事件');
+		}
+
+		$task = $db->createCommand(
+			"SELECT * FROM tbl_print_tasks
+			  WHERE shop_code = :c AND event_id = :e AND doc_type = 'settle'
+			  ORDER BY id DESC LIMIT 1",
+			[':c' => $shopCode, ':e' => (string)$event['event_id']])->queryOne();
+
+		$printerName = '';
+		if ($task && (int)($task['printer_id'] ?? 0) > 0) {
+			$printerName = (string)$db->createCommand(
+				'SELECT name FROM tbl_printers WHERE id = :i AND shop_code = :c LIMIT 1',
+				[':i' => (int)$task['printer_id'], ':c' => $shopCode])->queryScalar();
+		}
+
+		$planStatus = (string)($event['plan_status'] ?? 'pending');
+		$eventStatus = in_array($planStatus, ['pending', 'planned', 'skipped', 'failed'], true)
+			? $planStatus : 'pending';
+		$planError = trim((string)($event['plan_error'] ?? ''));
+		$noLines = in_array($planError, ['no_lines', 'unsupported_type'], true);
+		$frontDocDisabled = $planError === 'front_doc_disabled';
+
+		if ($task) {
+			$taskStatus = (string)($task['status'] ?? 'pending');
+			if ($taskStatus === 'expired') $taskStatus = 'failed';
+		} elseif ($eventStatus === 'planned') {
+			$taskStatus = 'pending';
+		} elseif ($eventStatus === 'skipped' && $noLines) {
+			// 事件本身无法生成票据，不是「没有前台打印机」，不能误导门店去查打印机。
+			$taskStatus = 'failed';
+		} elseif ($eventStatus === 'skipped' && $frontDocDisabled) {
+			// 门店在打印机设置里未勾选该单据，不是打印机故障。
+			$taskStatus = 'skipped_front_doc_disabled';
+		} elseif ($eventStatus === 'skipped') {
+			$taskStatus = 'skipped_no_printer';
+		} elseif ($eventStatus === 'failed') {
+			$taskStatus = 'failed';
+		} else {
+			$taskStatus = 'pending';
+		}
+		if (!in_array($taskStatus, ['pending', 'claimed', 'done', 'failed', 'uncertain',
+			'skipped_no_printer', 'skipped_front_doc_disabled'], true)) {
+			$taskStatus = 'pending';
+		}
+
+		$error = trim((string)($task['last_error'] ?? ''));
+		$code = '';
+		if ($taskStatus === 'done') {
+			$message = '已发送到打印机';
+		} elseif ($taskStatus === 'claimed') {
+			$message = '正在打印';
+		} elseif ($taskStatus === 'uncertain') {
+			$message = '打印结果不确定，请到前台确认';
+			$code = 'E_PRINT_UNCERTAIN';
+		} elseif ($taskStatus === 'skipped_front_doc_disabled') {
+			$message = '该单据未开启前台打印';
+			$code = 'E_FRONT_DOC_DISABLED';
+		} elseif ($taskStatus === 'skipped_no_printer') {
+			if ($planError === 'no_front_printer') {
+				$message = '未配置前台打印机，请检查打印设置';
+				$code = 'E_FRONT_PRINTER_MISSING';
+			} elseif ($planError === 'no_front_agent') {
+				$message = '前台打印机所在收银机离线';
+				$code = 'E_FRONT_PRINT_AGENT_OFFLINE';
+			} elseif ($planError === 'no_front_address') {
+				$message = '前台网口打印机地址无效';
+				$code = 'E_FRONT_PRINTER_MISSING';
+			} elseif ($planError === 'no_front_local_name') {
+				$message = '前台 USB 打印机未配置本机名称';
+				$code = 'E_FRONT_PRINTER_MISSING';
+			} else {
+				$message = '未找到可用的前台打印机';
+				$code = 'E_FRONT_PRINTER_MISSING';
+			}
+		} elseif ($taskStatus === 'failed') {
+			if ($noLines) {
+				$message = '订单无有效菜品，无法生成结账单';
+				$code = 'E_SETTLE_PRINT_NOT_FOUND';
+			} else {
+				$message = '打印失败' . ($error !== '' ? '：' . $error : '');
+				$code = 'E_PRINT_FAILED';
+			}
+		} else {
+			$message = '排队中，等待前台打印机';
+		}
+
+		return ['success' => true, 'message' => 'ok', 'data' => [
+			'orderId'         => $orderId,
+			'orderNo'         => (string)($order['OrderNo'] ?? ''),
+			'printEventId'    => (string)$event['event_id'],
+			'eventStatus'     => $eventStatus,
+			'taskStatus'      => $taskStatus,
+			'frontPrintTaskId' => $task ? (int)$task['id'] : 0,
+			'printerName'     => $printerName,
+			'route'           => $task ? (string)($task['route'] ?? '') : '',
+			'message'         => $message,
+			'errorCode'       => $code,
+			'printedAt'       => $task ? (string)($task['done_at'] ?? '') : '',
+		]];
+	}
+
+
+	/**
+	 * 重打结账单（点餐宝成功页） 路由：index.php?r=tblgoods/settle-reprint
+	 *
+	 * 只允许已结账订单；每次重打生成独立 settle 事件（requestId 与自动事件隔离），
+	 * 使用订单当前结账快照；clientActionId 幂等重试返回同一事件。
+	 */
+	public function actionSettleReprint()
+	{
+		\Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		$rawBody = \Yii::$app->request->getRawBody();
+		$data = json_decode($rawBody, true) ?: [];
+		$ctx = $this->posTableCtx($data);
+		$shopCode = (string)$ctx['shopCode'];
+		$orderId = (int)($data['orderId'] ?? 0);
+		$clientActionId = trim((string)($data['clientActionId'] ?? ''));
+		if ($orderId <= 0) {
+			return $this->clientActionError(400, 'E_PARAM_INVALID', '缺少订单号');
+		}
+		if ($clientActionId !== '' && strlen($clientActionId) > 64) {
+			return $this->clientActionError(400, 'E_ACTION_ID_INVALID', 'clientActionId 超长');
+		}
+		if ($clientActionId !== '') {
+			$guard = $this->clientActionGuard($shopCode, $clientActionId, 'settle-reprint', $rawBody);
+			if ($guard !== null) return $guard;
+		}
+
+		$db = \Yii::$app->db;
+		$tx = $db->beginTransaction();
+		try {
+			$order = $db->createCommand(
+				'SELECT * FROM tbl_orders WHERE Id = :o AND shop_code = :c FOR UPDATE',
+				[':o' => $orderId, ':c' => $shopCode])->queryOne();
+			if (!$order) {
+				$tx->rollBack();
+				return $this->clientActionError(404, 'E_ORDER_NOT_FOUND', '订单不存在');
+			}
+			if (trim((string)$order['Status']) !== '已结账') {
+				$tx->rollBack();
+				return $this->clientActionError(400, 'E_SETTLE_REPRINT_NOT_ALLOWED', '仅已结账订单可重打结账单');
+			}
+
+			$childIds = array_map('intval', array_column($db->createCommand(
+				'SELECT Id FROM tbl_orders WHERE shop_code = :c AND merged_into_id = :m AND Id <> :o ORDER BY Id ASC',
+				[':c' => $shopCode, ':m' => $orderId, ':o' => $orderId])->queryAll(), 'Id'));
+			$orderIds = array_merge([$orderId], $childIds);
+
+			$baseAmount = round((float)$db->createCommand(
+				'SELECT COALESCE(SUM(Amount),0) FROM tbl_orders
+				  WHERE shop_code = :c AND (Id = :o OR merged_into_id = :o)',
+				[':c' => $shopCode, ':o' => $orderId])->queryScalar(), 2);
+			$serviceFee = round((float)($order['ServiceFee'] ?? 0), 2);
+			$promoAmount = round((float)($order['PromoAmount'] ?? 0), 2);
+			$memberDiscount = round((float)($order['MemberDiscount'] ?? 0), 2);
+			$couponDiscount = round((float)($order['CouponDiscount'] ?? 0), 2);
+			$total = round($baseAmount + $serviceFee - $promoAmount - $memberDiscount - $couponDiscount, 2);
+
+			$requestSeed = $clientActionId !== ''
+				? $clientActionId
+				: ((string)microtime(true) . '|' . bin2hex(random_bytes(6)));
+			$requestId = 'settle-reprint:' . sha1($shopCode . '|' . $orderId . '|' . $requestSeed);
+			$existingEventId = $db->createCommand(
+				'SELECT event_id FROM tbl_print_events WHERE shop_code = :c AND request_id = :r LIMIT 1',
+				[':c' => $shopCode, ':r' => $requestId])->queryScalar();
+			if ($existingEventId !== false && (string)$existingEventId !== '') {
+				$eventId = (string)$existingEventId;
+			} else {
+				$settleEvent = $this->buildSettlePrintEventPayload(
+					$db, $shopCode, $order, $orderIds, [
+						'total'          => $total,
+						'serviceFee'     => $serviceFee,
+						'promoAmount'    => $promoAmount,
+						'memberDiscount' => $memberDiscount,
+						'couponDiscount' => $couponDiscount,
+						'received'       => round((float)($order['ReceivedAmount'] ?? 0), 2),
+						'receivedBalance' => round((float)($order['BalanceUsed'] ?? 0), 2),
+						'change'         => round((float)($order['ChangeAmount'] ?? 0), 2),
+						'tendered'       => round((float)($order['TenderedAmount'] ?? 0), 2),
+						'payMethod'      => (string)($order['PayMethod'] ?? ''),
+						'pointsGiven'    => 0,
+						'memberName'     => (string)($order['MemberName'] ?? ''),
+					], $ctx, $requestId);
+				try {
+					$eventId = $this->appendPrintEvent(
+						$db, $shopCode, $settleEvent,
+						hash('sha256', json_encode($settleEvent, JSON_UNESCAPED_UNICODE)));
+				} catch (\Throwable $pe) {
+					throw new \Exception('E_SETTLE_PRINT_EVENT_FAILED: 重打结账单事件写入失败，请重试', 0, $pe);
+				}
+			}
+
+			$out = [
+				'orderId'          => $orderId,
+				'printEventId'     => $eventId,
+				'frontPrintStatus' => 'queued',
+				'frontPrintTaskId' => 0,
+			];
+			if ($clientActionId !== '') {
+				$this->clientActionRecord($db, $shopCode, $clientActionId, 'settle-reprint',
+					hash('sha256', (string)$rawBody),
+					['success' => true, 'message' => '已提交重打', 'data' => $out]);
+			}
+			$tx->commit();
+			return ['success' => true, 'message' => '已提交重打', 'data' => $out];
+		} catch (\Exception $e) {
+			if ($tx->isActive) $tx->rollBack();
+			if (strpos($e->getMessage(), 'E_ACTION_IN_FLIGHT') !== false) {
+				return $this->clientActionError(409, 'E_ACTION_IN_FLIGHT', '请求处理中，请稍后重试');
+			}
+			if (strpos($e->getMessage(), 'E_SETTLE_PRINT_EVENT_FAILED') !== false) {
+				return $this->clientActionError(500, 'E_SETTLE_PRINT_EVENT_FAILED', $e->getMessage());
+			}
+			return $this->clientActionError(500, 'E_SETTLE_REPRINT_FAILED', $e->getMessage());
+		}
 	}
 
 
@@ -6709,6 +7476,8 @@ trait TblgoodsCommonTrait
             'employeeNo' => $cashier->employee_no,
             'shopCode' => $cashier->shop_code,
             'mustChangePassword' => (int)$cashier->must_change_password === 1,
+            // 只回布尔值，不返回密码/哈希；撤单弹窗据此提前提示「未设置退菜/撤单密码」
+            'hasReturnPwd' => (string)($cashier->return_password_hash ?? '') !== '',
         ];
     }
 
@@ -12533,6 +13302,7 @@ trait TblgoodsCommonTrait
 				'callPrefix' => 'A-',          // 取餐号前缀
 				'allowNegative' => false,      // 允许负库存售卖
 				'forceCashCheck' => true,      // 交接班强制点钞
+				'cancelRequirePassword' => true, // 撤台/撤单需要密码（所有角色都要验密）
 			],
 			'hours' => [
 				'segments' => [                // 每日营业时段（最多 4 段）

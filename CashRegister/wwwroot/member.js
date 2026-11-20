@@ -60,6 +60,15 @@ App.onMessage((event) => {
         renderList();
         renderTodayCount();
         App.toast(d.message || T('cashier.member.loadFailed', null, '加载会员列表失败'), 'error', 4000);
+    } else if (msg.action === 'printReceiptResult') {
+        // 充值成功后的充值单是自动打印：门店关闭充值单属于配置跳过，不弹红色错误；
+        // 打印机离线、模板损坏等真实失败仍然提示。
+        const d = msg.data || {};
+        if (d.code === 'E_FRONT_DOC_DISABLED') {
+            console.info('[print] 前台单据未开启，已按门店配置跳过', 'code=' + d.code, 'docType=recharge');
+        } else if (!d.success) {
+            App.toast(d.message || T('cashier.member.printFailed', null, '打印失败'), 'error', 4000);
+        }
     } else if (msg.action === 'memberLevelListResult') {
         const d = msg.data || {};
         if (d.success) {
